@@ -1,5 +1,7 @@
 /* axrt.h -- axlang 运行时（规格书 §14）
  * 纯标准 C11，不使用任何 GNU/Clang 扩展（无 __int128、无 __builtin_*）。
+ * 无运行时垃圾回收（No Runtime GC）：内存由程序显式分配/释放（malloc/free、arena、defer），
+ * 运行时不包含任何 GC 线程、引用计数或自动内存回收机制。
  */
 #ifndef AXRT_H
 #define AXRT_H

@@ -70,6 +70,22 @@ The `//!` comments at the head of each source file describe responsibilities, in
 
 The runtime `axc/rt/` is implementation-language agnostic: generated code `#include "axrt.h"`, and `build` copies it into a temp directory to compile together.
 
+## §14 内存管理 / 无运行时 GC（No Runtime GC）
+
+axlang 是系统级编程语言，**不引入运行时垃圾回收（Runtime GC）**：
+
+- **无 GC 线程**：运行时不包含任何后台垃圾回收线程，无 STW（Stop-The-World）暂停。
+- **无引用计数**：对象生命周期由程序显式控制，不自动插入 retain/release。
+- **手动内存管理**：分配使用 `malloc` / arena，释放使用 `free` / `ax_arena_free` / `defer`，全部由程序显式完成。
+- **编译期所有权**：`move` 语义在编译期将源变量置零（数组 `len=0,data=NULL`，对象 `NULL`），防止 double free，运行时零开销。
+- **链接时无用代码消除**：编译使用 `-ffunction-sections -fdata-sections -Wl,--gc-sections`，仅删除从未被调用的函数段，属于编译链优化，**不影响运行时行为**。
+
+```ax
+// 示例：显式 arena 管理，defer 保证释放
+arena = ax_arena_create()
+defer ax_arena_free(arena)
+```
+
 ## §15 FFI / unsafe
 
 axlang supports `extern "C" { ... }` to declare external C functions, and `unsafe { ... }` blocks to call them. The design follows the "obvious from code" principle: `extern` functions are signature-only declarations with no function body; `unsafe` blocks expand block contents directly in the C backend (C itself is unsafe), with zero runtime overhead.
