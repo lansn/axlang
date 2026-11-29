@@ -85,6 +85,51 @@ axc [check|build|run|env] <file1.ax> [file2.ax] ... [选项]
 
 ---
 
+### 1.4 axlang 铁律（Core Tenets）
+
+axlang 以以下四条铁律作为语言设计与实现的绝对底线，任何特性、扩展或优化均不得违背：
+
+#### 1.4.1 无运行时垃圾回收（No Runtime GC）
+
+axlang 是系统级编程语言，**不引入运行时垃圾回收（Runtime GC）**：
+
+- **无 GC 线程**：运行时不包含任何后台垃圾回收线程，无 STW（Stop-The-World）暂停。
+- **无引用计数**：对象生命周期由程序显式控制，不自动插入 retain/release。
+- **手动内存管理**：分配使用 `malloc` / arena，释放使用 `free` / `ax_arena_free` / `defer`，全部由程序显式完成。
+- **编译期所有权**：`move` 语义在编译期将源变量置零（数组 `len=0,data=NULL`，对象 `NULL`），防止 double free，运行时零开销。
+- **链接时无用代码消除**：编译使用 `-ffunction-sections -fdata-sections -Wl,--gc-sections`，仅删除从未被调用的函数段，属于编译链优化，**不影响运行时行为**。
+
+```ax
+// 示例：显式 arena 管理，defer 保证释放
+arena = ax_arena_create()
+defer ax_arena_free(arena)
+```
+
+#### 1.4.2 内存安全（Memory Safety）
+
+- **静态类型系统**：在编译期捕获类型错误，杜绝运行时类型混淆。
+- **move 语义**：防止 double free 和使用后释放（use-after-free）。
+- **defer 保底释放**：保证资源在作用域退出时释放，防止泄漏。
+- **编译期所有权分析**：运行时零开销，无运行时检查开销。
+
+#### 1.4.3 极致性能（Extreme Performance）
+
+- **单 exe 约 1.1 MB，零运行时依赖**：启动即运行，无需运行时环境。
+- **标准 C11 代码生成**：由系统 gcc 编译，充分利用后端优化，不使用任何 GCC/Clang 扩展。
+- **函数级分段 + 链接时 GC**：`-ffunction-sections -fdata-sections -Wl,--gc-sections` 删除未引用代码段。
+- **标准库预编译 `.o` 缓存**：用户编译时直接链接预编译的 `.o`，无需每次重新编译标准库。
+- **无 GC 线程、无引用计数**：运行时零暂停、零额外开销。
+
+#### 1.4.4 语法简单易学（Simple Syntax, Easy to Learn — 见文知意）
+
+- **C 风格声明**：仅支持 `Type name;`（如 `int x;`、`void draw();`），不支持 `name: Type;` 或 `var name: Type = ...`。
+- **关键字精简**：约 48 个关键字，运算符最长匹配，语法结构直观。
+- **一个文件 = 一个模块**：模块路径即目录结构，`import a.b` 对应 `a/b.ax`。
+- **精准诊断**：错误信息精准指向行列，支持文本/JSON 诊断格式。
+- **见文知意**：代码即文档，读代码就能理解其意图，无需查阅厚重手册。
+
+---
+
 ## 2. 词法规则
 
 ### 2.1 源码规范化

@@ -11,6 +11,53 @@ Gaps and deviations are documented in `GAP-REPORT.md`.
 >
 > **Taking over this project**: read `ARCHITECTURE.md` (architecture and development guide) first; version history in `CHANGELOG.md`.
 
+---
+
+## axlang Core Tenets (铁律)
+
+axlang follows the following four core tenets as the absolute baseline of language design and implementation. No feature, extension, or optimization may violate them:
+
+### 1. No Runtime GC
+
+axlang is a systems programming language and **does not introduce runtime garbage collection (Runtime GC)**:
+
+- **No GC thread**: The runtime contains no background garbage collection thread and no STW (Stop-The-World) pauses.
+- **No reference counting**: Object lifecycles are explicitly controlled by the program; no automatic retain/release is inserted.
+- **Manual memory management**: Allocation uses `malloc` / arena; release uses `free` / `ax_arena_free` / `defer`, all explicitly performed by the program.
+- **Compile-time ownership**: `move` semantics zero out the source variable at compile time (arrays `len=0,data=NULL`, objects `NULL`), preventing double free with zero runtime overhead.
+- **Link-time dead code elimination**: Compilation uses `-ffunction-sections -fdata-sections -Wl,--gc-sections`, removing only never-called function sections. This is a compiler/toolchain optimization and **does not affect runtime behavior**.
+
+```ax
+// Example: explicit arena management, defer guarantees release
+arena = ax_arena_create()
+defer ax_arena_free(arena)
+```
+
+### 2. Memory Safety
+
+- **Static type system**: Type errors are caught at compile time, eliminating runtime type confusion.
+- **move semantics**: Prevents double free and use-after-free.
+- **defer guaranteed release**: Ensures resources are released when a scope exits, preventing leaks.
+- **Compile-time ownership analysis**: Zero runtime overhead, no runtime checks.
+
+### 3. Extreme Performance
+
+- **Single exe approx. 1.1 MB, zero runtime dependencies**: Start and run immediately, no runtime environment required.
+- **Standard C11 code generation**: Compiled by the system gcc, fully utilizing backend optimizations; no GCC/Clang extensions used.
+- **Function sections + link-time GC**: `-ffunction-sections -fdata-sections -Wl,--gc-sections` removes unreferenced code sections.
+- **Precompiled standard library `.o` cache**: User compilation links directly against precompiled `.o` files, avoiding recompiling the standard library each time.
+- **No GC thread, no reference counting**: Zero runtime pauses and zero extra overhead.
+
+### 4. Simple Syntax, Easy to Learn (语法简单易学 — 见文知意)
+
+- **C-style declarations**: Only `Type name;` is supported (e.g. `int x;`, `void draw();`). `name: Type;` or `var name: Type = ...` are not supported.
+- **Minimal keywords**: Approx. 48 keywords, longest-match operators, intuitive syntax structure.
+- **One file = one module**: Module path mirrors directory structure; `import a.b` corresponds to `a/b.ax`.
+- **Precise diagnostics**: Error messages point to exact line/column, with text/JSON diagnostic formats.
+- **Read the code, know the intent (见文知意)**: Code is documentation — reading the code is enough to understand its intent, no need for thick manuals.
+
+---
+
 ## Usage
 
 ```bash
