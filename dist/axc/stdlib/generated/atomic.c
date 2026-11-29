@@ -43,36 +43,36 @@ typedef struct Iface_Printable {
   Iface_Printable_VT* vt;
 } Iface_Printable;
 
-static int64_t atomic__addInt(int64_t* p_addr, int64_t p_delta);
-static int64_t atomic__loadInt(int64_t* p_addr);
-static void atomic__storeInt(int64_t* p_addr, int64_t p_val);
-static bool atomic__compareAndSwapInt(int64_t* p_addr, int64_t p_old, int64_t p_replacement);
+int64_t atomic__addInt(int64_t* p_addr, int64_t p_delta);
+int64_t atomic__loadInt(int64_t* p_addr);
+void atomic__storeInt(int64_t* p_addr, int64_t p_val);
+bool atomic__compareAndSwapInt(int64_t* p_addr, int64_t p_old, int64_t p_replacement);
 
 
 
 
-static int64_t atomic__addInt(int64_t* p_addr, int64_t p_delta) {
+int64_t atomic__addInt(int64_t* p_addr, int64_t p_delta) {
   {
     {
       (void)(ax_atomic_add_int(p_addr, p_delta));
     }
   }
 }
-static int64_t atomic__loadInt(int64_t* p_addr) {
+int64_t atomic__loadInt(int64_t* p_addr) {
   {
     {
       (void)(ax_atomic_load_int(p_addr));
     }
   }
 }
-static void atomic__storeInt(int64_t* p_addr, int64_t p_val) {
+void atomic__storeInt(int64_t* p_addr, int64_t p_val) {
   {
     {
       (void)(ax_atomic_store_int(p_addr, p_val));
     }
   }
 }
-static bool atomic__compareAndSwapInt(int64_t* p_addr, int64_t p_old, int64_t p_replacement) {
+bool atomic__compareAndSwapInt(int64_t* p_addr, int64_t p_old, int64_t p_replacement) {
   {
     {
       (void)(ax_atomic_compare_and_swap_int(p_addr, p_old, p_replacement));

@@ -59,9 +59,9 @@ int64_t file__chmod(ax_str p_path, int64_t p_mode);
 int64_t file__chtimes(ax_str p_path, int64_t p_atime, int64_t p_mtime);
 ax_file* file__tempFile(ax_str p_dir, ax_str p_prefix);
 ax_str file__readAll(ax_file* p_f);
-int64_t file__write(ax_file** p_f, ax_str p_s);
-int64_t file__writeLine(ax_file** p_f, ax_str p_s);
-void file__close(ax_file** p_f);
+int64_t file__write(ax_file* p_f, ax_str p_s);
+int64_t file__writeLine(ax_file* p_f, ax_str p_s);
+void file__close(ax_file* p_f);
 
 
 
@@ -167,7 +167,7 @@ int64_t file__chtimes(ax_str p_path, int64_t p_atime, int64_t p_mtime) {
 ax_file* file__tempFile(ax_str p_dir, ax_str p_prefix) {
   {
     {
-      return ax_file_tempfile(p_dir, p_prefix);
+      return ax_file_tempfile_handle(p_dir, p_prefix);
     }
   }
 }
@@ -178,21 +178,21 @@ ax_str file__readAll(ax_file* p_f) {
     }
   }
 }
-int64_t file__write(ax_file** p_f, ax_str p_s) {
+int64_t file__write(ax_file* p_f, ax_str p_s) {
   {
     {
       return ax_file_write(p_f, p_s);
     }
   }
 }
-int64_t file__writeLine(ax_file** p_f, ax_str p_s) {
+int64_t file__writeLine(ax_file* p_f, ax_str p_s) {
   {
     {
       return ax_file_write_line(p_f, p_s);
     }
   }
 }
-void file__close(ax_file** p_f) {
+void file__close(ax_file* p_f) {
   {
     {
       (void)(ax_file_close(p_f));

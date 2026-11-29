@@ -43,116 +43,116 @@ typedef struct Iface_Printable {
   Iface_Printable_VT* vt;
 } Iface_Printable;
 
-static int64_t time__nowMs(void);
-static int64_t time__now(void);
-static void time__sleep(int64_t p_ms);
-static int64_t time__unix(int64_t p_sec, int64_t p_nsec);
-static int64_t time__unixMilli(int64_t p_ms);
-static int64_t time__fromUnixMs(int64_t p_ms);
-static int64_t time__unixMicro(int64_t p_us);
-static int64_t time__unixNano(int64_t p_nsec);
-static int64_t time__since(int64_t p_t);
-static int64_t time__date(int64_t p_year, int64_t p_month, int64_t p_day, int64_t p_hour, int64_t p_min, int64_t p_sec, int64_t p_nsec);
-static int64_t time__until(int64_t p_t);
-static ax_str time__toString(int64_t p_ms);
-static int64_t time__round(int64_t p_t, int64_t p_d);
-static int64_t time__truncate(int64_t p_t, int64_t p_d);
+int64_t time__nowMs(void);
+int64_t time__now(void);
+void time__sleep(int64_t p_ms);
+int64_t time__unix(int64_t p_sec, int64_t p_nsec);
+int64_t time__unixMilli(int64_t p_ms);
+int64_t time__fromUnixMs(int64_t p_ms);
+int64_t time__unixMicro(int64_t p_us);
+int64_t time__unixNano(int64_t p_nsec);
+int64_t time__since(int64_t p_t);
+int64_t time__date(int64_t p_year, int64_t p_month, int64_t p_day, int64_t p_hour, int64_t p_min, int64_t p_sec, int64_t p_nsec);
+int64_t time__until(int64_t p_t);
+ax_str time__toString(int64_t p_ms);
+int64_t time__round(int64_t p_t, int64_t p_d);
+int64_t time__truncate(int64_t p_t, int64_t p_d);
 
 
 
 
-static int64_t time__nowMs(void) {
+int64_t time__nowMs(void) {
   {
     {
       return ax_now_ms();
     }
   }
 }
-static int64_t time__now(void) {
+int64_t time__now(void) {
   {
     {
       return ax_time_now();
     }
   }
 }
-static void time__sleep(int64_t p_ms) {
+void time__sleep(int64_t p_ms) {
   {
     {
       (void)(ax_time_sleep(p_ms));
     }
   }
 }
-static int64_t time__unix(int64_t p_sec, int64_t p_nsec) {
+int64_t time__unix(int64_t p_sec, int64_t p_nsec) {
   {
     {
       return ax_time_from_unix(p_sec, p_nsec);
     }
   }
 }
-static int64_t time__unixMilli(int64_t p_ms) {
+int64_t time__unixMilli(int64_t p_ms) {
   {
     {
       return ax_time_from_unix_ms(p_ms);
     }
   }
 }
-static int64_t time__fromUnixMs(int64_t p_ms) {
+int64_t time__fromUnixMs(int64_t p_ms) {
   {
     {
       return ax_time_from_unix_ms(p_ms);
     }
   }
 }
-static int64_t time__unixMicro(int64_t p_us) {
+int64_t time__unixMicro(int64_t p_us) {
   {
     {
       return ax_time_from_unix_us(p_us);
     }
   }
 }
-static int64_t time__unixNano(int64_t p_nsec) {
+int64_t time__unixNano(int64_t p_nsec) {
   {
     {
       return ax_time_from_unix_ns(p_nsec);
     }
   }
 }
-static int64_t time__since(int64_t p_t) {
+int64_t time__since(int64_t p_t) {
   {
     {
       return ax_time_since(p_t);
     }
   }
 }
-static int64_t time__date(int64_t p_year, int64_t p_month, int64_t p_day, int64_t p_hour, int64_t p_min, int64_t p_sec, int64_t p_nsec) {
+int64_t time__date(int64_t p_year, int64_t p_month, int64_t p_day, int64_t p_hour, int64_t p_min, int64_t p_sec, int64_t p_nsec) {
   {
     {
       return ax_time_date(p_year, p_month, p_day, p_hour, p_min, p_sec, p_nsec);
     }
   }
 }
-static int64_t time__until(int64_t p_t) {
+int64_t time__until(int64_t p_t) {
   {
     {
       return ax_time_until(p_t);
     }
   }
 }
-static ax_str time__toString(int64_t p_ms) {
+ax_str time__toString(int64_t p_ms) {
   {
     {
       return ax_time_to_str(p_ms);
     }
   }
 }
-static int64_t time__round(int64_t p_t, int64_t p_d) {
+int64_t time__round(int64_t p_t, int64_t p_d) {
   {
     {
       return ax_time_round(p_t, p_d);
     }
   }
 }
-static int64_t time__truncate(int64_t p_t, int64_t p_d) {
+int64_t time__truncate(int64_t p_t, int64_t p_d) {
   {
     {
       return ax_time_truncate(p_t, p_d);

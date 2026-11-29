@@ -14,6 +14,33 @@
 #include <stdio.h>
 #include <math.h>
 #include <stdatomic.h>   /* C11 原子：atomic_load/atomic_store/atomic_compare_exchange_strong */
+
+/* ax 标准库 math 模块中，为避免与 ax 层公开函数同名（E3018），extern "C" 块中
+ * 将 C 标准库函数声明为 c_* 前缀；此处通过宏映射回 C 标准库真实名，使链接正常。 */
+#define c_sqrt sqrt
+#define c_pow pow
+#define c_exp exp
+#define c_log log
+#define c_sin sin
+#define c_cos cos
+#define c_tan tan
+#define c_ceil ceil
+#define c_floor floor
+#define c_round round
+#define c_exp2 exp2
+#define c_log2 log2
+#define c_log10 log10
+#define c_log1p log1p
+#define c_sinh sinh
+#define c_cosh cosh
+#define c_tanh tanh
+#define c_asin asin
+#define c_acos acos
+#define c_atan atan
+#define c_atan2 atan2
+#define c_hypot hypot
+#define c_cbrt cbrt
+#define c_trunc trunc
 #include <inttypes.h>    /* PRId64 等格式化宏 */
 #include <time.h>        /* 时间函数 */
 #include <errno.h>       /* errno */
@@ -449,9 +476,10 @@ ax_res_file ax_file_open_result(ax_str path, int mode);
 ax_file* ax_file_open(ax_str path);       /* mode=0 只读 */
 ax_file* ax_file_create(ax_str path);     /* mode=1 写（新建或截断） */
 ax_file* ax_file_append(ax_str path);     /* mode=2 追加 */
+ax_file* ax_file_tempfile_handle(ax_str dir, ax_str prefix); /* 便捷：直接返回 ax_file* 句柄，失败返回 NULL */
 
 int     ax_file_read_all(ax_file* f, ax_str* out);   /* 0=读到末尾 1=读失败 */
-ax_str  ax_file_read_all_val(ax_file f);             /* 按值返回 ax_str，供 ax 标准库调用 */
+ax_str  ax_file_read_all_val(ax_file* f);             /* 返回 ax_str，供 ax 标准库调用（接收句柄指针）*/
 int     ax_file_read_line(ax_file* f, ax_str* out);  /* 0=读到一行 1=EOF 或失败 */
 int64_t ax_file_write(ax_file* f, ax_str s);         /* >=0 写入字节数，<0 失败 */
 int64_t ax_file_write_line(ax_file* f, ax_str s);    /* 同上，末尾补 '\n' */

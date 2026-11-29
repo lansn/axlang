@@ -43,28 +43,28 @@ typedef struct Iface_Printable {
   Iface_Printable_VT* vt;
 } Iface_Printable;
 
-static ax_file* bufio__newReader(ax_file* p_r);
-static ax_file* bufio__newWriter(ax_file* p_w);
-static ax_file* bufio__scanner(ax_file* p_r);
+ax_file* bufio__newReader(ax_file* p_r);
+ax_file* bufio__newWriter(ax_file* p_w);
+ax_file* bufio__scanner(ax_file* p_r);
 
 
 
 
-static ax_file* bufio__newReader(ax_file* p_r) {
+ax_file* bufio__newReader(ax_file* p_r) {
   {
     {
       return ax_file_buf_reader(p_r);
     }
   }
 }
-static ax_file* bufio__newWriter(ax_file* p_w) {
+ax_file* bufio__newWriter(ax_file* p_w) {
   {
     {
       return ax_file_buf_writer(p_w);
     }
   }
 }
-static ax_file* bufio__scanner(ax_file* p_r) {
+ax_file* bufio__scanner(ax_file* p_r) {
   {
     {
       return ax_file_buf_scanner(p_r);

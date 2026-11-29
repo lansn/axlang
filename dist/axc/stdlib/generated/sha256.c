@@ -43,12 +43,12 @@ typedef struct Iface_Printable {
   Iface_Printable_VT* vt;
 } Iface_Printable;
 
-static ax_arr sha256__sum(ax_arr p_data);
+ax_arr sha256__sum(ax_arr p_data);
 
 
 
 
-static ax_arr sha256__sum(ax_arr p_data) {
+ax_arr sha256__sum(ax_arr p_data) {
   {
     {
       return ax_sha256_sum(p_data);

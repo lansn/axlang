@@ -43,92 +43,92 @@ typedef struct Iface_Printable {
   Iface_Printable_VT* vt;
 } Iface_Printable;
 
-static int64_t flag__defineBool(ax_str p_name, int64_t p_def_val, ax_str p_usage);
-static int64_t flag__defineInt(ax_str p_name, int64_t p_def_val, ax_str p_usage);
-static int64_t flag__defineString(ax_str p_name, ax_str p_def_val, ax_str p_usage);
-static int64_t flag__parse(void);
-static int64_t flag__getBool(ax_str p_name);
-static int64_t flag__getInt(ax_str p_name);
-static ax_str flag__getString(ax_str p_name);
-static int64_t flag__nFlag(void);
-static ax_str flag__arg(int64_t p_i);
-static int64_t flag__nArg(void);
-static ax_arr flag__args(void);
+int64_t flag__defineBool(ax_str p_name, int64_t p_def_val, ax_str p_usage);
+int64_t flag__defineInt(ax_str p_name, int64_t p_def_val, ax_str p_usage);
+int64_t flag__defineString(ax_str p_name, ax_str p_def_val, ax_str p_usage);
+int64_t flag__parse(void);
+int64_t flag__getBool(ax_str p_name);
+int64_t flag__getInt(ax_str p_name);
+ax_str flag__getString(ax_str p_name);
+int64_t flag__nFlag(void);
+ax_str flag__arg(int64_t p_i);
+int64_t flag__nArg(void);
+ax_arr flag__args(void);
 
 
 
 
-static int64_t flag__defineBool(ax_str p_name, int64_t p_def_val, ax_str p_usage) {
+int64_t flag__defineBool(ax_str p_name, int64_t p_def_val, ax_str p_usage) {
   {
     {
       return ax_std_flag_define_bool(p_name, p_def_val, p_usage);
     }
   }
 }
-static int64_t flag__defineInt(ax_str p_name, int64_t p_def_val, ax_str p_usage) {
+int64_t flag__defineInt(ax_str p_name, int64_t p_def_val, ax_str p_usage) {
   {
     {
       return ax_std_flag_define_int(p_name, p_def_val, p_usage);
     }
   }
 }
-static int64_t flag__defineString(ax_str p_name, ax_str p_def_val, ax_str p_usage) {
+int64_t flag__defineString(ax_str p_name, ax_str p_def_val, ax_str p_usage) {
   {
     {
       return ax_std_flag_define_string(p_name, p_def_val, p_usage);
     }
   }
 }
-static int64_t flag__parse(void) {
+int64_t flag__parse(void) {
   {
     {
       return ax_flag_parse();
     }
   }
 }
-static int64_t flag__getBool(ax_str p_name) {
+int64_t flag__getBool(ax_str p_name) {
   {
     {
       return ax_std_flag_bool(p_name);
     }
   }
 }
-static int64_t flag__getInt(ax_str p_name) {
+int64_t flag__getInt(ax_str p_name) {
   {
     {
       return ax_std_flag_int(p_name);
     }
   }
 }
-static ax_str flag__getString(ax_str p_name) {
+ax_str flag__getString(ax_str p_name) {
   {
     {
       return ax_std_flag_string(p_name);
     }
   }
 }
-static int64_t flag__nFlag(void) {
+int64_t flag__nFlag(void) {
   {
     {
       return ax_flag_n_flag();
     }
   }
 }
-static ax_str flag__arg(int64_t p_i) {
+ax_str flag__arg(int64_t p_i) {
   {
     {
       return ax_std_flag_arg(p_i);
     }
   }
 }
-static int64_t flag__nArg(void) {
+int64_t flag__nArg(void) {
   {
     {
       return ax_flag_n_arg();
     }
   }
 }
-static ax_arr flag__args(void) {
+ax_arr flag__args(void) {
   {
     {
       return ax_flag_args();

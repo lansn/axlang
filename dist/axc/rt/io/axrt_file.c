@@ -91,6 +91,14 @@ ax_file* ax_file_append(ax_str path) {
     return r.u.ok;
 }
 
+/* 便捷打开临时文件：直接返回 ax_file* 句柄，失败返回 NULL。
+ * 对标 ax_file_open / ax_file_create / ax_file_append，供 ax 标准库 ax_std_* 包装层使用。 */
+ax_file* ax_file_tempfile_handle(ax_str dir, ax_str prefix) {
+    ax_res_file r = ax_file_tempfile(dir, prefix);
+    if (r.tag != 1) return NULL;
+    return r.u.ok;
+}
+
 
 int ax_file_read_all(ax_file* f, ax_str* out) {
     if (!f || !f->fp) return 1;
@@ -107,9 +115,9 @@ int ax_file_read_all(ax_file* f, ax_str* out) {
 }
 
 
-ax_str ax_file_read_all_val(ax_file f) {
+ax_str ax_file_read_all_val(ax_file* f) {
     ax_str out = AX_S("");
-    ax_file_read_all(&f, &out);
+    ax_file_read_all(f, &out);
     return out;
 }
 

@@ -449,9 +449,10 @@ ax_res_file ax_file_open_result(ax_str path, int mode);
 ax_file* ax_file_open(ax_str path);       /* mode=0 只读 */
 ax_file* ax_file_create(ax_str path);     /* mode=1 写（新建或截断） */
 ax_file* ax_file_append(ax_str path);     /* mode=2 追加 */
+ax_file* ax_file_tempfile_handle(ax_str dir, ax_str prefix); /* 便捷：直接返回 ax_file* 句柄，失败返回 NULL */
 
 int     ax_file_read_all(ax_file* f, ax_str* out);   /* 0=读到末尾 1=读失败 */
-ax_str  ax_file_read_all_val(ax_file f);             /* 按值返回 ax_str，供 ax 标准库调用 */
+ax_str  ax_file_read_all_val(ax_file* f);             /* 返回 ax_str，供 ax 标准库调用（接收句柄指针）*/
 int     ax_file_read_line(ax_file* f, ax_str* out);  /* 0=读到一行 1=EOF 或失败 */
 int64_t ax_file_write(ax_file* f, ax_str s);         /* >=0 写入字节数，<0 失败 */
 int64_t ax_file_write_line(ax_file* f, ax_str s);    /* 同上，末尾补 '\n' */

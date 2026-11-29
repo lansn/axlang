@@ -43,164 +43,164 @@ typedef struct Iface_Printable {
   Iface_Printable_VT* vt;
 } Iface_Printable;
 
-static int64_t slices__containsInt(ax_arr p_s, int64_t p_x);
-static int64_t slices__containsString(ax_arr p_s, ax_str p_x);
-static int64_t slices__indexInt(ax_arr p_s, int64_t p_x);
-static int64_t slices__indexString(ax_arr p_s, ax_str p_x);
-static void slices__reverse(ax_arr* p_s);
-static void slices__reverseStr(ax_arr* p_s);
-static ax_arr slices__cloneInt(ax_arr p_s);
-static ax_arr slices__cloneStr(ax_arr p_s);
-static void slices__fillInt(ax_arr* p_s, int64_t p_v);
-static void slices__fillStr(ax_arr* p_s, ax_str p_v);
-static void slices__insertInt(ax_arr* p_s, int64_t p_i, int64_t p_v);
-static void slices__insertStr(ax_arr* p_s, int64_t p_i, ax_str p_v);
-static void slices__deleteRangeInt(ax_arr* p_s, int64_t p_i, int64_t p_j);
-static void slices__deleteRangeStr(ax_arr* p_s, int64_t p_i, int64_t p_j);
-static int64_t slices__minInt(ax_arr p_s);
-static int64_t slices__maxInt(ax_arr p_s);
-static int64_t slices__sumInt(ax_arr p_s);
-static double slices__minFloat(ax_arr p_s);
-static double slices__maxFloat(ax_arr p_s);
-static double slices__sumFloat(ax_arr p_s);
+int64_t slices__containsInt(ax_arr p_s, int64_t p_x);
+int64_t slices__containsString(ax_arr p_s, ax_str p_x);
+int64_t slices__indexInt(ax_arr p_s, int64_t p_x);
+int64_t slices__indexString(ax_arr p_s, ax_str p_x);
+void slices__reverse(ax_arr* p_s);
+void slices__reverseStr(ax_arr* p_s);
+ax_arr slices__cloneInt(ax_arr p_s);
+ax_arr slices__cloneStr(ax_arr p_s);
+void slices__fillInt(ax_arr* p_s, int64_t p_v);
+void slices__fillStr(ax_arr* p_s, ax_str p_v);
+void slices__insertInt(ax_arr* p_s, int64_t p_i, int64_t p_v);
+void slices__insertStr(ax_arr* p_s, int64_t p_i, ax_str p_v);
+void slices__deleteRangeInt(ax_arr* p_s, int64_t p_i, int64_t p_j);
+void slices__deleteRangeStr(ax_arr* p_s, int64_t p_i, int64_t p_j);
+int64_t slices__minInt(ax_arr p_s);
+int64_t slices__maxInt(ax_arr p_s);
+int64_t slices__sumInt(ax_arr p_s);
+double slices__minFloat(ax_arr p_s);
+double slices__maxFloat(ax_arr p_s);
+double slices__sumFloat(ax_arr p_s);
 
 
 
 
-static int64_t slices__containsInt(ax_arr p_s, int64_t p_x) {
+int64_t slices__containsInt(ax_arr p_s, int64_t p_x) {
   {
     {
       return ax_std_slice_contains_int(p_s, p_x);
     }
   }
 }
-static int64_t slices__containsString(ax_arr p_s, ax_str p_x) {
+int64_t slices__containsString(ax_arr p_s, ax_str p_x) {
   {
     {
       return ax_std_slice_contains_string(p_s, p_x);
     }
   }
 }
-static int64_t slices__indexInt(ax_arr p_s, int64_t p_x) {
+int64_t slices__indexInt(ax_arr p_s, int64_t p_x) {
   {
     {
       return ax_std_slice_index_int(p_s, p_x);
     }
   }
 }
-static int64_t slices__indexString(ax_arr p_s, ax_str p_x) {
+int64_t slices__indexString(ax_arr p_s, ax_str p_x) {
   {
     {
       return ax_std_slice_index_string(p_s, p_x);
     }
   }
 }
-static void slices__reverse(ax_arr* p_s) {
+void slices__reverse(ax_arr* p_s) {
   {
     {
       (void)(ax_std_slice_reverse_int(p_s));
     }
   }
 }
-static void slices__reverseStr(ax_arr* p_s) {
+void slices__reverseStr(ax_arr* p_s) {
   {
     {
       (void)(ax_std_slice_reverse_str(p_s));
     }
   }
 }
-static ax_arr slices__cloneInt(ax_arr p_s) {
+ax_arr slices__cloneInt(ax_arr p_s) {
   {
     {
       return ax_std_slice_clone_int(p_s);
     }
   }
 }
-static ax_arr slices__cloneStr(ax_arr p_s) {
+ax_arr slices__cloneStr(ax_arr p_s) {
   {
     {
       return ax_std_slice_clone_str(p_s);
     }
   }
 }
-static void slices__fillInt(ax_arr* p_s, int64_t p_v) {
+void slices__fillInt(ax_arr* p_s, int64_t p_v) {
   {
     {
       (void)(ax_std_slice_fill_int(p_s, p_v));
     }
   }
 }
-static void slices__fillStr(ax_arr* p_s, ax_str p_v) {
+void slices__fillStr(ax_arr* p_s, ax_str p_v) {
   {
     {
       (void)(ax_std_slice_fill_str(p_s, p_v));
     }
   }
 }
-static void slices__insertInt(ax_arr* p_s, int64_t p_i, int64_t p_v) {
+void slices__insertInt(ax_arr* p_s, int64_t p_i, int64_t p_v) {
   {
     {
       (void)(ax_std_slice_insert_int(p_s, p_i, p_v));
     }
   }
 }
-static void slices__insertStr(ax_arr* p_s, int64_t p_i, ax_str p_v) {
+void slices__insertStr(ax_arr* p_s, int64_t p_i, ax_str p_v) {
   {
     {
       (void)(ax_std_slice_insert_str(p_s, p_i, p_v));
     }
   }
 }
-static void slices__deleteRangeInt(ax_arr* p_s, int64_t p_i, int64_t p_j) {
+void slices__deleteRangeInt(ax_arr* p_s, int64_t p_i, int64_t p_j) {
   {
     {
       (void)(ax_std_slice_delete_range_int(p_s, p_i, p_j));
     }
   }
 }
-static void slices__deleteRangeStr(ax_arr* p_s, int64_t p_i, int64_t p_j) {
+void slices__deleteRangeStr(ax_arr* p_s, int64_t p_i, int64_t p_j) {
   {
     {
       (void)(ax_std_slice_delete_range_str(p_s, p_i, p_j));
     }
   }
 }
-static int64_t slices__minInt(ax_arr p_s) {
+int64_t slices__minInt(ax_arr p_s) {
   {
     {
       return ax_std_slice_min_int(p_s);
     }
   }
 }
-static int64_t slices__maxInt(ax_arr p_s) {
+int64_t slices__maxInt(ax_arr p_s) {
   {
     {
       return ax_std_slice_max_int(p_s);
     }
   }
 }
-static int64_t slices__sumInt(ax_arr p_s) {
+int64_t slices__sumInt(ax_arr p_s) {
   {
     {
       return ax_std_slice_sum_int(p_s);
     }
   }
 }
-static double slices__minFloat(ax_arr p_s) {
+double slices__minFloat(ax_arr p_s) {
   {
     {
       return ax_std_slice_min_float(p_s);
     }
   }
 }
-static double slices__maxFloat(ax_arr p_s) {
+double slices__maxFloat(ax_arr p_s) {
   {
     {
       return ax_std_slice_max_float(p_s);
     }
   }
 }
-static double slices__sumFloat(ax_arr p_s) {
+double slices__sumFloat(ax_arr p_s) {
   {
     {
       return ax_std_slice_sum_float(p_s);

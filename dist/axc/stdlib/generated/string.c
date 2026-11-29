@@ -43,212 +43,212 @@ typedef struct Iface_Printable {
   Iface_Printable_VT* vt;
 } Iface_Printable;
 
-static int64_t string__compare(ax_str p_a, ax_str p_b);
-static int64_t string__contains(ax_str p_s, ax_str p_sub);
-static int64_t string__indexOf(ax_str p_s, ax_str p_sub);
-static int64_t string__lastIndexOf(ax_str p_s, ax_str p_sub);
-static int64_t string__count(ax_str p_s, ax_str p_substr);
-static ax_str string__trim(ax_str p_s);
-static ax_str string__toUpper(ax_str p_s);
-static ax_str string__toLower(ax_str p_s);
-static ax_str string__repeat(ax_str p_s, int64_t p_n);
-static ax_str string__replace(ax_str p_s, ax_str p_old, ax_str p_replacement);
-static int64_t string__startsWith(ax_str p_s, ax_str p_prefix);
-static int64_t string__endsWith(ax_str p_s, ax_str p_suffix);
-static int64_t string__isDigit(ax_str p_s);
-static int64_t string__isAlpha(ax_str p_s);
-static int64_t string__isSpace(ax_str p_s);
-static int64_t string__isLower(ax_str p_s);
-static int64_t string__isUpper(ax_str p_s);
-static int64_t string__isAlnum(ax_str p_s);
-static int64_t string__containsRune(ax_str p_s, int64_t p_cp);
-static int64_t string__containsAny(ax_str p_s, ax_str p_chars);
-static int64_t string__indexAny(ax_str p_s, ax_str p_chars);
-static int64_t string__lastIndexAny(ax_str p_s, ax_str p_chars);
-static ax_str string__title(ax_str p_s);
-static int64_t string__equalFold(ax_str p_a, ax_str p_b);
-static int64_t string__toUpperRune(int64_t p_c);
-static int64_t string__toLowerRune(int64_t p_c);
+int64_t string__compare(ax_str p_a, ax_str p_b);
+int64_t string__contains(ax_str p_s, ax_str p_sub);
+int64_t string__indexOf(ax_str p_s, ax_str p_sub);
+int64_t string__lastIndexOf(ax_str p_s, ax_str p_sub);
+int64_t string__count(ax_str p_s, ax_str p_substr);
+ax_str string__trim(ax_str p_s);
+ax_str string__toUpper(ax_str p_s);
+ax_str string__toLower(ax_str p_s);
+ax_str string__repeat(ax_str p_s, int64_t p_n);
+ax_str string__replace(ax_str p_s, ax_str p_old, ax_str p_replacement);
+int64_t string__startsWith(ax_str p_s, ax_str p_prefix);
+int64_t string__endsWith(ax_str p_s, ax_str p_suffix);
+int64_t string__isDigit(ax_str p_s);
+int64_t string__isAlpha(ax_str p_s);
+int64_t string__isSpace(ax_str p_s);
+int64_t string__isLower(ax_str p_s);
+int64_t string__isUpper(ax_str p_s);
+int64_t string__isAlnum(ax_str p_s);
+int64_t string__containsRune(ax_str p_s, int64_t p_cp);
+int64_t string__containsAny(ax_str p_s, ax_str p_chars);
+int64_t string__indexAny(ax_str p_s, ax_str p_chars);
+int64_t string__lastIndexAny(ax_str p_s, ax_str p_chars);
+ax_str string__title(ax_str p_s);
+int64_t string__equalFold(ax_str p_a, ax_str p_b);
+int64_t string__toUpperRune(int64_t p_c);
+int64_t string__toLowerRune(int64_t p_c);
 
 
 
 
-static int64_t string__compare(ax_str p_a, ax_str p_b) {
+int64_t string__compare(ax_str p_a, ax_str p_b) {
   {
     {
       return ax_str_cmp(p_a, p_b);
     }
   }
 }
-static int64_t string__contains(ax_str p_s, ax_str p_sub) {
+int64_t string__contains(ax_str p_s, ax_str p_sub) {
   {
     {
       return ax_str_contains(p_s, p_sub);
     }
   }
 }
-static int64_t string__indexOf(ax_str p_s, ax_str p_sub) {
+int64_t string__indexOf(ax_str p_s, ax_str p_sub) {
   {
     {
       return ax_str_index_of(p_s, p_sub);
     }
   }
 }
-static int64_t string__lastIndexOf(ax_str p_s, ax_str p_sub) {
+int64_t string__lastIndexOf(ax_str p_s, ax_str p_sub) {
   {
     {
       return ax_str_last_index_of(p_s, p_sub);
     }
   }
 }
-static int64_t string__count(ax_str p_s, ax_str p_substr) {
+int64_t string__count(ax_str p_s, ax_str p_substr) {
   {
     {
       return ax_str_count(p_s, p_substr);
     }
   }
 }
-static ax_str string__trim(ax_str p_s) {
+ax_str string__trim(ax_str p_s) {
   {
     {
       return ax_str_trim(p_s);
     }
   }
 }
-static ax_str string__toUpper(ax_str p_s) {
+ax_str string__toUpper(ax_str p_s) {
   {
     {
       return ax_str_to_upper(p_s);
     }
   }
 }
-static ax_str string__toLower(ax_str p_s) {
+ax_str string__toLower(ax_str p_s) {
   {
     {
       return ax_str_to_lower(p_s);
     }
   }
 }
-static ax_str string__repeat(ax_str p_s, int64_t p_n) {
+ax_str string__repeat(ax_str p_s, int64_t p_n) {
   {
     {
       return ax_str_repeat(p_s, p_n);
     }
   }
 }
-static ax_str string__replace(ax_str p_s, ax_str p_old, ax_str p_replacement) {
+ax_str string__replace(ax_str p_s, ax_str p_old, ax_str p_replacement) {
   {
     {
       return ax_str_replace(p_s, p_old, p_replacement);
     }
   }
 }
-static int64_t string__startsWith(ax_str p_s, ax_str p_prefix) {
+int64_t string__startsWith(ax_str p_s, ax_str p_prefix) {
   {
     {
       return ax_str_starts_with(p_s, p_prefix);
     }
   }
 }
-static int64_t string__endsWith(ax_str p_s, ax_str p_suffix) {
+int64_t string__endsWith(ax_str p_s, ax_str p_suffix) {
   {
     {
       return ax_str_ends_with(p_s, p_suffix);
     }
   }
 }
-static int64_t string__isDigit(ax_str p_s) {
+int64_t string__isDigit(ax_str p_s) {
   {
     {
       return ax_str_is_digit(p_s);
     }
   }
 }
-static int64_t string__isAlpha(ax_str p_s) {
+int64_t string__isAlpha(ax_str p_s) {
   {
     {
       return ax_str_is_alpha(p_s);
     }
   }
 }
-static int64_t string__isSpace(ax_str p_s) {
+int64_t string__isSpace(ax_str p_s) {
   {
     {
       return ax_str_is_space(p_s);
     }
   }
 }
-static int64_t string__isLower(ax_str p_s) {
+int64_t string__isLower(ax_str p_s) {
   {
     {
       return ax_str_is_lower(p_s);
     }
   }
 }
-static int64_t string__isUpper(ax_str p_s) {
+int64_t string__isUpper(ax_str p_s) {
   {
     {
       return ax_str_is_upper(p_s);
     }
   }
 }
-static int64_t string__isAlnum(ax_str p_s) {
+int64_t string__isAlnum(ax_str p_s) {
   {
     {
       return ax_str_is_alnum(p_s);
     }
   }
 }
-static int64_t string__containsRune(ax_str p_s, int64_t p_cp) {
+int64_t string__containsRune(ax_str p_s, int64_t p_cp) {
   {
     {
       return ax_str_contains_rune(p_s, p_cp);
     }
   }
 }
-static int64_t string__containsAny(ax_str p_s, ax_str p_chars) {
+int64_t string__containsAny(ax_str p_s, ax_str p_chars) {
   {
     {
       return ax_str_contains_any(p_s, p_chars);
     }
   }
 }
-static int64_t string__indexAny(ax_str p_s, ax_str p_chars) {
+int64_t string__indexAny(ax_str p_s, ax_str p_chars) {
   {
     {
       return ax_str_index_any(p_s, p_chars);
     }
   }
 }
-static int64_t string__lastIndexAny(ax_str p_s, ax_str p_chars) {
+int64_t string__lastIndexAny(ax_str p_s, ax_str p_chars) {
   {
     {
       return ax_str_last_index_any(p_s, p_chars);
     }
   }
 }
-static ax_str string__title(ax_str p_s) {
+ax_str string__title(ax_str p_s) {
   {
     {
       return ax_str_title(p_s);
     }
   }
 }
-static int64_t string__equalFold(ax_str p_a, ax_str p_b) {
+int64_t string__equalFold(ax_str p_a, ax_str p_b) {
   {
     {
       return ax_str_equal_fold(p_a, p_b);
     }
   }
 }
-static int64_t string__toUpperRune(int64_t p_c) {
+int64_t string__toUpperRune(int64_t p_c) {
   {
     {
       return ax_str_to_upper_rune(p_c);
     }
   }
 }
-static int64_t string__toLowerRune(int64_t p_c) {
+int64_t string__toLowerRune(int64_t p_c) {
   {
     {
       return ax_str_to_lower_rune(p_c);

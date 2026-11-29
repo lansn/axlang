@@ -43,36 +43,36 @@ typedef struct Iface_Printable {
   Iface_Printable_VT* vt;
 } Iface_Printable;
 
-static ax_str env__expand(ax_str p_s);
-static int64_t env__clearenv(void);
-static int64_t env__exists(ax_str p_key);
-static ax_arr env__all(void);
+ax_str env__expand(ax_str p_s);
+int64_t env__clearenv(void);
+int64_t env__exists(ax_str p_key);
+ax_arr env__all(void);
 
 
 
 
-static ax_str env__expand(ax_str p_s) {
+ax_str env__expand(ax_str p_s) {
   {
     {
       return ax_env_expand(p_s);
     }
   }
 }
-static int64_t env__clearenv(void) {
+int64_t env__clearenv(void) {
   {
     {
       return ax_env_clearenv();
     }
   }
 }
-static int64_t env__exists(ax_str p_key) {
+int64_t env__exists(ax_str p_key) {
   {
     {
       return ax_env_exists(p_key);
     }
   }
 }
-static ax_arr env__all(void) {
+ax_arr env__all(void) {
   {
     {
       return ax_env_all();

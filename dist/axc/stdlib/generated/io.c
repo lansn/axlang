@@ -43,36 +43,36 @@ typedef struct Iface_Printable {
   Iface_Printable_VT* vt;
 } Iface_Printable;
 
-static int64_t io__readLine(ax_str* p_out);
-static int64_t io__readFile(ax_str p_path, ax_str* p_out);
-static void io__write(ax_str p_s);
-static void io__writeLine(ax_str p_s);
+int64_t io__readLine(ax_str* p_out);
+int64_t io__readFile(ax_str p_path, ax_str* p_out);
+void io__write(ax_str p_s);
+void io__writeLine(ax_str p_s);
 
 
 
 
-static int64_t io__readLine(ax_str* p_out) {
+int64_t io__readLine(ax_str* p_out) {
   {
     {
       return ax_read_line(p_out);
     }
   }
 }
-static int64_t io__readFile(ax_str p_path, ax_str* p_out) {
+int64_t io__readFile(ax_str p_path, ax_str* p_out) {
   {
     {
       return ax_read_file(p_path, p_out);
     }
   }
 }
-static void io__write(ax_str p_s) {
+void io__write(ax_str p_s) {
   {
     {
       (void)(ax_write_stdout(p_s));
     }
   }
 }
-static void io__writeLine(ax_str p_s) {
+void io__writeLine(ax_str p_s) {
   {
     {
       (void)(ax_write_stdout(p_s));

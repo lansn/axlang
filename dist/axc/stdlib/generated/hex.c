@@ -43,20 +43,20 @@ typedef struct Iface_Printable {
   Iface_Printable_VT* vt;
 } Iface_Printable;
 
-static ax_str hex__encode(ax_arr p_input);
-static ax_arr hex__decode(ax_str p_input);
+ax_str hex__encode(ax_arr p_input);
+ax_arr hex__decode(ax_str p_input);
 
 
 
 
-static ax_str hex__encode(ax_arr p_input) {
+ax_str hex__encode(ax_arr p_input) {
   {
     {
       return ax_hex_encode(p_input);
     }
   }
 }
-static ax_arr hex__decode(ax_str p_input) {
+ax_arr hex__decode(ax_str p_input) {
   {
     {
       return ax_hex_decode(p_input);

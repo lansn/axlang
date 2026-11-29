@@ -43,28 +43,28 @@ typedef struct Iface_Printable {
   Iface_Printable_VT* vt;
 } Iface_Printable;
 
-static int64_t rand__randInt(int64_t p_n);
-static double rand__randFloat(void);
-static void rand__seed(int64_t p_seed);
+int64_t rand__randInt(int64_t p_n);
+double rand__randFloat(void);
+void rand__seed(int64_t p_seed);
 
 
 
 
-static int64_t rand__randInt(int64_t p_n) {
+int64_t rand__randInt(int64_t p_n) {
   {
     {
       return ax_rand_int(p_n);
     }
   }
 }
-static double rand__randFloat(void) {
+double rand__randFloat(void) {
   {
     {
       return ax_rand_float();
     }
   }
 }
-static void rand__seed(int64_t p_seed) {
+void rand__seed(int64_t p_seed) {
   {
     {
       (void)(ax_rand_seed(p_seed));

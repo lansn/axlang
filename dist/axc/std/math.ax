@@ -13,13 +13,11 @@
 // copysign / dim / ldexp / frexp 走 axrt 原语 ax_math_*。
 
 extern "C" {
-    /* axrt 原语 */
+    /* axrt 原语（与 ax 层公开函数名不冲突，无 E3018） */
     int ax_math_sign(float x);
     float ax_math_mod(float x, float y);
     int ax_math_isnan(float x);
     int ax_math_isinf(float x, int sign);
-
-    /* axrt 原语扩展（signbit / copysign / dim / ldexp / frexp） */
     int ax_math_signbit(float x);
     float ax_math_copysign(float x, float y);
     float ax_math_dim(float x, float y);
@@ -27,37 +25,14 @@ extern "C" {
     float ax_math_frexp_frac(float x);
     int ax_math_frexp_exp(float x);
 
-    /* C 标准库 math.h（标准 C11，无 GNU/Clang 扩展，ax float 映射为 C double） */
+    /* C 标准库 math.h 不与 ax 层公开函数同名的声明（避免 E3018 重名冲突）
+     * sqrt/pow/exp/log/sin/cos/tan/ceil/floor/round/exp2/log2/log10/log1p/
+     * sinh/cosh/tanh/asin/acos/atan/atan2/hypot/cbrt/trunc 均由 codegen 层
+     * 内联为 C math.h 调用，无需在此重复声明。 */
     float fabs(float x);
     float fmax(float a, float b);
     float fmin(float a, float b);
-    float sqrt(float x);
-    float pow(float a, float b);
-    float exp(float x);
-    float log(float x);
-    float sin(float x);
-    float cos(float x);
-    float tan(float x);
-    float ceil(float x);
-    float floor(float x);
-    float round(float x);
     float fmod(float x, float y);
-    float exp2(float x);
-    float log2(float x);
-    float log10(float x);
-    float log1p(float x);
-
-    /* 双曲与反三角函数，立方根，向零取整（C11 math.h） */
-    float sinh(float x);
-    float cosh(float x);
-    float tanh(float x);
-    float asin(float x);
-    float acos(float x);
-    float atan(float x);
-    float atan2(float y, float x);
-    float hypot(float p, float q);
-    float cbrt(float x);
-    float trunc(float x);
 }
 
 // ---------- 模块级函数（camelCase 命名） ----------

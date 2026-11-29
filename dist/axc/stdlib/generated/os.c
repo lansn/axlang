@@ -43,164 +43,164 @@ typedef struct Iface_Printable {
   Iface_Printable_VT* vt;
 } Iface_Printable;
 
-static ax_str os__getenv(ax_str p_name);
-static ax_str os__userHomeDir(void);
-static void os__exit(int64_t p_code);
-static ax_str os__getwd(void);
-static int64_t os__chdir(ax_str p_path);
-static int64_t os__getpid(void);
-static int64_t os__getppid(void);
-static ax_str os__hostname(void);
-static int64_t os__setenv(ax_str p_name, ax_str p_value);
-static int64_t os__unsetenv(ax_str p_name);
-static ax_str os__userCacheDir(void);
-static int64_t os__getpagesize(void);
-static int64_t os__getuid(void);
-static int64_t os__getgid(void);
-static int64_t os__geteuid(void);
-static int64_t os__getegid(void);
-static ax_arr os__getgroups(void);
-static ax_str os__executable(void);
-static ax_arr os__args(void);
-static ax_arr os__environ(void);
+ax_str os__getenv(ax_str p_name);
+ax_str os__userHomeDir(void);
+void os__exit(int64_t p_code);
+ax_str os__getwd(void);
+int64_t os__chdir(ax_str p_path);
+int64_t os__getpid(void);
+int64_t os__getppid(void);
+ax_str os__hostname(void);
+int64_t os__setenv(ax_str p_name, ax_str p_value);
+int64_t os__unsetenv(ax_str p_name);
+ax_str os__userCacheDir(void);
+int64_t os__getpagesize(void);
+int64_t os__getuid(void);
+int64_t os__getgid(void);
+int64_t os__geteuid(void);
+int64_t os__getegid(void);
+ax_arr os__getgroups(void);
+ax_str os__executable(void);
+ax_arr os__args(void);
+ax_arr os__environ(void);
 
 
 
 
-static ax_str os__getenv(ax_str p_name) {
+ax_str os__getenv(ax_str p_name) {
   {
     {
       return ax_os_getenv(p_name);
     }
   }
 }
-static ax_str os__userHomeDir(void) {
+ax_str os__userHomeDir(void) {
   {
     {
       return ax_os_user_home_dir();
     }
   }
 }
-static void os__exit(int64_t p_code) {
+void os__exit(int64_t p_code) {
   {
     {
       (void)(ax_os_exit(p_code));
     }
   }
 }
-static ax_str os__getwd(void) {
+ax_str os__getwd(void) {
   {
     {
       return ax_os_getwd();
     }
   }
 }
-static int64_t os__chdir(ax_str p_path) {
+int64_t os__chdir(ax_str p_path) {
   {
     {
       return ax_os_chdir(p_path);
     }
   }
 }
-static int64_t os__getpid(void) {
+int64_t os__getpid(void) {
   {
     {
       return ax_os_getpid();
     }
   }
 }
-static int64_t os__getppid(void) {
+int64_t os__getppid(void) {
   {
     {
       return ax_os_getppid();
     }
   }
 }
-static ax_str os__hostname(void) {
+ax_str os__hostname(void) {
   {
     {
       return ax_os_hostname();
     }
   }
 }
-static int64_t os__setenv(ax_str p_name, ax_str p_value) {
+int64_t os__setenv(ax_str p_name, ax_str p_value) {
   {
     {
       return ax_os_setenv(p_name, p_value);
     }
   }
 }
-static int64_t os__unsetenv(ax_str p_name) {
+int64_t os__unsetenv(ax_str p_name) {
   {
     {
       return ax_os_unsetenv(p_name);
     }
   }
 }
-static ax_str os__userCacheDir(void) {
+ax_str os__userCacheDir(void) {
   {
     {
       return ax_os_user_cache_dir();
     }
   }
 }
-static int64_t os__getpagesize(void) {
+int64_t os__getpagesize(void) {
   {
     {
       return ax_os_getpagesize();
     }
   }
 }
-static int64_t os__getuid(void) {
+int64_t os__getuid(void) {
   {
     {
       return ax_os_getuid();
     }
   }
 }
-static int64_t os__getgid(void) {
+int64_t os__getgid(void) {
   {
     {
       return ax_os_getgid();
     }
   }
 }
-static int64_t os__geteuid(void) {
+int64_t os__geteuid(void) {
   {
     {
       return ax_os_geteuid();
     }
   }
 }
-static int64_t os__getegid(void) {
+int64_t os__getegid(void) {
   {
     {
       return ax_os_getegid();
     }
   }
 }
-static ax_arr os__getgroups(void) {
+ax_arr os__getgroups(void) {
   {
     {
       return ax_os_getgroups();
     }
   }
 }
-static ax_str os__executable(void) {
+ax_str os__executable(void) {
   {
     {
       return ax_os_executable();
     }
   }
 }
-static ax_arr os__args(void) {
+ax_arr os__args(void) {
   {
     {
       return ax_os_args();
     }
   }
 }
-static ax_arr os__environ(void) {
+ax_arr os__environ(void) {
   {
     {
       return ax_os_environ();

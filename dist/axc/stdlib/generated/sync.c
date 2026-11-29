@@ -43,84 +43,84 @@ typedef struct Iface_Printable {
   Iface_Printable_VT* vt;
 } Iface_Printable;
 
-static void sync__mutexLock(ax_mutex* p_m);
-static void sync__mutexUnlock(ax_mutex* p_m);
-static void sync__rwmutexLock(ax_rwmutex* p_rw);
-static void sync__rwmutexUnlock(ax_rwmutex* p_rw);
-static void sync__rwmutexRLock(ax_rwmutex* p_rw);
-static void sync__rwmutexRunlock(ax_rwmutex* p_rw);
-static void sync__waitgroupAdd(ax_waitgroup* p_wg, int64_t p_delta);
-static void sync__waitgroupDone(ax_waitgroup* p_wg);
-static void sync__waitgroupWait(ax_waitgroup* p_wg);
-static void sync__onceDo(ax_once* p_o);
+void sync__mutexLock(ax_mutex* p_m);
+void sync__mutexUnlock(ax_mutex* p_m);
+void sync__rwmutexLock(ax_rwmutex* p_rw);
+void sync__rwmutexUnlock(ax_rwmutex* p_rw);
+void sync__rwmutexRLock(ax_rwmutex* p_rw);
+void sync__rwmutexRunlock(ax_rwmutex* p_rw);
+void sync__waitgroupAdd(ax_waitgroup* p_wg, int64_t p_delta);
+void sync__waitgroupDone(ax_waitgroup* p_wg);
+void sync__waitgroupWait(ax_waitgroup* p_wg);
+void sync__onceDo(ax_once* p_o);
 
 
 
 
-static void sync__mutexLock(ax_mutex* p_m) {
+void sync__mutexLock(ax_mutex* p_m) {
   {
     {
       (void)(ax_mutex_lock(p_m));
     }
   }
 }
-static void sync__mutexUnlock(ax_mutex* p_m) {
+void sync__mutexUnlock(ax_mutex* p_m) {
   {
     {
       (void)(ax_mutex_unlock(p_m));
     }
   }
 }
-static void sync__rwmutexLock(ax_rwmutex* p_rw) {
+void sync__rwmutexLock(ax_rwmutex* p_rw) {
   {
     {
       (void)(ax_rwmutex_lock(p_rw));
     }
   }
 }
-static void sync__rwmutexUnlock(ax_rwmutex* p_rw) {
+void sync__rwmutexUnlock(ax_rwmutex* p_rw) {
   {
     {
       (void)(ax_rwmutex_unlock(p_rw));
     }
   }
 }
-static void sync__rwmutexRLock(ax_rwmutex* p_rw) {
+void sync__rwmutexRLock(ax_rwmutex* p_rw) {
   {
     {
       (void)(ax_rwmutex_rlock(p_rw));
     }
   }
 }
-static void sync__rwmutexRunlock(ax_rwmutex* p_rw) {
+void sync__rwmutexRunlock(ax_rwmutex* p_rw) {
   {
     {
       (void)(ax_rwmutex_runlock(p_rw));
     }
   }
 }
-static void sync__waitgroupAdd(ax_waitgroup* p_wg, int64_t p_delta) {
+void sync__waitgroupAdd(ax_waitgroup* p_wg, int64_t p_delta) {
   {
     {
       (void)(ax_waitgroup_add(p_wg, p_delta));
     }
   }
 }
-static void sync__waitgroupDone(ax_waitgroup* p_wg) {
+void sync__waitgroupDone(ax_waitgroup* p_wg) {
   {
     {
       (void)(ax_waitgroup_done(p_wg));
     }
   }
 }
-static void sync__waitgroupWait(ax_waitgroup* p_wg) {
+void sync__waitgroupWait(ax_waitgroup* p_wg) {
   {
     {
       (void)(ax_waitgroup_wait(p_wg));
     }
   }
 }
-static void sync__onceDo(ax_once* p_o) {
+void sync__onceDo(ax_once* p_o) {
   {
     {
       (void)(ax_once_do(p_o));

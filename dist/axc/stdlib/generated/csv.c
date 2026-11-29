@@ -43,20 +43,20 @@ typedef struct Iface_Printable {
   Iface_Printable_VT* vt;
 } Iface_Printable;
 
-static ax_arr csv__readAll(ax_file* p_r);
-static int64_t csv__write(ax_file* p_w, ax_arr p_record);
+ax_arr csv__readAll(ax_file* p_r);
+int64_t csv__write(ax_file* p_w, ax_arr p_record);
 
 
 
 
-static ax_arr csv__readAll(ax_file* p_r) {
+ax_arr csv__readAll(ax_file* p_r) {
   {
     {
       return ax_csv_read_all(p_r);
     }
   }
 }
-static int64_t csv__write(ax_file* p_w, ax_arr p_record) {
+int64_t csv__write(ax_file* p_w, ax_arr p_record) {
   {
     {
       return ax_csv_write(p_w, p_record);

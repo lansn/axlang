@@ -43,156 +43,156 @@ typedef struct Iface_Printable {
   Iface_Printable_VT* vt;
 } Iface_Printable;
 
-static ax_file* file__open(ax_str p_path);
-static ax_file* file__create(ax_str p_path);
-static ax_file* file__append(ax_str p_path);
-static int64_t file__remove(ax_str p_path);
-static int64_t file__rename(ax_str p_old_path, ax_str p_new_path);
-static int64_t file__exists(ax_str p_path);
-static int64_t file__mkdir(ax_str p_path);
-static int64_t file__isDir(ax_str p_path);
-static int64_t file__isFile(ax_str p_path);
-static int64_t file__size(ax_str p_path);
-static int64_t file__modTime(ax_str p_path);
-static int64_t file__writeAll(ax_str p_path, ax_str p_s);
-static int64_t file__chmod(ax_str p_path, int64_t p_mode);
-static int64_t file__chtimes(ax_str p_path, int64_t p_atime, int64_t p_mtime);
-static ax_file* file__tempFile(ax_str p_dir, ax_str p_prefix);
-static ax_str file__readAll(ax_file* p_f);
-static int64_t file__write(ax_file** p_f, ax_str p_s);
-static int64_t file__writeLine(ax_file** p_f, ax_str p_s);
-static void file__close(ax_file** p_f);
+ax_file* file__open(ax_str p_path);
+ax_file* file__create(ax_str p_path);
+ax_file* file__append(ax_str p_path);
+int64_t file__remove(ax_str p_path);
+int64_t file__rename(ax_str p_old_path, ax_str p_new_path);
+int64_t file__exists(ax_str p_path);
+int64_t file__mkdir(ax_str p_path);
+int64_t file__isDir(ax_str p_path);
+int64_t file__isFile(ax_str p_path);
+int64_t file__size(ax_str p_path);
+int64_t file__modTime(ax_str p_path);
+int64_t file__writeAll(ax_str p_path, ax_str p_s);
+int64_t file__chmod(ax_str p_path, int64_t p_mode);
+int64_t file__chtimes(ax_str p_path, int64_t p_atime, int64_t p_mtime);
+ax_file* file__tempFile(ax_str p_dir, ax_str p_prefix);
+ax_str file__readAll(ax_file* p_f);
+int64_t file__write(ax_file** p_f, ax_str p_s);
+int64_t file__writeLine(ax_file** p_f, ax_str p_s);
+void file__close(ax_file** p_f);
 
 
 
 
-static ax_file* file__open(ax_str p_path) {
+ax_file* file__open(ax_str p_path) {
   {
     {
       return ax_file_open(p_path);
     }
   }
 }
-static ax_file* file__create(ax_str p_path) {
+ax_file* file__create(ax_str p_path) {
   {
     {
       return ax_file_create(p_path);
     }
   }
 }
-static ax_file* file__append(ax_str p_path) {
+ax_file* file__append(ax_str p_path) {
   {
     {
       return ax_file_append(p_path);
     }
   }
 }
-static int64_t file__remove(ax_str p_path) {
+int64_t file__remove(ax_str p_path) {
   {
     {
       return ax_file_remove(p_path);
     }
   }
 }
-static int64_t file__rename(ax_str p_old_path, ax_str p_new_path) {
+int64_t file__rename(ax_str p_old_path, ax_str p_new_path) {
   {
     {
       return ax_file_rename(p_old_path, p_new_path);
     }
   }
 }
-static int64_t file__exists(ax_str p_path) {
+int64_t file__exists(ax_str p_path) {
   {
     {
       return ax_file_exists(p_path);
     }
   }
 }
-static int64_t file__mkdir(ax_str p_path) {
+int64_t file__mkdir(ax_str p_path) {
   {
     {
       return ax_dir_create(p_path);
     }
   }
 }
-static int64_t file__isDir(ax_str p_path) {
+int64_t file__isDir(ax_str p_path) {
   {
     {
       return ax_file_is_dir(p_path);
     }
   }
 }
-static int64_t file__isFile(ax_str p_path) {
+int64_t file__isFile(ax_str p_path) {
   {
     {
       return ax_file_is_file(p_path);
     }
   }
 }
-static int64_t file__size(ax_str p_path) {
+int64_t file__size(ax_str p_path) {
   {
     {
       return ax_file_size(p_path);
     }
   }
 }
-static int64_t file__modTime(ax_str p_path) {
+int64_t file__modTime(ax_str p_path) {
   {
     {
       return ax_file_modtime(p_path);
     }
   }
 }
-static int64_t file__writeAll(ax_str p_path, ax_str p_s) {
+int64_t file__writeAll(ax_str p_path, ax_str p_s) {
   {
     {
       return ax_file_write_all(p_path, p_s);
     }
   }
 }
-static int64_t file__chmod(ax_str p_path, int64_t p_mode) {
+int64_t file__chmod(ax_str p_path, int64_t p_mode) {
   {
     {
       return ax_file_chmod(p_path, p_mode);
     }
   }
 }
-static int64_t file__chtimes(ax_str p_path, int64_t p_atime, int64_t p_mtime) {
+int64_t file__chtimes(ax_str p_path, int64_t p_atime, int64_t p_mtime) {
   {
     {
       return ax_file_chtimes(p_path, p_atime, p_mtime);
     }
   }
 }
-static ax_file* file__tempFile(ax_str p_dir, ax_str p_prefix) {
+ax_file* file__tempFile(ax_str p_dir, ax_str p_prefix) {
   {
     {
       return ax_file_tempfile(p_dir, p_prefix);
     }
   }
 }
-static ax_str file__readAll(ax_file* p_f) {
+ax_str file__readAll(ax_file* p_f) {
   {
     {
       return ax_file_read_all_val(p_f);
     }
   }
 }
-static int64_t file__write(ax_file** p_f, ax_str p_s) {
+int64_t file__write(ax_file** p_f, ax_str p_s) {
   {
     {
       return ax_file_write(p_f, p_s);
     }
   }
 }
-static int64_t file__writeLine(ax_file** p_f, ax_str p_s) {
+int64_t file__writeLine(ax_file** p_f, ax_str p_s) {
   {
     {
       return ax_file_write_line(p_f, p_s);
     }
   }
 }
-static void file__close(ax_file** p_f) {
+void file__close(ax_file** p_f) {
   {
     {
       (void)(ax_file_close(p_f));

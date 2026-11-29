@@ -43,92 +43,92 @@ typedef struct Iface_Printable {
   Iface_Printable_VT* vt;
 } Iface_Printable;
 
-static ax_str strconv__itoa(int64_t p_v);
-static ax_str strconv__formatUint(int64_t p_v, int64_t p_base);
-static ax_str strconv__formatInt(int64_t p_v, int64_t p_base);
-static ax_str strconv__formatBool(bool p_v);
-static ax_str strconv__formatFloat(double p_v);
-static int64_t strconv__parseBool(ax_str p_s);
-static int64_t strconv__parseInt(ax_str p_s, int64_t p_base);
-static int64_t strconv__parseUint(ax_str p_s, int64_t p_base);
-static int64_t strconv__canBackquote(ax_str p_s);
-static ax_str strconv__quote(ax_str p_s);
-static ax_str strconv__unquote(ax_str p_s);
+ax_str strconv__itoa(int64_t p_v);
+ax_str strconv__formatUint(int64_t p_v, int64_t p_base);
+ax_str strconv__formatInt(int64_t p_v, int64_t p_base);
+ax_str strconv__formatBool(bool p_v);
+ax_str strconv__formatFloat(double p_v);
+int64_t strconv__parseBool(ax_str p_s);
+int64_t strconv__parseInt(ax_str p_s, int64_t p_base);
+int64_t strconv__parseUint(ax_str p_s, int64_t p_base);
+int64_t strconv__canBackquote(ax_str p_s);
+ax_str strconv__quote(ax_str p_s);
+ax_str strconv__unquote(ax_str p_s);
 
 
 
 
-static ax_str strconv__itoa(int64_t p_v) {
+ax_str strconv__itoa(int64_t p_v) {
   {
     {
       return ax_str_of_int(p_v);
     }
   }
 }
-static ax_str strconv__formatUint(int64_t p_v, int64_t p_base) {
+ax_str strconv__formatUint(int64_t p_v, int64_t p_base) {
   {
     {
       return ax_str_of_uint_base(p_v, p_base);
     }
   }
 }
-static ax_str strconv__formatInt(int64_t p_v, int64_t p_base) {
+ax_str strconv__formatInt(int64_t p_v, int64_t p_base) {
   {
     {
       return ax_str_of_int_base(p_v, p_base);
     }
   }
 }
-static ax_str strconv__formatBool(bool p_v) {
+ax_str strconv__formatBool(bool p_v) {
   {
     {
       return ax_str_of_bool(p_v);
     }
   }
 }
-static ax_str strconv__formatFloat(double p_v) {
+ax_str strconv__formatFloat(double p_v) {
   {
     {
       return ax_str_of_f64(p_v);
     }
   }
 }
-static int64_t strconv__parseBool(ax_str p_s) {
+int64_t strconv__parseBool(ax_str p_s) {
   {
     {
       return ax_parse_bool(p_s);
     }
   }
 }
-static int64_t strconv__parseInt(ax_str p_s, int64_t p_base) {
+int64_t strconv__parseInt(ax_str p_s, int64_t p_base) {
   {
     {
       return ax_parse_int_base(p_s, p_base);
     }
   }
 }
-static int64_t strconv__parseUint(ax_str p_s, int64_t p_base) {
+int64_t strconv__parseUint(ax_str p_s, int64_t p_base) {
   {
     {
       return ax_parse_uint_base(p_s, p_base);
     }
   }
 }
-static int64_t strconv__canBackquote(ax_str p_s) {
+int64_t strconv__canBackquote(ax_str p_s) {
   {
     {
       return ax_str_can_backquote(p_s);
     }
   }
 }
-static ax_str strconv__quote(ax_str p_s) {
+ax_str strconv__quote(ax_str p_s) {
   {
     {
       return ax_str_quote(p_s);
     }
   }
 }
-static ax_str strconv__unquote(ax_str p_s) {
+ax_str strconv__unquote(ax_str p_s) {
   {
     {
       return ax_str_unquote(p_s);

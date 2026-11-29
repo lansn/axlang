@@ -43,68 +43,68 @@ typedef struct Iface_Printable {
   Iface_Printable_VT* vt;
 } Iface_Printable;
 
-static bool bytes__contains(ax_arr p_s, ax_arr p_sub);
-static bool bytes__equal(ax_arr p_a, ax_arr p_b);
-static int64_t bytes__index(ax_arr p_s, ax_arr p_sub);
-static ax_arr bytes__split(ax_arr p_s, ax_arr p_sep);
-static ax_arr bytes__trimSpace(ax_arr p_s);
-static ax_arr bytes__toUpper(ax_arr p_s);
-static ax_arr bytes__toLower(ax_arr p_s);
-static ax_arr bytes__repeat(ax_arr p_s, int64_t p_count);
+bool bytes__contains(ax_arr p_s, ax_arr p_sub);
+bool bytes__equal(ax_arr p_a, ax_arr p_b);
+int64_t bytes__index(ax_arr p_s, ax_arr p_sub);
+ax_arr bytes__split(ax_arr p_s, ax_arr p_sep);
+ax_arr bytes__trimSpace(ax_arr p_s);
+ax_arr bytes__toUpper(ax_arr p_s);
+ax_arr bytes__toLower(ax_arr p_s);
+ax_arr bytes__repeat(ax_arr p_s, int64_t p_count);
 
 
 
 
-static bool bytes__contains(ax_arr p_s, ax_arr p_sub) {
+bool bytes__contains(ax_arr p_s, ax_arr p_sub) {
   {
     {
       return ax_bytes_contains(p_s, p_sub);
     }
   }
 }
-static bool bytes__equal(ax_arr p_a, ax_arr p_b) {
+bool bytes__equal(ax_arr p_a, ax_arr p_b) {
   {
     {
       return ax_bytes_equal(p_a, p_b);
     }
   }
 }
-static int64_t bytes__index(ax_arr p_s, ax_arr p_sub) {
+int64_t bytes__index(ax_arr p_s, ax_arr p_sub) {
   {
     {
       return ax_bytes_index(p_s, p_sub);
     }
   }
 }
-static ax_arr bytes__split(ax_arr p_s, ax_arr p_sep) {
+ax_arr bytes__split(ax_arr p_s, ax_arr p_sep) {
   {
     {
       return ax_bytes_split(p_s, p_sep);
     }
   }
 }
-static ax_arr bytes__trimSpace(ax_arr p_s) {
+ax_arr bytes__trimSpace(ax_arr p_s) {
   {
     {
       return ax_bytes_trim_space(p_s);
     }
   }
 }
-static ax_arr bytes__toUpper(ax_arr p_s) {
+ax_arr bytes__toUpper(ax_arr p_s) {
   {
     {
       return ax_bytes_to_upper(p_s);
     }
   }
 }
-static ax_arr bytes__toLower(ax_arr p_s) {
+ax_arr bytes__toLower(ax_arr p_s) {
   {
     {
       return ax_bytes_to_lower(p_s);
     }
   }
 }
-static ax_arr bytes__repeat(ax_arr p_s, int64_t p_count) {
+ax_arr bytes__repeat(ax_arr p_s, int64_t p_count) {
   {
     {
       return ax_bytes_repeat(p_s, p_count);

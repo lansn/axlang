@@ -43,28 +43,28 @@ typedef struct Iface_Printable {
   Iface_Printable_VT* vt;
 } Iface_Printable;
 
-static ax_err errors__newError(ax_str p_msg);
-static int64_t errors__errorIs(ax_err p_err, ax_err p_target);
-static int64_t errors__errorAs(ax_err p_err, ax_err* p_target);
+ax_err errors__newError(ax_str p_msg);
+int64_t errors__errorIs(ax_err p_err, ax_err p_target);
+int64_t errors__errorAs(ax_err p_err, ax_err* p_target);
 
 
 
 
-static ax_err errors__newError(ax_str p_msg) {
+ax_err errors__newError(ax_str p_msg) {
   {
     {
       return ax_err_new(INT64_C(1), p_msg);
     }
   }
 }
-static int64_t errors__errorIs(ax_err p_err, ax_err p_target) {
+int64_t errors__errorIs(ax_err p_err, ax_err p_target) {
   {
     {
       return ax_err_is(p_err, p_target);
     }
   }
 }
-static int64_t errors__errorAs(ax_err p_err, ax_err* p_target) {
+int64_t errors__errorAs(ax_err p_err, ax_err* p_target) {
   {
     {
       return ax_err_as(p_err, p_target);

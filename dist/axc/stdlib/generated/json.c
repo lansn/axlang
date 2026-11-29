@@ -44,36 +44,36 @@ typedef struct Iface_Printable {
 } Iface_Printable;
 typedef ax_res_map axres_res_map_string_object;
 
-static ax_str json__stringify(ax_box* p_v);
-static ax_str json__marshalIndent(ax_box* p_v, ax_str p_prefix, ax_str p_indent);
-static int64_t json__valid(ax_str p_s);
-static axres_res_map_string_object json__parse(ax_str p_s);
+ax_str json__stringify(ax_box* p_v);
+ax_str json__marshalIndent(ax_box* p_v, ax_str p_prefix, ax_str p_indent);
+int64_t json__valid(ax_str p_s);
+axres_res_map_string_object json__parse(ax_str p_s);
 
 
 
 
-static ax_str json__stringify(ax_box* p_v) {
+ax_str json__stringify(ax_box* p_v) {
   {
     {
       return ax_json_stringify(p_v);
     }
   }
 }
-static ax_str json__marshalIndent(ax_box* p_v, ax_str p_prefix, ax_str p_indent) {
+ax_str json__marshalIndent(ax_box* p_v, ax_str p_prefix, ax_str p_indent) {
   {
     {
       return ax_json_marshal_indent(p_v, p_prefix, p_indent);
     }
   }
 }
-static int64_t json__valid(ax_str p_s) {
+int64_t json__valid(ax_str p_s) {
   {
     {
       return ax_json_valid(p_s);
     }
   }
 }
-static axres_res_map_string_object json__parse(ax_str p_s) {
+axres_res_map_string_object json__parse(ax_str p_s) {
   {
     {
       return ax_json_parse_result(p_s);
