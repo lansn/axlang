@@ -1051,7 +1051,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         self.try_stack.pop();
 
         // label 只为 goto 存在；try 体里没有跳转时它会"定义未使用"
-        self.emit(format!("if (0) {{ goto {}; }}", catch_label));
         self.emit(format!("{}:;", catch_label));
         for (i, c) in n.catches.iter().enumerate() {
             let cond = match &c.variant {
@@ -1079,7 +1078,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             self.emit("}".to_string());
         }
 
-        self.emit(format!("if (0) {{ goto {}; }}", fin_label));
         self.emit(format!("{}:;", fin_label));
         // finally 里的 throw 走外层上下文（本层已经收尾）
         if let Some(f) = &n.finally {
@@ -1214,12 +1212,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 self.ind += 1;
                 self.block(Some(body), None, None);
                 // continue 跳到这里：等价于 C 的 continue（自增/条件判断在 for 头）
-                self.emit(format!("if (0) {{ goto {}_cont; }}", lab));
                 self.emit(format!("{}_cont: ;", lab));
                 self.ind -= 1;
                 self.emit("}".to_string());
                 self.loop_labels.pop();
-                self.emit(format!("if (0) {{ goto {}_brk; }}", lab));
                 self.emit(format!("{}_brk: ;", lab));
             }
             ast::ForKind::Range {
@@ -1243,12 +1239,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     .push((label.clone(), self.defers.len(), lab.clone()));
                 self.ind += 1;
                 self.block(Some(body), None, None);
-                self.emit(format!("if (0) {{ goto {}_cont; }}", lab));
                 self.emit(format!("{}_cont: ;", lab));
                 self.ind -= 1;
                 self.emit("}".to_string());
                 self.loop_labels.pop();
-                self.emit(format!("if (0) {{ goto {}_brk; }}", lab));
                 self.emit(format!("{}_brk: ;", lab));
                 self.ind -= 1;
                 self.emit("}".to_string());
@@ -1280,12 +1274,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     .push((label.clone(), self.defers.len(), lab.clone()));
                 self.ind += 1;
                 self.block(Some(body), None, None);
-                self.emit(format!("if (0) {{ goto {}_cont; }}", lab));
                 self.emit(format!("{}_cont: ;", lab));
                 self.ind -= 1;
                 self.emit("}".to_string());
                 self.loop_labels.pop();
-                self.emit(format!("if (0) {{ goto {}_brk; }}", lab));
                 self.emit(format!("{}_brk: ;", lab));
                 self.ind -= 1;
                 self.emit("}".to_string());
@@ -1312,12 +1304,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     self.loop_labels
                         .push((label.clone(), self.defers.len(), lab.clone()));
                     self.block(Some(body), None, None);
-                    self.emit(format!("if (0) {{ goto {}_cont; }}", lab));
                 self.emit(format!("{}_cont: ;", lab));
                     self.loop_labels.pop();
                     self.ind -= 1;
                     self.emit("}".to_string());
-                    self.emit(format!("if (0) {{ goto {}_brk; }}", lab));
                 self.emit(format!("{}_brk: ;", lab));
                     self.ind -= 1;
                     self.emit("}".to_string());
@@ -1342,12 +1332,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     self.loop_labels
                         .push((label.clone(), self.defers.len(), lab.clone()));
                     self.block(Some(body), None, None);
-                    self.emit(format!("if (0) {{ goto {}_cont; }}", lab));
                 self.emit(format!("{}_cont: ;", lab));
                     self.loop_labels.pop();
                     self.ind -= 1;
                     self.emit("}".to_string());
-                    self.emit(format!("if (0) {{ goto {}_brk; }}", lab));
                 self.emit(format!("{}_brk: ;", lab));
                     self.ind -= 1;
                     self.emit("}".to_string());
@@ -1381,12 +1369,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 self.loop_labels
                     .push((label.clone(), self.defers.len(), lab.clone()));
                 self.block(Some(body), None, None);
-                self.emit(format!("if (0) {{ goto {}_cont; }}", lab));
                 self.emit(format!("{}_cont: ;", lab));
                 self.loop_labels.pop();
                 self.ind -= 1;
                 self.emit("}".to_string());
-                self.emit(format!("if (0) {{ goto {}_brk; }}", lab));
                 self.emit(format!("{}_brk: ;", lab));
                 self.ind -= 1;
                 self.emit("}".to_string());
@@ -1419,12 +1405,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 self.loop_labels
                     .push((label.clone(), self.defers.len(), lab.clone()));
                 self.block(Some(body), None, None);
-                self.emit(format!("if (0) {{ goto {}_cont; }}", lab));
                 self.emit(format!("{}_cont: ;", lab));
                 self.loop_labels.pop();
                 self.ind -= 1;
                 self.emit("}".to_string());
-                self.emit(format!("if (0) {{ goto {}_brk; }}", lab));
                 self.emit(format!("{}_brk: ;", lab));
                 self.ind -= 1;
                 self.emit("}".to_string());
@@ -1448,12 +1432,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         self.ind += 1;
         self.block(Some(body), None, None);
         // continue 跳到这里，随后执行 `}` 重新进入 while 条件判断
-        self.emit(format!("if (0) {{ goto {}_cont; }}", lab));
                 self.emit(format!("{}_cont: ;", lab));
         self.ind -= 1;
         self.emit("}".to_string());
         self.loop_labels.pop();
-        self.emit(format!("if (0) {{ goto {}_brk; }}", lab));
                 self.emit(format!("{}_brk: ;", lab));
     }
 

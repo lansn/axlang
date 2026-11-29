@@ -8,6 +8,7 @@
 
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::fs;
 use std::hash::{Hash, Hasher};
 use std::io::Read;
@@ -709,7 +710,36 @@ pub fn compile_multi_c_files(
     };
     let _ = fs::copy(hdir.join("axc_stdlib.h"), workdir.join("axc_stdlib.h"));
 
-    // 标准库 .o：直接复用预编译缓存，不 hash 检查、不重新编译
+    // --- 按需链接标准库模块 ---
+    // 扫描所有用户 C 源码，收集实际引用的 ax_std_* / ax_* 前缀函数，
+    // 仅链接对应的标准库模块 .o，避免全量链接 24 个模块。
+    let mut used_stdlib_mods: HashSet<String> = HashSet::new();
+    let stdlib_prefixes = [
+        ("ax_std_mutex_", "sync"),
+        ("ax_std_rwmutex_", "sync"),
+        ("ax_std_waitgroup_", "sync"),
+        ("ax_std_once_do", "sync"),
+        ("ax_std_atomic_", "atomic"),
+        ("ax_std_string_", "string"),
+        ("ax_std_file_", "file"),
+        ("ax_std_slice_", "slices"),
+        ("ax_std_flag_", "flag"),
+        ("ax_std_env_", "env"),
+        ("ax_base64_", "base64"),
+        ("ax_hex_", "hex"),
+        ("ax_md5_", "md5"),
+        ("ax_sha1_", "sha1"),
+        ("ax_sha256_", "sha256"),
+    ];
+    for (csrc, _) in srcs {
+        for (prefix, mod_name) in &stdlib_prefixes {
+            if csrc.contains(prefix) {
+                used_stdlib_mods.insert(mod_name.to_string());
+            }
+        }
+    }
+
+    // 标准库 .o：仅复制被用户代码实际引用的模块（按需链接）
     let mut stdlib_objs: Vec<PathBuf> = Vec::new();
     let stdlib_odir = match stdlib_obj_dir() {
         Some(d) => d,
@@ -723,9 +753,12 @@ pub fn compile_multi_c_files(
             let path = entry.path();
             if path.extension().map_or(false, |e| e == "o") {
                 let fname = path.file_name().unwrap().to_string_lossy().to_string();
-                let dst = workdir.join(&fname);
-                if fs::copy(&path, &dst).is_ok() {
-                    stdlib_objs.push(dst);
+                // 仅当模块名在 used_stdlib_mods 中时才链接
+                if used_stdlib_mods.is_empty() || used_stdlib_mods.iter().any(|m| fname.contains(m)) {
+                    let dst = workdir.join(&fname);
+                    if fs::copy(&path, &dst).is_ok() {
+                        stdlib_objs.push(dst);
+                    }
                 }
             }
         }
@@ -881,13 +914,17 @@ pub fn compile_multi_c_files(
     let mut cmd = std::process::Command::new(&opts.cc);
     cmd.arg("-std=c11")
         .arg("-O2")
+        .arg("-ffunction-sections")
+        .arg("-fdata-sections")
         .arg("-Wall")
         .arg("-Wno-unused-function")
         .arg("-Wno-return-type")
+        .arg("-Wno-unused-label")
         .arg("-I")
         .arg(&workdir)
         .arg("-o")
-        .arg(&out_abs);
+        .arg(&out_abs)
+        .arg("-Wl,--gc-sections");
 
     // 添加所有用户 .o（独立编译的翻译单元）
     for obj in &user_objs {
@@ -985,9 +1022,12 @@ fn compile_user_file_to_obj(
         let mut cc_cmd = std::process::Command::new(&opts.cc);
         cc_cmd.arg("-std=c11")
             .arg("-O2")
+            .arg("-ffunction-sections")
+            .arg("-fdata-sections")
             .arg("-Wall")
             .arg("-Wno-unused-function")
             .arg("-Wno-return-type")
+            .arg("-Wno-unused-label")
             .arg("-I")
             .arg(workdir)
             .arg("-c")
