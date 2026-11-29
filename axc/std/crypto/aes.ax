@@ -1,0 +1,92 @@
+// axc/std/crypto/aes/aes.ax —— axlang 标准库 crypto.aes 子模块（ax 语法源码）
+// 对标 Go crypto/aes（FIPS 197，AES 加密标准）。
+// ax 层仅定义接口，C 层依赖 OpenSSL 或类似密码库实现 AES。
+//
+// 导出函数命名采用 camelCase 风格，如 encrypt / decrypt / newCipher。
+// ax 代码中通过 std.crypto.aes.encrypt(...) 调用模块级函数。
+//
+// 注意：本模块需要链接密码库（如 -lssl -lcrypto），使用前请确保系统已安装 OpenSSL 开发库。
+
+extern "C" {
+    /* AES 加密解密（FIPS 197，支持 128/192/256 位密钥） */
+    int[] ax_aes_new_cipher(int[] key);
+    int[] ax_aes_encrypt(int[] cipher, int[] plaintext);
+    int[] ax_aes_decrypt(int[] cipher, int[] ciphertext);
+    int ax_aes_encrypt_file(string key_file, string src, string dst);
+    int ax_aes_decrypt_file(string key_file, string src, string dst);
+}
+
+// 密钥长度常量（字节）
+const int AES_KEY_128 = 16
+const int AES_KEY_192 = 24
+const int AES_KEY_256 = 32
+
+// 块大小（字节）
+const int AES_BLOCK_SIZE = 16
+
+// ---------- 模块级函数（camelCase 命名） ----------
+
+/**
+ * 函数名：newCipher
+ * 功能：使用给定密钥创建 AES 加密器句柄
+ * 输入参数：key (int[]) - 密钥字节数组（长度必须为 16/24/32）
+ * 输出参数：int[] - AES 加密器句柄，创建失败返回空数组
+ * 修订日期：2026-12-01
+ */
+public int[] newCipher(int[] key) {
+    unsafe {
+        return ax_aes_new_cipher(key)
+    }
+}
+
+/**
+ * 函数名：encrypt
+ * 功能：使用 AES 加密器对明文进行 ECB 模式加密
+ * 输入参数：cipher (int[]) - AES 加密器句柄；plaintext (int[]) - 明文字节数组
+ * 输出参数：int[] - 密文字节数组
+ * 修订日期：2026-12-01
+ */
+public int[] encrypt(int[] cipher, int[] plaintext) {
+    unsafe {
+        return ax_aes_encrypt(cipher, plaintext)
+    }
+}
+
+/**
+ * 函数名：decrypt
+ * 功能：使用 AES 加密器对密文进行 ECB 模式解密
+ * 输入参数：cipher (int[]) - AES 加密器句柄；ciphertext (int[]) - 密文字节数组
+ * 输出参数：int[] - 明文字节数组
+ * 修订日期：2026-12-01
+ */
+public int[] decrypt(int[] cipher, int[] ciphertext) {
+    unsafe {
+        return ax_aes_decrypt(cipher, ciphertext)
+    }
+}
+
+/**
+ * 函数名：encryptFile
+ * 功能：使用密钥文件对指定文件进行 AES 加密
+ * 输入参数：key_file (string) - 密钥文件路径；src (string) - 源文件路径；dst (string) - 目标文件路径
+ * 输出参数：int - 0 表示成功，非 0 表示失败
+ * 修订日期：2026-12-01
+ */
+public int encryptFile(string key_file, string src, string dst) {
+    unsafe {
+        return ax_aes_encrypt_file(key_file, src, dst)
+    }
+}
+
+/**
+ * 函数名：decryptFile
+ * 功能：使用密钥文件对指定文件进行 AES 解密
+ * 输入参数：key_file (string) - 密钥文件路径；src (string) - 加密文件路径；dst (string) - 目标文件路径
+ * 输出参数：int - 0 表示成功，非 0 表示失败
+ * 修订日期：2026-12-01
+ */
+public int decryptFile(string key_file, string src, string dst) {
+    unsafe {
+        return ax_aes_decrypt_file(key_file, src, dst)
+    }
+}

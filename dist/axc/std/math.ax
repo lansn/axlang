@@ -11,6 +11,11 @@
 // 调用（如 (fabs(x))），ax 层此处保留对应的 extern "C" 声明与包装体，使模块
 // 本身可独立编译并可作为函数值使用；sign / mod / isNaN / isInf / signbit /
 // copysign / dim / ldexp / frexp 走 axrt 原语 ax_math_*。
+//
+// 注意：sqrt/pow/exp/log/sin/cos/tan/ceil/floor/round/exp2/log2/log10/log1p/
+// sinh/cosh/tanh/asin/acos/atan/atan2/hypot/cbrt/trunc 在 extern "C" 块中以
+// c_* 前缀声明（如 c_sqrt），ax 层函数体调用 c_* 版本，避免与 ax 层公开函数
+// 同名导致 E3018；axrt.h 中通过 #define 将 c_* 映射回 C 标准库真实名。
 
 extern "C" {
     /* axrt 原语（与 ax 层公开函数名不冲突，无 E3018） */
@@ -25,10 +30,34 @@ extern "C" {
     float ax_math_frexp_frac(float x);
     int ax_math_frexp_exp(float x);
 
-    /* C 标准库 math.h 不与 ax 层公开函数同名的声明（避免 E3018 重名冲突）
-     * sqrt/pow/exp/log/sin/cos/tan/ceil/floor/round/exp2/log2/log10/log1p/
-     * sinh/cosh/tanh/asin/acos/atan/atan2/hypot/cbrt/trunc 均由 codegen 层
-     * 内联为 C math.h 调用，无需在此重复声明。 */
+    /* C 标准库 math.h 与 ax 层公开函数同名的函数，改用 c_* 前缀避免 E3018；
+     * axrt.h 中 #define c_xxx xxx 映射回 C 标准库真实名。 */
+    float c_sqrt(float x);
+    float c_pow(float a, float b);
+    float c_exp(float x);
+    float c_log(float x);
+    float c_sin(float x);
+    float c_cos(float x);
+    float c_tan(float x);
+    float c_ceil(float x);
+    float c_floor(float x);
+    float c_round(float x);
+    float c_exp2(float x);
+    float c_log2(float x);
+    float c_log10(float x);
+    float c_log1p(float x);
+    float c_sinh(float x);
+    float c_cosh(float x);
+    float c_tanh(float x);
+    float c_asin(float x);
+    float c_acos(float x);
+    float c_atan(float x);
+    float c_atan2(float y, float x);
+    float c_hypot(float p, float q);
+    float c_cbrt(float x);
+    float c_trunc(float x);
+
+    /* C 标准库 math.h 不与 ax 层公开函数同名的声明（无 E3018） */
     float fabs(float x);
     float fmax(float a, float b);
     float fmin(float a, float b);
@@ -85,7 +114,7 @@ public float min(float a, float b) {
  */
 public float sqrt(float x) {
     unsafe {
-        return sqrt(x)
+        return c_sqrt(x)
     }
 }
 
@@ -98,7 +127,7 @@ public float sqrt(float x) {
  */
 public float pow(float a, float b) {
     unsafe {
-        return pow(a, b)
+        return c_pow(a, b)
     }
 }
 
@@ -111,7 +140,7 @@ public float pow(float a, float b) {
  */
 public float exp(float x) {
     unsafe {
-        return exp(x)
+        return c_exp(x)
     }
 }
 
@@ -124,7 +153,7 @@ public float exp(float x) {
  */
 public float log(float x) {
     unsafe {
-        return log(x)
+        return c_log(x)
     }
 }
 
@@ -137,7 +166,7 @@ public float log(float x) {
  */
 public float sin(float x) {
     unsafe {
-        return sin(x)
+        return c_sin(x)
     }
 }
 
@@ -150,7 +179,7 @@ public float sin(float x) {
  */
 public float cos(float x) {
     unsafe {
-        return cos(x)
+        return c_cos(x)
     }
 }
 
@@ -163,7 +192,7 @@ public float cos(float x) {
  */
 public float tan(float x) {
     unsafe {
-        return tan(x)
+        return c_tan(x)
     }
 }
 
@@ -176,7 +205,7 @@ public float tan(float x) {
  */
 public float ceil(float x) {
     unsafe {
-        return ceil(x)
+        return c_ceil(x)
     }
 }
 
@@ -189,7 +218,7 @@ public float ceil(float x) {
  */
 public float floor(float x) {
     unsafe {
-        return floor(x)
+        return c_floor(x)
     }
 }
 
@@ -202,7 +231,7 @@ public float floor(float x) {
  */
 public float round(float x) {
     unsafe {
-        return round(x)
+        return c_round(x)
     }
 }
 
@@ -267,7 +296,7 @@ public int compare(float a, float b) {
  */
 public float exp2(float x) {
     unsafe {
-        return exp2(x)
+        return c_exp2(x)
     }
 }
 
@@ -280,7 +309,7 @@ public float exp2(float x) {
  */
 public float log10(float x) {
     unsafe {
-        return log10(x)
+        return c_log10(x)
     }
 }
 
@@ -293,7 +322,7 @@ public float log10(float x) {
  */
 public float log2(float x) {
     unsafe {
-        return log2(x)
+        return c_log2(x)
     }
 }
 
@@ -306,7 +335,7 @@ public float log2(float x) {
  */
 public float log1p(float x) {
     unsafe {
-        return log1p(x)
+        return c_log1p(x)
     }
 }
 
@@ -397,7 +426,7 @@ public float ldexp(float x, int exp) {
  */
 public float sinh(float x) {
     unsafe {
-        return sinh(x)
+        return c_sinh(x)
     }
 }
 
@@ -410,7 +439,7 @@ public float sinh(float x) {
  */
 public float cosh(float x) {
     unsafe {
-        return cosh(x)
+        return c_cosh(x)
     }
 }
 
@@ -423,7 +452,7 @@ public float cosh(float x) {
  */
 public float tanh(float x) {
     unsafe {
-        return tanh(x)
+        return c_tanh(x)
     }
 }
 
@@ -436,7 +465,7 @@ public float tanh(float x) {
  */
 public float asin(float x) {
     unsafe {
-        return asin(x)
+        return c_asin(x)
     }
 }
 
@@ -449,7 +478,7 @@ public float asin(float x) {
  */
 public float acos(float x) {
     unsafe {
-        return acos(x)
+        return c_acos(x)
     }
 }
 
@@ -462,7 +491,7 @@ public float acos(float x) {
  */
 public float atan(float x) {
     unsafe {
-        return atan(x)
+        return c_atan(x)
     }
 }
 
@@ -475,7 +504,7 @@ public float atan(float x) {
  */
 public float atan2(float y, float x) {
     unsafe {
-        return atan2(y, x)
+        return c_atan2(y, x)
     }
 }
 
@@ -488,7 +517,7 @@ public float atan2(float y, float x) {
  */
 public float hypot(float p, float q) {
     unsafe {
-        return hypot(p, q)
+        return c_hypot(p, q)
     }
 }
 
@@ -501,7 +530,7 @@ public float hypot(float p, float q) {
  */
 public float cbrt(float x) {
     unsafe {
-        return cbrt(x)
+        return c_cbrt(x)
     }
 }
 
@@ -514,7 +543,7 @@ public float cbrt(float x) {
  */
 public float trunc(float x) {
     unsafe {
-        return trunc(x)
+        return c_trunc(x)
     }
 }
 

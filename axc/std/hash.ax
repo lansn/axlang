@@ -1,0 +1,162 @@
+// axc/std/hash/hash.ax —— axlang 标准库 hash 模块（ax 语法源码）
+// 对标 Go hash / adler32 / crc32 / crc64 / fnv，以及 C 校验和实用函数。
+// ax 层仅包装 axrt C 原语，通过 extern "C" 声明 + unsafe 块调用。
+//
+// 导出函数命名采用 camelCase 风格，如 adler32 / crc32 / fnv32 / fnv64。
+// ax 代码中通过 std.hash.adler32(...) 调用模块级函数。
+//
+// C 层实现在 axc/rt/hash/，通过 axrt.h 声明 ax_hash_* 原语。
+
+extern "C" {
+    /* Adler-32 校验和（RFC 1950，Go hash/adler32） */
+    int ax_hash_adler32(int[] data);
+    int ax_hash_adler32_update(int old, int[] data);
+
+    /* CRC-32 校验和（ISO 3309，Go hash/crc32） */
+    int ax_hash_crc32(int[] data);
+    int ax_hash_crc32_update(int old, int[] data);
+
+    /* CRC-64 校验和（ECMA-182，Go hash/crc64） */
+    int ax_hash_crc64(int[] data);
+    int ax_hash_crc64_update(int old, int[] data);
+
+    /* FNV-1a 32 位哈希（Go hash/fnv） */
+    int ax_hash_fnv32(int[] data);
+    int ax_hash_fnv32_string(string s);
+
+    /* FNV-1a 64 位哈希（Go hash/fnv） */
+    int ax_hash_fnv64(int[] data);
+    int ax_hash_fnv64_string(string s);
+}
+
+// ---------- 模块级函数（camelCase 命名） ----------
+
+/**
+ * 函数名：adler32
+ * 功能：计算整数数组的 Adler-32 校验和
+ * 输入参数：data (int[]) - 待计算的字节数组（每个元素取低 8 位）
+ * 输出参数：int - Adler-32 校验和值
+ * 修订日期：2026-12-01
+ */
+public int adler32(int[] data) {
+    unsafe {
+        return ax_hash_adler32(data)
+    }
+}
+
+/**
+ * 函数名：adler32Update
+ * 功能：基于旧校验和值增量计算 Adler-32
+ * 输入参数：old (int) - 旧的校验和值；data (int[]) - 新增数据
+ * 输出参数：int - 更新后的 Adler-32 校验和
+ * 修订日期：2026-12-01
+ */
+public int adler32Update(int old, int[] data) {
+    unsafe {
+        return ax_hash_adler32_update(old, data)
+    }
+}
+
+/**
+ * 函数名：crc32
+ * 功能：计算整数数组的 CRC-32 校验和
+ * 输入参数：data (int[]) - 待计算的字节数组
+ * 输出参数：int - CRC-32 校验和值
+ * 修订日期：2026-12-01
+ */
+public int crc32(int[] data) {
+    unsafe {
+        return ax_hash_crc32(data)
+    }
+}
+
+/**
+ * 函数名：crc32Update
+ * 功能：基于旧校验和值增量计算 CRC-32
+ * 输入参数：old (int) - 旧的校验和值；data (int[]) - 新增数据
+ * 输出参数：int - 更新后的 CRC-32 校验和
+ * 修订日期：2026-12-01
+ */
+public int crc32Update(int old, int[] data) {
+    unsafe {
+        return ax_hash_crc32_update(old, data)
+    }
+}
+
+/**
+ * 函数名：crc64
+ * 功能：计算整数数组的 CRC-64 校验和
+ * 输入参数：data (int[]) - 待计算的字节数组
+ * 输出参数：int - CRC-64 校验和值
+ * 修订日期：2026-12-01
+ */
+public int crc64(int[] data) {
+    unsafe {
+        return ax_hash_crc64(data)
+    }
+}
+
+/**
+ * 函数名：crc64Update
+ * 功能：基于旧校验和值增量计算 CRC-64
+ * 输入参数：old (int) - 旧的校验和值；data (int[]) - 新增数据
+ * 输出参数：int - 更新后的 CRC-64 校验和
+ * 修订日期：2026-12-01
+ */
+public int crc64Update(int old, int[] data) {
+    unsafe {
+        return ax_hash_crc64_update(old, data)
+    }
+}
+
+/**
+ * 函数名：fnv32
+ * 功能：计算整数数组的 FNV-1a 32 位哈希
+ * 输入参数：data (int[]) - 待计算的字节数组
+ * 输出参数：int - 32 位哈希值（以 int 形式返回）
+ * 修订日期：2026-12-01
+ */
+public int fnv32(int[] data) {
+    unsafe {
+        return ax_hash_fnv32(data)
+    }
+}
+
+/**
+ * 函数名：fnv32String
+ * 功能：计算字符串的 FNV-1a 32 位哈希
+ * 输入参数：s (string) - 待计算的字符串
+ * 输出参数：int - 32 位哈希值（以 int 形式返回）
+ * 修订日期：2026-12-01
+ */
+public int fnv32String(string s) {
+    unsafe {
+        return ax_hash_fnv32_string(s)
+    }
+}
+
+/**
+ * 函数名：fnv64
+ * 功能：计算整数数组的 FNV-1a 64 位哈希
+ * 输入参数：data (int[]) - 待计算的字节数组
+ * 输出参数：int - 64 位哈希值
+ * 修订日期：2026-12-01
+ */
+public int fnv64(int[] data) {
+    unsafe {
+        return ax_hash_fnv64(data)
+    }
+}
+
+/**
+ * 函数名：fnv64String
+ * 功能：计算字符串的 FNV-1a 64 位哈希
+ * 输入参数：s (string) - 待计算的字符串
+ * 输出参数：int - 64 位哈希值
+ * 修订日期：2026-12-01
+ */
+public int fnv64String(string s) {
+    unsafe {
+        return ax_hash_fnv64_string(s)
+    }
+}

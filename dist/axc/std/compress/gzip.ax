@@ -1,0 +1,70 @@
+// axc/std/compress/gzip/gzip.ax —— axlang 标准库 compress.gzip 子模块（ax 语法源码）
+// 对标 Go compress/gzip（RFC 1952），以及 C zlib 库。
+// ax 层仅定义接口，C 层依赖 zlib（libz）实现 gzip 压缩/解压。
+//
+// 导出函数命名采用 camelCase 风格，如 compress / decompress / reader / writer。
+// ax 代码中通过 std.compress.gzip.compress(...) 调用模块级函数。
+//
+// 注意：本模块需要链接 zlib（-lz），使用前请确保系统已安装 zlib 开发库。
+
+extern "C" {
+    /* gzip 压缩与解压（zlib，RFC 1952） */
+    int[] ax_gzip_compress(int[] data);
+    int[] ax_gzip_decompress(int[] data);
+    int ax_gzip_compress_file(string src, string dst);
+    int ax_gzip_decompress_file(string src, string dst);
+}
+
+// ---------- 模块级函数（camelCase 命名） ----------
+
+/**
+ * 函数名：compress
+ * 功能：对字节数组进行 gzip 压缩
+ * 输入参数：data (int[]) - 待压缩的字节数组（每个元素取低 8 位）
+ * 输出参数：int[] - 压缩后的 gzip 格式字节数组
+ * 修订日期：2026-12-01
+ */
+public int[] compress(int[] data) {
+    unsafe {
+        return ax_gzip_compress(data)
+    }
+}
+
+/**
+ * 函数名：decompress
+ * 功能：对 gzip 压缩的字节数组进行解压
+ * 输入参数：data (int[]) - gzip 格式的压缩字节数组
+ * 输出参数：int[] - 解压后的原始字节数组
+ * 修订日期：2026-12-01
+ */
+public int[] decompress(int[] data) {
+    unsafe {
+        return ax_gzip_decompress(data)
+    }
+}
+
+/**
+ * 函数名：compressFile
+ * 功能：将源文件 gzip 压缩后写入目标文件
+ * 输入参数：src (string) - 源文件路径；dst (string) - 目标文件路径
+ * 输出参数：int - 0 表示成功，非 0 表示失败
+ * 修订日期：2026-12-01
+ */
+public int compressFile(string src, string dst) {
+    unsafe {
+        return ax_gzip_compress_file(src, dst)
+    }
+}
+
+/**
+ * 函数名：decompressFile
+ * 功能：将 gzip 压缩文件解压后写入目标文件
+ * 输入参数：src (string) - 压缩文件路径；dst (string) - 目标文件路径
+ * 输出参数：int - 0 表示成功，非 0 表示失败
+ * 修订日期：2026-12-01
+ */
+public int decompressFile(string src, string dst) {
+    unsafe {
+        return ax_gzip_decompress_file(src, dst)
+    }
+}

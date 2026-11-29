@@ -162,4 +162,122 @@ int ax_std_env_clearenv(void);
 int ax_std_env_exists(ax_str key);
 ax_arr ax_std_env_all(void);
 
+/* ================================================================
+ * hash 模块（对标 Go hash/adler32/crc32/crc64/fnv）
+ * ================================================================ */
+
+int ax_hash_adler32(ax_arr data);
+int ax_hash_adler32_update(int old, ax_arr data);
+int ax_hash_crc32(ax_arr data);
+int ax_hash_crc32_update(int old, ax_arr data);
+int ax_hash_crc64(ax_arr data);
+int ax_hash_crc64_update(int old, ax_arr data);
+int ax_hash_fnv32(ax_arr data);
+int ax_hash_fnv32_string(ax_str s);
+int ax_hash_fnv64(ax_arr data);
+int ax_hash_fnv64_string(ax_str s);
+
+/* ================================================================
+ * log 模块（对标 Go log）
+ * ================================================================ */
+
+void ax_log_print(ax_str s);
+void ax_log_println(ax_str s);
+void ax_log_printf(ax_str format, ax_str s);
+void ax_log_fatal(ax_str s);
+void ax_log_fatalf(ax_str format, ax_str s);
+void ax_log_panic(ax_str s);
+void ax_log_panicf(ax_str format, ax_str s);
+void ax_log_set_prefix(ax_str prefix);
+void ax_log_set_flags(int flags);
+void ax_log_set_output(ax_str path);
+
+/* ================================================================
+ * unicode.utf8 子模块（对标 Go unicode/utf8，C ctype.h）
+ * ================================================================ */
+
+int ax_utf8_valid(ax_str s);
+int ax_utf8_rune_count(ax_str s);
+int ax_utf8_decode_rune(ax_str s, int start);
+int ax_utf8_rune_start(ax_str s, int i);
+ax_str ax_utf8_encode_rune(int rune);
+int ax_utf8_rune_len(int rune);
+int ax_utf8_is_digit(int c);
+int ax_utf8_is_alpha(int c);
+int ax_utf8_is_space(int c);
+int ax_utf8_is_lower(int c);
+int ax_utf8_is_upper(int c);
+int ax_utf8_is_alnum(int c);
+int ax_utf8_to_upper(int c);
+int ax_utf8_to_lower(int c);
+
+/* ================================================================
+ * unicode.utf16 子模块（对标 Go unicode/utf16）
+ * ================================================================ */
+
+ax_arr ax_utf16_encode(ax_str s);
+ax_str ax_utf16_decode(ax_arr s);
+int ax_utf16_rune_count(ax_str s);
+
+/* ================================================================
+ * signal 模块（对标 Go os/signal，C signal.h）
+ * ================================================================ */
+
+int ax_signal_signal(int signum, int handler);
+int ax_signal_ignore(int signum);
+int ax_signal_reset(int signum);
+int ax_signal_raise(int signum);
+int ax_signal_kill(int pid, int signum);
+int ax_signal_sigprocmask(int how, ax_arr set, ax_arr old_set);
+
+/* ================================================================
+ * regexp 模块（对标 Go regexp，C regex.h POSIX）
+ * ================================================================ */
+
+ax_arr ax_regexp_compile(ax_str pattern);
+int ax_regexp_match(ax_arr re, ax_str s);
+int ax_regexp_find(ax_arr re, ax_str s);
+ax_arr ax_regexp_find_index(ax_arr re, ax_str s);
+ax_str ax_regexp_replace(ax_arr re, ax_str s, ax_str replacement);
+ax_arr ax_regexp_split(ax_arr re, ax_str s);
+void ax_regexp_free(ax_arr re);
+
+/* ================================================================
+ * compress.gzip 子模块（对标 Go compress/gzip，RFC 1952，zlib）
+ * ================================================================ */
+
+ax_arr ax_gzip_compress(ax_arr data);
+ax_arr ax_gzip_decompress(ax_arr data);
+int ax_gzip_compress_file(ax_str src, ax_str dst);
+int ax_gzip_decompress_file(ax_str src, ax_str dst);
+
+/* ================================================================
+ * compress.zlib 子模块（对标 Go compress/zlib，RFC 1950，zlib）
+ * ================================================================ */
+
+ax_arr ax_zlib_compress(ax_arr data);
+ax_arr ax_zlib_decompress(ax_arr data);
+ax_arr ax_zlib_compress_level(ax_arr data, int level);
+int ax_zlib_compress_file(ax_str src, ax_str dst);
+int ax_zlib_decompress_file(ax_str src, ax_str dst);
+
+/* ================================================================
+ * crypto.aes 子模块（对标 Go crypto/aes，FIPS 197）
+ * ================================================================ */
+
+ax_arr ax_aes_new_cipher(ax_arr key);
+ax_arr ax_aes_encrypt(ax_arr cipher, ax_arr plaintext);
+ax_arr ax_aes_decrypt(ax_arr cipher, ax_arr ciphertext);
+int ax_aes_encrypt_file(ax_str key_file, ax_str src, ax_str dst);
+int ax_aes_decrypt_file(ax_str key_file, ax_str src, ax_str dst);
+
+/* ================================================================
+ * crypto.hmac 子模块（对标 Go crypto/hmac，FIPS 198-1）
+ * ================================================================ */
+
+ax_arr ax_hmac_new(ax_arr key, int hash_type);
+ax_arr ax_hmac_sum(ax_arr mac, ax_arr data);
+ax_arr ax_hmac_sum_string(ax_arr key, int hash_type, ax_str data);
+ax_arr ax_hmac_sum_file(ax_arr key, int hash_type, ax_str path);
+
 #endif /* AXC_STDLIB_H */

@@ -1,0 +1,191 @@
+/* axrt_regexp.c -- axlang 运行时模块：正则表达式（对标 Go regexp，C regex.h POSIX）
+ * 纯标准 C11，无 GNU/Clang 扩展。
+ * 在 Windows 上 regex.h 不可用，此处为存根实现。
+ */
+#include "axrt.h"
+#include "axrt_internal.h"
+
+#ifdef HAVE_REGEX_H
+#include <regex.h>
+#endif
+
+/* 正则表达式句柄：ax_arr.data 指向 regex_t*，ax_arr.len=1 表示有效 */
+#define RE_HANDLE(re) ((regex_t*)((re).data))
+
+/* 编译正则表达式 */
+ax_arr ax_regexp_compile(ax_str pattern) {
+#ifdef HAVE_REGEX_H
+    regex_t* re = (regex_t*)ax_alloc(sizeof(regex_t));
+    char* pat_cstr = (char*)ax_alloc(pattern.len + 1);
+    memcpy(pat_cstr, pattern.p, (size_t)pattern.len);
+    pat_cstr[pattern.len] = '\0';
+
+    int rc = regcomp(re, pat_cstr, REG_EXTENDED | REG_NEWLINE);
+    ax_free(pat_cstr);
+
+    if (rc != 0) {
+        ax_free(re);
+        ax_arr empty; empty.len = 0; empty.cap = 0; empty.data = NULL;
+        return empty;
+    }
+
+    ax_arr h; h.len = 1; h.cap = 1; h.data = re;
+    return h;
+#else
+    (void)pattern;
+    ax_arr empty; empty.len = 0; empty.cap = 0; empty.data = NULL;
+    return empty;
+#endif
+}
+
+/* 判断是否完全匹配 */
+int ax_regexp_match(ax_arr re, ax_str s) {
+#ifdef HAVE_REGEX_H
+    regex_t* r = RE_HANDLE(re);
+    char* buf = (char*)ax_alloc(s.len + 1);
+    memcpy(buf, s.p, (size_t)s.len);
+    buf[s.len] = '\0';
+    int rc = regexec(r, buf, 0, NULL, 0);
+    ax_free(buf);
+    return (rc == 0) ? 1 : 0;
+#else
+    (void)re; (void)s;
+    return 0;
+#endif
+}
+
+/* 查找首次匹配位置 */
+int ax_regexp_find(ax_arr re, ax_str s) {
+#ifdef HAVE_REGEX_H
+    regex_t* r = RE_HANDLE(re);
+    char* buf = (char*)ax_alloc(s.len + 1);
+    memcpy(buf, s.p, (size_t)s.len);
+    buf[s.len] = '\0';
+    regmatch_t pm[1];
+    int rc = regexec(r, buf, 1, pm, 0);
+    ax_free(buf);
+    if (rc != 0) return -1;
+    return (int)pm[0].rm_so;
+#else
+    (void)re; (void)s;
+    return -1;
+#endif
+}
+
+/* 查找首次匹配范围 [start, end) */
+ax_arr ax_regexp_find_index(ax_arr re, ax_str s) {
+#ifdef HAVE_REGEX_H
+    regex_t* r = RE_HANDLE(re);
+    char* buf = (char*)ax_alloc(s.len + 1);
+    memcpy(buf, s.p, (size_t)s.len);
+    buf[s.len] = '\0';
+    regmatch_t pm[1];
+    int rc = regexec(r, buf, 1, pm, 0);
+    ax_free(buf);
+
+    ax_arr r2;
+    if (rc != 0) {
+        static int64_t not_found[2] = {-1, -1};
+        r2.len = 2; r2.cap = 2; r2.data = not_found;
+        return r2;
+    }
+    static int64_t found[2];
+    found[0] = (int64_t)pm[0].rm_so;
+    found[1] = (int64_t)pm[0].rm_eo;
+    r2.len = 2; r2.cap = 2; r2.data = found;
+    return r2;
+#else
+    (void)re; (void)s;
+    static int64_t not_found[2] = {-1, -1};
+    ax_arr r2; r2.len = 2; r2.cap = 2; r2.data = not_found;
+    return r2;
+#endif
+}
+
+/* 替换所有匹配 */
+ax_str ax_regexp_replace(ax_arr re, ax_str s, ax_str replacement) {
+#ifdef HAVE_REGEX_H
+    regex_t* r = RE_HANDLE(re);
+    char* buf = (char*)ax_alloc(s.len + 1);
+    memcpy(buf, s.p, (size_t)s.len);
+    buf[s.len] = '\0';
+
+    static char result[8192];
+    int pos = 0;
+    regmatch_t pm[1];
+    const char* cur = buf;
+
+    while (regexec(r, cur, 1, pm, 0) == 0) {
+        int64_t match_start = (int64_t)pm[0].rm_so;
+        int64_t match_end = (int64_t)pm[0].rm_eo;
+        int64_t copy_len = match_start;
+        if (pos + copy_len + (int64_t)replacement.len > 8190) break;
+        memcpy(result + pos, cur, (size_t)copy_len);
+        pos += (int)copy_len;
+        memcpy(result + pos, replacement.p, (size_t)replacement.len);
+        pos += (int)replacement.len;
+        cur += match_end;
+    }
+    int64_t rest = (int64_t)strlen(cur);
+    if (pos + rest > 8190) rest = 8190 - pos;
+    memcpy(result + pos, cur, (size_t)rest);
+    pos += (int)rest;
+    result[pos] = '\0';
+
+    ax_free(buf);
+    ax_str out; out.p = (const uint8_t*)result; out.len = pos;
+    return out;
+#else
+    (void)re; (void)s; (void)replacement;
+    return ax_str_empty();
+#endif
+}
+
+/* 按正则表达式分割 */
+ax_arr ax_regexp_split(ax_arr re, ax_str s) {
+#ifdef HAVE_REGEX_H
+    regex_t* r = RE_HANDLE(re);
+    char* buf = (char*)ax_alloc(s.len + 1);
+    memcpy(buf, s.p, (size_t)s.len);
+    buf[s.len] = '\0';
+
+    static ax_str parts[64];
+    int n = 0;
+    const char* cur = buf;
+    regmatch_t pm[1];
+
+    while (n < 63 && regexec(r, cur, 1, pm, 0) == 0) {
+        int64_t match_start = (int64_t)pm[0].rm_so;
+        parts[n].p = (const uint8_t*)cur;
+        parts[n].len = match_start;
+        n++;
+        cur += (int64_t)pm[0].rm_eo;
+    }
+    parts[n].p = (const uint8_t*)cur;
+    parts[n].len = (int64_t)strlen(cur);
+    n++;
+
+    ax_free(buf);
+
+    ax_str* part_copy = (ax_str*)ax_alloc((size_t)n * sizeof(ax_str));
+    for (int i = 0; i < n; i++) part_copy[i] = parts[i];
+    ax_arr r; r.len = n; r.cap = n; r.data = part_copy;
+    return r;
+#else
+    (void)re; (void)s;
+    ax_arr empty; empty.len = 0; empty.cap = 0; empty.data = NULL;
+    return empty;
+#endif
+}
+
+void ax_regexp_free(ax_arr re) {
+#ifdef HAVE_REGEX_H
+    if (re.data != NULL) {
+        regex_t* r = (regex_t*)re.data;
+        regfree(r);
+        ax_free(r);
+    }
+#else
+    (void)re;
+#endif
+}

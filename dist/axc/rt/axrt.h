@@ -14,6 +14,33 @@
 #include <stdio.h>
 #include <math.h>
 #include <stdatomic.h>   /* C11 原子：atomic_load/atomic_store/atomic_compare_exchange_strong */
+
+/* ax 标准库 math 模块中，为避免与 ax 层公开函数同名（E3018），extern "C" 块中
+ * 将 C 标准库函数声明为 c_* 前缀；此处通过宏映射回 C 标准库真实名，使链接正常。 */
+#define c_sqrt sqrt
+#define c_pow pow
+#define c_exp exp
+#define c_log log
+#define c_sin sin
+#define c_cos cos
+#define c_tan tan
+#define c_ceil ceil
+#define c_floor floor
+#define c_round round
+#define c_exp2 exp2
+#define c_log2 log2
+#define c_log10 log10
+#define c_log1p log1p
+#define c_sinh sinh
+#define c_cosh cosh
+#define c_tanh tanh
+#define c_asin asin
+#define c_acos acos
+#define c_atan atan
+#define c_atan2 atan2
+#define c_hypot hypot
+#define c_cbrt cbrt
+#define c_trunc trunc
 #include <inttypes.h>    /* PRId64 等格式化宏 */
 #include <time.h>        /* 时间函数 */
 #include <errno.h>       /* errno */

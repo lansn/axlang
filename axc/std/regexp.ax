@@ -1,0 +1,113 @@
+// axc/std/regexp/regexp.ax —— axlang 标准库 regexp 模块（ax 语法源码）
+// 对标 Go regexp / C regex.h（POSIX 正则表达式）。
+// ax 层仅包装 axrt C 原语，通过 extern "C" 声明 + unsafe 块调用。
+//
+// 导出函数命名采用 camelCase 风格，如 compile / match / find / replace / split。
+// ax 代码中通过 std.regexp.compile(...) 调用模块级函数。
+//
+// 正则表达式对象在 ax 层表现为 int[]（句柄数组，底层对应 C 侧 regex_t 封装）。
+
+extern "C" {
+    /* 正则表达式编译与匹配（POSIX regex.h，Go regexp） */
+    int[] ax_regexp_compile(string pattern);
+    int ax_regexp_match(int[] re, string s);
+    int ax_regexp_find(int[] re, string s);
+    int[] ax_regexp_find_index(int[] re, string s);
+    string ax_regexp_replace(int[] re, string s, string replacement);
+    string[] ax_regexp_split(int[] re, string s);
+    void ax_regexp_free(int[] re);
+}
+
+// ---------- 模块级函数（camelCase 命名） ----------
+
+/**
+ * 函数名：compile
+ * 功能：编译正则表达式模式，返回正则表达式句柄
+ * 输入参数：pattern (string) - 正则表达式模式字符串
+ * 输出参数：int[] - 正则表达式句柄，编译失败返回空数组
+ * 修订日期：2026-12-01
+ */
+public int[] compile(string pattern) {
+    unsafe {
+        return ax_regexp_compile(pattern)
+    }
+}
+
+/**
+ * 函数名：isMatch
+ * 功能：判断字符串 s 是否完全匹配正则表达式 re
+ * 输入参数：re (int[]) - 正则表达式句柄；s (string) - 待匹配的字符串
+ * 输出参数：int - 1 表示匹配，0 表示不匹配
+ * 修订日期：2026-12-01
+ */
+public int isMatch(int[] re, string s) {
+    unsafe {
+        return ax_regexp_match(re, s)
+    }
+}
+
+/**
+ * 函数名：find
+ * 功能：在字符串 s 中查找正则表达式 re 的首次匹配位置
+ * 输入参数：re (int[]) - 正则表达式句柄；s (string) - 待搜索的字符串
+ * 输出参数：int - 匹配起始索引，未找到返回 -1
+ * 修订日期：2026-12-01
+ */
+public int find(int[] re, string s) {
+    unsafe {
+        return ax_regexp_find(re, s)
+    }
+}
+
+/**
+ * 函数名：findIndex
+ * 功能：在字符串 s 中查找正则表达式 re 的首次匹配范围 [start, end)
+ * 输入参数：re (int[]) - 正则表达式句柄；s (string) - 待搜索的字符串
+ * 输出参数：int[] - [start, end) 两个元素，未找到返回 [-1, -1]
+ * 修订日期：2026-12-01
+ */
+public int[] findIndex(int[] re, string s) {
+    unsafe {
+        return ax_regexp_find_index(re, s)
+    }
+}
+
+/**
+ * 函数名：replace
+ * 功能：将字符串 s 中所有匹配 re 的部分替换为 replacement
+ * 输入参数：re (int[]) - 正则表达式句柄；s (string) - 原字符串；
+ *          replacement (string) - 替换字符串
+ * 输出参数：string - 替换后的字符串
+ * 修订日期：2026-12-01
+ */
+public string replace(int[] re, string s, string replacement) {
+    unsafe {
+        return ax_regexp_replace(re, s, replacement)
+    }
+}
+
+/**
+ * 函数名：split
+ * 功能：按正则表达式 re 分割字符串 s
+ * 输入参数：re (int[]) - 正则表达式句柄；s (string) - 待分割的字符串
+ * 输出参数：string[] - 分割后的片段数组
+ * 修订日期：2026-12-01
+ */
+public string[] split(int[] re, string s) {
+    unsafe {
+        return ax_regexp_split(re, s)
+    }
+}
+
+/**
+ * 函数名：free
+ * 功能：释放正则表达式句柄 re 占用的资源
+ * 输入参数：re (int[]) - 正则表达式句柄
+ * 输出参数：无
+ * 修订日期：2026-12-01
+ */
+public void free(int[] re) {
+    unsafe {
+        ax_regexp_free(re)
+    }
+}

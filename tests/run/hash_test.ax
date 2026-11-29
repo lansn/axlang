@@ -1,0 +1,27 @@
+// tests/run/hash_test.ax —— 标准库 std.hash
+// 对标 Go hash/adler32/crc32/crc64/fnv。所有函数采用 camelCase 命名。
+import std.io
+import std.strconv
+import std.hash
+
+int main() {
+    io.writeLine("adler32(hello)=")
+    io.writeLine(strconv.itoa(hash.adler32([104, 101, 108, 108, 111])))
+    io.writeLine("crc32(hello)=")
+    io.writeLine(strconv.itoa(hash.crc32([104, 101, 108, 108, 111])))
+    io.writeLine("fnv32(hello)=")
+    io.writeLine(strconv.itoa(hash.fnv32([104, 101, 108, 108, 111])))
+    io.writeLine("fnv32String(hello)=")
+    io.writeLine(strconv.itoa(hash.fnv32String("hello")))
+    io.writeLine("crc64(hello)=")
+    io.writeLine(strconv.itoa(hash.crc64([104, 101, 108, 108, 111])))
+    io.writeLine("fnv64(hello)=")
+    io.writeLine(strconv.itoa(hash.fnv64([104, 101, 108, 108, 111])))
+    io.writeLine("adler32Update=")
+    io.writeLine(strconv.itoa(hash.adler32Update(hash.adler32([104, 101]), [108, 108, 111])))
+    io.writeLine("crc32Update=")
+    io.writeLine(strconv.itoa(hash.crc32Update(hash.crc32([104, 101]), [108, 108, 111])))
+    io.writeLine("crc64Update=")
+    io.writeLine(strconv.itoa(hash.crc64Update(hash.crc64([104, 101]), [108, 108, 111])))
+    return 0
+}

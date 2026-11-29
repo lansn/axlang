@@ -486,11 +486,11 @@ pub fn stdlib_src_complete() -> bool {
         return false;
     }
     STDLIB_MODULES.iter().all(|mod_name| {
-        let short = mod_name.strip_prefix("std.").unwrap_or(mod_name);
+        let c_file = mod_name_to_c_file(mod_name);
         c_files.iter().any(|cf| {
-            cf.file_stem()
+            cf.file_name()
                 .and_then(|s| s.to_str())
-                .map_or(false, |stem| stem == short)
+                .map_or(false, |name| name == c_file)
         })
     })
 }
@@ -521,14 +521,40 @@ fn find_std_src_dir() -> Option<PathBuf> {
     None
 }
 
-/// 标准库模块名：从 axc/std/ 下的 .ax 文件名推导，如 string.ax -> std.string
-fn stdlib_mod_name(ax_file: &std::path::Path) -> Option<String> {
-    let stem = ax_file.file_stem()?.to_string_lossy().to_string();
-    Some(format!("std.{}", stem))
+/// 标准库模块名：从 axc/std/ 下的 .ax 相对路径推导，
+/// 如 string.ax -> std.string，unicode/utf8.ax -> std.unicode.utf8
+fn stdlib_mod_name(ax_file: &std::path::Path, std_src_dir: &std::path::Path) -> Option<String> {
+    let rel = ax_file.strip_prefix(std_src_dir).ok()?;
+    let rel_str = rel.to_string_lossy().replace('\\', "/");
+    // 去掉 .ax 后缀，将 / 替换为 .
+    let stem = rel_str.strip_suffix(".ax")?;
+    let module = stem.replace('/', ".");
+    Some(format!("std.{}", module))
+}
+
+/// 递归收集目录下所有 .ax 文件。
+fn collect_ax_files(dir: &std::path::Path, result: &mut Vec<PathBuf>) {
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                collect_ax_files(&path, result);
+            } else if path.extension().map_or(false, |e| e == "ax") {
+                result.push(path);
+            }
+        }
+    }
+}
+
+/// 模块名转 C 文件名：std.unicode.utf8 -> unicode_utf8.c
+fn mod_name_to_c_file(mod_name: &str) -> String {
+    let short = mod_name.strip_prefix("std.").unwrap_or(mod_name);
+    short.replace('.', "_") + ".c"
 }
 
 /// 预编译标准库：为 axc/std/ 下的每个 .ax 模块生成独立的 .c 文件，
 /// 写入 dist/axc/stdlib/generated/，供后续编译为 .o 缓存。
+/// 支持子目录（如 axc/std/unicode/utf8.ax -> std.unicode.utf8 -> unicode_utf8.c）。
 /// 返回生成的 .c 文件路径列表。
 pub fn precompile_stdlib() -> Vec<PathBuf> {
     let std_src_dir = match find_std_src_dir() {
@@ -557,24 +583,16 @@ pub fn precompile_stdlib() -> Vec<PathBuf> {
     }
 
     let mut ax_files: Vec<PathBuf> = Vec::new();
-    if let Ok(entries) = fs::read_dir(&std_src_dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().map_or(false, |e| e == "ax") {
-                ax_files.push(path);
-            }
-        }
-    }
+    collect_ax_files(&std_src_dir, &mut ax_files);
     ax_files.sort();
 
     let mut generated = Vec::new();
 
     for ax_path in &ax_files {
-        let short_name = match ax_path.file_stem().and_then(|s| s.to_str()) {
-            Some(s) => s.to_string(),
+        let mod_name = match stdlib_mod_name(ax_path, &std_src_dir) {
+            Some(n) => n,
             None => continue,
         };
-        let mod_name = format!("std.{}", short_name);
 
         // 读取源码
         let src = match fs::read_to_string(ax_path) {
@@ -631,8 +649,8 @@ pub fn precompile_stdlib() -> Vec<PathBuf> {
             Some(&mod_name),
         );
 
-        // 写入生成目录：<模块名>.c
-        let c_file_name = format!("{}.c", short_name);
+        // 写入生成目录：扁平化 C 文件名，如 unicode_utf8.c
+        let c_file_name = mod_name_to_c_file(&mod_name);
         let c_path = gen_dir.join(&c_file_name);
         match fs::write(&c_path, &csrc) {
             Ok(()) => {
