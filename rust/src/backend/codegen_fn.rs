@@ -198,7 +198,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         if ps.is_empty() {
             ps.push("void".to_string());
         }
-        let static_kw = if self.f.is_export { "" } else { "static" };
+        let static_kw = if self.f.is_export || self.cg.compile_stdlib_mod.is_some() { "" } else { "static" };
         let decl = if static_kw.is_empty() {
             format!("{} {}({});", ret, self.cname, ps.join(", "))
         } else {
@@ -250,7 +250,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         if ps.is_empty() {
             ps.push("void".to_string());
         }
-        let static_kw = if self.f.is_export { "" } else { "static" };
+        let static_kw = if self.f.is_export || self.cg.compile_stdlib_mod.is_some() { "" } else { "static" };
         let sig = if static_kw.is_empty() {
             format!("{} {}({}) {{", ret, self.cname, ps.join(", "))
         } else {

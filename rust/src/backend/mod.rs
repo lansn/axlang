@@ -1571,7 +1571,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                 // 以免入口 main 的前置声明缺失而导致隐式函数声明错误。
                 !STDLIB_MODULES.contains(&mod_name.as_str())
             }
-            Some(target_mod) => mod_name == target_mod.as_str(), // 仅生成目标模块
+            Some(target_mod) => mod_name == target_mod.as_str() || mod_name.is_empty(), // 仅生成目标模块（无 package 声明的 ax 标准库文件 module 为空）
         }
     }
 

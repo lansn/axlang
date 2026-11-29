@@ -145,12 +145,10 @@ fn rt_c_files_recursive(dir: &std::path::Path, files: &mut Vec<PathBuf>) {
 }
 
 /// 标准库预转译输出目录（axc/stdlib/generated）：存放 *.ax 预转译后的 *.c 文件。
-/// 优先返回 generated/ 子目录，不存在则回退到 axc/stdlib/（保留向后兼容）。
+/// 始终返回 axc/stdlib/generated/，不再回退到 axc/stdlib/ 占位符目录。
+/// 若 generated/ 尚不存在，返回该路径供调用方（precompile_stdlib）create_dir_all 并写入真实 .c 文件。
 pub fn stdlib_gen_dir() -> Option<PathBuf> {
-    let mut cands = vec![
-        PathBuf::from("axc/stdlib/generated"),
-        PathBuf::from("axc/stdlib"),
-    ];
+    let mut cands = vec![PathBuf::from("axc/stdlib/generated")];
     if let Ok(exe) = std::env::current_exe() {
         let mut cur = exe.parent().map(|d| d.to_path_buf());
         for _ in 0..5 {
@@ -159,16 +157,16 @@ pub fn stdlib_gen_dir() -> Option<PathBuf> {
                 None => break,
             };
             cands.push(q.join("axc/stdlib/generated"));
-            cands.push(q.join("axc/stdlib"));
             cur = q.parent().map(|x| x.to_path_buf());
         }
     }
-    for c in cands {
+    for c in &cands {
         if c.exists() {
-            return Some(c);
+            return Some(c.clone());
         }
     }
-    None
+    // 尚未生成：返回首选的 generated/ 路径，由 precompile_stdlib() 创建目录并写入真实 .c
+    cands.first().cloned()
 }
 
 /// 标准库头文件目录（axc/stdlib/）：存放 axc_stdlib.h，与生成的 .c 文件分离。
