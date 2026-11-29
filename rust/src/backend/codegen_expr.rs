@@ -2241,31 +2241,59 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             }
             /* ---------------- sort 模块 ---------------- */
             ("sort", "ints") => {
-                let arr = self.declare(&t_array(t_int(), None), &a[0]);
+                let arr = if a[0].starts_with('&') {
+                    a[0].trim_start_matches('&').to_string()
+                } else {
+                    self.declare(&t_array(t_int(), None), &a[0])
+                };
                 format!("ax_sort_int((int64_t*){}.data, {}.len)", arr, arr)
             }
             ("sort", "strings") => {
-                let arr = self.declare(&t_array(t_string(), None), &a[0]);
+                let arr = if a[0].starts_with('&') {
+                    a[0].trim_start_matches('&').to_string()
+                } else {
+                    self.declare(&t_array(t_string(), None), &a[0])
+                };
                 format!("ax_sort_str((ax_str*){}.data, {}.len)", arr, arr)
             }
             ("sort", "float64s") => {
-                let arr = self.declare(&t_array(t_float(), None), &a[0]);
+                let arr = if a[0].starts_with('&') {
+                    a[0].trim_start_matches('&').to_string()
+                } else {
+                    self.declare(&t_array(t_float(), None), &a[0])
+                };
                 format!("ax_sort_float((double*){}.data, {}.len)", arr, arr)
             }
             ("sort", "intsAreSorted") => {
-                let arr = self.declare(&t_array(t_int(), None), &a[0]);
+                let arr = if a[0].starts_with('&') {
+                    a[0].trim_start_matches('&').to_string()
+                } else {
+                    self.declare(&t_array(t_int(), None), &a[0])
+                };
                 format!("ax_sort_ints_are_sorted((int64_t*){}.data, {}.len)", arr, arr)
             }
             ("sort", "stringsAreSorted") => {
-                let arr = self.declare(&t_array(t_string(), None), &a[0]);
+                let arr = if a[0].starts_with('&') {
+                    a[0].trim_start_matches('&').to_string()
+                } else {
+                    self.declare(&t_array(t_string(), None), &a[0])
+                };
                 format!("ax_sort_strings_are_sorted((ax_str*){}.data, {}.len)", arr, arr)
             }
             ("sort", "searchInts") => {
-                let arr = self.declare(&t_array(t_int(), None), &a[0]);
+                let arr = if a[0].starts_with('&') {
+                    a[0].trim_start_matches('&').to_string()
+                } else {
+                    self.declare(&t_array(t_int(), None), &a[0])
+                };
                 format!("ax_sort_search_ints((int64_t*){}.data, {}.len, {})", arr, arr, a[1])
             }
             ("sort", "searchStrings") => {
-                let arr = self.declare(&t_array(t_string(), None), &a[0]);
+                let arr = if a[0].starts_with('&') {
+                    a[0].trim_start_matches('&').to_string()
+                } else {
+                    self.declare(&t_array(t_string(), None), &a[0])
+                };
                 format!("ax_sort_search_strings((ax_str*){}.data, {}.len, {})", arr, arr, a[1])
             }
             /* sort.slice / sort.slice_stable：按自定义比较函数对任意类型数组排序。

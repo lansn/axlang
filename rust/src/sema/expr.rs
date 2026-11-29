@@ -29,14 +29,14 @@ pub fn module_sig(mod_: &str, name: &str) -> Option<(Vec<Option<(Ty, Option<Stri
         /* reflect 模块：编译期类型查询，零运行时开销 */
         ("reflect", "typeOf") => (vec![Some((t_object(), None))], t_string()),
         ("reflect", "numField") => (vec![Some((t_object(), None))], t_int()),
-        /* sort 模块：排序原语 */
-        ("sort", "ints") => (vec![Some((t_array(t_int(), None), None))], t_void()),
-        ("sort", "strings") => (vec![Some((t_array(t_string(), None), None))], t_void()),
-        ("sort", "float64s") => (vec![Some((t_array(t_float(), None), None))], t_void()),
-        ("sort", "intsAreSorted") => (vec![Some((t_array(t_int(), None), None))], t_bool()),
-        ("sort", "stringsAreSorted") => (vec![Some((t_array(t_string(), None), None))], t_bool()),
-        ("sort", "searchInts") => (vec![Some((t_array(t_int(), None), None)), Some((t_int(), None))], t_int()),
-        ("sort", "searchStrings") => (vec![Some((t_array(t_string(), None), None)), Some((t_string(), None))], t_int()),
+        /* sort 模块：排序原语。数组参数按 mut 引用传递（原地排序/查找），不消耗原变量，避免 E7001 */
+        ("sort", "ints") => (vec![Some((t_array(t_int(), None), Some("mut".to_string())))], t_void()),
+        ("sort", "strings") => (vec![Some((t_array(t_string(), None), Some("mut".to_string())))], t_void()),
+        ("sort", "float64s") => (vec![Some((t_array(t_float(), None), Some("mut".to_string())))], t_void()),
+        ("sort", "intsAreSorted") => (vec![Some((t_array(t_int(), None), Some("mut".to_string())))], t_bool()),
+        ("sort", "stringsAreSorted") => (vec![Some((t_array(t_string(), None), Some("mut".to_string())))], t_bool()),
+        ("sort", "searchInts") => (vec![Some((t_array(t_int(), None), Some("mut".to_string()))), Some((t_int(), None))], t_int()),
+        ("sort", "searchStrings") => (vec![Some((t_array(t_string(), None), Some("mut".to_string()))), Some((t_string(), None))], t_int()),
         ("sort", "slice") => (
             vec![
                 Some((t_array(t_object(), None), None)),
@@ -1252,7 +1252,14 @@ impl<'a> Sema<'a> {
             } else if let Some(e) = &exp {
                 if !rejected {
                     self.coerce(&a.k.expr, e, "实参");
-                    if self.moves(e) {
+                    // 若签名声明该参数为 borrow（ref），即使用户未显式写 &，
+                    // 也不将实参标记为 moved——参数按引用传递，原变量仍可继续使用。
+                    // 这对 sort.ints(arr) 等原地修改数组的内建函数至关重要。
+                    let is_borrow_param = borrows
+                        .and_then(|b| b.get(i))
+                        .map(|b| b.is_some())
+                        .unwrap_or(false);
+                    if self.moves(e) && !is_borrow_param {
                         self.take(&a.k.expr);
                     }
                 }
