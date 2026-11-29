@@ -1,0 +1,57 @@
+// axc/std/compress/zip.ax —— axlang 标准库 compress.zip 子模块（ax 语法源码）
+// 对标 Go archive/zip（ZIP 归档格式）。
+// ax 层仅定义接口，C 层负责 ZIP 归档的读写。
+//
+// 导出函数命名采用 camelCase 风格，如 open / read / close。
+// ax 代码中通过 std.compress.zip.open(...) 调用模块级函数。
+//
+// 注意：ZIP 格式基于 DEFLATE 压缩（RFC 1951），C 层可复用 zlib 实现。
+// 当前为 stub 实现，open 返回 -1，read 返回空数组，close 为空操作。
+
+extern "C" {
+    /* ZIP 归档读写 */
+    int ax_zip_open(string path);
+    int[] ax_zip_read(int z, string name);
+    void ax_zip_close(int z);
+}
+
+// ---------- 模块级函数（camelCase 命名） ----------
+
+/**
+ * 函数名：open
+ * 功能：打开 ZIP 文件并返回句柄
+ * 输入参数：path (string) - ZIP 文件路径
+ * 输出参数：int - 文件句柄，0 表示打开失败
+ * 修订日期：2026-12-01
+ */
+public int open(string path) {
+    unsafe {
+        return ax_zip_open(path)
+    }
+}
+
+/**
+ * 函数名：read
+ * 功能：读取 ZIP 归档中指定名称的文件内容
+ * 输入参数：z (int) - ZIP 文件句柄；name (string) - 归档内文件名
+ * 输出参数：int[] - 文件内容字节数组
+ * 修订日期：2026-12-01
+ */
+public int[] read(int z, string name) {
+    unsafe {
+        return ax_zip_read(z, name)
+    }
+}
+
+/**
+ * 函数名：close
+ * 功能：关闭 ZIP 文件句柄
+ * 输入参数：z (int) - ZIP 文件句柄
+ * 输出参数：void
+ * 修订日期：2026-12-01
+ */
+public void close(int z) {
+    unsafe {
+        ax_zip_close(z)
+    }
+}

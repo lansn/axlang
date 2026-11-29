@@ -379,14 +379,14 @@ impl CompilerKind {
 const CC_CACHE_FILE: &str = ".axc_cc_cache";
 
 /// 缓存文件所在的子目录名。
-const CC_CACHE_SUBDIR: &str = "cache";
+const CC_CACHE_SUBDIR: &str = "tmp";
 
 /// 获取 axc 可执行文件所在目录。
 fn axc_exe_dir() -> Option<std::path::PathBuf> {
     std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf()))
 }
 
-/// 获取缓存文件的完整路径：`<axc 所在目录>/cache/.axc_cc_cache`。
+/// 获取缓存文件的完整路径：`<axc 所在目录>/tmp/.axc_cc_cache`。
 fn cc_cache_path() -> Option<std::path::PathBuf> {
     axc_exe_dir().map(|d| d.join(CC_CACHE_SUBDIR).join(CC_CACHE_FILE))
 }
@@ -627,7 +627,7 @@ pub fn print_help() {
     println!("  --diag=text|json    诊断格式，json 为 JSONL");
     println!("  -Werror             警告视为错误");
     println!("  --cc=<path>         指定 C 编译器（默认取 $AX_CC/$CC，或自动在 axc 同目录及系统 PATH 中查找；");
-    println!("                      设置后会持久化缓存到 axc 同目录的 cache/.axc_cc_cache 文件）");
+    println!("                      设置后会持久化缓存到 axc 同目录的 tmp/.axc_cc_cache 文件）");
     println!("  --set=KEY=VALUE     axc env 子命令：持久化设置编译器路径（如 --set AX_CC=D:/mingw/bin/gcc.exe）");
     println!("  --lang=en|zh        诊断文案语言（默认 en；也可用 AXC_LANG 环境变量或 axc.toml）");
     println!("  -k | --keep         保留构建目录（排查生成代码用）");
@@ -726,23 +726,23 @@ fn run_librtcompile(opts: &Opts) -> i32 {
         return 1;
     }
 
-    // 2. 预编译标准库（16 个 stdlib 模块）
+    // 2. 预编译标准库（16 个 lib 模块）
     if let (Some(sdir), Some(odir)) = (
-        crate::driver::compile::stdlib_gen_dir(),
-        crate::driver::compile::stdlib_obj_dir(),
+        crate::driver::compile::lib_gen_dir(),
+        crate::driver::compile::lib_obj_dir(),
     ) {
         // 先确保标准库 .c 已预转译生成
-        if !crate::driver::compile::stdlib_src_complete() {
-            crate::driver::compile::precompile_stdlib();
+        if !crate::driver::compile::lib_src_complete() {
+            crate::driver::compile::precompile_lib();
         }
         if let (Some(rt), Some(hdir)) = (
             crate::driver::compile::rt_dir(),
-            crate::driver::compile::stdlib_header_dir(),
+            crate::driver::compile::lib_header_dir(),
         ) {
-            let objs = crate::driver::compile::stdlib_obj_files(&sdir, &odir, cc, &rt, &hdir);
+            let objs = crate::driver::compile::lib_obj_files(&sdir, &odir, cc, &rt, &hdir);
             total_objs += objs.len();
             println!(
-                "axc: 预编译 std 标准库 {} 个文件 -> {}",
+                "axc: 预编译 lib 标准库 {} 个文件 -> {}",
                 objs.len(),
                 odir.display()
             );
@@ -777,9 +777,9 @@ pub fn run(argv: &[String]) -> i32 {
         return if opts.help { 0 } else { 1 };
     }
 
-    // axc 初始运行时：检查并创建 cache 目录（无 axc 路径时不创建）
-    if let Some(cache_dir) = axc_exe_dir().map(|d| d.join(CC_CACHE_SUBDIR)) {
-        let _ = std::fs::create_dir_all(&cache_dir);
+    // axc 初始运行时：检查并创建 tmp 目录（无 axc 路径时不创建）
+    if let Some(tmp_dir) = axc_exe_dir().map(|d| d.join(CC_CACHE_SUBDIR)) {
+        let _ = std::fs::create_dir_all(&tmp_dir);
     }
 
     let lang = crate::diag_msg::Lang::resolve(opts.lang.as_deref());

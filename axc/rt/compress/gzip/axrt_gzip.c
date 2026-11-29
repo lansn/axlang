@@ -7,37 +7,124 @@
 
 #ifdef HAVE_ZLIB_H
 #include <zlib.h>
-#else
-/* 无 zlib 时的存根：所有函数返回 -1 表示未实现 */
 #endif
 
 ax_arr ax_gzip_compress(ax_arr data) {
 #ifdef HAVE_ZLIB_H
-    /* TODO: 使用 zlib compress2 实现 */
+    uLongf dest_len = compressBound((uLong)data.len);
+    uint8_t* dest = (uint8_t*)ax_alloc((int64_t)dest_len);
+    int ret = compress2(dest, &dest_len, (const Bytef*)data.data, (uLong)data.len, Z_DEFAULT_COMPRESSION);
+    if (ret != Z_OK) {
+        ax_free(dest);
+        ax_arr empty; empty.len = 0; empty.cap = 0; empty.data = NULL;
+        return empty;
+    }
+    ax_arr out;
+    out.data = dest;
+    out.len = (int64_t)dest_len;
+    out.cap = (int64_t)dest_len;
+    return out;
+#else
     (void)data;
-#endif
     ax_arr empty; empty.len = 0; empty.cap = 0; empty.data = NULL;
     return empty;
+#endif
 }
 
 ax_arr ax_gzip_decompress(ax_arr data) {
 #ifdef HAVE_ZLIB_H
+    uLongf dest_len = (uLong)(data.len * 10 + 4096);
+    uint8_t* dest = (uint8_t*)ax_alloc((int64_t)dest_len);
+    int ret = uncompress(dest, &dest_len, (const Bytef*)data.data, (uLong)data.len);
+    if (ret != Z_OK) {
+        ax_free(dest);
+        ax_arr empty; empty.len = 0; empty.cap = 0; empty.data = NULL;
+        return empty;
+    }
+    ax_arr out;
+    out.data = dest;
+    out.len = (int64_t)dest_len;
+    out.cap = (int64_t)dest_len;
+    return out;
+#else
     (void)data;
-#endif
     ax_arr empty; empty.len = 0; empty.cap = 0; empty.data = NULL;
     return empty;
+#endif
 }
 
+/* gzip 压缩文件：读取源文件，zlib 压缩，写入目标文件 */
 int ax_gzip_compress_file(ax_str src, ax_str dst) {
 #ifdef HAVE_ZLIB_H
+    ax_file* f = ax_file_open(src);
+    if (!f) return -1;
+    ax_str content;
+    if (ax_file_read_all(f, &content) != 0) {
+        ax_file_close(f);
+        return -1;
+    }
+    ax_file_close(f);
+
+    uLongf dest_len = compressBound((uLong)content.len);
+    uint8_t* dest = (uint8_t*)ax_alloc((int64_t)dest_len);
+    int ret = compress2(dest, &dest_len, content.p, (uLong)content.len, Z_DEFAULT_COMPRESSION);
+    ax_free((void*)content.p);
+    if (ret != Z_OK) {
+        ax_free(dest);
+        return -1;
+    }
+
+    ax_file* out = ax_file_create(dst);
+    if (!out) {
+        ax_free(dest);
+        return -1;
+    }
+    ax_str out_str = ax_str_from_bytes(dest, (int64_t)dest_len);
+    int64_t written = ax_file_write(out, out_str);
+    ax_file_close(out);
+    ax_free(dest);
+
+    return written < 0 ? -1 : 0;
+#else
     (void)src; (void)dst;
+    return -1;
 #endif
-    return -1; /* 未实现：需要 zlib */
 }
 
+/* gzip 解压文件：读取源文件，zlib 解压，写入目标文件 */
 int ax_gzip_decompress_file(ax_str src, ax_str dst) {
 #ifdef HAVE_ZLIB_H
+    ax_file* f = ax_file_open(src);
+    if (!f) return -1;
+    ax_str content;
+    if (ax_file_read_all(f, &content) != 0) {
+        ax_file_close(f);
+        return -1;
+    }
+    ax_file_close(f);
+
+    uLongf dest_len = (uLong)(content.len * 10 + 4096);
+    uint8_t* dest = (uint8_t*)ax_alloc((int64_t)dest_len);
+    int ret = uncompress(dest, &dest_len, content.p, (uLong)content.len);
+    ax_free((void*)content.p);
+    if (ret != Z_OK) {
+        ax_free(dest);
+        return -1;
+    }
+
+    ax_file* out = ax_file_create(dst);
+    if (!out) {
+        ax_free(dest);
+        return -1;
+    }
+    ax_str out_str = ax_str_from_bytes(dest, (int64_t)dest_len);
+    int64_t written = ax_file_write(out, out_str);
+    ax_file_close(out);
+    ax_free(dest);
+
+    return written < 0 ? -1 : 0;
+#else
     (void)src; (void)dst;
+    return -1;
 #endif
-    return -1; /* 未实现：需要 zlib */
 }

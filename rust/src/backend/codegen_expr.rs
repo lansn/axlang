@@ -1621,6 +1621,14 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
     }
 
     fn box_(&mut self, v: String, src: &Ty) -> String {
+        // 若源类型已是 Object，v 已经是 ax_box*，无需重复装箱
+        if matches!(&**src, TyS::Object) {
+            return v;
+        }
+        // 若 v 已经是 ax_box_new(...)（如递归 gen 已装箱），无需再次装箱，直接返回
+        if v.starts_with("ax_box_new") {
+            return v;
+        }
         let tv = self.declare(src, &v);
         let srcc = self.cg.ct(src);
         format!(

@@ -1,6 +1,7 @@
 /* axrt_core.c -- axlang 运行时模块 */
 #include "axrt.h"
 #include "axrt_internal.h"
+#include <locale.h>
 
 
 ax_i128 i128_make(int64_t hi, uint64_t lo) {
@@ -1149,16 +1150,16 @@ static int base64_val(char c) {
 }
 
 ax_str ax_base64_encode(ax_arr input) {
-    const uint8_t* data = (const uint8_t*)input.data;
+    const int64_t* data = (const int64_t*)input.data;
     int64_t len = input.len;
     int64_t out_len = ((len + 2) / 3) * 4;
     uint8_t* out = (uint8_t*)ax_alloc(out_len + 1);
     int64_t j = 0;
     for (int64_t i = 0; i < len; i += 3) {
         uint32_t octet = 0;
-        octet |= (uint32_t)data[i] << 16;
-        if (i + 1 < len) octet |= (uint32_t)data[i + 1] << 8;
-        if (i + 2 < len) octet |= (uint32_t)data[i + 2];
+        octet |= (uint32_t)(data[i] & 0xFF) << 16;
+        if (i + 1 < len) octet |= (uint32_t)(data[i + 1] & 0xFF) << 8;
+        if (i + 2 < len) octet |= (uint32_t)(data[i + 2] & 0xFF);
         out[j++] = (uint8_t)base64_table[(octet >> 18) & 0x3F];
         out[j++] = (uint8_t)base64_table[(octet >> 12) & 0x3F];
         out[j++] = (i + 1 < len) ? (uint8_t)base64_table[(octet >> 6) & 0x3F] : (uint8_t)'=';
@@ -1172,7 +1173,7 @@ ax_str ax_base64_encode(ax_arr input) {
 ax_arr ax_base64_decode(ax_str input) {
     int64_t len = input.len;
     int64_t out_cap = (len * 3) / 4 + 1;
-    uint8_t* out = (uint8_t*)ax_alloc(out_cap > 0 ? out_cap : 1);
+    int64_t* out = (int64_t*)ax_alloc((out_cap > 0 ? out_cap : 1) * (int64_t)sizeof(int64_t));
     int64_t j = 0;
     uint32_t buf = 0;
     int bits = 0;
@@ -1183,7 +1184,7 @@ ax_arr ax_base64_decode(ax_str input) {
         bits += 6;
         if (bits >= 8) {
             bits -= 8;
-            out[j++] = (uint8_t)((buf >> bits) & 0xFF);
+            out[j++] = (int64_t)((buf >> bits) & 0xFF);
         }
     }
     ax_arr a; a.data = out; a.len = j; a.cap = j;
@@ -1204,12 +1205,13 @@ static int hex_val(char c) {
 }
 
 ax_str ax_hex_encode(ax_arr input) {
-    const uint8_t* data = (const uint8_t*)input.data;
+    const int64_t* data = (const int64_t*)input.data;
     int64_t len = input.len;
     uint8_t* out = (uint8_t*)ax_alloc(len * 2 + 1);
     for (int64_t i = 0; i < len; i++) {
-        out[i * 2] = (uint8_t)hex_chars[(data[i] >> 4) & 0x0F];
-        out[i * 2 + 1] = (uint8_t)hex_chars[data[i] & 0x0F];
+        uint8_t b = (uint8_t)(data[i] & 0xFF);
+        out[i * 2] = (uint8_t)hex_chars[(b >> 4) & 0x0F];
+        out[i * 2 + 1] = (uint8_t)hex_chars[b & 0x0F];
     }
     out[len * 2] = 0;
     ax_str s; s.p = out; s.len = len * 2;
@@ -1223,7 +1225,7 @@ ax_arr ax_hex_decode(ax_str input) {
         return a;
     }
     int64_t out_len = len / 2;
-    uint8_t* out = (uint8_t*)ax_alloc(out_len);
+    int64_t* out = (int64_t*)ax_alloc(out_len * (int64_t)sizeof(int64_t));
     int64_t j = 0;
     for (int64_t i = 0; i < len; i += 2) {
         int hi = hex_val((char)input.p[i]);
@@ -1232,7 +1234,84 @@ ax_arr ax_hex_decode(ax_str input) {
             ax_arr a; a.data = out; a.len = j; a.cap = j;
             return a;
         }
-        out[j++] = (uint8_t)((hi << 4) | lo);
+        out[j++] = (int64_t)((hi << 4) | lo);
+    }
+    ax_arr a; a.data = out; a.len = j; a.cap = j;
+    return a;
+}
+
+/* ================================================================
+ * encoding/base32（对标 Go encoding/base32，RFC 4648 标准 Base32 编码，无换行）
+ * ================================================================ */
+
+/* Base32 字母表：A-Z2-7（RFC 4648，大写，不含易混淆字符 0,1,8,9） */
+static const char base32_table[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
+/* 将 Base32 字符映射回 5-bit 值，解码时不区分大小写；无效字符返回 -1 */
+static int base32_val(char c) {
+    if (c >= 'A' && c <= 'Z') return c - 'A';
+    if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+    if (c >= '2' && c <= '7') return c - '2' + 26;
+    return -1;
+}
+
+/* Base32 标准编码（RFC 4648）：输入原始字节，输出 Base32 字符串。
+ * 每 5 字节（40 位）输出 8 个字符；不足 5 字节的尾组按位补零后输出，
+ * 并用 '=' 填充使总长度为 8 的倍数。 */
+ax_str ax_std_encoding_base32_encode(ax_arr input) {
+    const int64_t* data = (const int64_t*)input.data;
+    int64_t len = input.len;
+    /* 输出长度：ceiling(len / 5) * 8，始终为 8 的倍数 */
+    int64_t out_len = ((len + 4) / 5) * 8;
+    uint8_t* out = (uint8_t*)ax_alloc(out_len + 1);
+    int64_t j = 0;
+    uint64_t buffer = 0;
+    int bits = 0;
+    for (int64_t i = 0; i < len; i++) {
+        buffer = (buffer << 8) | (uint64_t)(data[i] & 0xFF);
+        bits += 8;
+        while (bits >= 5) {
+            bits -= 5;
+            out[j++] = (uint8_t)base32_table[(buffer >> bits) & 0x1F];
+        }
+        /* 清除已输出的位，避免残留干扰后续字节 */
+        buffer &= (1ULL << bits) - 1;
+    }
+    /* 尾部剩余位数：左补零输出最后一个字符 */
+    if (bits > 0) {
+        out[j++] = (uint8_t)base32_table[(buffer << (5 - bits)) & 0x1F];
+    }
+    /* 用 '=' 填充至 8 的倍数 */
+    while (j < out_len) {
+        out[j++] = (uint8_t)'=';
+    }
+    out[j] = 0;
+    ax_str s; s.p = out; s.len = j;
+    return s;
+}
+
+/* Base32 标准解码：输入 Base32 字符串，输出原始字节。
+ * 忽略 '=' 和无效字符，按 RFC 4648 不区分大小写解码。解码失败返回空数组。 */
+ax_arr ax_std_encoding_base32_decode(ax_str input) {
+    int64_t len = input.len;
+    int64_t out_cap = (len * 5) / 8 + 1;
+    int64_t* out = (int64_t*)ax_alloc((out_cap > 0 ? out_cap : 1) * (int64_t)sizeof(int64_t));
+    int64_t j = 0;
+    uint64_t buffer = 0;
+    int bits = 0;
+    for (int64_t i = 0; i < len; i++) {
+        char c = (char)input.p[i];
+        if (c == '=') continue;
+        int v = base32_val(c);
+        if (v < 0) continue;
+        buffer = (buffer << 5) | (uint64_t)v;
+        bits += 5;
+        if (bits >= 8) {
+            bits -= 8;
+            out[j++] = (int64_t)((buffer >> bits) & 0xFF);
+        }
+        /* 清除已输出的位，避免残留干扰后续字符 */
+        buffer &= (1ULL << bits) - 1;
     }
     ax_arr a; a.data = out; a.len = j; a.cap = j;
     return a;
@@ -1254,69 +1333,118 @@ static uint32_t md5_rotate_left(uint32_t x, int n) {
     return (x << n) | (x >> (32 - n));
 }
 
+/* RFC 1321 圆函数 */
+#define MD5_F(x, y, z) (((x) & (y)) | ((~(x)) & (z)))
+#define MD5_G(x, y, z) (((x) & (z)) | ((y) & (~(z))))
+#define MD5_H(x, y, z) ((x) ^ (y) ^ (z))
+#define MD5_I(x, y, z) ((y) ^ ((x) | (~(z))))
+
+#define MD5_FF(a, b, c, d, x, s, ac) { \
+    (a) = md5_rotate_left((a) + MD5_F((b), (c), (d)) + (x) + (uint32_t)(ac), (s)) + (b); \
+}
+#define MD5_GG(a, b, c, d, x, s, ac) { \
+    (a) = md5_rotate_left((a) + MD5_G((b), (c), (d)) + (x) + (uint32_t)(ac), (s)) + (b); \
+}
+#define MD5_HH(a, b, c, d, x, s, ac) { \
+    (a) = md5_rotate_left((a) + MD5_H((b), (c), (d)) + (x) + (uint32_t)(ac), (s)) + (b); \
+}
+#define MD5_II(a, b, c, d, x, s, ac) { \
+    (a) = md5_rotate_left((a) + MD5_I((b), (c), (d)) + (x) + (uint32_t)(ac), (s)) + (b); \
+}
+
 static void md5_transform(uint32_t state[4], const uint8_t block[64]) {
     uint32_t a = state[0], b = state[1], c = state[2], d = state[3];
     uint32_t x[16];
     for (int i = 0; i < 16; i++) {
-        x[i] = (uint32_t)block[i * 4] |
-               ((uint32_t)block[i * 4 + 1] << 8) |
-               ((uint32_t)block[i * 4 + 2] << 16) |
-               ((uint32_t)block[i * 4 + 3] << 24);
+        x[i] = ((uint32_t)block[i * 4]) |
+               (((uint32_t)block[i * 4 + 1]) << 8) |
+               (((uint32_t)block[i * 4 + 2]) << 16) |
+               (((uint32_t)block[i * 4 + 3]) << 24);
     }
-    #define FF(a, b, c, d, k, s, ac) { \
-        a = md5_rotate_left(a + ((b & c) | (~b & d)) + x[k] + (uint32_t)(ac), s) + b; \
-    }
-    #define GG(a, b, c, d, k, s, ac) { \
-        a = md5_rotate_left(a + ((b & d) | (c & ~d)) + x[k] + (uint32_t)(ac), s) + b; \
-    }
-    #define HH(a, b, c, d, k, s, ac) { \
-        a = md5_rotate_left(a + (b ^ c ^ d) + x[k] + (uint32_t)(ac), s) + b; \
-    }
-    #define II(a, b, c, d, k, s, ac) { \
-        a = md5_rotate_left(a + (c ^ (b | ~d)) + x[k] + (uint32_t)(ac), s) + b; \
-    }
-    FF(a, b, c, d, 0, 7, 0xd76aa478); FF(d, a, b, c, 1, 12, 0xe8c7b756);
-    FF(c, d, a, b, 2, 17, 0x242070db); FF(b, c, d, a, 3, 22, 0xc1bdceee);
-    FF(a, b, c, d, 4, 7, 0xf57c0faf); FF(d, a, b, c, 5, 12, 0x4787c62a);
-    FF(c, d, a, b, 6, 17, 0xa8304613); FF(b, c, d, a, 7, 22, 0xfd469501);
-    FF(a, b, c, d, 8, 7, 0x698098d8); FF(d, a, b, c, 9, 12, 0x8b44f7af);
-    FF(c, d, a, b, 10, 17, 0xffff5bb1); FF(b, c, d, a, 11, 22, 0x895cd7be);
-    FF(a, b, c, d, 12, 7, 0x6b901122); FF(d, a, b, c, 13, 12, 0xfd987193);
-    FF(c, d, a, b, 14, 17, 0xa679438e); FF(b, c, d, a, 15, 22, 0x49b40821);
-    GG(a, b, c, d, 1, 5, 0xf61e2562); GG(d, a, b, c, 6, 9, 0xc040b340);
-    GG(c, d, a, b, 11, 14, 0x265e5a51); GG(b, c, d, a, 0, 20, 0xe9b6c7aa);
-    GG(a, b, c, d, 5, 5, 0xd62f105d); GG(d, a, b, c, 10, 9, 0x02441453);
-    GG(c, d, a, b, 15, 14, 0xd8a1e681); GG(b, c, d, a, 4, 20, 0xe7d3fbc8);
-    GG(a, b, c, d, 9, 5, 0x21e1cde6); GG(d, a, b, c, 14, 9, 0xc33707d6);
-    GG(c, d, a, b, 3, 14, 0xf4d50d87); GG(b, c, d, a, 8, 20, 0x455a14ed);
-    GG(a, b, c, d, 13, 5, 0xa9e3e905); GG(d, a, b, c, 2, 9, 0xfcefa3f8);
-    GG(c, d, a, b, 7, 14, 0x85845dd1); GG(b, c, d, a, 12, 20, 0x6fa87e4f);
-    GG(a, b, c, d, 1, 5, 0xfe2ce6e0); GG(d, a, b, c, 6, 9, 0xa3014314);
-    GG(c, d, a, b, 11, 14, 0x4e0811a1); GG(b, c, d, a, 0, 20, 0xf7537e82);
-    GG(a, b, c, d, 5, 5, 0xbd3af235); GG(d, a, b, c, 10, 9, 0x2ad7d2bb);
-    GG(c, d, a, b, 15, 14, 0xeb86d391); GG(b, c, d, a, 4, 20, 0xfb9f5b4f);
-    HH(a, b, c, d, 5, 4, 0xaebd904a); HH(d, a, b, c, 8, 11, 0xfbd5c7d7);
-    HH(c, d, a, b, 11, 16, 0x86fbe8ea); HH(b, c, d, a, 14, 23, 0x2e1de5c4);
-    HH(a, b, c, d, 1, 4, 0xc53b5e6d); HH(d, a, b, c, 4, 11, 0x5a22f86d);
-    HH(c, d, a, b, 7, 16, 0x93c0f478); HH(b, c, d, a, 10, 23, 0x14192a81);
-    HH(a, b, c, d, 13, 4, 0x5760a3c8); HH(d, a, b, c, 0, 11, 0x1e9c0c6c);
-    HH(c, d, a, b, 3, 16, 0x558d6a5c); HH(b, c, d, a, 6, 23, 0x71f9a9f9);
-    HH(a, b, c, d, 9, 4, 0x312d6fcf); HH(d, a, b, c, 12, 11, 0xdad71a96);
-    HH(c, d, a, b, 15, 16, 0x5d69b143); HH(b, c, d, a, 2, 23, 0x2e0e1d9d);
-    II(a, b, c, d, 0, 6, 0xf4292244); II(d, a, b, c, 7, 10, 0x432aff97);
-    II(c, d, a, b, 14, 15, 0xab9423a7); II(b, c, d, a, 5, 21, 0xfc93a039);
-    II(a, b, c, d, 12, 6, 0x655b59c3); II(d, a, b, c, 3, 10, 0x8f0ccc92);
-    II(c, d, a, b, 10, 15, 0xffeff47d); II(b, c, d, a, 1, 21, 0x85845dd1);
-    II(a, b, c, d, 8, 6, 0x6fa87e4f); II(d, a, b, c, 15, 10, 0xfe2ce6e0);
-    II(c, d, a, b, 6, 15, 0xa3014314); II(b, c, d, a, 13, 21, 0x4e0811a1);
-    II(a, b, c, d, 4, 6, 0xf7537e82); II(d, a, b, c, 11, 10, 0xbd3af235);
-    II(c, d, a, b, 2, 15, 0x2ad7d2bb); II(b, c, d, a, 9, 21, 0xeb86d391);
-    #undef FF
-    #undef GG
-    #undef HH
-    #undef II
+
+    /* Round 1 */
+    MD5_FF(a, b, c, d, x[0],  7, 0xd76aa478);
+    MD5_FF(d, a, b, c, x[1], 12, 0xe8c7b756);
+    MD5_FF(c, d, a, b, x[2], 17, 0x242070db);
+    MD5_FF(b, c, d, a, x[3], 22, 0xc1bdceee);
+    MD5_FF(a, b, c, d, x[4],  7, 0xf57c0faf);
+    MD5_FF(d, a, b, c, x[5], 12, 0x4787c62a);
+    MD5_FF(c, d, a, b, x[6], 17, 0xa8304613);
+    MD5_FF(b, c, d, a, x[7], 22, 0xfd469501);
+    MD5_FF(a, b, c, d, x[8],  7, 0x698098d8);
+    MD5_FF(d, a, b, c, x[9], 12, 0x8b44f7af);
+    MD5_FF(c, d, a, b, x[10], 17, 0xffff5bb1);
+    MD5_FF(b, c, d, a, x[11], 22, 0x895cd7be);
+    MD5_FF(a, b, c, d, x[12],  7, 0x6b901122);
+    MD5_FF(d, a, b, c, x[13], 12, 0xfd987193);
+    MD5_FF(c, d, a, b, x[14], 17, 0xa679438e);
+    MD5_FF(b, c, d, a, x[15], 22, 0x49b40821);
+
+    /* Round 2 */
+    MD5_GG(a, b, c, d, x[1],  5, 0xf61e2562);
+    MD5_GG(d, a, b, c, x[6],  9, 0xc040b340);
+    MD5_GG(c, d, a, b, x[11], 14, 0x265e5a51);
+    MD5_GG(b, c, d, a, x[0], 20, 0xe9b6c7aa);
+    MD5_GG(a, b, c, d, x[5],  5, 0xd62f105d);
+    MD5_GG(d, a, b, c, x[10],  9, 0x02441453);
+    MD5_GG(c, d, a, b, x[15], 14, 0xd8a1e681);
+    MD5_GG(b, c, d, a, x[4], 20, 0xe7d3fbc8);
+    MD5_GG(a, b, c, d, x[9],  5, 0x21e1cde6);
+    MD5_GG(d, a, b, c, x[14],  9, 0xc33707d6);
+    MD5_GG(c, d, a, b, x[3], 14, 0xf4d50d87);
+    MD5_GG(b, c, d, a, x[8], 20, 0x455a14ed);
+    MD5_GG(a, b, c, d, x[13],  5, 0xa9e3e905);
+    MD5_GG(d, a, b, c, x[2],  9, 0xfcefa3f8);
+    MD5_GG(c, d, a, b, x[7], 14, 0x676f02d9);
+    MD5_GG(b, c, d, a, x[12], 20, 0x8d2a4c8a);
+
+    /* Round 3 */
+    MD5_HH(a, b, c, d, x[5],  4, 0xfffa3942);
+    MD5_HH(d, a, b, c, x[8], 11, 0x8771f681);
+    MD5_HH(c, d, a, b, x[11], 16, 0x6d9d6122);
+    MD5_HH(b, c, d, a, x[14], 23, 0xfde5380c);
+    MD5_HH(a, b, c, d, x[1],  4, 0xa4beea44);
+    MD5_HH(d, a, b, c, x[4], 11, 0x4bdecfa9);
+    MD5_HH(c, d, a, b, x[7], 16, 0xf6bb4b60);
+    MD5_HH(b, c, d, a, x[10], 23, 0xbebfbc70);
+    MD5_HH(a, b, c, d, x[13],  4, 0x289b7ec6);
+    MD5_HH(d, a, b, c, x[0], 11, 0xeaa127fa);
+    MD5_HH(c, d, a, b, x[3], 16, 0xd4ef3085);
+    MD5_HH(b, c, d, a, x[6], 23, 0x04881d05);
+    MD5_HH(a, b, c, d, x[9],  4, 0xd9d4d039);
+    MD5_HH(d, a, b, c, x[12], 11, 0xe6db99e5);
+    MD5_HH(c, d, a, b, x[15], 16, 0x1fa27cf8);
+    MD5_HH(b, c, d, a, x[2], 23, 0xc4ac5665);
+
+    /* Round 4 */
+    MD5_II(a, b, c, d, x[0],  6, 0xf4292244);
+    MD5_II(d, a, b, c, x[7], 10, 0x432aff97);
+    MD5_II(c, d, a, b, x[14], 15, 0xab9423a7);
+    MD5_II(b, c, d, a, x[5], 21, 0xfc93a039);
+    MD5_II(a, b, c, d, x[12],  6, 0x655b59c3);
+    MD5_II(d, a, b, c, x[3], 10, 0x8f0ccc92);
+    MD5_II(c, d, a, b, x[10], 15, 0xffeff47d);
+    MD5_II(b, c, d, a, x[1], 21, 0x85845dd1);
+    MD5_II(a, b, c, d, x[8],  6, 0x6fa87e4f);
+    MD5_II(d, a, b, c, x[15], 10, 0xfe2ce6e0);
+    MD5_II(c, d, a, b, x[6], 15, 0xa3014314);
+    MD5_II(b, c, d, a, x[13], 21, 0x4e0811a1);
+    MD5_II(a, b, c, d, x[4],  6, 0xf7537e82);
+    MD5_II(d, a, b, c, x[11], 10, 0xbd3af235);
+    MD5_II(c, d, a, b, x[2], 15, 0x2ad7d2bb);
+    MD5_II(b, c, d, a, x[9], 21, 0xeb86d391);
+
     state[0] += a; state[1] += b; state[2] += c; state[3] += d;
 }
+
+#undef MD5_F
+#undef MD5_G
+#undef MD5_H
+#undef MD5_I
+#undef MD5_FF
+#undef MD5_GG
+#undef MD5_HH
+#undef MD5_II
 
 static void md5_init(md5_ctx* ctx) {
     ctx->state[0] = 0x67452301;
@@ -1347,10 +1475,12 @@ static void md5_final(md5_ctx* ctx, uint8_t digest[16]) {
     uint8_t pad[64];
     pad[0] = 0x80;
     memset(pad + 1, 0, 63);
-    int64_t padlen = (count % 64 < 56) ? (56 - (int64_t)(count % 64)) : (120 - (int64_t)(count % 64));
+    int64_t padlen = (count % 64 < 56) ? (55 - (int64_t)(count % 64)) : (119 - (int64_t)(count % 64));
     md5_update(ctx, pad, (int64_t)(padlen + 1));
+    /* MD5 要求追加的是位长度（count 字节 = count*8 位），小端存储 */
+    uint64_t bitlen = count * 8;
     uint8_t bits[8];
-    for (int i = 0; i < 8; i++) bits[i] = (uint8_t)((count >> (i * 8)) & 0xFF);
+    for (int i = 0; i < 8; i++) bits[i] = (uint8_t)((bitlen >> (i * 8)) & 0xFF);
     md5_update(ctx, bits, 8);
     for (int i = 0; i < 4; i++) {
         digest[i * 4] = (uint8_t)(ctx->state[i] & 0xFF);
@@ -1363,12 +1493,63 @@ static void md5_final(md5_ctx* ctx, uint8_t digest[16]) {
 ax_arr ax_md5_sum(ax_arr data) {
     md5_ctx ctx;
     md5_init(&ctx);
-    md5_update(&ctx, (const uint8_t*)data.data, data.len);
+    /* axlang int[] 元素为 int64_t，逐个取低 1 字节作为输入字节 */
+    int64_t* int_data = (int64_t*)data.data;
+    uint8_t* byte_buf = (uint8_t*)ax_alloc(data.len);
+    for (int64_t i = 0; i < data.len; i++) {
+        byte_buf[i] = (uint8_t)(int_data[i] & 0xFF);
+    }
+    md5_update(&ctx, (const uint8_t*)byte_buf, data.len);
+    ax_free(byte_buf);
     uint8_t digest[MD5_DIGEST_LEN];
     md5_final(&ctx, digest);
     ax_arr a;
-    a.data = ax_alloc(MD5_DIGEST_LEN);
-    memcpy(a.data, digest, MD5_DIGEST_LEN);
+    /* 每个摘要字节存为一个 int64_t 元素（与 axlang int[] 布局一致） */
+    a.data = ax_alloc(MD5_DIGEST_LEN * (int64_t)sizeof(int64_t));
+    int64_t* out = (int64_t*)a.data;
+    for (int i = 0; i < MD5_DIGEST_LEN; i++) {
+        out[i] = (int64_t)digest[i];
+    }
+    a.len = MD5_DIGEST_LEN;
+    a.cap = MD5_DIGEST_LEN;
+    return a;
+}
+
+/* MD5 字符串摘要：对标 Go crypto/md5，输入字符串直接计算摘要 */
+ax_arr ax_md5_sum_string(ax_str s) {
+    md5_ctx ctx;
+    md5_init(&ctx);
+    md5_update(&ctx, s.p, s.len);
+    uint8_t digest[MD5_DIGEST_LEN];
+    md5_final(&ctx, digest);
+    ax_arr a;
+    a.data = ax_alloc(MD5_DIGEST_LEN * (int64_t)sizeof(int64_t));
+    int64_t* out = (int64_t*)a.data;
+    for (int i = 0; i < MD5_DIGEST_LEN; i++) {
+        out[i] = (int64_t)digest[i];
+    }
+    a.len = MD5_DIGEST_LEN;
+    a.cap = MD5_DIGEST_LEN;
+    return a;
+}
+
+/* MD5 文件摘要：对标 Go crypto/md5，读取文件内容计算摘要 */
+ax_arr ax_md5_sum_file(ax_str path) {
+    ax_str content;
+    if (ax_read_file(path, &content) != 0) {
+        ax_arr a; a.data = NULL; a.len = 0; a.cap = 0; return a;
+    }
+    md5_ctx ctx;
+    md5_init(&ctx);
+    md5_update(&ctx, content.p, content.len);
+    uint8_t digest[MD5_DIGEST_LEN];
+    md5_final(&ctx, digest);
+    ax_arr a;
+    a.data = ax_alloc(MD5_DIGEST_LEN * (int64_t)sizeof(int64_t));
+    int64_t* out = (int64_t*)a.data;
+    for (int i = 0; i < MD5_DIGEST_LEN; i++) {
+        out[i] = (int64_t)digest[i];
+    }
     a.len = MD5_DIGEST_LEN;
     a.cap = MD5_DIGEST_LEN;
     return a;
@@ -1459,10 +1640,12 @@ static void sha1_final(sha1_ctx* ctx, uint8_t digest[20]) {
     uint8_t pad[64];
     pad[0] = 0x80;
     memset(pad + 1, 0, 63);
-    int64_t padlen = (count % 64 < 56) ? (56 - (int64_t)(count % 64)) : (120 - (int64_t)(count % 64));
+    int64_t padlen = (count % 64 < 56) ? (55 - (int64_t)(count % 64)) : (119 - (int64_t)(count % 64));
     sha1_update(ctx, pad, (int64_t)(padlen + 1));
+    /* SHA-1 要求位长度大端存储（RFC 3174） */
+    uint64_t bitlen = count * 8;
     uint8_t bits[8];
-    for (int i = 0; i < 8; i++) bits[i] = (uint8_t)((count >> (i * 8)) & 0xFF);
+    for (int i = 0; i < 8; i++) bits[7 - i] = (uint8_t)((bitlen >> (i * 8)) & 0xFF);
     sha1_update(ctx, bits, 8);
     for (int i = 0; i < 5; i++) {
         digest[i * 4] = (uint8_t)(ctx->state[i] >> 24);
@@ -1475,12 +1658,21 @@ static void sha1_final(sha1_ctx* ctx, uint8_t digest[20]) {
 ax_arr ax_sha1_sum(ax_arr data) {
     sha1_ctx ctx;
     sha1_init(&ctx);
-    sha1_update(&ctx, (const uint8_t*)data.data, data.len);
+    int64_t* int_data = (int64_t*)data.data;
+    uint8_t* byte_buf = (uint8_t*)ax_alloc(data.len);
+    for (int64_t i = 0; i < data.len; i++) {
+        byte_buf[i] = (uint8_t)(int_data[i] & 0xFF);
+    }
+    sha1_update(&ctx, (const uint8_t*)byte_buf, data.len);
+    ax_free(byte_buf);
     uint8_t digest[SHA1_DIGEST_LEN];
     sha1_final(&ctx, digest);
     ax_arr a;
-    a.data = ax_alloc(SHA1_DIGEST_LEN);
-    memcpy(a.data, digest, SHA1_DIGEST_LEN);
+    a.data = ax_alloc(SHA1_DIGEST_LEN * (int64_t)sizeof(int64_t));
+    int64_t* out = (int64_t*)a.data;
+    for (int i = 0; i < SHA1_DIGEST_LEN; i++) {
+        out[i] = (int64_t)digest[i];
+    }
     a.len = SHA1_DIGEST_LEN;
     a.cap = SHA1_DIGEST_LEN;
     return a;
@@ -1571,10 +1763,12 @@ static void sha256_final(sha256_ctx* ctx, uint8_t digest[32]) {
     uint8_t pad[64];
     pad[0] = 0x80;
     memset(pad + 1, 0, 63);
-    int64_t padlen = (count % 64 < 56) ? (56 - (int64_t)(count % 64)) : (120 - (int64_t)(count % 64));
+    int64_t padlen = (count % 64 < 56) ? (55 - (int64_t)(count % 64)) : (119 - (int64_t)(count % 64));
     sha256_update(ctx, pad, (int64_t)(padlen + 1));
+    /* SHA-256 要求位长度大端存储（FIPS 180-4） */
+    uint64_t bitlen = count * 8;
     uint8_t bits[8];
-    for (int i = 0; i < 8; i++) bits[i] = (uint8_t)((count >> (i * 8)) & 0xFF);
+    for (int i = 0; i < 8; i++) bits[7 - i] = (uint8_t)((bitlen >> (i * 8)) & 0xFF);
     sha256_update(ctx, bits, 8);
     for (int i = 0; i < 8; i++) {
         digest[i * 4] = (uint8_t)(ctx->state[i] >> 24);
@@ -1587,14 +1781,693 @@ static void sha256_final(sha256_ctx* ctx, uint8_t digest[32]) {
 ax_arr ax_sha256_sum(ax_arr data) {
     sha256_ctx ctx;
     sha256_init(&ctx);
-    sha256_update(&ctx, (const uint8_t*)data.data, data.len);
+    int64_t* int_data = (int64_t*)data.data;
+    uint8_t* byte_buf = (uint8_t*)ax_alloc(data.len);
+    for (int64_t i = 0; i < data.len; i++) {
+        byte_buf[i] = (uint8_t)(int_data[i] & 0xFF);
+    }
+    sha256_update(&ctx, (const uint8_t*)byte_buf, data.len);
+    ax_free(byte_buf);
     uint8_t digest[SHA256_DIGEST_LEN];
     sha256_final(&ctx, digest);
     ax_arr a;
-    a.data = ax_alloc(SHA256_DIGEST_LEN);
-    memcpy(a.data, digest, SHA256_DIGEST_LEN);
+    a.data = ax_alloc(SHA256_DIGEST_LEN * (int64_t)sizeof(int64_t));
+    int64_t* out = (int64_t*)a.data;
+    for (int i = 0; i < SHA256_DIGEST_LEN; i++) {
+        out[i] = (int64_t)digest[i];
+    }
     a.len = SHA256_DIGEST_LEN;
     a.cap = SHA256_DIGEST_LEN;
     return a;
+}
+
+/* SHA-1 字符串摘要：对标 Go crypto/sha1 */
+ax_arr ax_sha1_sum_string(ax_str s) {
+    sha1_ctx ctx;
+    sha1_init(&ctx);
+    sha1_update(&ctx, s.p, s.len);
+    uint8_t digest[SHA1_DIGEST_LEN];
+    sha1_final(&ctx, digest);
+    ax_arr a;
+    a.data = ax_alloc(SHA1_DIGEST_LEN * (int64_t)sizeof(int64_t));
+    int64_t* out = (int64_t*)a.data;
+    for (int i = 0; i < SHA1_DIGEST_LEN; i++) {
+        out[i] = (int64_t)digest[i];
+    }
+    a.len = SHA1_DIGEST_LEN;
+    a.cap = SHA1_DIGEST_LEN;
+    return a;
+}
+
+/* SHA-1 文件摘要：对标 Go crypto/sha1 */
+ax_arr ax_sha1_sum_file(ax_str path) {
+    ax_str content;
+    if (ax_read_file(path, &content) != 0) {
+        ax_arr a; a.data = NULL; a.len = 0; a.cap = 0; return a;
+    }
+    sha1_ctx ctx;
+    sha1_init(&ctx);
+    sha1_update(&ctx, content.p, content.len);
+    uint8_t digest[SHA1_DIGEST_LEN];
+    sha1_final(&ctx, digest);
+    ax_arr a;
+    a.data = ax_alloc(SHA1_DIGEST_LEN * (int64_t)sizeof(int64_t));
+    int64_t* out = (int64_t*)a.data;
+    for (int i = 0; i < SHA1_DIGEST_LEN; i++) {
+        out[i] = (int64_t)digest[i];
+    }
+    a.len = SHA1_DIGEST_LEN;
+    a.cap = SHA1_DIGEST_LEN;
+    return a;
+}
+
+/* SHA-256 字符串摘要：对标 Go crypto/sha256 */
+ax_arr ax_sha256_sum_string(ax_str s) {
+    sha256_ctx ctx;
+    sha256_init(&ctx);
+    sha256_update(&ctx, s.p, s.len);
+    uint8_t digest[SHA256_DIGEST_LEN];
+    sha256_final(&ctx, digest);
+    ax_arr a;
+    a.data = ax_alloc(SHA256_DIGEST_LEN * (int64_t)sizeof(int64_t));
+    int64_t* out = (int64_t*)a.data;
+    for (int i = 0; i < SHA256_DIGEST_LEN; i++) {
+        out[i] = (int64_t)digest[i];
+    }
+    a.len = SHA256_DIGEST_LEN;
+    a.cap = SHA256_DIGEST_LEN;
+    return a;
+}
+
+/* SHA-256 文件摘要：对标 Go crypto/sha256 */
+ax_arr ax_sha256_sum_file(ax_str path) {
+    ax_str content;
+    if (ax_read_file(path, &content) != 0) {
+        ax_arr a; a.data = NULL; a.len = 0; a.cap = 0; return a;
+    }
+    sha256_ctx ctx;
+    sha256_init(&ctx);
+    sha256_update(&ctx, content.p, content.len);
+    uint8_t digest[SHA256_DIGEST_LEN];
+    sha256_final(&ctx, digest);
+    ax_arr a;
+    a.data = ax_alloc(SHA256_DIGEST_LEN * (int64_t)sizeof(int64_t));
+    int64_t* out = (int64_t*)a.data;
+    for (int i = 0; i < SHA256_DIGEST_LEN; i++) {
+        out[i] = (int64_t)digest[i];
+    }
+    a.len = SHA256_DIGEST_LEN;
+    a.cap = SHA256_DIGEST_LEN;
+    return a;
+}
+
+/* ================================================================
+ * encoding/xml 子模块 stub（对标 Go encoding/xml，纯 stub，不做真实解析）
+ * ================================================================ */
+
+/* XML marshal stub：返回空字符串 */
+ax_str ax_std_encoding_xml_marshal(ax_box* v) {
+    ax_str s; s.p = (const uint8_t*)""; s.len = 0; return s;
+}
+
+/* XML unmarshal stub：返回 -1（失败） */
+int ax_std_encoding_xml_unmarshal(ax_str s, ax_box** v) {
+    (void)s; (void)v;
+    return -1;
+}
+
+/* ================================================================
+ * math.big 子模块 stub（对标 Go math/big，纯 stub，不做真实大数运算）
+ * ================================================================ */
+
+/* 大整数相加 stub：返回空字符串 */
+ax_str ax_std_math_big_add(ax_str a, ax_str b) {
+    (void)a; (void)b;
+    ax_str s; s.p = (const uint8_t*)""; s.len = 0; return s;
+}
+
+/* 大整数相乘 stub：返回空字符串 */
+ax_str ax_std_math_big_mul(ax_str a, ax_str b) {
+    (void)a; (void)b;
+    ax_str s; s.p = (const uint8_t*)""; s.len = 0; return s;
+}
+
+/* 大整数相除 stub：返回空字符串 */
+ax_str ax_std_math_big_div(ax_str a, ax_str b) {
+    (void)a; (void)b;
+    ax_str s; s.p = (const uint8_t*)""; s.len = 0; return s;
+}
+
+/* ================================================================
+ * os.exec 子模块 stub（对标 Go os/exec，纯 stub，不执行外部命令）
+ * ================================================================ */
+
+/* 创建外部命令 stub：返回 0（失败） */
+int ax_os_exec_command(ax_str name, ax_arr args) {
+    (void)name; (void)args;
+    return 0;
+}
+
+/* 运行外部命令 stub：返回 -1（失败） */
+int ax_os_exec_run(int cmd) {
+    (void)cmd;
+    return -1;
+}
+
+/* 获取命令输出 stub：返回空字符串 */
+ax_str ax_os_exec_output(int cmd) {
+    (void)cmd;
+    ax_str s; s.p = (const uint8_t*)""; s.len = 0; return s;
+}
+
+/* ================================================================
+ * os.user 子模块 stub（对标 Go os/user，纯 stub，不查询系统用户）
+ * ================================================================ */
+
+/* 查询当前用户 stub：返回空字符串 */
+ax_str ax_os_user_current() {
+    ax_str s; s.p = (const uint8_t*)""; s.len = 0; return s;
+}
+
+/* 查询用户信息 stub：返回空字符串 */
+ax_str ax_os_user_lookup(ax_str username) {
+    (void)username;
+    ax_str s; s.p = (const uint8_t*)""; s.len = 0; return s;
+}
+
+/* ================================================================
+ * iter 子模块 stub（对标 Go iter，纯 stub，不做真实迭代）
+ * ================================================================ */
+
+/* 序列迭代器 stub：返回 0 */
+int ax_std_iter_seq(int f) {
+    (void)f;
+    return 0;
+}
+
+/* 范围迭代 stub：返回空数组 */
+ax_arr ax_std_iter_rangeSeq(int start, int end) {
+    (void)start; (void)end;
+    ax_arr a; a.data = NULL; a.len = 0; a.cap = 0; return a;
+}
+
+/* 迭代器映射 stub：返回空数组 */
+ax_arr ax_std_iter_mapIter(ax_arr it, int f) {
+    (void)it; (void)f;
+    ax_arr a; a.data = NULL; a.len = 0; a.cap = 0; return a;
+}
+
+/* 迭代器过滤 stub：返回空数组 */
+ax_arr ax_std_iter_filter(ax_arr it, int f) {
+    (void)it; (void)f;
+    ax_arr a; a.data = NULL; a.len = 0; a.cap = 0; return a;
+}
+
+/* ================================================================
+ * crypto/sha512（对标 Go crypto/sha512，FIPS 180-4，标准 C11 实现）
+ * ================================================================ */
+
+#define SHA512_DIGEST_LEN 64
+#define SHA512_BLOCK_LEN 128
+
+static const uint64_t sha512_k[80] = {
+    0x428a2f98d728ae22ULL, 0x7137449123ef65cdULL, 0xb5c0fbcfec4d3b2fULL, 0xe9b5dba58189dbbcULL,
+    0x3956c25bf348b538ULL, 0x59f111f1b605d019ULL, 0x923f82a4af194f9bULL, 0xab1c5ed5da6d8118ULL,
+    0xd807aa98a3030242ULL, 0x12835b0145706fbeULL, 0x243185be4ee4b28cULL, 0x550c7dc3d5ffb4e2ULL,
+    0x72be5d74f27b896fULL, 0x80deb1fe3b1696b1ULL, 0x9bdc06a725c71235ULL, 0xc19bf174cf692694ULL,
+    0xe49b69c19ef14ad2ULL, 0xefbe4786384f25e3ULL, 0x0fc19dc68b8cd5b5ULL, 0x240ca1cc77ac9c65ULL,
+    0x2de92c6f592b0275ULL, 0x4a7484aa6ea6e483ULL, 0x5cb0a9dcbd41fbd4ULL, 0x76f988da831153b5ULL,
+    0x983e5152ee66dfabULL, 0xa831c66d2db43210ULL, 0xb00327c898fb213fULL, 0xbf597fc7beef0ee4ULL,
+    0xc6e00bf33da88fc2ULL, 0xd5a79147930aa725ULL, 0x06ca6351e003826fULL, 0x142929670a0e6e70ULL,
+    0x27b70a8546d22ffcULL, 0x2e1b21385c26c926ULL, 0x4d2c6dfc5ac42aedULL, 0x53380d139d95b3dfULL,
+    0x650a73548baf63deULL, 0x766a0abb3c77b2a8ULL, 0x81c2c92e47edaee6ULL, 0x92722c851482353bULL,
+    0xa2bfe8a14cf10364ULL, 0xa81a664bbc423001ULL, 0xc24b8b70d0f89791ULL, 0xc76c51a30654be30ULL,
+    0xd192e819d6ef5218ULL, 0xd69906245565a910ULL, 0xf40e35855771202aULL, 0x106aa07032bbd1b8ULL,
+    0x19a4c116b8d2d0c8ULL, 0x1e376c085141ab53ULL, 0x2748774cdf8eeb99ULL, 0x34b0bcb5e19b48a8ULL,
+    0x391c0cb3c5c95a63ULL, 0x4ed8aa4ae3418acbULL, 0x5b9cca4f7763e373ULL, 0x682e6ff3d6b2b8a3ULL,
+    0x748f82ee5defb2fcULL, 0x78a5636f43172f60ULL, 0x84c87814a1f0ab72ULL, 0x8cc702081a6439ecULL,
+    0x90befffa23631e28ULL, 0xa4506cebde82bde9ULL, 0xbef9a3f7b2c67915ULL, 0xc67178f2e372532bULL,
+    0xca273eceea26619cULL, 0xd186b8c721c0c207ULL, 0xeada7dd6cde0eb1eULL, 0xf57d4f7fee6ed178ULL,
+    0x06f067aa72176fbaULL, 0x0a637dc5a2c898a6ULL, 0x113f9804bef90daeULL, 0x1b710b35131c471bULL,
+    0x28db77f523047d84ULL, 0x32caab7b40c72493ULL, 0x3c9ebe0a15c9bebcULL, 0x431d67c49c100d4cULL,
+    0x4cc5d4becb3e42b6ULL, 0x597f299cfc657e2aULL, 0x5fcb6fab3ad6faecULL, 0x6c44198c4a475817ULL
+};
+
+typedef struct {
+    uint64_t state[8];
+    uint64_t count;
+    uint8_t buffer[128];
+} sha512_ctx;
+
+static uint64_t sha512_rotr(uint64_t x, int n) {
+    return (x >> n) | (x << (64 - n));
+}
+
+static void sha512_transform(uint64_t state[8], const uint8_t block[128]) {
+    uint64_t w[80];
+    for (int i = 0; i < 16; i++) {
+        w[i] = ((uint64_t)block[i * 8] << 56) |
+               ((uint64_t)block[i * 8 + 1] << 48) |
+               ((uint64_t)block[i * 8 + 2] << 40) |
+               ((uint64_t)block[i * 8 + 3] << 32) |
+               ((uint64_t)block[i * 8 + 4] << 24) |
+               ((uint64_t)block[i * 8 + 5] << 16) |
+               ((uint64_t)block[i * 8 + 6] << 8)  |
+               ((uint64_t)block[i * 8 + 7]);
+    }
+    for (int i = 16; i < 80; i++) {
+        uint64_t s0 = sha512_rotr(w[i - 15], 1) ^ sha512_rotr(w[i - 15], 8) ^ (w[i - 15] >> 7);
+        uint64_t s1 = sha512_rotr(w[i - 2], 19) ^ sha512_rotr(w[i - 2], 61) ^ (w[i - 2] >> 6);
+        w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+    }
+    uint64_t a = state[0], b = state[1], c = state[2], d = state[3];
+    uint64_t e = state[4], f = state[5], g = state[6], h = state[7];
+    for (int i = 0; i < 80; i++) {
+        uint64_t s1 = sha512_rotr(e, 14) ^ sha512_rotr(e, 18) ^ sha512_rotr(e, 41);
+        uint64_t ch = (e & f) ^ ((~e) & g);
+        uint64_t temp1 = h + s1 + ch + sha512_k[i] + w[i];
+        uint64_t s0 = sha512_rotr(a, 28) ^ sha512_rotr(a, 34) ^ sha512_rotr(a, 39);
+        uint64_t maj = (a & b) ^ (a & c) ^ (b & c);
+        uint64_t temp2 = s0 + maj;
+        h = g; g = f; f = e; e = d + temp1;
+        d = c; c = b; b = a; a = temp1 + temp2;
+    }
+    state[0] += a; state[1] += b; state[2] += c; state[3] += d;
+    state[4] += e; state[5] += f; state[6] += g; state[7] += h;
+}
+
+static void sha512_init(sha512_ctx* ctx) {
+    ctx->state[0] = 0x6a09e667f3bcc908ULL;
+    ctx->state[1] = 0xbb67ae8584caa73bULL;
+    ctx->state[2] = 0x3c6ef372fe94f82bULL;
+    ctx->state[3] = 0xa54ff53a5f1d36f1ULL;
+    ctx->state[4] = 0x510e527fade682d1ULL;
+    ctx->state[5] = 0x9b05688c2b3e6c1fULL;
+    ctx->state[6] = 0x1f83d9abfb41bd6bULL;
+    ctx->state[7] = 0x5be0cd19137e2179ULL;
+    ctx->count = 0;
+    memset(ctx->buffer, 0, 128);
+}
+
+static void sha512_update(sha512_ctx* ctx, const uint8_t* data, int64_t len) {
+    int64_t i = 0;
+    while (len > 0) {
+        int64_t gap = 128 - (int64_t)(ctx->count & 127);
+        if (len < gap) gap = len;
+        memcpy(ctx->buffer + (ctx->count & 127), data + i, (size_t)gap);
+        ctx->count += (uint64_t)gap;
+        len -= gap;
+        i += gap;
+        if ((ctx->count & 127) == 0) {
+            sha512_transform(ctx->state, ctx->buffer);
+        }
+    }
+}
+
+static void sha512_final(sha512_ctx* ctx, uint8_t digest[64]) {
+    uint64_t count = ctx->count;
+    uint8_t pad[128];
+    pad[0] = 0x80;
+    memset(pad + 1, 0, 127);
+    int64_t padlen = (count % 128 < 112) ? (111 - (int64_t)(count % 128)) : (239 - (int64_t)(count % 128));
+    sha512_update(ctx, pad, (int64_t)(padlen + 1));
+    /* SHA-512 要求 128 位位长度大端存储（FIPS 180-4）。
+     * 高 64 位始终为 0（消息长度 < 2^64 位），低 64 位大端存储。
+     * 注意：不能对 uint64_t 移位 >= 64 位（C11 未定义行为）。 */
+    uint64_t bitlen = count * 8;
+    uint8_t bits[16] = {0};
+    for (int i = 0; i < 8; i++) {
+        bits[15 - i] = (uint8_t)((bitlen >> (i * 8)) & 0xFF);
+    }
+    sha512_update(ctx, bits, 16);
+    for (int i = 0; i < 8; i++) {
+        digest[i * 8]     = (uint8_t)(ctx->state[i] >> 56);
+        digest[i * 8 + 1] = (uint8_t)((ctx->state[i] >> 48) & 0xFF);
+        digest[i * 8 + 2] = (uint8_t)((ctx->state[i] >> 40) & 0xFF);
+        digest[i * 8 + 3] = (uint8_t)((ctx->state[i] >> 32) & 0xFF);
+        digest[i * 8 + 4] = (uint8_t)((ctx->state[i] >> 24) & 0xFF);
+        digest[i * 8 + 5] = (uint8_t)((ctx->state[i] >> 16) & 0xFF);
+        digest[i * 8 + 6] = (uint8_t)((ctx->state[i] >> 8) & 0xFF);
+        digest[i * 8 + 7] = (uint8_t)(ctx->state[i] & 0xFF);
+    }
+}
+
+ax_arr ax_sha512_sum(ax_arr data) {
+    sha512_ctx ctx;
+    sha512_init(&ctx);
+    int64_t* int_data = (int64_t*)data.data;
+    uint8_t* byte_buf = (uint8_t*)ax_alloc(data.len);
+    for (int64_t i = 0; i < data.len; i++) {
+        byte_buf[i] = (uint8_t)(int_data[i] & 0xFF);
+    }
+    sha512_update(&ctx, (const uint8_t*)byte_buf, data.len);
+    ax_free(byte_buf);
+    uint8_t digest[SHA512_DIGEST_LEN];
+    sha512_final(&ctx, digest);
+    ax_arr a;
+    a.data = ax_alloc(SHA512_DIGEST_LEN * (int64_t)sizeof(int64_t));
+    int64_t* out = (int64_t*)a.data;
+    for (int i = 0; i < SHA512_DIGEST_LEN; i++) {
+        out[i] = (int64_t)digest[i];
+    }
+    a.len = SHA512_DIGEST_LEN;
+    a.cap = SHA512_DIGEST_LEN;
+    return a;
+}
+
+/* SHA-512 字符串摘要：对标 Go crypto/sha512，输入字符串直接计算摘要 */
+ax_arr ax_sha512_sum_string(ax_str s) {
+    sha512_ctx ctx;
+    sha512_init(&ctx);
+    sha512_update(&ctx, s.p, s.len);
+    uint8_t digest[SHA512_DIGEST_LEN];
+    sha512_final(&ctx, digest);
+    ax_arr a;
+    a.data = ax_alloc(SHA512_DIGEST_LEN * (int64_t)sizeof(int64_t));
+    int64_t* out = (int64_t*)a.data;
+    for (int i = 0; i < SHA512_DIGEST_LEN; i++) {
+        out[i] = (int64_t)digest[i];
+    }
+    a.len = SHA512_DIGEST_LEN;
+    a.cap = SHA512_DIGEST_LEN;
+    return a;
+}
+
+/* SHA-512 文件摘要：读取文件全部内容后计算摘要 */
+ax_arr ax_sha512_sum_file(ax_str path) {
+    ax_str content;
+    if (ax_read_file(path, &content) != 0) {
+        ax_arr a; a.data = NULL; a.len = 0; a.cap = 0; return a;
+    }
+    sha512_ctx ctx;
+    sha512_init(&ctx);
+    sha512_update(&ctx, content.p, content.len);
+    uint8_t digest[SHA512_DIGEST_LEN];
+    sha512_final(&ctx, digest);
+    ax_arr a;
+    a.data = ax_alloc(SHA512_DIGEST_LEN * (int64_t)sizeof(int64_t));
+    int64_t* out = (int64_t*)a.data;
+    for (int i = 0; i < SHA512_DIGEST_LEN; i++) {
+        out[i] = (int64_t)digest[i];
+    }
+    a.len = SHA512_DIGEST_LEN;
+    a.cap = SHA512_DIGEST_LEN;
+    return a;
+}
+
+/* ================================================================
+ * crypto/rand（对标 Go crypto/rand，标准 C11 实现）
+ * 使用平台安全随机源：Windows 走 CryptGenRandom，Unix 走 /dev/urandom
+ * ================================================================ */
+
+static int64_t rand_platform_read(uint8_t* buf, int64_t len) {
+#ifdef _WIN32
+    HCRYPTPROV hProv = 0;
+    if (!CryptAcquireContext(&hProv, NULL, NULL, PROV_RSA_FULL, CRYPT_VERIFYCONTEXT | CRYPT_MACHINE_KEYSET)) {
+        if (!CryptAcquireContext(&hProv, NULL, NULL, PROV_RSA_FULL, CRYPT_VERIFYCONTEXT)) {
+            return -1;
+        }
+    }
+    int ok = CryptGenRandom(hProv, (DWORD)len, buf) ? 0 : -1;
+    CryptReleaseContext(hProv, 0);
+    return ok == 0 ? len : -1;
+#else
+    FILE* f = fopen("/dev/urandom", "rb");
+    if (!f) return -1;
+    size_t n = fread(buf, 1, (size_t)len, f);
+    fclose(f);
+    return (int64_t)n;
+#endif
+}
+
+ax_arr ax_std_rand_bytes(int64_t n) {
+    if (n <= 0) {
+        ax_arr a; a.data = NULL; a.len = 0; a.cap = 0; return a;
+    }
+    uint8_t* buf = (uint8_t*)ax_alloc(n);
+    int64_t got = rand_platform_read(buf, n);
+    if (got < 0) {
+        ax_free(buf);
+        ax_arr a; a.data = NULL; a.len = 0; a.cap = 0; return a;
+    }
+    ax_arr a;
+    a.data = ax_alloc(got * (int64_t)sizeof(int64_t));
+    int64_t* out = (int64_t*)a.data;
+    for (int64_t i = 0; i < got; i++) {
+        out[i] = (int64_t)buf[i];
+    }
+    ax_free(buf);
+    a.len = got;
+    a.cap = got;
+    return a;
+}
+
+int64_t ax_std_rand_int(int64_t n) {
+    if (n <= 0) return 0;
+    uint8_t buf[8];
+    if (rand_platform_read(buf, 8) < 0) {
+        /* 回退：用 ax_rand_int（非加密安全，但可用） */
+        return ax_rand_int(n);
+    }
+    uint64_t v = 0;
+    for (int i = 0; i < 8; i++) v = (v << 8) | buf[i];
+    /* 避免模偏差：拒绝采样 */
+    uint64_t limit = (~(uint64_t)0) - ((~(uint64_t)0) % (uint64_t)n);
+    while (v >= limit) {
+        if (rand_platform_read(buf, 8) < 0) return ax_rand_int(n);
+        v = 0;
+        for (int i = 0; i < 8; i++) v = (v << 8) | buf[i];
+    }
+    return (int64_t)(v % (uint64_t)n);
+}
+
+int ax_std_rand_read(ax_arr buf) {
+    if (buf.len <= 0) return 0;
+    int64_t* int_data = (int64_t*)buf.data;
+    uint8_t* byte_buf = (uint8_t*)ax_alloc(buf.len);
+    for (int64_t i = 0; i < buf.len; i++) {
+        byte_buf[i] = (uint8_t)(int_data[i] & 0xFF);
+    }
+    int64_t got = rand_platform_read(byte_buf, buf.len);
+    if (got < 0) {
+        ax_free(byte_buf);
+        return -1;
+    }
+    for (int64_t i = 0; i < got; i++) {
+        int_data[i] = (int64_t)byte_buf[i];
+    }
+    ax_free(byte_buf);
+    return (int)got;
+}
+
+/* ================================================================
+ * path 模块（对标 Go path，斜杠分隔路径，不依赖 OS 分隔符）
+ * 纯标准 C11 字符串操作，无需外部库。
+ * ================================================================ */
+
+/* 辅助：查找字符串中最后一个 '/' 的索引，未找到返回 -1 */
+static int64_t path_last_slash(ax_str s) {
+    for (int64_t i = s.len - 1; i >= 0; i--) {
+        if (s.p[i] == '/') return i;
+    }
+    return -1;
+}
+
+/* 辅助：查找字符串中最后一个 '.' 的索引（在最后一个 '/' 之后），未找到返回 -1 */
+static int64_t path_last_dot_after_slash(ax_str s) {
+    int64_t slash = path_last_slash(s);
+    for (int64_t i = s.len - 1; i > slash; i--) {
+        if (s.p[i] == '.') return i;
+    }
+    return -1;
+}
+
+/* path.Join：将多个路径片段用 '/' 连接，清理冗余斜杠 */
+ax_str ax_std_path_join(ax_arr parts) {
+    int64_t n = parts.len;
+    ax_str* strs = (ax_str*)parts.data;
+    /* 计算总长度：各片段长度之和 + (n-1) 个分隔符 + 结束符 */
+    int64_t total = 0;
+    for (int64_t i = 0; i < n; i++) total += strs[i].len;
+    if (n > 1) total += (n - 1);
+    char* buf = (char*)ax_alloc(total + 1);
+    int64_t pos = 0;
+    int need_sep = 0;
+    for (int64_t i = 0; i < n; i++) {
+        ax_str s = strs[i];
+        /* 跳过空片段 */
+        if (s.len == 0) continue;
+        /* 如果前一个片段非空且当前片段不以 '/' 开头，且前一个不以 '/' 结尾，插入分隔符 */
+        if (need_sep && s.p[0] != '/' && pos > 0 && buf[pos - 1] != '/') {
+            buf[pos++] = '/';
+        }
+        memcpy(buf + pos, s.p, (size_t)s.len);
+        pos += s.len;
+        need_sep = 1;
+    }
+    buf[pos] = '\0';
+    ax_str r; r.p = buf; r.len = pos;
+    return r;
+}
+
+/* path.Dir：返回路径的目录部分 */
+ax_str ax_std_path_dir(ax_str path) {
+    int64_t slash = path_last_slash(path);
+    if (slash < 0) {
+        ax_str r; r.p = (char*)"."; r.len = 1;
+        return r;
+    }
+    /* 处理尾部斜杠：dir("/a/b/") => "/a/b" */
+    int64_t end = slash;
+    while (end > 0 && path.p[end - 1] == '/') end--;
+    if (end == 0) {
+        ax_str r; r.p = (char*)"/"; r.len = 1;
+        return r;
+    }
+    ax_str r; r.p = path.p; r.len = end;
+    return r;
+}
+
+/* path.Base：返回路径的文件名部分（最后一个 '/' 之后） */
+ax_str ax_std_path_base(ax_str path) {
+    int64_t slash = path_last_slash(path);
+    if (slash < 0) {
+        return path;
+    }
+    ax_str r; r.p = path.p + slash + 1; r.len = path.len - slash - 1;
+    return r;
+}
+
+/* path.Ext：返回扩展名（最后一个 '.' 之后，含点）；无扩展名返回空串 */
+ax_str ax_std_path_ext(ax_str path) {
+    int64_t dot = path_last_dot_after_slash(path);
+    if (dot < 0 || dot == 0) {
+        ax_str r; r.p = (char*)""; r.len = 0;
+        return r;
+    }
+    /* 如果点是文件名的第一个字符（如 .bashrc），不视为扩展名 */
+    int64_t slash = path_last_slash(path);
+    if (dot == slash + 1) {
+        ax_str r; r.p = (char*)""; r.len = 0;
+        return r;
+    }
+    ax_str r; r.p = path.p + dot; r.len = path.len - dot;
+    return r;
+}
+
+/* path.Clean：规范化路径，删除冗余斜杠并解析 . 和 .. */
+ax_str ax_std_path_clean(ax_str path) {
+    int64_t n = path.len;
+    char* buf = (char*)ax_alloc(n + 1);
+    int64_t pos = 0;
+    int64_t i = 0;
+    /* 跳过开头的斜杠 */
+    while (i < n && path.p[i] == '/') i++;
+    int is_abs = (i > 0 && path.p[0] == '/');
+    if (is_abs) buf[pos++] = '/';
+    /* 逐段处理 */
+    while (i < n) {
+        /* 跳过斜杠 */
+        while (i < n && path.p[i] == '/') i++;
+        if (i >= n) break;
+        /* 提取一段 */
+        int64_t seg_start = i;
+        while (i < n && path.p[i] != '/') i++;
+        int64_t seg_len = i - seg_start;
+        if (seg_len == 1 && path.p[seg_start] == '.') {
+            /* 忽略 "." */
+            continue;
+        }
+        if (seg_len == 2 && path.p[seg_start] == '.' && path.p[seg_start + 1] == '.') {
+            /* ".."：回退一级 */
+            if (pos > 0 && buf[pos - 1] != '/') {
+                /* 找到上一个 '/'，删除上一级目录 */
+                int64_t j = pos - 1;
+                while (j > 0 && buf[j - 1] != '/') j--;
+                pos = j;
+            } else if (!is_abs) {
+                /* 相对路径且栈顶为空或以 '/' 结尾：保留 ".." */
+                if (pos > 0 && buf[pos - 1] != '/') buf[pos++] = '/';
+                memcpy(buf + pos, path.p + seg_start, (size_t)seg_len);
+                pos += seg_len;
+            }
+            /* 绝对路径中在根以上的 ".." 被忽略 */
+            continue;
+        }
+        /* 正常片段：若需要则插入分隔符 */
+        if (pos > 0 && buf[pos - 1] != '/') buf[pos++] = '/';
+        memcpy(buf + pos, path.p + seg_start, (size_t)seg_len);
+        pos += seg_len;
+    }
+    if (pos == 0) {
+        buf[pos++] = '.';
+    }
+    buf[pos] = '\0';
+    ax_str r; r.p = buf; r.len = pos;
+    return r;
+}
+
+/* path.IsAbs：判断是否为绝对路径（以 '/' 开头） */
+int ax_std_path_is_abs(ax_str path) {
+    if (path.len > 0 && path.p[0] == '/') return 1;
+    return 0;
+}
+
+/* ================================================================
+ * locale 模块（对标 C <locale.h>，setlocale / localeconv）
+ * 纯标准 C11，无需外部库。
+ * ================================================================ */
+
+/* setlocale：设置或查询本地化类别。
+ * 成功返回当前本地化名称字符串，失败返回空字符串。 */
+ax_str ax_std_locale_setlocale(int category, ax_str locale) {
+    const char* loc = (locale.len > 0 && locale.p != NULL)
+        ? (const char*)locale.p
+        : NULL;
+    char* result = setlocale(category, loc);
+    if (result == NULL) {
+        ax_str s; s.p = (const uint8_t*)""; s.len = 0;
+        return s;
+    }
+    ax_str s; s.p = (const uint8_t*)result; s.len = (int64_t)strlen(result);
+    return s;
+}
+
+/* localeconv：获取本地化数字/货币格式信息。
+ * 将 struct lconv 的字段格式化为分号分隔的字符串返回。 */
+ax_str ax_std_locale_localeconv(void) {
+    struct lconv* lc = localeconv();
+    if (lc == NULL) {
+        ax_str s; s.p = (const uint8_t*)""; s.len = 0;
+        return s;
+    }
+    char* buf = (char*)ax_alloc(512);
+    if (buf == NULL) {
+        ax_str s; s.p = (const uint8_t*)""; s.len = 0;
+        return s;
+    }
+    int pos = 0;
+    pos += snprintf(buf + pos, (size_t)(512 - pos),
+        "decimal_point=%s;thousands_sep=%s;grouping=%s;int_curr_symbol=%s;currency_symbol=%s;",
+        lc->decimal_point ? lc->decimal_point : "",
+        lc->thousands_sep ? lc->thousands_sep : "",
+        lc->grouping ? lc->grouping : "",
+        lc->int_curr_symbol ? lc->int_curr_symbol : "",
+        lc->currency_symbol ? lc->currency_symbol : "");
+    pos += snprintf(buf + pos, (size_t)(512 - pos),
+        "mon_decimal_point=%s;mon_thousands_sep=%s;mon_grouping=%s;positive_sign=%s;negative_sign=%s;",
+        lc->mon_decimal_point ? lc->mon_decimal_point : "",
+        lc->mon_thousands_sep ? lc->mon_thousands_sep : "",
+        lc->mon_grouping ? lc->mon_grouping : "",
+        lc->positive_sign ? lc->positive_sign : "",
+        lc->negative_sign ? lc->negative_sign : "");
+    pos += snprintf(buf + pos, (size_t)(512 - pos),
+        "int_frac_digits=%d;frac_digits=%d;p_cs_precedes=%d;p_sep_by_space=%d;n_cs_precedes=%d;n_sep_by_space=%d;p_sign_posn=%d;n_sign_posn=%d",
+        lc->int_frac_digits, lc->frac_digits,
+        lc->p_cs_precedes, lc->p_sep_by_space,
+        lc->n_cs_precedes, lc->n_sep_by_space,
+        lc->p_sign_posn, lc->n_sign_posn);
+    ax_str s; s.p = (const uint8_t*)buf; s.len = (int64_t)pos;
+    return s;
 }
 

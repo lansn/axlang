@@ -62,7 +62,10 @@ run_case() {
     esac
 
     local actual
-    actual=$("$AXC" run "$ax_file" 2>/dev/null)
+    # 在测试文件所在目录运行，使相对路径夹具（如 test_zip_stored.zip、tar_test.tar）能正确解析
+    local test_dir
+    test_dir=$(dirname "$ax_file")
+    actual=$(cd "$test_dir" && "$AXC" run "$(basename "$ax_file")" 2>/dev/null)
     local rc=$?
 
     if [ $rc -ne $expect_rc ]; then

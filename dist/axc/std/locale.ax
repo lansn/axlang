@@ -1,0 +1,44 @@
+// axc/std/locale.ax —— axlang 标准库 locale 模块（ax 语法源码）
+// 对标 C <locale.h>：setlocale / localeconv，本地化与国际化支持。
+// ax 层仅包装 axrt C 原语，通过 extern "C" 声明 + unsafe 块调用，
+// 不引入 ax 编译器内建能力。
+//
+// 导出函数命名采用 camelCase 风格，如 setlocale / localeconv。
+// ax 代码中通过 locale.setlocale(...) / locale.localeconv() 调用模块级函数。
+
+extern "C" {
+    string ax_std_locale_setlocale(int category, string locale);
+    string ax_std_locale_localeconv();
+}
+
+// ---------- 模块级函数（camelCase 命名） ----------
+
+/**
+ * 函数名：setlocale
+ * 功能：设置或查询本地化类别，对标 C setlocale()
+ * 输入参数：category (int) - 本地化类别（0=LC_ALL, 1=LC_COLLATE, 2=LC_CTYPE，
+ *         3=LC_MONETARY, 4=LC_NUMERIC, 5=LC_TIME, 6=LC_MESSAGES）
+ *         locale (string) - 本地化名称，如 "C", "en_US.UTF-8", "zh_CN.UTF-8"；
+ *         若为空字符串，则仅查询当前设置而不修改
+ * 输出参数：string - 成功返回当前本地化名称，失败返回空字符串
+ * 修订日期：2026-12-03
+ */
+public string setlocale(int category, string locale) {
+    unsafe {
+        return ax_std_locale_setlocale(category, locale)
+    }
+}
+
+/**
+ * 函数名：localeconv
+ * 功能：获取本地化数字/货币格式信息，对标 C localeconv()
+ * 输入参数：无
+ * 输出参数：string - 格式化的本地化信息字符串，如
+ *         "decimal_point=.;thousands_sep=,;grouping=3;int_curr_symbol=USD;..."
+ * 修订日期：2026-12-03
+ */
+public string localeconv() {
+    unsafe {
+        return ax_std_locale_localeconv()
+    }
+}

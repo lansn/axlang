@@ -1,0 +1,19 @@
+glob *.ax=
+79
+glob *.ax end
+glob nonexistent_*.xyz=
+0
+glob nonexistent_*.xyz end
+walk .=
+316
+walk . end
+walk nonexistent_dir=
+1
+walk nonexistent_dir end
+evalSymlinks .=
+D:\Project\axlang\tests\run
+evalSymlinks . end
+evalSymlinks nonexistent=
+D:\Project\axlang\tests\run\nonexistent_path_xyz
+evalSymlinks nonexistent end
+ok

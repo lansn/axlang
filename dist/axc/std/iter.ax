@@ -1,0 +1,68 @@
+// axc/std/iter.ax —— axlang 标准库 iter 子模块（ax 语法源码）
+// 对标 Go iter，迭代器定义与操作。
+// 当前为 stub 实现，range 返回空数组，map/filter 返回空数组。
+
+extern "C" {
+    /* 序列迭代器，返回下一个值 */
+    int ax_std_iter_seq(int f);
+    /* 范围迭代，返回 [start, end) 的整数数组 */
+    int[] ax_std_iter_rangeSeq(int start, int end);
+    /* 迭代器映射，返回映射后的数组 */
+    int[] ax_std_iter_mapIter(int[] it, int f);
+    /* 迭代器过滤，返回过滤后的数组 */
+    int[] ax_std_iter_filter(int[] it, int f);
+}
+
+// ---------- 模块级函数（camelCase 命名） ----------
+
+/**
+ * 函数名：seq
+ * 功能：序列迭代器
+ * 输入参数：f (func(int) int) - 迭代函数
+ * 输出参数：int - 下一个值
+ * 修订日期：2026-12-01
+ */
+public int seq(int f) {
+    unsafe {
+        return ax_std_iter_seq(f)
+    }
+}
+
+/**
+ * 函数名：rangeSeq
+ * 功能：范围迭代，返回 [start, end) 的整数数组
+ * 输入参数：start (int) - 起始值，end (int) - 结束值（不含）
+ * 输出参数：int[] - 整数数组
+ * 修订日期：2026-12-01
+ */
+public int[] rangeSeq(int start, int end) {
+    unsafe {
+        return ax_std_iter_rangeSeq(start, end)
+    }
+}
+
+/**
+ * 函数名：mapIter
+ * 功能：迭代器映射
+ * 输入参数：it (int[]) - 输入数组，f (func(int) int) - 映射函数
+ * 输出参数：int[] - 映射后的数组
+ * 修订日期：2026-12-01
+ */
+public int[] mapIter(int[] it, int f) {
+    unsafe {
+        return ax_std_iter_mapIter(it, f)
+    }
+}
+
+/**
+ * 函数名：filter
+ * 功能：迭代器过滤
+ * 输入参数：it (int[]) - 输入数组，f (func(int) int) - 过滤函数
+ * 输出参数：int[] - 过滤后的数组
+ * 修订日期：2026-12-01
+ */
+public int[] filter(int[] it, int f) {
+    unsafe {
+        return ax_std_iter_filter(it, f)
+    }
+}

@@ -1,0 +1,43 @@
+// axc/std/compress/flate.ax —— axlang 标准库 compress.flate 子模块（ax 语法源码）
+// 对标 Go compress/flate（RFC 1951，DEFLATE 算法），以及 C zlib 库。
+// ax 层仅定义接口，C 层依赖 zlib（libz）实现 DEFLATE 压缩/解压。
+//
+// 导出函数命名采用 camelCase 风格，如 compress / decompress。
+// ax 代码中通过 std.compress.flate.compress(...) 调用模块级函数。
+//
+// 注意：本模块需要链接 zlib（-lz），使用前请确保系统已安装 zlib 开发库。
+// 若系统未安装 zlib，compress/decompress 将返回空数组或错误码。
+
+extern "C" {
+    /* DEFLATE 压缩与解压（zlib，RFC 1951） */
+    int[] ax_flate_compress(int[] data);
+    int[] ax_flate_decompress(int[] data);
+}
+
+// ---------- 模块级函数（camelCase 命名） ----------
+
+/**
+ * 函数名：compress
+ * 功能：对字节数组进行 DEFLATE 压缩
+ * 输入参数：data (int[]) - 待压缩的字节数组（每个元素取低 8 位）
+ * 输出参数：int[] - 压缩后的 DEFLATE 格式字节数组
+ * 修订日期：2026-12-01
+ */
+public int[] compress(int[] data) {
+    unsafe {
+        return ax_flate_compress(data)
+    }
+}
+
+/**
+ * 函数名：decompress
+ * 功能：对 DEFLATE 压缩的字节数组进行解压
+ * 输入参数：data (int[]) - DEFLATE 格式的压缩字节数组
+ * 输出参数：int[] - 解压后的原始字节数组
+ * 修订日期：2026-12-01
+ */
+public int[] decompress(int[] data) {
+    unsafe {
+        return ax_flate_decompress(data)
+    }
+}

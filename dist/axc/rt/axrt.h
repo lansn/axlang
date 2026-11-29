@@ -835,6 +835,22 @@ ax_arr  ax_sha1_sum(ax_arr data);
 /* SHA256 哈希：输入数据，返回 32 字节摘要（ax_arr，元素为 uint8_t） */
 ax_arr  ax_sha256_sum(ax_arr data);
 
+/* ---------------- crypto/sha512 模块（对标 Go crypto/sha512，FIPS 180-4，标准 C11 实现） ---------------- */
+/* SHA512 哈希：输入数据，返回 64 字节摘要（ax_arr，元素为 uint8_t） */
+ax_arr  ax_sha512_sum(ax_arr data);
+/* SHA512 字符串摘要：输入字符串，返回 64 字节摘要（ax_arr，元素为 uint8_t） */
+ax_arr  ax_sha512_sum_string(ax_str s);
+/* SHA512 文件摘要：读取文件全部内容，返回 64 字节摘要（ax_arr，元素为 uint8_t） */
+ax_arr  ax_sha512_sum_file(ax_str path);
+
+/* ---------------- crypto/rand 模块（对标 Go crypto/rand，标准 C11 实现） ---------------- */
+/* 生成 n 个加密安全随机字节，返回 ax_arr（元素为 uint8_t） */
+ax_arr  ax_std_rand_bytes(int64_t n);
+/* 生成 [0, n) 范围内的加密安全随机整数；n<=0 时返回 0 */
+int64_t ax_std_rand_int(int64_t n);
+/* 将加密安全随机字节读入缓冲区 buf，返回实际读取的字节数 */
+int     ax_std_rand_read(ax_arr buf);
+
 /* ---------------- flag 模块（对标 Go flag，标准 C11 实现） ---------------- */
 /* 标志类型 */
 #define AX_FLAG_BOOL    1

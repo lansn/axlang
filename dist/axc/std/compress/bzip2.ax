@@ -1,0 +1,43 @@
+// axc/std/compress/bzip2.ax —— axlang 标准库 compress.bzip2 子模块（ax 语法源码）
+// 对标 Go compress/bzip2（bzip2 算法），以及 C libbzip2 库。
+// ax 层仅定义接口，C 层依赖 libbzip2 实现 bzip2 压缩/解压。
+//
+// 导出函数命名采用 camelCase 风格，如 compress / decompress。
+// ax 代码中通过 std.compress.bzip2.compress(...) 调用模块级函数。
+//
+// 注意：本模块需要链接 libbzip2（-lbz2），使用前请确保系统已安装 bzip2 开发库。
+// 若系统未安装 libbzip2，compress/decompress 将返回空数组或错误码。
+
+extern "C" {
+    /* bzip2 压缩与解压（libbzip2） */
+    int[] ax_bzip2_compress(int[] data);
+    int[] ax_bzip2_decompress(int[] data);
+}
+
+// ---------- 模块级函数（camelCase 命名） ----------
+
+/**
+ * 函数名：compress
+ * 功能：对字节数组进行 bzip2 压缩
+ * 输入参数：data (int[]) - 待压缩的字节数组（每个元素取低 8 位）
+ * 输出参数：int[] - 压缩后的 bzip2 格式字节数组
+ * 修订日期：2026-11-29
+ */
+public int[] compress(int[] data) {
+    unsafe {
+        return ax_bzip2_compress(data)
+    }
+}
+
+/**
+ * 函数名：decompress
+ * 功能：对 bzip2 压缩的字节数组进行解压
+ * 输入参数：data (int[]) - bzip2 格式的压缩字节数组
+ * 输出参数：int[] - 解压后的原始字节数组
+ * 修订日期：2026-11-29
+ */
+public int[] decompress(int[] data) {
+    unsafe {
+        return ax_bzip2_decompress(data)
+    }
+}

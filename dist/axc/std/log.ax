@@ -1,0 +1,170 @@
+// axc/std/log/log.ax —— axlang 标准库 log 模块（ax 语法源码）
+// 对标 Go log / C stdio 日志输出。
+// ax 层仅包装 axrt C 原语，通过 extern "C" 声明 + unsafe 块调用。
+//
+// 导出函数命名采用 camelCase 风格，如 print / printf / println / fatal / panic。
+// ax 代码中通过 std.log.print(...) 调用模块级函数。
+
+extern "C" {
+    /* 日志级别常量（与 axrt 保持一致） */
+    /* int ax_log_level_debug(); */  /* 常量通过 ax 层 const 定义，见下方 */
+
+    /* 基础输出：向 stderr 打印 */
+    void ax_log_print(string s);
+    void ax_log_println(string s);
+    void ax_log_printf(string format, string s);
+
+    /* 致命错误：打印后调用 exit(1) */
+    void ax_log_fatal(string s);
+    void ax_log_fatalf(string format, string s);
+
+    /* 恐慌：打印后调用 abort() */
+    void ax_log_panic(string s);
+    void ax_log_panicf(string format, string s);
+
+    /* 设置日志前缀与标志位 */
+    void ax_log_set_prefix(string prefix);
+    void ax_log_set_flags(int flags);
+    void ax_log_set_output(string path);
+}
+
+// 日志级别标志位（与 C 层 axrt 保持一致）
+const int Ldate = 1        // 日期：2026-01-02
+const int Ltime = 2        // 时间：15:04:05
+const int Lmicroseconds = 4  // 微秒分辨率
+const int Llongfile = 8    // 完整文件路径和行号
+const int Lshortfile = 16  // 最终文件元素和行号
+const int LUTC = 32        // 使用 UTC 时区
+const int LstdFlags = Ldate | Ltime  // 默认标志：日期+时间
+
+// ---------- 模块级函数（camelCase 命名） ----------
+
+/**
+ * 函数名：print
+ * 功能：向标准错误输出日志，不换行
+ * 输入参数：s (string) - 待输出的日志消息
+ * 输出参数：无
+ * 修订日期：2026-12-01
+ */
+public void print(string s) {
+    unsafe {
+        ax_log_print(s)
+    }
+}
+
+/**
+ * 函数名：println
+ * 功能：向标准错误输出日志，换行
+ * 输入参数：s (string) - 待输出的日志消息
+ * 输出参数：无
+ * 修订日期：2026-12-01
+ */
+public void println(string s) {
+    unsafe {
+        ax_log_println(s)
+    }
+}
+
+/**
+ * 函数名：printf
+ * 功能：按格式化字符串输出日志，不换行
+ * 输入参数：format (string) - 格式化模板；s (string) - 参数值（当前仅支持单字符串参数）
+ * 输出参数：无
+ * 修订日期：2026-12-01
+ */
+public void printf(string format, string s) {
+    unsafe {
+        ax_log_printf(format, s)
+    }
+}
+
+/**
+ * 函数名：fatal
+ * 功能：输出致命错误日志后调用 exit(1) 终止程序
+ * 输入参数：s (string) - 致命错误消息
+ * 输出参数：无
+ * 修订日期：2026-12-01
+ */
+public void fatal(string s) {
+    unsafe {
+        ax_log_fatal(s)
+    }
+}
+
+/**
+ * 函数名：fatalf
+ * 功能：按格式化字符串输出致命错误日志后终止程序
+ * 输入参数：format (string) - 格式化模板；s (string) - 参数值
+ * 输出参数：无
+ * 修订日期：2026-12-01
+ */
+public void fatalf(string format, string s) {
+    unsafe {
+        ax_log_fatalf(format, s)
+    }
+}
+
+/**
+ * 函数名：panic
+ * 功能：输出恐慌日志后调用 abort() 终止程序
+ * 输入参数：s (string) - 恐慌消息
+ * 输出参数：无
+ * 修订日期：2026-12-01
+ */
+public void panic(string s) {
+    unsafe {
+        ax_log_panic(s)
+    }
+}
+
+/**
+ * 函数名：panicf
+ * 功能：按格式化字符串输出恐慌日志后终止程序
+ * 输入参数：format (string) - 格式化模板；s (string) - 参数值
+ * 输出参数：无
+ * 修订日期：2026-12-01
+ */
+public void panicf(string format, string s) {
+    unsafe {
+        ax_log_panicf(format, s)
+    }
+}
+
+/**
+ * 函数名：setPrefix
+ * 功能：设置日志输出的前缀字符串
+ * 输入参数：prefix (string) - 日志前缀
+ * 输出参数：无
+ * 修订日期：2026-12-01
+ */
+public void setPrefix(string prefix) {
+    unsafe {
+        ax_log_set_prefix(prefix)
+    }
+}
+
+/**
+ * 函数名：setFlags
+ * 功能：设置日志输出标志位（Ldate/Ltime/Lmicroseconds 等的组合）
+ * 输入参数：flags (int) - 标志位组合
+ * 输出参数：无
+ * 修订日期：2026-12-01
+ */
+public void setFlags(int flags) {
+    unsafe {
+        ax_log_set_flags(flags)
+    }
+}
+
+/**
+ * 函数名：setOutput
+ * 功能：将日志输出重定向到指定文件路径
+ * 输入参数：path (string) - 目标文件路径
+ * 输出参数：无
+ * 修订日期：2026-12-01
+ */
+public void setOutput(string path) {
+    unsafe {
+        ax_log_set_output(path)
+    }
+}

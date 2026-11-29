@@ -5,7 +5,7 @@ import std.io
 import std.slices
 import std.base64
 import std.hex
-import std.md5
+import std.crypto.md5
 import std.sha1
 import std.sha256
 import std.strconv
@@ -66,7 +66,7 @@ public int main() {
     io.writeLine(strconv.itoa(std.slices.sumInt(hex_dec)))
 
     // ---------- md5 测试 ----------
-    int[] md5_d = std.md5.sum([72, 101, 108, 108, 111])
+    int[] md5_d = std.crypto.md5.sum([72, 101, 108, 108, 111])
     io.write("md5_sum = ")
     io.writeLine(strconv.itoa(std.slices.sumInt(md5_d)))
 

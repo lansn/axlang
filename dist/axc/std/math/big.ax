@@ -1,0 +1,53 @@
+// axc/std/math/big.ax —— axlang 标准库 math.big 子模块（ax 语法源码）
+// 对标 Go math/big，任意精度算术。
+// 当前为 stub 实现，所有函数返回空字符串。
+
+extern "C" {
+    /* 大整数相加 */
+    string ax_std_math_big_add(string a, string b);
+    /* 大整数相乘 */
+    string ax_std_math_big_mul(string a, string b);
+    /* 大整数相除 */
+    string ax_std_math_big_div(string a, string b);
+}
+
+// ---------- 模块级函数（camelCase 命名） ----------
+
+/**
+ * 函数名：add
+ * 功能：大整数相加
+ * 输入参数：a (string), b (string) - 大整数字符串
+ * 输出参数：string - 相加结果
+ * 修订日期：2026-12-01
+ */
+public string add(string a, string b) {
+    unsafe {
+        return ax_std_math_big_add(a, b)
+    }
+}
+
+/**
+ * 函数名：mul
+ * 功能：大整数相乘
+ * 输入参数：a (string), b (string) - 大整数字符串
+ * 输出参数：string - 相乘结果
+ * 修订日期：2026-12-01
+ */
+public string mul(string a, string b) {
+    unsafe {
+        return ax_std_math_big_mul(a, b)
+    }
+}
+
+/**
+ * 函数名：div
+ * 功能：大整数相除
+ * 输入参数：a (string), b (string) - 大整数字符串
+ * 输出参数：string - 相除结果
+ * 修订日期：2026-12-01
+ */
+public string div(string a, string b) {
+    unsafe {
+        return ax_std_math_big_div(a, b)
+    }
+}

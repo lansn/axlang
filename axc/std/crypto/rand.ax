@@ -1,0 +1,52 @@
+// axc/std/crypto/rand.ax —— axlang 标准库 rand 模块（ax 语法源码）
+// 对标 Go crypto/rand（加密安全随机数）。ax 层仅包装 axrt C 原语，
+// 通过 extern "C" 声明 + unsafe 块调用，不引入 ax 编译器内建能力。
+//
+// 导出函数命名采用 camelCase 风格，如 int、bytes、read。
+// ax 代码中通过 std.crypto.rand.int(...) 调用模块级函数。
+//
+// int[] 在 ax 层用于表示字节数组，C 层对应 ax_arr（元素为 uint8_t）。
+
+extern "C" {
+    int ax_std_rand_int(int n);
+    int[] ax_std_rand_bytes(int n);
+    int ax_std_rand_read(int[] buf);
+}
+
+// ---------- 模块级函数（camelCase 命名） ----------
+
+/**
+ * 函数名：intN
+ * 功能：生成 [0, n) 范围内的加密安全随机整数；n<=0 时返回 0
+ * 输入参数：n (int) - 上限（不包含）
+ * 输出参数：int - [0, n) 范围内的随机整数
+ */
+public int intN(int n) {
+    unsafe {
+        return ax_std_rand_int(n)
+    }
+}
+
+/**
+ * 函数名：bytes
+ * 功能：生成 n 个加密安全随机字节
+ * 输入参数：n (int) - 字节数
+ * 输出参数：int[] - n 个随机字节（每个元素 0-255）
+ */
+public int[] bytes(int n) {
+    unsafe {
+        return ax_std_rand_bytes(n)
+    }
+}
+
+/**
+ * 函数名：read
+ * 功能：将加密安全随机字节读入缓冲区
+ * 输入参数：buf (int[]) - 目标缓冲区
+ * 输出参数：int - 实际读取的字节数
+ */
+public int read(int[] buf) {
+    unsafe {
+        return ax_std_rand_read(buf)
+    }
+}

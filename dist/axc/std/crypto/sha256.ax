@@ -1,0 +1,54 @@
+// axc/std/crypto/sha256.ax —— axlang 标准库 crypto.sha256 子模块（ax 语法源码）
+// 对标 Go crypto/sha256（FIPS 180-4，摘要 32 字节）。
+// ax 层仅定义接口，C 层负责 SHA-256 哈希计算。
+//
+// 导出函数命名采用 camelCase 风格，如 sum / sumString / sumFile。
+// ax 代码中通过 std.crypto.sha256.sum(...) 调用模块级函数。
+
+extern "C" {
+    /* SHA-256 哈希（FIPS 180-4，摘要 32 字节） */
+    int[] ax_sha256_sum(int[] data);
+    int[] ax_sha256_sum_string(string s);
+    int[] ax_sha256_sum_file(string path);
+}
+
+// ---------- 模块级函数（camelCase 命名） ----------
+
+/**
+ * 函数名：sum
+ * 功能：计算字节数组的 SHA-256 摘要
+ * 输入参数：data (int[]) - 待计算的字节数组（每个元素取低 8 位）
+ * 输出参数：int[] - SHA-256 摘要字节数组（32 字节）
+ * 修订日期：2026-12-01
+ */
+public int[] sum(int[] data) {
+    unsafe {
+        return ax_sha256_sum(data)
+    }
+}
+
+/**
+ * 函数名：sumString
+ * 功能：计算字符串的 SHA-256 摘要
+ * 输入参数：s (string) - 待计算的字符串
+ * 输出参数：int[] - SHA-256 摘要字节数组（32 字节）
+ * 修订日期：2026-12-01
+ */
+public int[] sumString(string s) {
+    unsafe {
+        return ax_sha256_sum_string(s)
+    }
+}
+
+/**
+ * 函数名：sumFile
+ * 功能：计算文件的 SHA-256 摘要
+ * 输入参数：path (string) - 文件路径
+ * 输出参数：int[] - SHA-256 摘要字节数组（32 字节）
+ * 修订日期：2026-12-01
+ */
+public int[] sumFile(string path) {
+    unsafe {
+        return ax_sha256_sum_file(path)
+    }
+}

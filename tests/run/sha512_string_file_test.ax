@@ -1,0 +1,57 @@
+// tests/run/sha512_string_file_test.ax —— 测试 std.crypto.sha512 的 sumString 和 sumFile
+// 对标 Go crypto/sha512（FIPS 180-4）。所有函数采用 camelCase 命名。
+import std.io
+import std.strconv
+import std.crypto.sha512
+import std.file
+
+int main() {
+    // SHA512("") = cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e
+    io.writeLine("sha512_sumString(\"\")=")
+    int[] d1 = std.crypto.sha512.sumString("")
+    int i1 = 0
+    while (i1 < 64) {
+        io.writeLine(strconv.itoa(d1[i1]))
+        i1 = i1 + 1
+    }
+
+    // SHA512("a") = ff0bc5285... 
+    io.writeLine("sha512_sumString(\"a\")=")
+    int[] d2 = std.crypto.sha512.sumString("a")
+    int i2 = 0
+    while (i2 < 64) {
+        io.writeLine(strconv.itoa(d2[i2]))
+        i2 = i2 + 1
+    }
+
+    // SHA512("abc") = af25... 
+    io.writeLine("sha512_sumString(\"abc\")=")
+    int[] d3 = std.crypto.sha512.sumString("abc")
+    int i3 = 0
+    while (i3 < 64) {
+        io.writeLine(strconv.itoa(d3[i3]))
+        i3 = i3 + 1
+    }
+
+    // SHA512("message digest") = ?
+    io.writeLine("sha512_sumString(\"message digest\")=")
+    int[] d4 = std.crypto.sha512.sumString("message digest")
+    int i4 = 0
+    while (i4 < 64) {
+        io.writeLine(strconv.itoa(d4[i4]))
+        i4 = i4 + 1
+    }
+
+    // SHA512 文件测试：先写入临时文件，再用 sumFile 读取并哈希
+    io.writeLine("sha512_sumFile(临时文件)=")
+    int w = std.file.writeAll("sha512_tmp_test.txt", "message digest")
+    int[] d5 = std.crypto.sha512.sumFile("sha512_tmp_test.txt")
+    int i5 = 0
+    while (i5 < 64) {
+        io.writeLine(strconv.itoa(d5[i5]))
+        i5 = i5 + 1
+    }
+    int r = std.file.remove("sha512_tmp_test.txt")
+
+    return 0
+}

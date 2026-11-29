@@ -1,0 +1,45 @@
+// axc/std/compress/tar.ax —— axlang 标准库 compress.tar 子模块（ax 语法源码）
+// 对标 Go archive/tar（TAR 归档格式）。
+// ax 层仅定义接口，C 层负责 TAR 归档的读写。
+//
+// 导出函数命名采用 camelCase 风格，如 read / write。
+// ax 代码中通过 std.compress.tar.read(...) / std.compress.tar.write(...) 调用模块级函数。
+//
+// 注意：TAR 格式是未压缩的归档格式，常与 gzip 配合使用（.tar.gz）。
+// 当前为 stub 实现，read 返回空数组，write 返回 0 表示失败。
+
+extern "C" {
+    /* TAR 归档读写 */
+    int[] ax_tar_read(File f);
+    int ax_tar_write(File f, string header, int[] data);
+}
+
+// ---------- 模块级函数（camelCase 命名） ----------
+
+/**
+ * 函数名：read
+ * 功能：从 TAR 归档中读取下一条记录的内容
+ * 输入参数：f (File) - TAR 归档文件句柄
+ * 输出参数：int[] - 记录内容字节数组
+ * 修订日期：2026-12-01
+ */
+public int[] read(File f) {
+    unsafe {
+        return ax_tar_read(f)
+    }
+}
+
+/**
+ * 函数名：write
+ * 功能：将数据写入 TAR 归档中的一条记录
+ * 输入参数：f (File) - TAR 归档文件句柄；
+ *          header (string) - 记录头信息（文件名等元数据）；
+ *          data (int[]) - 记录内容字节数组
+ * 输出参数：int - 0 表示写入失败，非 0 表示成功
+ * 修订日期：2026-12-01
+ */
+public int write(File f, string header, int[] data) {
+    unsafe {
+        return ax_tar_write(f, header, data)
+    }
+}

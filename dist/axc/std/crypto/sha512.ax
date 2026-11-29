@@ -1,0 +1,53 @@
+// axc/std/crypto/sha512.ax —— axlang 标准库 sha512 模块（ax 语法源码）
+// 对标 Go crypto/sha512（FIPS 180-4）。ax 层仅包装 axrt C 原语，
+// 通过 extern "C" 声明 + unsafe 块调用，不引入 ax 编译器内建能力。
+//
+// 导出函数命名采用 camelCase 风格，如 sum。
+// ax 代码中通过 std.crypto.sha512.sum(...) 调用模块级函数。
+//
+// int[] 在 ax 层用于表示字节数组，C 层对应 ax_arr（元素为 uint8_t）。
+// sum 返回 64 字节的 SHA512 摘要（int[]，长度为 64）。
+
+extern "C" {
+    int[] ax_sha512_sum(int[] data);
+    int[] ax_sha512_sum_string(string s);
+    int[] ax_sha512_sum_file(string path);
+}
+
+// ---------- 模块级函数（camelCase 命名） ----------
+
+/**
+ * 函数名：sum
+ * 功能：计算数据的 SHA512 哈希摘要（FIPS 180-4）
+ * 输入参数：data (int[]) - 待哈希的字节数据（每个元素 0-255）
+ * 输出参数：int[] - 64 字节的 SHA512 摘要
+ */
+public int[] sum(int[] data) {
+    unsafe {
+        return ax_sha512_sum(data)
+    }
+}
+
+/**
+ * 函数名：sumString
+ * 功能：计算字符串的 SHA512 哈希摘要（FIPS 180-4）
+ * 输入参数：s (string) - 待哈希的字符串
+ * 输出参数：int[] - 64 字节的 SHA512 摘要
+ */
+public int[] sumString(string s) {
+    unsafe {
+        return ax_sha512_sum_string(s)
+    }
+}
+
+/**
+ * 函数名：sumFile
+ * 功能：计算文件的 SHA512 哈希摘要（FIPS 180-4）
+ * 输入参数：path (string) - 文件路径
+ * 输出参数：int[] - 64 字节的 SHA512 摘要
+ */
+public int[] sumFile(string path) {
+    unsafe {
+        return ax_sha512_sum_file(path)
+    }
+}

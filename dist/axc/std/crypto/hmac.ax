@@ -1,0 +1,77 @@
+// axc/std/crypto/hmac/hmac.ax —— axlang 标准库 crypto.hmac 子模块（ax 语法源码）
+// 对标 Go crypto/hmac（FIPS 198-1，基于哈希的消息认证码）。
+// ax 层仅定义接口，C 层依赖 OpenSSL 或类似密码库实现 HMAC。
+//
+// 导出函数命名采用 camelCase 风格，如 new / sum / sumString。
+// ax 代码中通过 std.crypto.hmac.new(...) 调用模块级函数。
+//
+// 注意：本模块需要链接密码库（如 -lssl -lcrypto），使用前请确保系统已安装 OpenSSL 开发库。
+
+extern "C" {
+    /* HMAC 消息认证码（FIPS 198-1） */
+    int[] ax_hmac_new(int[] key, int hash_type);
+    int[] ax_hmac_sum(int[] mac, int[] data);
+    int[] ax_hmac_sum_string(int[] key, int hash_type, string data);
+    int[] ax_hmac_sum_file(int[] key, int hash_type, string path);
+}
+
+// 哈希类型常量
+const int HMAC_MD5 = 0
+const int HMAC_SHA1 = 1
+const int HMAC_SHA256 = 2
+const int HMAC_SHA512 = 3
+
+// ---------- 模块级函数（camelCase 命名） ----------
+
+/**
+ * 函数名：newMac
+ * 功能：使用给定密钥和哈希算法创建 HMAC 计算器句柄
+ * 输入参数：key (int[]) - 密钥字节数组；hash_type (int) - 哈希类型（HMAC_MD5/SHA1/SHA256/SHA512）
+ * 输出参数：int[] - HMAC 计算器句柄，创建失败返回空数组
+ * 修订日期：2026-12-01
+ */
+public int[] newMac(int[] key, int hash_type) {
+    unsafe {
+        return ax_hmac_new(key, hash_type)
+    }
+}
+
+/**
+ * 函数名：sum
+ * 功能：使用 HMAC 计算器对数据计算消息认证码
+ * 输入参数：mac (int[]) - HMAC 计算器句柄；data (int[]) - 待计算的数据字节数组
+ * 输出参数：int[] - HMAC 摘要字节数组
+ * 修订日期：2026-12-01
+ */
+public int[] sum(int[] mac, int[] data) {
+    unsafe {
+        return ax_hmac_sum(mac, data)
+    }
+}
+
+/**
+ * 函数名：sumString
+ * 功能：使用给定密钥和哈希算法对字符串计算 HMAC 摘要
+ * 输入参数：key (int[]) - 密钥字节数组；hash_type (int) - 哈希类型；
+ *          data (string) - 待计算的字符串数据
+ * 输出参数：int[] - HMAC 摘要字节数组
+ * 修订日期：2026-12-01
+ */
+public int[] sumString(int[] key, int hash_type, string data) {
+    unsafe {
+        return ax_hmac_sum_string(key, hash_type, data)
+    }
+}
+
+/**
+ * 函数名：sumFile
+ * 功能：使用给定密钥和哈希算法对文件计算 HMAC 摘要
+ * 输入参数：key (int[]) - 密钥字节数组；hash_type (int) - 哈希类型；path (string) - 文件路径
+ * 输出参数：int[] - HMAC 摘要字节数组
+ * 修订日期：2026-12-01
+ */
+public int[] sumFile(int[] key, int hash_type, string path) {
+    unsafe {
+        return ax_hmac_sum_file(key, hash_type, path)
+    }
+}

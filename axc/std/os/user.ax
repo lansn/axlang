@@ -1,0 +1,37 @@
+// axc/std/os/user.ax —— axlang 标准库 os.user 子模块（ax 语法源码）
+// 对标 Go os/user，用户信息查询。
+// 当前为 stub 实现，current 返回空字符串，lookup 返回空字符串。
+
+extern "C" {
+    /* 查询当前用户信息，返回用户信息字符串 */
+    string ax_os_user_current();
+    /* 根据用户名查询用户信息，返回用户信息字符串 */
+    string ax_os_user_lookup(string username);
+}
+
+// ---------- 模块级函数（camelCase 命名） ----------
+
+/**
+ * 函数名：current
+ * 功能：获取当前用户信息
+ * 输出参数：string - 当前用户信息
+ * 修订日期：2026-12-01
+ */
+public string current() {
+    unsafe {
+        return ax_os_user_current()
+    }
+}
+
+/**
+ * 函数名：lookup
+ * 功能：查询用户信息
+ * 输入参数：username (string) - 用户名
+ * 输出参数：string - 用户信息
+ * 修订日期：2026-12-01
+ */
+public string lookup(string username) {
+    unsafe {
+        return ax_os_user_lookup(username)
+    }
+}
