@@ -1,0 +1,850 @@
+{
+  "version": "0.0.29",
+  "lastUpdated": "2026-11-29",
+  "description": "axlang 标准库计划表，参考 GNU C Library (libc.pdf) 和 Go 标准库 (libgo.pdf)，用于管控计划及进度",
+  "namingConvention": "camelCase（所有标准库函数必须使用 camelCase，严禁 snake_case/PascalCase）",
+  "cStandard": "C11（所有生成的 C 代码必须使用标准 C11，不得使用 GNU/Clang 扩展）",
+  "moduleCategories": [
+    { "id": "string", "name": "字符串处理", "color": "#1890ff" },
+    { "id": "io", "name": "输入输出", "color": "#52c41a" },
+    { "id": "file", "name": "文件操作", "color": "#13c2c2" },
+    { "id": "os", "name": "操作系统接口", "color": "#722ed1" },
+    { "id": "math", "name": "数学函数", "color": "#fa8c16" },
+    { "id": "encoding", "name": "编解码", "color": "#eb2f96" },
+    { "id": "compress", "name": "压缩归档", "color": "#eb2f96" },
+    { "id": "crypto", "name": "加密安全", "color": "#fa541c" },
+    { "id": "hash", "name": "哈希校验", "color": "#fa541c" },
+    { "id": "unicode", "name": "Unicode 编码", "color": "#722ed1" },
+    { "id": "signal", "name": "信号处理", "color": "#52c41a" },
+    { "id": "regexp", "name": "正则表达式", "color": "#722ed1" },
+    { "id": "sync", "name": "同步原语", "color": "#13c2c2" },
+    { "id": "time", "name": "时间处理", "color": "#1890ff" },
+    { "id": "errors", "name": "错误处理", "color": "#52c41a" },
+    { "id": "random", "name": "随机数", "color": "#fa8c16" },
+    { "id": "convert", "name": "类型转换", "color": "#1890ff" },
+    { "id": "atomic", "name": "原子操作", "color": "#eb2f96" },
+    { "id": "path", "name": "路径操作", "color": "#13c2c2" },
+    { "id": "data", "name": "数据格式", "color": "#1890ff" },
+    { "id": "bytes", "name": "字节数组", "color": "#52c41a" }
+  ],
+  "modules": [
+    {
+      "id": "std.string",
+      "category": "string",
+      "sourceFile": "axc/std/string.ax",
+      "status": "implemented",
+      "progress": 100,
+      "reference": ["libc:string.h", "go:strings"],
+      "description": "字符串比较、查找、替换、大小写转换、分类判断等",
+      "note": "string 既是内建类型名，调用建议使用全路径 std.string.xxx",
+      "functions": [
+        { "name": "compare", "sig": "compare(a: string, b: string) -> int", "desc": "字典序比较 a 和 b", "status": "implemented", "ref": "libc:strcmp / go:strings.Compare" },
+        { "name": "contains", "sig": "contains(s: string, sub: string) -> int", "desc": "判断 s 是否包含子串 sub", "status": "implemented", "ref": "libc:strstr / go:strings.Contains" },
+        { "name": "indexOf", "sig": "indexOf(s: string, sub: string) -> int", "desc": "返回子串 sub 在 s 中首次出现的索引", "status": "implemented", "ref": "go:strings.Index" },
+        { "name": "lastIndexOf", "sig": "lastIndexOf(s: string, sub: string) -> int", "desc": "返回子串 sub 在 s 中最后出现的索引", "status": "implemented", "ref": "go:strings.LastIndex" },
+        { "name": "count", "sig": "count(s: string, substr: string) -> int", "desc": "返回子串 substr 在 s 中非重叠出现次数", "status": "implemented", "ref": "go:strings.Count" },
+        { "name": "trim", "sig": "trim(s: string) -> string", "desc": "去除字符串两端空白字符", "status": "implemented", "ref": "libc:isspace / go:strings.TrimSpace" },
+        { "name": "toUpper", "sig": "toUpper(s: string) -> string", "desc": "转换为大写（仅 ASCII）", "status": "implemented", "ref": "libc:toupper / go:strings.ToUpper" },
+        { "name": "toLower", "sig": "toLower(s: string) -> string", "desc": "转换为小写（仅 ASCII）", "status": "implemented", "ref": "libc:tolower / go:strings.ToLower" },
+        { "name": "repeat", "sig": "repeat(s: string, n: int) -> string", "desc": "重复字符串 n 次", "status": "implemented", "ref": "go:strings.Repeat" },
+        { "name": "replace", "sig": "replace(s: string, old: string, replacement: string) -> string", "desc": "替换所有 old 子串为 replacement", "status": "implemented", "ref": "go:strings.ReplaceAll" },
+        { "name": "startsWith", "sig": "startsWith(s: string, prefix: string) -> int", "desc": "判断是否以 prefix 开头", "status": "implemented", "ref": "go:strings.HasPrefix" },
+        { "name": "endsWith", "sig": "endsWith(s: string, suffix: string) -> int", "desc": "判断是否以 suffix 结尾", "status": "implemented", "ref": "go:strings.HasSuffix" },
+        { "name": "isDigit", "sig": "isDigit(s: string) -> int", "desc": "判断是否全为数字字符", "status": "implemented", "ref": "libc:isdigit" },
+        { "name": "isAlpha", "sig": "isAlpha(s: string) -> int", "desc": "判断是否全为字母字符", "status": "implemented", "ref": "libc:isalpha" },
+        { "name": "isSpace", "sig": "isSpace(s: string) -> int", "desc": "判断是否全为空白字符", "status": "implemented", "ref": "libc:isspace" },
+        { "name": "isLower", "sig": "isLower(s: string) -> int", "desc": "判断是否全为小写字母", "status": "implemented", "ref": "libc:islower" },
+        { "name": "isUpper", "sig": "isUpper(s: string) -> int", "desc": "判断是否全为大写字母", "status": "implemented", "ref": "libc:isupper" },
+        { "name": "isAlnum", "sig": "isAlnum(s: string) -> int", "desc": "判断是否全为字母或数字", "status": "implemented", "ref": "libc:isalnum" },
+        { "name": "containsRune", "sig": "containsRune(s: string, cp: int) -> int", "desc": "判断是否包含指定 Unicode 码点", "status": "implemented", "ref": "go:strings.ContainsRune" },
+        { "name": "containsAny", "sig": "containsAny(s: string, chars: string) -> int", "desc": "判断是否包含 chars 中任意字符", "status": "implemented", "ref": "go:strings.ContainsAny" },
+        { "name": "indexAny", "sig": "indexAny(s: string, chars: string) -> int", "desc": "返回 chars 中任意字符首次出现的索引", "status": "implemented", "ref": "go:strings.IndexAny" },
+        { "name": "lastIndexAny", "sig": "lastIndexAny(s: string, chars: string) -> int", "desc": "返回 chars 中任意字符最后出现的索引", "status": "implemented", "ref": "go:strings.LastIndexAny" },
+        { "name": "title", "sig": "title(s: string) -> string", "desc": "转换为标题大写（ASCII）", "status": "implemented", "ref": "go:strings.Title" },
+        { "name": "equalFold", "sig": "equalFold(a: string, b: string) -> int", "desc": "忽略大小写比较（ASCII）", "status": "implemented", "ref": "go:strings.EqualFold" },
+        { "name": "toUpperRune", "sig": "toUpperRune(c: int) -> int", "desc": "单字符转大写（ASCII）", "status": "implemented", "ref": "libc:toupper / go:unicode.ToUpper" },
+        { "name": "toLowerRune", "sig": "toLowerRune(c: int) -> int", "desc": "单字符转小写（ASCII）", "status": "implemented", "ref": "libc:tolower / go:unicode.ToLower" }
+      ]
+    },
+    {
+      "id": "std.io",
+      "category": "io",
+      "sourceFile": "axc/std/io.ax",
+      "status": "implemented",
+      "progress": 100,
+      "reference": ["libc:stdio.h", "go:io", "go:bufio"],
+      "description": "标准输入输出、文件读取",
+      "functions": [
+        { "name": "readLine", "sig": "readLine(out: ref string) -> int", "desc": "从标准输入读取一行", "status": "implemented", "ref": "libc:fgets / go:bufio.Reader.ReadString" },
+        { "name": "readFile", "sig": "readFile(path: string, out: ref string) -> int", "desc": "读取指定路径文件全部内容", "status": "implemented", "ref": "go:os.ReadFile" },
+        { "name": "write", "sig": "write(s: string) -> void", "desc": "输出到标准输出（不换行）", "status": "implemented", "ref": "libc:fputs / go:fmt.Print" },
+        { "name": "writeLine", "sig": "writeLine(s: string) -> void", "desc": "输出到标准输出并换行", "status": "implemented", "ref": "libc:fputs / go:fmt.Println" }
+      ]
+    },
+    {
+      "id": "std.file",
+      "category": "file",
+      "sourceFile": "axc/std/file.ax",
+      "status": "implemented",
+      "progress": 100,
+      "reference": ["libc:fcntl.h", "libc:sys/stat.h", "libc:unistd.h", "go:os"],
+      "description": "文件打开、创建、读写、删除、目录操作等",
+      "functions": [
+        { "name": "open", "sig": "open(path: string) -> File", "desc": "打开指定路径文件", "status": "implemented", "ref": "libc:fopen / go:os.Open" },
+        { "name": "create", "sig": "create(path: string) -> File", "desc": "创建并打开文件", "status": "implemented", "ref": "libc:fopen / go:os.Create" },
+        { "name": "append", "sig": "append(path: string) -> File", "desc": "追加模式打开文件", "status": "implemented", "ref": "libc:fopen / go:os.OpenFile" },
+        { "name": "remove", "sig": "remove(path: string) -> int", "desc": "删除文件", "status": "implemented", "ref": "libc:remove / go:os.Remove" },
+        { "name": "rename", "sig": "rename(old_path: string, new_path: string) -> int", "desc": "重命名文件", "status": "implemented", "ref": "libc:rename / go:os.Rename" },
+        { "name": "exists", "sig": "exists(path: string) -> int", "desc": "判断路径是否存在", "status": "implemented", "ref": "go:os.Stat" },
+        { "name": "mkdir", "sig": "mkdir(path: string) -> int", "desc": "创建目录", "status": "implemented", "ref": "libc:mkdir / go:os.Mkdir" },
+        { "name": "isDir", "sig": "isDir(path: string) -> int", "desc": "判断是否为目录", "status": "implemented", "ref": "go:os.FileInfo.IsDir" },
+        { "name": "isFile", "sig": "isFile(path: string) -> int", "desc": "判断是否为普通文件", "status": "implemented", "ref": "go:os.FileInfo.Mode" },
+        { "name": "size", "sig": "size(path: string) -> int", "desc": "返回文件大小（字节）", "status": "implemented", "ref": "libc:stat / go:os.FileInfo.Size" },
+        { "name": "modTime", "sig": "modTime(path: string) -> int", "desc": "返回文件修改时间（Unix 秒）", "status": "implemented", "ref": "libc:stat / go:os.FileInfo.ModTime" },
+        { "name": "writeAll", "sig": "writeAll(path: string, s: string) -> int", "desc": "将字符串写入文件", "status": "implemented", "ref": "go:os.WriteFile" },
+        { "name": "chmod", "sig": "chmod(path: string, mode: int) -> int", "desc": "修改文件权限", "status": "implemented", "ref": "libc:chmod / go:os.Chmod" },
+        { "name": "chtimes", "sig": "chtimes(path: string, atime: int, mtime: int) -> int", "desc": "修改访问和修改时间", "status": "implemented", "ref": "libc:utime / go:os.Chtimes" },
+        { "name": "tempFile", "sig": "tempFile(dir: string, prefix: string) -> File", "desc": "创建临时文件", "status": "implemented", "ref": "libc:tmpfile / go:os.CreateTemp" },
+        { "name": "readAll", "sig": "readAll(f: File) -> string", "desc": "读取文件全部内容", "status": "implemented", "ref": "go:os.File.Read" },
+        { "name": "write", "sig": "write(f: ref File, s: string) -> int", "desc": "写入字符串到文件", "status": "implemented", "ref": "libc:fputs / go:os.File.Write" },
+        { "name": "writeLine", "sig": "writeLine(f: ref File, s: string) -> int", "desc": "换行写入字符串到文件", "status": "implemented", "ref": "libc:fputs / go:os.File.Write" },
+        { "name": "close", "sig": "close(f: ref File) -> void", "desc": "关闭文件", "status": "implemented", "ref": "libc:fclose / go:os.File.Close" }
+      ]
+    },
+    {
+      "id": "std.os",
+      "category": "os",
+      "sourceFile": "axc/std/os.ax",
+      "status": "implemented",
+      "progress": 100,
+      "reference": ["libc:unistd.h", "go:os"],
+      "description": "环境变量、进程、用户、主机信息等",
+      "functions": [
+        { "name": "getenv", "sig": "getenv(name: string) -> string", "desc": "获取环境变量", "status": "implemented", "ref": "libc:getenv / go:os.Getenv" },
+        { "name": "userHomeDir", "sig": "userHomeDir() -> string", "desc": "用户主目录", "status": "implemented", "ref": "go:os.UserHomeDir" },
+        { "name": "exit", "sig": "exit(code: int) -> void", "desc": "终止进程", "status": "implemented", "ref": "libc:exit / go:os.Exit" },
+        { "name": "getwd", "sig": "getwd() -> string", "desc": "当前工作目录", "status": "implemented", "ref": "libc:getcwd / go:os.Getwd" },
+        { "name": "chdir", "sig": "chdir(path: string) -> int", "desc": "切换工作目录", "status": "implemented", "ref": "libc:chdir / go:os.Chdir" },
+        { "name": "getpid", "sig": "getpid() -> int", "desc": "当前进程 ID", "status": "implemented", "ref": "libc:getpid / go:os.Getpid" },
+        { "name": "getppid", "sig": "getppid() -> int", "desc": "父进程 ID", "status": "implemented", "ref": "libc:getppid / go:os.Getppid" },
+        { "name": "hostname", "sig": "hostname() -> string", "desc": "主机名", "status": "implemented", "ref": "libc:gethostname / go:os.Hostname" },
+        { "name": "setenv", "sig": "setenv(name: string, value: string) -> int", "desc": "设置环境变量", "status": "implemented", "ref": "libc:setenv / go:os.Setenv" },
+        { "name": "unsetenv", "sig": "unsetenv(name: string) -> int", "desc": "删除环境变量", "status": "implemented", "ref": "libc:unsetenv / go:os.Unsetenv" },
+        { "name": "userCacheDir", "sig": "userCacheDir() -> string", "desc": "用户缓存目录", "status": "implemented", "ref": "go:os.UserCacheDir" },
+        { "name": "getpagesize", "sig": "getpagesize() -> int", "desc": "系统页面大小", "status": "implemented", "ref": "libc:sysconf / go:os.Getpagesize" },
+        { "name": "getuid", "sig": "getuid() -> int", "desc": "当前用户 ID", "status": "implemented", "ref": "libc:getuid / go:os.Getuid" },
+        { "name": "getgid", "sig": "getgid() -> int", "desc": "当前组 ID", "status": "implemented", "ref": "libc:getgid / go:os.Getgid" },
+        { "name": "geteuid", "sig": "geteuid() -> int", "desc": "有效用户 ID", "status": "implemented", "ref": "libc:geteuid" },
+        { "name": "getegid", "sig": "getegid() -> int", "desc": "有效组 ID", "status": "implemented", "ref": "libc:getegid" },
+        { "name": "getgroups", "sig": "getgroups() -> int[]", "desc": "所属组 ID 列表", "status": "implemented", "ref": "libc:getgroups" },
+        { "name": "executable", "sig": "executable() -> string", "desc": "可执行文件路径", "status": "implemented", "ref": "go:os.Executable" },
+        { "name": "args", "sig": "args() -> string[]", "desc": "命令行参数（不含程序名）", "status": "implemented", "ref": "go:os.Args[1:]" },
+        { "name": "environ", "sig": "environ() -> string[]", "desc": "所有环境变量 KEY=VALUE", "status": "implemented", "ref": "go:os.Environ" }
+      ]
+    },
+    {
+      "id": "std.math",
+      "category": "math",
+      "sourceFile": "axc/std/math.ax",
+      "status": "implemented",
+      "progress": 100,
+      "reference": ["libc:math.h", "go:math"],
+      "description": "三角函数、对数、指数、幂、取整、浮点分类等",
+      "functions": [
+        { "name": "abs", "sig": "abs(x: float) -> float", "desc": "绝对值", "status": "implemented", "ref": "libc:fabs / go:math.Abs" },
+        { "name": "max", "sig": "max(a: float, b: float) -> float", "desc": "较大值", "status": "implemented", "ref": "go:math.Max" },
+        { "name": "min", "sig": "min(a: float, b: float) -> float", "desc": "较小值", "status": "implemented", "ref": "go:math.Min" },
+        { "name": "sqrt", "sig": "sqrt(x: float) -> float", "desc": "平方根", "status": "implemented", "ref": "libc:sqrt / go:math.Sqrt" },
+        { "name": "pow", "sig": "pow(a: float, b: float) -> float", "desc": "幂运算", "status": "implemented", "ref": "libc:pow / go:math.Pow" },
+        { "name": "exp", "sig": "exp(x: float) -> float", "desc": "e 的 x 次幂", "status": "implemented", "ref": "libc:exp / go:math.Exp" },
+        { "name": "log", "sig": "log(x: float) -> float", "desc": "自然对数", "status": "implemented", "ref": "libc:log / go:math.Log" },
+        { "name": "sin", "sig": "sin(x: float) -> float", "desc": "正弦（弧度）", "status": "implemented", "ref": "libc:sin / go:math.Sin" },
+        { "name": "cos", "sig": "cos(x: float) -> float", "desc": "余弦（弧度）", "status": "implemented", "ref": "libc:cos / go:math.Cos" },
+        { "name": "tan", "sig": "tan(x: float) -> float", "desc": "正切（弧度）", "status": "implemented", "ref": "libc:tan / go:math.Tan" },
+        { "name": "ceil", "sig": "ceil(x: float) -> float", "desc": "向上取整", "status": "implemented", "ref": "libc:ceil / go:math.Ceil" },
+        { "name": "floor", "sig": "floor(x: float) -> float", "desc": "向下取整", "status": "implemented", "ref": "libc:floor / go:math.Floor" },
+        { "name": "round", "sig": "round(x: float) -> float", "desc": "四舍五入", "status": "implemented", "ref": "libc:round / go:math.Round" },
+        { "name": "sign", "sig": "sign(x: float) -> int", "desc": "符号（1/-1/0）", "status": "implemented", "ref": "go:math.Sign" },
+        { "name": "mod", "sig": "mod(x: float, y: float) -> float", "desc": "浮点取模", "status": "implemented", "ref": "libc:fmod / go:math.Mod" },
+        { "name": "equals", "sig": "equals(a: float, b: float, eps: float) -> int", "desc": "容差范围内相等判断", "status": "implemented", "ref": "go:math" },
+        { "name": "compare", "sig": "compare(a: float, b: float) -> int", "desc": "比较 a 和 b", "status": "implemented", "ref": "go:math" },
+        { "name": "exp2", "sig": "exp2(x: float) -> float", "desc": "2 的 x 次幂", "status": "implemented", "ref": "libc:exp2 / go:math.Exp2" },
+        { "name": "log10", "sig": "log10(x: float) -> float", "desc": "以 10 为底对数", "status": "implemented", "ref": "libc:log10 / go:math.Log10" },
+        { "name": "log2", "sig": "log2(x: float) -> float", "desc": "以 2 为底对数", "status": "implemented", "ref": "libc:log2 / go:math.Log2" },
+        { "name": "log1p", "sig": "log1p(x: float) -> float", "desc": "ln(1+x)", "status": "implemented", "ref": "libc:log1p / go:math.Log1p" },
+        { "name": "isNaN", "sig": "isNaN(x: float) -> int", "desc": "判断是否为 NaN", "status": "implemented", "ref": "libc:isnan / go:math.IsNaN" },
+        { "name": "isInf", "sig": "isInf(x: float, sign: int) -> int", "desc": "判断是否为无穷大", "status": "implemented", "ref": "libc:isinf / go:math.IsInf" },
+        { "name": "signbit", "sig": "signbit(x: float) -> int", "desc": "判断符号位是否为负", "status": "implemented", "ref": "libc:signbit / go:math.Signbit" },
+        { "name": "copysign", "sig": "copysign(x: float, y: float) -> float", "desc": "带 y 符号的 |x|", "status": "implemented", "ref": "libc:copysign / go:math.Copysign" },
+        { "name": "dim", "sig": "dim(x: float, y: float) -> float", "desc": "max(x-y, 0)", "status": "implemented", "ref": "libc:fdim / go:math.Dim" },
+        { "name": "ldexp", "sig": "ldexp(x: float, exp: int) -> float", "desc": "x × 2^exp", "status": "implemented", "ref": "libc:ldexp / go:math.Ldexp" },
+        { "name": "sinh", "sig": "sinh(x: float) -> float", "desc": "双曲正弦", "status": "implemented", "ref": "libc:sinh / go:math.Sinh" },
+        { "name": "cosh", "sig": "cosh(x: float) -> float", "desc": "双曲余弦", "status": "implemented", "ref": "libc:cosh / go:math.Cosh" },
+        { "name": "tanh", "sig": "tanh(x: float) -> float", "desc": "双曲正切", "status": "implemented", "ref": "libc:tanh / go:math.Tanh" },
+        { "name": "asin", "sig": "asin(x: float) -> float", "desc": "反正弦", "status": "implemented", "ref": "libc:asin / go:math.Asin" },
+        { "name": "acos", "sig": "acos(x: float) -> float", "desc": "反余弦", "status": "implemented", "ref": "libc:acos / go:math.Acos" },
+        { "name": "atan", "sig": "atan(x: float) -> float", "desc": "反正切", "status": "implemented", "ref": "libc:atan / go:math.Atan" },
+        { "name": "atan2", "sig": "atan2(y: float, x: float) -> float", "desc": "反正切（考虑象限）", "status": "implemented", "ref": "libc:atan2 / go:math.Atan2" },
+        { "name": "hypot", "sig": "hypot(p: float, q: float) -> float", "desc": "sqrt(p²+q²)", "status": "implemented", "ref": "libc:hypot / go:math.Hypot" },
+        { "name": "cbrt", "sig": "cbrt(x: float) -> float", "desc": "立方根", "status": "implemented", "ref": "libc:cbrt / go:math.Cbrt" },
+        { "name": "trunc", "sig": "trunc(x: float) -> float", "desc": "向零取整", "status": "implemented", "ref": "libc:trunc / go:math.Trunc" },
+        { "name": "frexp", "sig": "frexp(f: float) -> (float, int)", "desc": "分解尾数和指数", "status": "implemented", "ref": "libc:frexp / go:math.Frexp" }
+      ]
+    },
+    {
+      "id": "std.hash",
+      "category": "hash",
+      "sourceFile": "axc/std/hash.ax",
+      "status": "implemented",
+      "progress": 100,
+      "reference": ["go:hash/adler32", "go:hash/crc32", "go:hash/crc64", "go:hash/fnv"],
+      "description": "Adler-32、CRC-32、CRC-64、FNV-1a 校验和和哈希",
+      "functions": [
+        { "name": "adler32", "sig": "adler32(data: int[]) -> int", "desc": "Adler-32 校验和", "status": "implemented", "ref": "go:hash/adler32" },
+        { "name": "adler32Update", "sig": "adler32Update(data: int[]) -> int", "desc": "Adler-32 增量更新", "status": "implemented", "ref": "go:hash/adler32" },
+        { "name": "crc32", "sig": "crc32(data: int[]) -> int", "desc": "CRC-32 校验和", "status": "implemented", "ref": "go:hash/crc32" },
+        { "name": "crc32Update", "sig": "crc32Update(data: int[]) -> int", "desc": "CRC-32 增量更新", "status": "implemented", "ref": "go:hash/crc32" },
+        { "name": "crc64", "sig": "crc64(data: int[]) -> int", "desc": "CRC-64 校验和", "status": "implemented", "ref": "go:hash/crc64" },
+        { "name": "crc64Update", "sig": "crc64Update(data: int[]) -> int", "desc": "CRC-64 增量更新", "status": "implemented", "ref": "go:hash/crc64" },
+        { "name": "fnv32", "sig": "fnv32(data: int[]) -> int", "desc": "FNV-32 哈希", "status": "implemented", "ref": "go:hash/fnv" },
+        { "name": "fnv32String", "sig": "fnv32String(s: string) -> int", "desc": "FNV-32 字符串哈希", "status": "implemented", "ref": "go:hash/fnv" },
+        { "name": "fnv64", "sig": "fnv64(data: int[]) -> int", "desc": "FNV-64 哈希", "status": "implemented", "ref": "go:hash/fnv" },
+        { "name": "fnv64String", "sig": "fnv64String(s: string) -> int", "desc": "FNV-64 字符串哈希", "status": "implemented", "ref": "go:hash/fnv" }
+      ]
+    },
+    {
+      "id": "std.log",
+      "category": "signal",
+      "sourceFile": "axc/std/log.ax",
+      "status": "implemented",
+      "progress": 100,
+      "reference": ["go:log"],
+      "description": "日志输出、级别、前缀、输出重定向",
+      "functions": [
+        { "name": "print", "sig": "print(...) -> void", "desc": "多实参打印", "status": "implemented", "ref": "go:log.Print" },
+        { "name": "println", "sig": "println(...) -> void", "desc": "打印并换行", "status": "implemented", "ref": "go:log.Println" },
+        { "name": "printf", "sig": "printf(format: string, ...) -> void", "desc": "格式化打印", "status": "implemented", "ref": "go:log.Printf" },
+        { "name": "fatal", "sig": "fatal(...) -> void", "desc": "致命错误并退出", "status": "implemented", "ref": "go:log.Fatal" },
+        { "name": "fatalf", "sig": "fatalf(format: string, ...) -> void", "desc": "格式化致命错误并退出", "status": "implemented", "ref": "go:log.Fatalf" },
+        { "name": "panic", "sig": "panic(...) -> void", "desc": "panic 并退出", "status": "implemented", "ref": "go:log.Panic" },
+        { "name": "panicf", "sig": "panicf(format: string, ...) -> void", "desc": "格式化 panic 并退出", "status": "implemented", "ref": "go:log.Panicf" },
+        { "name": "setPrefix", "sig": "setPrefix(prefix: string) -> void", "desc": "设置日志前缀", "status": "implemented", "ref": "go:log.SetPrefix" },
+        { "name": "setFlags", "sig": "setFlags(flags: int) -> void", "desc": "设置日志标志", "status": "implemented", "ref": "go:log.SetFlags" },
+        { "name": "setOutput", "sig": "setOutput(w: File) -> void", "desc": "设置日志输出目标", "status": "implemented", "ref": "go:log.SetOutput" }
+      ]
+    },
+    {
+      "id": "std.unicode.utf8",
+      "category": "unicode",
+      "sourceFile": "axc/std/unicode/utf8.ax",
+      "status": "implemented",
+      "progress": 100,
+      "reference": ["libc:ctype.h", "go:unicode/utf8"],
+      "description": "UTF-8 编解码和 ASCII 字符分类",
+      "functions": [
+        { "name": "valid", "sig": "valid(s: string) -> int", "desc": "判断是否为合法 UTF-8", "status": "implemented", "ref": "go:unicode/utf8.Valid" },
+        { "name": "runeCount", "sig": "runeCount(s: string) -> int", "desc": "返回码点数量", "status": "implemented", "ref": "go:unicode/utf8.RuneCount" },
+        { "name": "decodeRune", "sig": "decodeRune(s: string) -> int", "desc": "解码第一个码点", "status": "implemented", "ref": "go:unicode/utf8.DecodeRune" },
+        { "name": "runeStart", "sig": "runeStart(s: string, i: int) -> int", "desc": "判断位置是否为码点起始", "status": "implemented", "ref": "go:unicode/utf8.RuneStart" },
+        { "name": "encodeRune", "sig": "encodeRune(cp: int) -> string", "desc": "将码点编码为 UTF-8 字符串", "status": "implemented", "ref": "go:unicode/utf8.EncodeRune" },
+        { "name": "runeLen", "sig": "runeLen(cp: int) -> int", "desc": "返回码点的 UTF-8 字节长度", "status": "implemented", "ref": "go:unicode/utf8.RuneLen" },
+        { "name": "isDigit", "sig": "isDigit(cp: int) -> int", "desc": "判断是否为数字字符", "status": "implemented", "ref": "libc:isdigit / go:unicode.IsDigit" },
+        { "name": "isAlpha", "sig": "isAlpha(cp: int) -> int", "desc": "判断是否为字母字符", "status": "implemented", "ref": "libc:isalpha / go:unicode.IsLetter" },
+        { "name": "isSpace", "sig": "isSpace(cp: int) -> int", "desc": "判断是否为空白字符", "status": "implemented", "ref": "libc:isspace / go:unicode.IsSpace" },
+        { "name": "isLower", "sig": "isLower(cp: int) -> int", "desc": "判断是否为小写字母", "status": "implemented", "ref": "libc:islower / go:unicode.IsLower" },
+        { "name": "isUpper", "sig": "isUpper(cp: int) -> int", "desc": "判断是否为大写字母", "status": "implemented", "ref": "libc:isupper / go:unicode.IsUpper" },
+        { "name": "isAlnum", "sig": "isAlnum(cp: int) -> int", "desc": "判断是否为字母或数字", "status": "implemented", "ref": "libc:isalnum / go:unicode.IsAlnum" },
+        { "name": "toUpper", "sig": "toUpper(cp: int) -> int", "desc": "码点转大写", "status": "implemented", "ref": "libc:toupper / go:unicode.ToUpper" },
+        { "name": "toLower", "sig": "toLower(cp: int) -> int", "desc": "码点转小写", "status": "implemented", "ref": "libc:tolower / go:unicode.ToLower" }
+      ]
+    },
+    {
+      "id": "std.unicode.utf16",
+      "category": "unicode",
+      "sourceFile": "axc/std/unicode/utf16.ax",
+      "status": "implemented",
+      "progress": 100,
+      "reference": ["go:unicode/utf16"],
+      "description": "UTF-16 编码/解码",
+      "functions": [
+        { "name": "encode", "sig": "encode(rs: int[]) -> int[]", "desc": "将码点序列编码为 UTF-16", "status": "implemented", "ref": "go:unicode/utf16.Encode" },
+        { "name": "decode", "sig": "decode(s: int[]) -> int[]", "desc": "将 UTF-16 序列解码为码点", "status": "implemented", "ref": "go:unicode/utf16.Decode" },
+        { "name": "runeCount", "sig": "runeCount(s: int[]) -> int", "desc": "返回码点数量", "status": "implemented", "ref": "go:unicode/utf16.RuneCount" }
+      ]
+    },
+    {
+      "id": "std.signal",
+      "category": "signal",
+      "sourceFile": "axc/std/signal.ax",
+      "status": "implemented",
+      "progress": 100,
+      "reference": ["libc:signal.h", "go:os/signal"],
+      "description": "信号处理（Windows 下为存根）",
+      "functions": [
+        { "name": "signal", "sig": "signal(sig: int, handler: int) -> int", "desc": "设置信号处理函数", "status": "implemented", "ref": "libc:signal / go:signal.Notify" },
+        { "name": "ignore", "sig": "ignore(sig: int) -> int", "desc": "忽略信号", "status": "implemented", "ref": "libc:signal" },
+        { "name": "reset", "sig": "reset(sig: int) -> int", "desc": "重置信号处理", "status": "implemented", "ref": "libc:signal" },
+        { "name": "raise", "sig": "raise(sig: int) -> int", "desc": "发送信号", "status": "implemented", "ref": "libc:raise" },
+        { "name": "kill", "sig": "kill(pid: int, sig: int) -> int", "desc": "向进程发送信号", "status": "implemented", "ref": "libc:kill" },
+        { "name": "sigprocmask", "sig": "sigprocmask(how: int, set: int[]) -> int[]", "desc": "信号掩码操作", "status": "implemented", "ref": "libc:sigprocmask" }
+      ]
+    },
+    {
+      "id": "std.regexp",
+      "category": "regexp",
+      "sourceFile": "axc/std/regexp.ax",
+      "status": "implemented",
+      "progress": 100,
+      "reference": ["libc:regex.h", "go:regexp"],
+      "description": "正则表达式编译、匹配、查找、替换、分割（Windows 下为存根）",
+      "functions": [
+        { "name": "compile", "sig": "compile(pattern: string) -> int", "desc": "编译正则表达式", "status": "implemented", "ref": "libc:regcomp / go:regexp.Compile" },
+        { "name": "isMatch", "sig": "isMatch(re: int, s: string) -> int", "desc": "判断是否匹配", "status": "implemented", "ref": "libc:regexec / go:regexp.MatchString" },
+        { "name": "find", "sig": "find(re: int, s: string) -> string", "desc": "查找首次匹配", "status": "implemented", "ref": "go:regexp.FindString" },
+        { "name": "findIndex", "sig": "findIndex(re: int, s: string) -> int[]", "desc": "查找首次匹配的索引范围", "status": "implemented", "ref": "go:regexp.FindStringIndex" },
+        { "name": "replace", "sig": "replace(re: int, s: string, repl: string) -> string", "desc": "替换匹配内容", "status": "implemented", "ref": "go:regexp.ReplaceAllString" },
+        { "name": "split", "sig": "split(re: int, s: string) -> string[]", "desc": "按匹配项分割", "status": "implemented", "ref": "go:regexp.Split" },
+        { "name": "free", "sig": "free(re: int) -> void", "desc": "释放正则表达式资源", "status": "implemented", "ref": "libc:regfree / go:regexp" }
+      ]
+    },
+    {
+      "id": "std.compress.gzip",
+      "category": "compress",
+      "sourceFile": "axc/std/compress/gzip.ax",
+      "status": "implemented",
+      "progress": 80,
+      "reference": ["go:compress/gzip", "RFC 1952"],
+      "description": "gzip 压缩/解压（依赖 zlib）",
+      "functions": [
+        { "name": "compress", "sig": "compress(data: int[]) -> int[]", "desc": "gzip 压缩", "status": "implemented", "ref": "go:compress/gzip" },
+        { "name": "decompress", "sig": "decompress(data: int[]) -> int[]", "desc": "gzip 解压", "status": "implemented", "ref": "go:compress/gzip" },
+        { "name": "compressFile", "sig": "compressFile(src: string, dst: string) -> int", "desc": "gzip 压缩文件", "status": "planned", "ref": "go:compress/gzip" },
+        { "name": "decompressFile", "sig": "decompressFile(src: string, dst: string) -> int", "desc": "gzip 解压文件", "status": "planned", "ref": "go:compress/gzip" }
+      ]
+    },
+    {
+      "id": "std.compress.zlib",
+      "category": "compress",
+      "sourceFile": "axc/std/compress/zlib.ax",
+      "status": "implemented",
+      "progress": 80,
+      "reference": ["go:compress/zlib", "RFC 1950"],
+      "description": "zlib 压缩/解压（依赖 zlib）",
+      "functions": [
+        { "name": "compress", "sig": "compress(data: int[]) -> int[]", "desc": "zlib 压缩", "status": "implemented", "ref": "go:compress/zlib" },
+        { "name": "decompress", "sig": "decompress(data: int[]) -> int[]", "desc": "zlib 解压", "status": "implemented", "ref": "go:compress/zlib" },
+        { "name": "compressLevel", "sig": "compressLevel(data: int[], level: int) -> int[]", "desc": "指定压缩级别", "status": "implemented", "ref": "go:compress/zlib" },
+        { "name": "compressFile", "sig": "compressFile(src: string, dst: string) -> int", "desc": "zlib 压缩文件", "status": "planned", "ref": "go:compress/zlib" },
+        { "name": "decompressFile", "sig": "decompressFile(src: string, dst: string) -> int", "desc": "zlib 解压文件", "status": "planned", "ref": "go:compress/zlib" }
+      ]
+    },
+    {
+      "id": "std.crypto.aes",
+      "category": "crypto",
+      "sourceFile": "axc/std/crypto/aes.ax",
+      "status": "implemented",
+      "progress": 70,
+      "reference": ["go:crypto/aes", "FIPS 197"],
+      "description": "AES 加密/解密（依赖 OpenSSL）",
+      "functions": [
+        { "name": "newCipher", "sig": "newCipher(key: int[]) -> int", "desc": "创建 AES 密码器", "status": "implemented", "ref": "go:crypto/aes.NewCipher" },
+        { "name": "encrypt", "sig": "encrypt(c: int, plaintext: int[]) -> int[]", "desc": "AES 加密", "status": "implemented", "ref": "go:crypto/cipher" },
+        { "name": "decrypt", "sig": "decrypt(c: int, ciphertext: int[]) -> int[]", "desc": "AES 解密", "status": "implemented", "ref": "go:crypto/cipher" },
+        { "name": "encryptFile", "sig": "encryptFile(c: int, src: string, dst: string) -> int", "desc": "AES 加密文件", "status": "planned", "ref": "go:crypto/aes" },
+        { "name": "decryptFile", "sig": "decryptFile(c: int, src: string, dst: string) -> int", "desc": "AES 解密文件", "status": "planned", "ref": "go:crypto/aes" }
+      ]
+    },
+    {
+      "id": "std.crypto.hmac",
+      "category": "crypto",
+      "sourceFile": "axc/std/crypto/hmac.ax",
+      "status": "implemented",
+      "progress": 80,
+      "reference": ["go:crypto/hmac", "FIPS 198-1"],
+      "description": "HMAC 消息认证码（依赖 OpenSSL）",
+      "functions": [
+        { "name": "newMac", "sig": "newMac(hash: int, key: int[]) -> int", "desc": "创建 HMAC 密码器", "status": "implemented", "ref": "go:crypto/hmac.New" },
+        { "name": "sum", "sig": "sum(m: int, data: int[]) -> int[]", "desc": "计算 HMAC 摘要", "status": "implemented", "ref": "go:crypto/hmac" },
+        { "name": "sumString", "sig": "sumString(m: int, s: string) -> int[]", "desc": "计算字符串 HMAC 摘要", "status": "implemented", "ref": "go:crypto/hmac" },
+        { "name": "sumFile", "sig": "sumFile(m: int, path: string) -> int[]", "desc": "计算文件 HMAC 摘要", "status": "planned", "ref": "go:crypto/hmac" }
+      ]
+    },
+    {
+      "id": "std.errors",
+      "category": "errors",
+      "sourceFile": "axc/std/errors.ax",
+      "status": "implemented",
+      "progress": 100,
+      "reference": ["libc:errno.h", "go:errors"],
+      "description": "错误类型定义",
+      "functions": [
+        { "name": "newError", "sig": "newError(msg: string) -> error", "desc": "创建新错误", "status": "implemented", "ref": "go:errors.New" },
+        { "name": "errorIs", "sig": "errorIs(err: error, target: error) -> int", "desc": "判断错误是否相等", "status": "implemented", "ref": "go:errors.Is" },
+        { "name": "errorAs", "sig": "errorAs(err: error, target: ref error) -> int", "desc": "类型断言", "status": "implemented", "ref": "go:errors.As" }
+      ]
+    },
+    {
+      "id": "std.sync",
+      "category": "sync",
+      "sourceFile": "axc/std/sync.ax",
+      "status": "implemented",
+      "progress": 100,
+      "reference": ["go:sync"],
+      "description": "互斥锁、读写锁、等待组、Once 同步原语",
+      "functions": [
+        { "name": "mutexLock", "sig": "mutexLock(m: ref Mutex) -> void", "desc": "互斥锁加锁", "status": "implemented", "ref": "go:sync.Mutex.Lock" },
+        { "name": "mutexUnlock", "sig": "mutexUnlock(m: ref Mutex) -> void", "desc": "互斥锁解锁", "status": "implemented", "ref": "go:sync.Mutex.Unlock" },
+        { "name": "rwmutexLock", "sig": "rwmutexLock(rw: ref RWMutex) -> void", "desc": "读写锁加写锁", "status": "implemented", "ref": "go:sync.RWMutex.Lock" },
+        { "name": "rwmutexUnlock", "sig": "rwmutexUnlock(rw: ref RWMutex) -> void", "desc": "读写锁解写锁", "status": "implemented", "ref": "go:sync.RWMutex.Unlock" },
+        { "name": "rwmutexRLock", "sig": "rwmutexRLock(rw: ref RWMutex) -> void", "desc": "读写锁加读锁", "status": "implemented", "ref": "go:sync.RWMutex.RLock" },
+        { "name": "rwmutexRunlock", "sig": "rwmutexRunlock(rw: ref RWMutex) -> void", "desc": "读写锁解读锁", "status": "implemented", "ref": "go:sync.RWMutex.RUnlock" },
+        { "name": "waitgroupAdd", "sig": "waitgroupAdd(wg: ref WaitGroup, delta: int) -> void", "desc": "等待组添加计数", "status": "implemented", "ref": "go:sync.WaitGroup.Add" },
+        { "name": "waitgroupDone", "sig": "waitgroupDone(wg: ref WaitGroup) -> void", "desc": "等待组计数减 1", "status": "implemented", "ref": "go:sync.WaitGroup.Done" },
+        { "name": "waitgroupWait", "sig": "waitgroupWait(wg: ref WaitGroup) -> void", "desc": "等待组等待", "status": "implemented", "ref": "go:sync.WaitGroup.Wait" },
+        { "name": "onceDo", "sig": "onceDo(o: ref Once) -> void", "desc": "确保只执行一次", "status": "implemented", "ref": "go:sync.Once.Do" }
+      ]
+    },
+    {
+      "id": "std.time",
+      "category": "time",
+      "sourceFile": "axc/std/time.ax",
+      "status": "implemented",
+      "progress": 100,
+      "reference": ["libc:time.h", "go:time"],
+      "description": "时间戳、休眠、日期格式化",
+      "functions": [
+        { "name": "nowMs", "sig": "nowMs() -> int", "desc": "当前毫秒时间戳", "status": "implemented", "ref": "libc:time / go:time.Now" },
+        { "name": "now", "sig": "now() -> time", "desc": "当前时间值", "status": "implemented", "ref": "go:time.Now" },
+        { "name": "sleep", "sig": "sleep(ms: int) -> void", "desc": "休眠指定毫秒", "status": "implemented", "ref": "libc:usleep / go:time.Sleep" },
+        { "name": "unix", "sig": "unix(sec: int, nsec: int) -> time", "desc": "根据秒和纳秒构造时间", "status": "implemented", "ref": "go:time.Unix" },
+        { "name": "unixMilli", "sig": "unixMilli(ms: int) -> time", "desc": "根据毫秒构造时间", "status": "implemented", "ref": "go:time.UnixMilli" },
+        { "name": "fromUnixMs", "sig": "fromUnixMs(ms: int) -> time", "desc": "根据毫秒构造时间", "status": "implemented", "ref": "go:time.UnixMilli" },
+        { "name": "unixMicro", "sig": "unixMicro(us: int) -> time", "desc": "根据微秒构造时间", "status": "implemented", "ref": "go:time.UnixMicro" },
+        { "name": "unixNano", "sig": "unixNano(nsec: int) -> time", "desc": "根据纳秒构造时间", "status": "implemented", "ref": "go:time.UnixNano" },
+        { "name": "since", "sig": "since(t: time) -> int", "desc": "从 t 到现在的毫秒数", "status": "implemented", "ref": "go:time.Since" },
+        { "name": "date", "sig": "date(year, month, day, hour, min, sec, nsec: int) -> time", "desc": "根据日期构造时间", "status": "implemented", "ref": "go:time.Date" },
+        { "name": "until", "sig": "until(t: time) -> int", "desc": "从现在到 t 的剩余毫秒", "status": "implemented", "ref": "go:time.Until" },
+        { "name": "toString", "sig": "toString(ms: int) -> string", "desc": "格式化为 YYYY-MM-DD HH:MM:SS", "status": "implemented", "ref": "go:time.Format" },
+        { "name": "round", "sig": "round(t: time, d: int) -> time", "desc": "四舍五入到 d 毫秒", "status": "implemented", "ref": "go:time.Round" },
+        { "name": "truncate", "sig": "truncate(t: time, d: int) -> time", "desc": "截断到 d 毫秒", "status": "implemented", "ref": "go:time.Truncate" }
+      ]
+    },
+    {
+      "id": "std.strconv",
+      "category": "convert",
+      "sourceFile": "axc/std/strconv.ax",
+      "status": "implemented",
+      "progress": 100,
+      "reference": ["libc:stdlib.h", "go:strconv"],
+      "description": "字符串与数值转换",
+      "functions": [
+        { "name": "itoa", "sig": "itoa(v: int) -> string", "desc": "int 转十进制字符串", "status": "implemented", "ref": "go:strconv.Itoa" },
+        { "name": "formatUint", "sig": "formatUint(v: int, base: int) -> string", "desc": "无符号指定进制字符串", "status": "implemented", "ref": "go:strconv.FormatUint" },
+        { "name": "formatInt", "sig": "formatInt(v: int, base: int) -> string", "desc": "有符号指定进制字符串", "status": "implemented", "ref": "go:strconv.FormatInt" },
+        { "name": "formatBool", "sig": "formatBool(v: bool) -> string", "desc": "布尔转字符串", "status": "implemented", "ref": "go:strconv.FormatBool" },
+        { "name": "formatFloat", "sig": "formatFloat(v: float) -> string", "desc": "浮点转字符串", "status": "implemented", "ref": "go:strconv.FormatFloat" },
+        { "name": "parseBool", "sig": "parseBool(s: string) -> int", "desc": "字符串解析布尔", "status": "implemented", "ref": "go:strconv.ParseBool" },
+        { "name": "parseInt", "sig": "parseInt(s: string, base: int) -> int", "desc": "字符串解析整数", "status": "implemented", "ref": "go:strconv.ParseInt" },
+        { "name": "parseUint", "sig": "parseUint(s: string, base: int) -> int", "desc": "字符串解析无符号整数", "status": "implemented", "ref": "go:strconv.ParseUint" },
+        { "name": "canBackquote", "sig": "canBackquote(s: string) -> int", "desc": "判断能否用反引号表示", "status": "implemented", "ref": "go:strconv.CanBackquote" },
+        { "name": "quote", "sig": "quote(s: string) -> string", "desc": "加 Go 风格双引号转义", "status": "implemented", "ref": "go:strconv.Quote" },
+        { "name": "unquote", "sig": "unquote(s: string) -> string", "desc": "去 Go 风格双引号转义", "status": "implemented", "ref": "go:strconv.Unquote" }
+      ]
+    },
+    {
+      "id": "std.rand",
+      "category": "random",
+      "sourceFile": "axc/std/rand.ax",
+      "status": "implemented",
+      "progress": 100,
+      "reference": ["libc:stdlib.h", "go:math/rand"],
+      "description": "随机数生成",
+      "functions": [
+        { "name": "int", "sig": "int(n: int) -> int", "desc": "[0,n) 范围随机整数", "status": "implemented", "ref": "go:math/rand.Intn" },
+        { "name": "float", "sig": "float() -> float", "desc": "[0.0,1.0) 随机浮点数", "status": "implemented", "ref": "go:math/rand.Float64" },
+        { "name": "seed", "sig": "seed(seed: int) -> void", "desc": "设置随机种子", "status": "implemented", "ref": "go:math/rand.Seed" }
+      ]
+    },
+    {
+      "id": "std.bytes",
+      "category": "bytes",
+      "sourceFile": "axc/std/bytes.ax",
+      "status": "implemented",
+      "progress": 100,
+      "reference": ["go:bytes"],
+      "description": "字节数组操作",
+      "functions": [
+        { "name": "contains", "sig": "contains(s: bytes, sub: bytes) -> bool", "desc": "判断是否包含子序列", "status": "implemented", "ref": "go:bytes.Contains" },
+        { "name": "equal", "sig": "equal(a: bytes, b: bytes) -> bool", "desc": "判断两字节序列是否相等", "status": "implemented", "ref": "go:bytes.Equal" },
+        { "name": "index", "sig": "index(s: bytes, sub: bytes) -> int", "desc": "返回子序列首次出现索引", "status": "implemented", "ref": "go:bytes.Index" },
+        { "name": "split", "sig": "split(s: bytes, sep: bytes) -> bytes[]", "desc": "按分隔符分割", "status": "implemented", "ref": "go:bytes.Split" },
+        { "name": "trimSpace", "sig": "trimSpace(s: bytes) -> bytes", "desc": "去除两端空白", "status": "implemented", "ref": "go:bytes.TrimSpace" },
+        { "name": "toUpper", "sig": "toUpper(s: bytes) -> bytes", "desc": "转大写", "status": "implemented", "ref": "go:bytes.ToUpper" },
+        { "name": "toLower", "sig": "toLower(s: bytes) -> bytes", "desc": "转小写", "status": "implemented", "ref": "go:bytes.ToLower" },
+        { "name": "repeat", "sig": "repeat(s: bytes, count: int) -> bytes", "desc": "重复 count 次", "status": "implemented", "ref": "go:bytes.Repeat" }
+      ]
+    },
+    {
+      "id": "std.bufio",
+      "category": "io",
+      "sourceFile": "axc/std/bufio.ax",
+      "status": "implemented",
+      "progress": 100,
+      "reference": ["go:bufio"],
+      "description": "缓冲 I/O",
+      "functions": [
+        { "name": "newReader", "sig": "newReader(r: File) -> File", "desc": "创建带缓冲读取器", "status": "implemented", "ref": "go:bufio.NewReader" },
+        { "name": "newWriter", "sig": "newWriter(w: File) -> File", "desc": "创建带缓冲写入器", "status": "implemented", "ref": "go:bufio.NewWriter" },
+        { "name": "scanner", "sig": "scanner(r: File) -> File", "desc": "创建扫描器", "status": "implemented", "ref": "go:bufio.Scanner" }
+      ]
+    },
+    {
+      "id": "std.csv",
+      "category": "data",
+      "sourceFile": "axc/std/csv.ax",
+      "status": "implemented",
+      "progress": 100,
+      "reference": ["go:encoding/csv"],
+      "description": "CSV 读写",
+      "functions": [
+        { "name": "readAll", "sig": "readAll(r: File) -> string[][]", "desc": "读取全部 CSV 记录", "status": "implemented", "ref": "go:encoding/csv.Reader.ReadAll" },
+        { "name": "write", "sig": "write(w: File, record: string[]) -> int", "desc": "写入一条记录", "status": "implemented", "ref": "go:encoding/csv.Writer.Write" }
+      ]
+    },
+    {
+      "id": "std.filepath",
+      "category": "path",
+      "sourceFile": "axc/std/filepath.ax",
+      "status": "implemented",
+      "progress": 100,
+      "reference": ["go:path/filepath"],
+      "description": "路径操作",
+      "functions": [
+        { "name": "rel", "sig": "rel(basepath: string, targpath: string) -> string", "desc": "相对路径", "status": "implemented", "ref": "go:path/filepath.Rel" },
+        { "name": "join", "sig": "join(parts: string[]) -> string", "desc": "连接路径片段", "status": "implemented", "ref": "go:path/filepath.Join" },
+        { "name": "dir", "sig": "dir(path: string) -> string", "desc": "目录部分", "status": "implemented", "ref": "go:path/filepath.Dir" },
+        { "name": "base", "sig": "base(path: string) -> string", "desc": "文件名部分", "status": "implemented", "ref": "go:path/filepath.Base" },
+        { "name": "ext", "sig": "ext(path: string) -> string", "desc": "扩展名（含点）", "status": "implemented", "ref": "go:path/filepath.Ext" },
+        { "name": "split", "sig": "split(path: string) -> string[]", "desc": "分割目录和文件名", "status": "implemented", "ref": "go:path/filepath.Split" },
+        { "name": "clean", "sig": "clean(path: string) -> string", "desc": "规范化路径", "status": "implemented", "ref": "go:path/filepath.Clean" },
+        { "name": "abs", "sig": "abs(path: string) -> string", "desc": "绝对路径", "status": "implemented", "ref": "go:path/filepath.Abs" },
+        { "name": "isAbs", "sig": "isAbs(path: string) -> int", "desc": "判断是否绝对路径", "status": "implemented", "ref": "go:path/filepath.IsAbs" },
+        { "name": "evalSymlinks", "sig": "evalSymlinks(path: string) -> string", "desc": "解析符号链接", "status": "planned", "ref": "go:path/filepath.EvalSymlinks" },
+        { "name": "glob", "sig": "glob(pattern: string) -> string[]", "desc": "模式匹配文件", "status": "planned", "ref": "go:path/filepath.Glob" },
+        { "name": "walk", "sig": "walk(root: string) -> string[]", "desc": "递归遍历目录", "status": "planned", "ref": "go:path/filepath.Walk" }
+      ]
+    },
+    {
+      "id": "std.atomic",
+      "category": "atomic",
+      "sourceFile": "axc/std/atomic.ax",
+      "status": "implemented",
+      "progress": 100,
+      "reference": ["go:sync/atomic"],
+      "description": "原子操作",
+      "functions": [
+        { "name": "addInt", "sig": "addInt(addr: ref int, delta: int) -> int", "desc": "原子加法", "status": "implemented", "ref": "go:sync/atomic.AddInt64" },
+        { "name": "loadInt", "sig": "loadInt(addr: ref int) -> int", "desc": "原子读取", "status": "implemented", "ref": "go:sync/atomic.LoadInt64" },
+        { "name": "storeInt", "sig": "storeInt(addr: ref int, val: int) -> void", "desc": "原子存储", "status": "implemented", "ref": "go:sync/atomic.StoreInt64" },
+        { "name": "compareAndSwapInt", "sig": "compareAndSwapInt(addr: ref int, old: int, replacement: int) -> bool", "desc": "原子比较交换", "status": "implemented", "ref": "go:sync/atomic.CompareAndSwapInt64" }
+      ]
+    },
+    {
+      "id": "std.json",
+      "category": "data",
+      "sourceFile": "axc/std/json.ax",
+      "status": "implemented",
+      "progress": 90,
+      "reference": ["libc:string.h", "go:encoding/json"],
+      "description": "JSON 解析与序列化",
+      "functions": [
+        { "name": "stringify", "sig": "stringify(v: object) -> string", "desc": "序列化为 JSON 字符串", "status": "implemented", "ref": "go:encoding/json.Marshal" },
+        { "name": "marshalIndent", "sig": "marshalIndent(v: object, prefix: string, indent: string) -> string", "desc": "带缩进序列化", "status": "implemented", "ref": "go:encoding/json.MarshalIndent" },
+        { "name": "valid", "sig": "valid(s: string) -> int", "desc": "判断是否为合法 JSON", "status": "implemented", "ref": "go:encoding/json.Valid" },
+        { "name": "parse", "sig": "parse(s: string) -> result<map<string, object>>", "desc": "解析 JSON 字符串", "status": "planned", "ref": "go:encoding/json.Unmarshal" }
+      ]
+    },
+    {
+      "id": "std.compress.bzip2",
+      "category": "compress",
+      "sourceFile": "axc/std/compress/bzip2.ax",
+      "status": "planned",
+      "progress": 0,
+      "reference": ["go:compress/bzip2"],
+      "description": "bzip2 压缩/解压",
+      "functions": [
+        { "name": "compress", "sig": "compress(data: int[]) -> int[]", "desc": "bzip2 压缩", "status": "planned", "ref": "go:compress/bzip2" },
+        { "name": "decompress", "sig": "decompress(data: int[]) -> int[]", "desc": "bzip2 解压", "status": "planned", "ref": "go:compress/bzip2" }
+      ]
+    },
+    {
+      "id": "std.compress.flate",
+      "category": "compress",
+      "sourceFile": "axc/std/compress/flate.ax",
+      "status": "planned",
+      "progress": 0,
+      "reference": ["go:compress/flate", "RFC 1951"],
+      "description": "DEFLATE 压缩/解压",
+      "functions": [
+        { "name": "compress", "sig": "compress(data: int[]) -> int[]", "desc": "DEFLATE 压缩", "status": "planned", "ref": "go:compress/flate" },
+        { "name": "decompress", "sig": "decompress(data: int[]) -> int[]", "desc": "DEFLATE 解压", "status": "planned", "ref": "go:compress/flate" }
+      ]
+    },
+    {
+      "id": "std.compress.zip",
+      "category": "compress",
+      "sourceFile": "axc/std/compress/zip.ax",
+      "status": "planned",
+      "progress": 0,
+      "reference": ["go:archive/zip"],
+      "description": "ZIP 归档读写",
+      "functions": [
+        { "name": "open", "sig": "open(path: string) -> int", "desc": "打开 ZIP 文件", "status": "planned", "ref": "go:archive/zip.OpenReader" },
+        { "name": "read", "sig": "read(z: int, name: string) -> int[]", "desc": "读取 ZIP 中文件内容", "status": "planned", "ref": "go:archive/zip" },
+        { "name": "close", "sig": "close(z: int) -> void", "desc": "关闭 ZIP 文件", "status": "planned", "ref": "go:archive/zip" }
+      ]
+    },
+    {
+      "id": "std.compress.tar",
+      "category": "compress",
+      "sourceFile": "axc/std/compress/tar.ax",
+      "status": "planned",
+      "progress": 0,
+      "reference": ["go:archive/tar"],
+      "description": "TAR 归档读写",
+      "functions": [
+        { "name": "read", "sig": "read(r: File) -> int[]", "desc": "读取 TAR 记录", "status": "planned", "ref": "go:archive/tar" },
+        { "name": "write", "sig": "write(w: File, header: string, data: int[]) -> int", "desc": "写入 TAR 记录", "status": "planned", "ref": "go:archive/tar" }
+      ]
+    },
+    {
+      "id": "std.crypto.md5",
+      "category": "crypto",
+      "sourceFile": "axc/std/crypto/md5.ax",
+      "status": "planned",
+      "progress": 0,
+      "reference": ["go:crypto/md5", "RFC 1321"],
+      "description": "MD5 哈希算法",
+      "functions": [
+        { "name": "sum", "sig": "sum(data: int[]) -> int[]", "desc": "计算 MD5 摘要", "status": "planned", "ref": "go:crypto/md5" },
+        { "name": "sumString", "sig": "sumString(s: string) -> int[]", "desc": "计算字符串 MD5 摘要", "status": "planned", "ref": "go:crypto/md5" },
+        { "name": "sumFile", "sig": "sumFile(path: string) -> int[]", "desc": "计算文件 MD5 摘要", "status": "planned", "ref": "go:crypto/md5" }
+      ]
+    },
+    {
+      "id": "std.crypto.sha1",
+      "category": "crypto",
+      "sourceFile": "axc/std/crypto/sha1.ax",
+      "status": "planned",
+      "progress": 0,
+      "reference": ["go:crypto/sha1", "RFC 3174"],
+      "description": "SHA-1 哈希算法",
+      "functions": [
+        { "name": "sum", "sig": "sum(data: int[]) -> int[]", "desc": "计算 SHA-1 摘要", "status": "planned", "ref": "go:crypto/sha1" },
+        { "name": "sumString", "sig": "sumString(s: string) -> int[]", "desc": "计算字符串 SHA-1 摘要", "status": "planned", "ref": "go:crypto/sha1" },
+        { "name": "sumFile", "sig": "sumFile(path: string) -> int[]", "desc": "计算文件 SHA-1 摘要", "status": "planned", "ref": "go:crypto/sha1" }
+      ]
+    },
+    {
+      "id": "std.crypto.sha256",
+      "category": "crypto",
+      "sourceFile": "axc/std/crypto/sha256.ax",
+      "status": "planned",
+      "progress": 0,
+      "reference": ["go:crypto/sha256", "FIPS 180-4"],
+      "description": "SHA-256 哈希算法",
+      "functions": [
+        { "name": "sum", "sig": "sum(data: int[]) -> int[]", "desc": "计算 SHA-256 摘要", "status": "planned", "ref": "go:crypto/sha256" },
+        { "name": "sumString", "sig": "sumString(s: string) -> int[]", "desc": "计算字符串 SHA-256 摘要", "status": "planned", "ref": "go:crypto/sha256" },
+        { "name": "sumFile", "sig": "sumFile(path: string) -> int[]", "desc": "计算文件 SHA-256 摘要", "status": "planned", "ref": "go:crypto/sha256" }
+      ]
+    },
+    {
+      "id": "std.crypto.sha512",
+      "category": "crypto",
+      "sourceFile": "axc/std/crypto/sha512.ax",
+      "status": "planned",
+      "progress": 0,
+      "reference": ["go:crypto/sha512", "FIPS 180-4"],
+      "description": "SHA-512 哈希算法",
+      "functions": [
+        { "name": "sum", "sig": "sum(data: int[]) -> int[]", "desc": "计算 SHA-512 摘要", "status": "planned", "ref": "go:crypto/sha512" },
+        { "name": "sumString", "sig": "sumString(s: string) -> int[]", "desc": "计算字符串 SHA-512 摘要", "status": "planned", "ref": "go:crypto/sha512" },
+        { "name": "sumFile", "sig": "sumFile(path: string) -> int[]", "desc": "计算文件 SHA-512 摘要", "status": "planned", "ref": "go:crypto/sha512" }
+      ]
+    },
+    {
+      "id": "std.crypto.rand",
+      "category": "crypto",
+      "sourceFile": "axc/std/crypto/rand.ax",
+      "status": "planned",
+      "progress": 0,
+      "reference": ["go:crypto/rand"],
+      "description": "加密安全随机数",
+      "functions": [
+        { "name": "int", "sig": "int(n: int) -> int", "desc": "加密安全随机整数", "status": "planned", "ref": "go:crypto/rand" },
+        { "name": "bytes", "sig": "bytes(n: int) -> int[]", "desc": "加密安全随机字节", "status": "planned", "ref": "go:crypto/rand" },
+        { "name": "read", "sig": "read(buf: int[]) -> int", "desc": "读取随机字节到缓冲区", "status": "planned", "ref": "go:crypto/rand" }
+      ]
+    },
+    {
+      "id": "std.encoding.base32",
+      "category": "encoding",
+      "sourceFile": "axc/std/encoding/base32.ax",
+      "status": "planned",
+      "progress": 0,
+      "reference": ["go:encoding/base32", "RFC 4648"],
+      "description": "Base32 编解码",
+      "functions": [
+        { "name": "encode", "sig": "encode(data: int[]) -> string", "desc": "Base32 编码", "status": "planned", "ref": "go:encoding/base32" },
+        { "name": "decode", "sig": "decode(s: string) -> int[]", "desc": "Base32 解码", "status": "planned", "ref": "go:encoding/base32" }
+      ]
+    },
+    {
+      "id": "std.encoding.base64",
+      "category": "encoding",
+      "sourceFile": "axc/std/encoding/base64.ax",
+      "status": "implemented",
+      "progress": 100,
+      "reference": ["go:encoding/base64", "RFC 4648"],
+      "description": "Base64 编解码",
+      "functions": [
+        { "name": "encode", "sig": "encode(data: int[]) -> string", "desc": "Base64 编码", "status": "implemented", "ref": "go:encoding/base64" },
+        { "name": "decode", "sig": "decode(s: string) -> int[]", "desc": "Base64 解码", "status": "implemented", "ref": "go:encoding/base64" }
+      ]
+    },
+    {
+      "id": "std.encoding.hex",
+      "category": "encoding",
+      "sourceFile": "axc/std/encoding/hex.ax",
+      "status": "implemented",
+      "progress": 100,
+      "reference": ["go:encoding/hex"],
+      "description": "十六进制编解码",
+      "functions": [
+        { "name": "encode", "sig": "encode(data: int[]) -> string", "desc": "十六进制编码", "status": "implemented", "ref": "go:encoding/hex" },
+        { "name": "decode", "sig": "decode(s: string) -> int[]", "desc": "十六进制解码", "status": "implemented", "ref": "go:encoding/hex" }
+      ]
+    },
+    {
+      "id": "std.encoding.xml",
+      "category": "encoding",
+      "sourceFile": "axc/std/encoding/xml.ax",
+      "status": "planned",
+      "progress": 0,
+      "reference": ["go:encoding/xml"],
+      "description": "XML 解析与生成",
+      "functions": [
+        { "name": "marshal", "sig": "marshal(v: object) -> string", "desc": "对象序列化为 XML", "status": "planned", "ref": "go:encoding/xml.Marshal" },
+        { "name": "unmarshal", "sig": "unmarshal(s: string, v: ref object) -> int", "desc": "XML 反序列化为对象", "status": "planned", "ref": "go:encoding/xml.Unmarshal" }
+      ]
+    },
+    {
+      "id": "std.math.big",
+      "category": "math",
+      "sourceFile": "axc/std/math/big.ax",
+      "status": "planned",
+      "progress": 0,
+      "reference": ["go:math/big"],
+      "description": "任意精度算术",
+      "functions": [
+        { "name": "add", "sig": "add(a: string, b: string) -> string", "desc": "大整数相加", "status": "planned", "ref": "go:math/big" },
+        { "name": "mul", "sig": "mul(a: string, b: string) -> string", "desc": "大整数相乘", "status": "planned", "ref": "go:math/big" },
+        { "name": "div", "sig": "div(a: string, b: string) -> string", "desc": "大整数相除", "status": "planned", "ref": "go:math/big" }
+      ]
+    },
+    {
+      "id": "std.math.cmp",
+      "category": "math",
+      "sourceFile": "axc/std/math/cmp.ax",
+      "status": "planned",
+      "progress": 0,
+      "reference": ["go:cmp"],
+      "description": "有序值比较",
+      "functions": [
+        { "name": "compare", "sig": "compare(a: object, b: object) -> int", "desc": "比较两个有序值", "status": "planned", "ref": "go:cmp.Compare" },
+        { "name": "less", "sig": "less(a: object, b: object) -> int", "desc": "判断 a < b", "status": "planned", "ref": "go:cmp.Less" }
+      ]
+    },
+    {
+      "id": "os.exec",
+      "category": "os",
+      "sourceFile": "axc/std/os/exec.ax",
+      "status": "planned",
+      "progress": 0,
+      "reference": ["libc:unistd.h", "go:os/exec"],
+      "description": "外部命令执行",
+      "functions": [
+        { "name": "command", "sig": "command(name: string, args: string[]) -> int", "desc": "创建外部命令", "status": "planned", "ref": "go:os/exec.Command" },
+        { "name": "run", "sig": "run(cmd: int) -> int", "desc": "运行外部命令", "status": "planned", "ref": "go:os/exec.Cmd.Run" },
+        { "name": "output", "sig": "output(cmd: int) -> string", "desc": "运行命令并获取输出", "status": "planned", "ref": "go:os/exec.Cmd.Output" }
+      ]
+    },
+    {
+      "id": "os.user",
+      "category": "os",
+      "sourceFile": "axc/std/os/user.ax",
+      "status": "planned",
+      "progress": 0,
+      "reference": ["libc:pwd.h", "go:os/user"],
+      "description": "用户信息查询",
+      "functions": [
+        { "name": "current", "sig": "current() -> string", "desc": "当前用户信息", "status": "planned", "ref": "go:os/user.Current" },
+        { "name": "lookup", "sig": "lookup(username: string) -> string", "desc": "查询用户信息", "status": "planned", "ref": "go:os/user.Lookup" }
+      ]
+    },
+    {
+      "id": "path",
+      "category": "path",
+      "sourceFile": "axc/std/path.ax",
+      "status": "planned",
+      "progress": 0,
+      "reference": ["go:path"],
+      "description": "路径操作（斜杠分隔）",
+      "functions": [
+        { "name": "join", "sig": "join(parts: string[]) -> string", "desc": "连接路径片段", "status": "planned", "ref": "go:path.Join" },
+        { "name": "dir", "sig": "dir(path: string) -> string", "desc": "目录部分", "status": "planned", "ref": "go:path.Dir" },
+        { "name": "base", "sig": "base(path: string) -> string", "desc": "文件名部分", "status": "planned", "ref": "go:path.Base" },
+        { "name": "ext", "sig": "ext(path: string) -> string", "desc": "扩展名", "status": "planned", "ref": "go:path.Ext" },
+        { "name": "clean", "sig": "clean(path: string) -> string", "desc": "规范化路径", "status": "planned", "ref": "go:path.Clean" },
+        { "name": "isAbs", "sig": "isAbs(path: string) -> int", "desc": "判断是否绝对路径", "status": "planned", "ref": "go:path.IsAbs" }
+      ]
+    },
+    {
+      "id": "std.iter",
+      "category": "data",
+      "sourceFile": "axc/std/iter.ax",
+      "status": "planned",
+      "progress": 0,
+      "reference": ["go:iter"],
+      "description": "迭代器定义与操作",
+      "functions": [
+        { "name": "seq", "sig": "seq(f: func(int) int) -> int", "desc": "序列迭代器", "status": "planned", "ref": "go:iter.Seq" },
+        { "name": "range", "sig": "range(start: int, end: int) -> int[]", "desc": "范围迭代", "status": "planned", "ref": "go:iter" },
+        { "name": "map", "sig": "map(it: int[], f: func(int) int) -> int[]", "desc": "迭代器映射", "status": "planned", "ref": "go:iter" },
+        { "name": "filter", "sig": "filter(it: int[], f: func(int) int) -> int[]", "desc": "迭代器过滤", "status": "planned", "ref": "go:iter" }
+      ]
+    },
+    {
+      "id": "std.locale",
+      "category": "string",
+      "sourceFile": "axc/std/locale.ax",
+      "status": "planned",
+      "progress": 0,
+      "reference": ["libc:locale.h"],
+      "description": "本地化与国际化",
+      "functions": [
+        { "name": "setlocale", "sig": "setlocale(category: int, locale: string) -> string", "desc": "设置本地化类别", "status": "planned", "ref": "libc:setlocale" },
+        { "name": "localeconv", "sig": "localeconv() -> string", "desc": "获取本地化格式信息", "status": "planned", "ref": "libc:localeconv" }
+      ]
+    }
+  ],
+  "summary": {
+    "totalModules": 46,
+    "implementedModules": 28,
+    "plannedModules": 18,
+    "totalFunctions": 303,
+    "implementedFunctions": 242,
+    "plannedFunctions": 50
+  }
+}
