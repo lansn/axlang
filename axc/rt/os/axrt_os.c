@@ -370,7 +370,7 @@ ax_arr ax_os_getgroups(void) {
                     ax_arr_push(&arr, &v, (int64_t)sizeof(int64_t));
                 }
             }
-            free(groups);
+            ax_free(groups);
         }
     }
 #endif

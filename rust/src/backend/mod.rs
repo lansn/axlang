@@ -1548,6 +1548,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             format!("  int64_t rc = {};", call),
             "  if (rc < 0) rc = 1;".to_string(),
             "  if (rc > 255) rc = 255;".to_string(),
+            "  ax_rt_dump_leaks();".to_string(),
             "  return (int)rc;".to_string(),
             "}".to_string(),
         ]

@@ -98,9 +98,9 @@ int ax_env_clearenv(void) {
                     delbuf[namelen] = '=';
                     delbuf[namelen + 1] = 0;
                     _putenv(delbuf);
-                    free(delbuf);
+                    ax_free(delbuf);
                 }
-                free(namebuf);
+                ax_free(namebuf);
             }
             /* 删除后 _environ 可能变化，从头重新开始（简单但低效，正确） */
             p = _environ;
@@ -122,7 +122,7 @@ int ax_env_clearenv(void) {
                 memcpy(namebuf, *p, namelen);
                 namebuf[namelen] = 0;
                 unsetenv(namebuf);
-                free(namebuf);
+                ax_free(namebuf);
             }
             p = environ;
         } else {

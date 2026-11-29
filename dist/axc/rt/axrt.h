@@ -1,5 +1,7 @@
 /* axrt.h -- axlang 运行时（规格书 §14）
  * 纯标准 C11，不使用任何 GNU/Clang 扩展（无 __int128、无 __builtin_*）。
+ * 无运行时垃圾回收（No Runtime GC）：内存由程序显式分配/释放（malloc/free、arena、defer），
+ * 运行时不包含任何 GC 线程、引用计数或自动内存回收机制。
  */
 #ifndef AXRT_H
 #define AXRT_H
@@ -63,6 +65,29 @@ _Noreturn void ax_trap(int code, const char* file, int line, int col,
 _Noreturn void ax_oom(void);
 void* ax_alloc(int64_t size);
 void* ax_calloc(int64_t n, int64_t size);
+void  ax_free(void* p);
+
+/* ---------------- 内存泄漏检测（仅调试构建） ----------------
+ * 定义 AX_TRACK_MEM 启用分配追踪。axc run 生成的 main 包装器会在
+ * 退出前调用 ax_rt_dump_leaks() 打印未释放的分配记录。生产构建
+ * 不定义此宏，ax_alloc/ax_calloc/ax_free 直接转发 malloc/free，
+ * 零运行时开销，不影响 axlang“无运行时 GC”原则。
+ */
+void ax_rt_dump_leaks(void);
+#ifdef AX_TRACK_MEM
+#define AX_MAX_ALLOC_RECORDS 4096
+
+typedef struct {
+    void*       ptr;
+    int64_t     size;
+    const char* file;
+    int         line;
+} ax_alloc_record;
+
+void* ax_alloc_tracked(int64_t size, const char* file, int line);
+void* ax_calloc_tracked(int64_t n, int64_t size, const char* file, int line);
+void  ax_free_tracked(void* p);
+#endif
 
 typedef struct { int64_t hi; uint64_t lo; } ax_i128;
 

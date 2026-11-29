@@ -239,15 +239,97 @@ _Noreturn void ax_oom(void) {
 }
 
 void* ax_alloc(int64_t size) {
+#ifdef AX_TRACK_MEM
+    return ax_alloc_tracked(size, __FILE__, __LINE__);
+#else
     void* p = malloc(size <= 0 ? 1 : (size_t)size);
     if (!p) ax_oom();
     return p;
+#endif
 }
 
 void* ax_calloc(int64_t n, int64_t size) {
+#ifdef AX_TRACK_MEM
+    return ax_calloc_tracked(n, size, __FILE__, __LINE__);
+#else
     void* p = calloc(n <= 0 ? 1 : (size_t)n, size <= 0 ? 1 : (size_t)size);
     if (!p) ax_oom();
     return p;
+#endif
+}
+
+void ax_free(void* p) {
+#ifdef AX_TRACK_MEM
+    ax_free_tracked(p);
+#else
+    free(p);
+#endif
+}
+
+#ifdef AX_TRACK_MEM
+static ax_alloc_record ax_alloc_table[AX_MAX_ALLOC_RECORDS];
+static int ax_alloc_count = 0;
+
+void* ax_alloc_tracked(int64_t size, const char* file, int line) {
+    void* p = malloc(size <= 0 ? 1 : (size_t)size);
+    if (!p) ax_oom();
+    if (ax_alloc_count < AX_MAX_ALLOC_RECORDS) {
+        ax_alloc_table[ax_alloc_count].ptr = p;
+        ax_alloc_table[ax_alloc_count].size = size;
+        ax_alloc_table[ax_alloc_count].file = file;
+        ax_alloc_table[ax_alloc_count].line = line;
+        ax_alloc_count++;
+    }
+    return p;
+}
+
+void* ax_calloc_tracked(int64_t n, int64_t size, const char* file, int line) {
+    void* p = calloc(n <= 0 ? 1 : (size_t)n, size <= 0 ? 1 : (size_t)size);
+    if (!p) ax_oom();
+    if (ax_alloc_count < AX_MAX_ALLOC_RECORDS) {
+        ax_alloc_table[ax_alloc_count].ptr = p;
+        ax_alloc_table[ax_alloc_count].size = n * size;
+        ax_alloc_table[ax_alloc_count].file = file;
+        ax_alloc_table[ax_alloc_count].line = line;
+        ax_alloc_count++;
+    }
+    return p;
+}
+
+void ax_free_tracked(void* p) {
+    if (!p) return;
+    for (int i = 0; i < ax_alloc_count; i++) {
+        if (ax_alloc_table[i].ptr == p) {
+            ax_alloc_table[i] = ax_alloc_table[ax_alloc_count - 1];
+            ax_alloc_count--;
+            break;
+        }
+    }
+    free(p);
+}
+#endif /* AX_TRACK_MEM */
+
+void ax_rt_dump_leaks(void) {
+#ifdef AX_TRACK_MEM
+    if (ax_alloc_count == 0) {
+        fprintf(stderr, "axlang: memory leak check: no leaks detected\n");
+        return;
+    }
+    fprintf(stderr, "axlang: memory leak check: %d leaked allocation(s)\n", ax_alloc_count);
+    int64_t total = 0;
+    for (int i = 0; i < ax_alloc_count; i++) {
+        total += ax_alloc_table[i].size;
+        fprintf(stderr, "  leaked %lld bytes at %s:%d (ptr=%p)\n",
+                (long long)ax_alloc_table[i].size,
+                ax_alloc_table[i].file ? ax_alloc_table[i].file : "<unknown>",
+                ax_alloc_table[i].line,
+                ax_alloc_table[i].ptr);
+    }
+    fprintf(stderr, "axlang: total leaked: %lld bytes\n", (long long)total);
+#else
+    /* 生产构建：泄漏检测已禁用（未定义 AX_TRACK_MEM），无运行时开销 */
+    (void)0;
+#endif
 }
 
 /* ================================================================ UTF-8 */
@@ -936,10 +1018,10 @@ struct ax_arena {
 void ax_arena_free(ax_arena* ar) {
     if (!ar) return;
     for (int64_t i = 0; i < ar->n; i++) {
-        free(ar->items[i]);
+        ax_free(ar->items[i]);
     }
-    free(ar->items);
-    free(ar);
+    ax_free(ar->items);
+    ax_free(ar);
 }
 
 /* ================================================================ 线程 */
@@ -952,7 +1034,7 @@ static DWORD WINAPI ax_thread_proc(LPVOID arg) {
     void (**func)(void*) = (void (**)(void*))arg;
     void* user_arg = ((void**)arg)[1];
     (*func)(user_arg);
-    free(arg);
+    ax_free(arg);
     return 0;
 }
 

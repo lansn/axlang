@@ -12,7 +12,7 @@ void ax_thread_join(ax_thread* t) {
     if (!t) return;
     WaitForSingleObject(t->h, INFINITE);
     CloseHandle(t->h);
-    free(t);
+    ax_free(t);
 }
 #else
 struct ax_thread {
@@ -23,7 +23,7 @@ static void* ax_thread_proc(void* arg) {
     void (**func)(void*) = (void (**)(void*))arg;
     void* user_arg = ((void**)arg)[1];
     (*func)(user_arg);
-    free(arg);
+    ax_free(arg);
     return NULL;
 }
 
@@ -40,7 +40,7 @@ ax_thread* ax_thread_create(void (*func)(void*), void* arg) {
 void ax_thread_join(ax_thread* t) {
     if (!t) return;
     pthread_join(t->t, NULL);
-    free(t);
+    ax_free(t);
 }
 #endif
 
@@ -134,7 +134,7 @@ int ax_queue_pop(ax_queue* q, void* out) {
         return 1;
     }
     memcpy(out, q->items[q->head], (size_t)q->elem_size);
-    free(q->items[q->head]);
+    ax_free(q->items[q->head]);
     q->items[q->head] = NULL;
     q->head = (q->head + 1) % AX_QUEUE_CAP;
     q->count--;
@@ -151,7 +151,7 @@ int ax_queue_pop(ax_queue* q, void* out) {
         return 1;
     }
     memcpy(out, q->items[q->head], (size_t)q->elem_size);
-    free(q->items[q->head]);
+    ax_free(q->items[q->head]);
     q->items[q->head] = NULL;
     q->head = (q->head + 1) % AX_QUEUE_CAP;
     q->count--;
@@ -173,7 +173,7 @@ int ax_queue_try_pop(ax_queue* q, void* out) {
         return 1;
     }
     memcpy(out, q->items[q->head], (size_t)q->elem_size);
-    free(q->items[q->head]);
+    ax_free(q->items[q->head]);
     q->items[q->head] = NULL;
     q->head = (q->head + 1) % AX_QUEUE_CAP;
     q->count--;
@@ -187,7 +187,7 @@ int ax_queue_try_pop(ax_queue* q, void* out) {
         return 1;
     }
     memcpy(out, q->items[q->head], (size_t)q->elem_size);
-    free(q->items[q->head]);
+    ax_free(q->items[q->head]);
     q->items[q->head] = NULL;
     q->head = (q->head + 1) % AX_QUEUE_CAP;
     q->count--;
