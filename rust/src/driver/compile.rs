@@ -343,6 +343,8 @@ pub fn stdlib_obj_files(
                     let mut cmd = std::process::Command::new(cc);
                     cmd.arg("-std=c11")
                         .arg("-O2")
+                        .arg("-ffunction-sections")
+                        .arg("-fdata-sections")
                         .arg("-Wall")
                         .arg("-Wno-unused-function")
                         .arg("-Wno-return-type")
@@ -427,6 +429,8 @@ fn rt_obj_files_recursive(
                         let mut cmd = std::process::Command::new(cc);
                         cmd.arg("-std=c11")
                             .arg("-O2")
+                            .arg("-ffunction-sections")
+                            .arg("-fdata-sections")
                             .arg("-Wall")
                             .arg("-Wno-unused-function")
                             .arg("-Wno-return-type")
