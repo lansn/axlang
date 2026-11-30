@@ -1,0 +1,7 @@
+// tests/sema/S-42.ax
+// EXPECT: E3003
+// 未定义标识符：使用未声明的变量
+int main() {
+    int y = undefined_var
+    return 0
+}

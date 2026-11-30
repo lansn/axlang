@@ -149,6 +149,10 @@ for f in "$PROJECT_DIR"/tests/run/*.ax; do
     case "$(basename "$f")" in
         array_bounds.ax) run_case "$f" 2 ;;
         int_overflow.ax) run_case "$f" 2 ;;
+        classic_boundary_pass.ax) run_case "$f" 2 ;;
+        classic_div_zero_pass.ax) run_case "$f" 2 ;;
+        classic_array_safety_pass.ax) run_case "$f" 2 ;;
+        classic_robustness_pass.ax) run_case "$f" 2 ;;
         *) run_case "$f" 0 ;;
     esac
 done

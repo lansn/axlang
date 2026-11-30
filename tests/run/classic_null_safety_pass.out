@@ -1,0 +1,13 @@
+opt_s_has=
+hello
+opt_null_is=
+<null>
+opt_empty_is=
+opt_mut_before=
+<null>
+opt_mut_after=
+world
+func_null_safe=
+<null>
+hello
+null_safety_ok

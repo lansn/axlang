@@ -1,0 +1,10 @@
+// tests/sema/S-44.ax
+// EXPECT: E4001
+// 返回类型不匹配：声明返回 string 但实际返回 int
+public string bad_return() {
+    return 42
+}
+
+int main() {
+    return 0
+}

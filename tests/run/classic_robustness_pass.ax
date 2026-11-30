@@ -1,0 +1,34 @@
+// tests/run/classic_robustness_pass.ax —— 鲁棒性综合测试
+// 测试方法：错误猜测 + 鲁棒性测试
+// 验证点：多种异常输入组合、类型转换边界、十进制金额精度
+// 预期：程序在各种异常情况下均不崩溃，产出合理结果
+import std.io
+import std.strconv
+
+int main() {
+    // ---------- 十进制金额精度（避免浮点误差）----------
+    decimal price = 19.99d
+    decimal qty = 3d
+    decimal total = price * qty
+    println("decimal_total=", total)
+
+    // ---------- 负数乘法 ----------
+    int neg_result = -5 * -3
+    io.writeLine("neg_mul=")
+    io.writeLine(strconv.itoa(neg_result))
+
+    // ---------- 零乘法 ----------
+    int zero_mul = 0 * 999999
+    io.writeLine("zero_mul=")
+    io.writeLine(strconv.itoa(zero_mul))
+
+    // ---------- 大数加法（预期触发 R_OVERFLOW 溢出 trap）----------
+    int64 big_a = 9000000000000000000
+    int64 big_b = 9000000000000000000
+    int64 big_sum = big_a + big_b  // 超过 INT64_MAX，触发溢出 trap
+    io.writeLine("big_sum=")
+    io.writeLine(strconv.itoa(big_sum))  // 不会到达
+
+    io.writeLine("robustness_ok")  // 不会到达
+    return 0
+}
