@@ -1,5 +1,5 @@
-// tests/own/ownership_move_fail.ax —— 所有权与借用规则：移动语义负面用例
 // EXPECT: E7001
+// tests/own/ownership_move_fail.ax —— 所有权与借用规则：移动语义负面用例
 // 验证点：
 //   1. 使用已被移动的变量（数组元素访问）
 // 预期：axc check 应该报 E7001
