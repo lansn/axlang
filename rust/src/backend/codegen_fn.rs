@@ -60,6 +60,10 @@ pub struct FnGen<'s, 'a, 'c> {
     pub suppress_implicit: bool,
     pub is_ctor: bool,
     pub is_main: bool,
+    /// 函数体内是否存在对自身的直接尾递归调用；为 true 时，body() 会以
+    /// `while (1) { ... }` 包装函数体，return_stmt 会将尾递归返回改写为
+    /// 参数重绑 + continue，实现尾递归优化（TCO）。
+    pub has_tail_recursion: bool,
 }
 
 impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
@@ -85,6 +89,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             suppress_implicit: false,
             is_ctor,
             is_main,
+            has_tail_recursion: false,
         }
     }
 
@@ -298,6 +303,16 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             .and_then(|b| b.stmts.last())
             .map(|sp| matches!(&sp.k, Stmt::Match(_)))
             .unwrap_or(false);
+
+        // ---------- 尾递归检测 ----------
+        // 若函数体内存在对自身的直接尾递归调用，以 `while (1) { ... }` 包装函数体，
+        // 并在 return_stmt 中将尾递归返回改写为参数重绑 + continue。
+        self.has_tail_recursion = body.map_or(false, |b| self.detect_tail_recursion(b));
+        if self.has_tail_recursion {
+            self.emit("while (1) {".to_string());
+            self.ind += 1;
+        }
+
         if !self.is_main && !is_void && !ends_with_return && last_is_match {
             let tv = self.tmpn();
             let tyc = self.cg.ct(ret_ty);
@@ -314,6 +329,12 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 }
             }
         }
+
+        if self.has_tail_recursion {
+            self.ind -= 1;
+            self.emit("}".to_string());
+        }
+
         self.raw("}");
         self.lines.join("\n")
     }
@@ -931,6 +952,23 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             Stmt::Return { value } => value,
             _ => unreachable!(),
         };
+
+        // ---------- 直接尾递归优化 (TCO) ----------
+        // 若函数被标记为含尾递归，且本条 return 的值直接是对当前函数自身的调用，
+        // 则不生成 `return`，而是将新参数值绑定到临时变量、赋回参数、continue 跳回 while(1) 开头。
+        // 前提：无 try_stack（避免与 finally/错误展开交互）、无 defers（避免提前展开）。
+        if self.has_tail_recursion
+            && self.try_stack.is_empty()
+            && self.defers.iter().all(|f| f.is_empty())
+        {
+            if let Some(v) = value {
+                if let Some(args) = self.is_self_tail_call(v) {
+                    self.emit_tail_recursion(args);
+                    return;
+                }
+            }
+        }
+
         let ret = self.f.ret.clone();
         // 在 try 块里 return：先把值算出来落到临时变量（finally 看不到"求值被推迟"），
         // 再按内→外补跑各层 finally，最后才是 defer 与 return —— 与 PHP 的
@@ -1009,6 +1047,120 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             return;
         }
         self.emit(format!("return {};", v));
+    }
+
+    /// ---------- 尾递归优化 (TCO) 辅助方法 ----------
+
+    /// 检测块中是否存在对当前函数的直接尾递归调用。
+    /// 仅处理最常见的情况：`return` 语句的值直接是 `self_name(args)`。
+    fn detect_tail_recursion(&self, block: &'a ast::Block) -> bool {
+        for sp in &block.stmts {
+            if self.check_stmt_tail_recursion(sp) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// 检查单条语句是否包含直接尾递归。
+    fn check_stmt_tail_recursion(&self, s: &'a ast::N<Stmt>) -> bool {
+        match &s.k {
+            Stmt::Return { value } => {
+                if let Some(v) = value {
+                    self.is_self_tail_call(v).is_some()
+                } else {
+                    false
+                }
+            }
+            Stmt::If(n) => {
+                if self.detect_tail_recursion(&n.then_) {
+                    return true;
+                }
+                // 检查 else if 链
+                let mut els = &n.els;
+                loop {
+                    match els {
+                        Some(ast::IfTail::Block(b)) => {
+                            if self.detect_tail_recursion(b) {
+                                return true;
+                            }
+                            break;
+                        }
+                        Some(ast::IfTail::If(inner)) => {
+                            if self.detect_tail_recursion(&inner.k.then_) {
+                                return true;
+                            }
+                            els = &inner.k.els;
+                        }
+                        None => break,
+                    }
+                }
+                false
+            }
+            Stmt::Block(b) => self.detect_tail_recursion(b),
+            Stmt::While { body, .. } => self.detect_tail_recursion(body),
+            Stmt::For { body, .. } => self.detect_tail_recursion(body),
+            _ => false,
+        }
+    }
+
+    /// 检查表达式是否是对当前函数的直接尾递归调用。
+    /// 若是，返回调用的实参列表。
+    fn is_self_tail_call(&self, e: &'a ast::EPtr) -> Option<&'a [ast::N<ast::Arg>]> {
+        match &e.k {
+            Expr::Call { callee, args } => {
+                if let Expr::Path { segs, .. } = &callee.k {
+                    if segs.len() == 1 && segs[0] == self.f.name {
+                        if let Some(crate::sema::Res::Func(fid)) = self.res_of(callee.id) {
+                            if self.cg.s.funcs[fid].name == self.f.name {
+                                return Some(args);
+                            }
+                        }
+                    }
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+
+    /// 为直接尾递归调用生成 C 代码：先计算所有新参数值（存入临时变量），
+    /// 再将新值赋回参数变量，最后 `continue` 跳回 while(1) 循环开头。
+    /// 两遍式确保新值表达式中的旧参数值不被提前覆盖。
+    fn emit_tail_recursion(&mut self, args: &'a [ast::N<ast::Arg>]) {
+        // 第一遍：计算所有新参数值，存入临时变量
+        let mut bound: Vec<(String, Ty, Option<String>, String)> = Vec::new();
+        for (i, arg) in args.iter().enumerate() {
+            let (pname, pty, borrow) = self
+                .f
+                .params
+                .get(i)
+                .cloned()
+                .unwrap_or_else(|| (String::new(), t_int(), None));
+            let v = self.gen(&arg.k.expr, Some(&pty), false, false);
+            let temp = self.declare(&pty, &v);
+            bound.push((pname, pty, borrow, temp));
+        }
+        // 第二遍：将新值赋回参数
+        for (pname, pty, borrow, temp) in &bound {
+            match borrow.as_deref() {
+                Some("mut") | Some("const") => {
+                    // ref 参数：通过指针写入
+                    let is_nullable = matches!(&**pty, TyS::Nullable(_));
+                    if is_nullable {
+                        self.emit(format!("(*{}).v = {};", self.pv(pname), temp));
+                        self.emit(format!("(*{}).has = 1;", self.pv(pname)));
+                    } else {
+                        self.emit(format!("*{} = {};", self.pv(pname), temp));
+                    }
+                }
+                _ => {
+                    // 普通参数（按值传递）
+                    self.emit(format!("{} = {};", self.pv(pname), temp));
+                }
+            }
+        }
+        self.emit("continue;".to_string());
     }
 
     /// 按内→外生成各层 finally 的代码（`return` 离开函数时补跑）。
