@@ -365,6 +365,10 @@ pub enum Expr {
     SafeAccess { recv: EPtr, name: String },
     SafeCall { recv: EPtr, name: String, args: Vec<N<Arg>> },
     Index { recv: EPtr, index: EPtr },
+    /// 取地址 `&x`
+    AddrOf { operand: EPtr },
+    /// 解引用 `*p`
+    Deref { operand: EPtr },
     Unary { op: String, operand: EPtr },
     Binary { op: String, lhs: EPtr, rhs: EPtr },
     Ternary { cond: EPtr, then_: EPtr, els: EPtr },
@@ -398,6 +402,8 @@ pub enum Ty {
     Array { elem: TPtr, len: Option<EPtr> },
     Nullable { inner: TPtr },
     Func { params: Vec<TPtr>, ret: TPtr },
+    /// 指针类型 `T*`
+    Ptr { inner: TPtr },
     Tuple { elems: Vec<TPtr> },
 }
 
@@ -861,6 +867,7 @@ pub fn ex_ty(t: &TPtr) -> String {
             params.iter().map(ex_ty).collect::<Vec<_>>().join(","),
             ex_ty(ret)
         ),
+        Ty::Ptr { inner } => format!("{}*", ex_ty(inner)),
         Ty::Tuple { elems } => format!(
             "({})",
             elems.iter().map(ex_ty).collect::<Vec<_>>().join(",")
@@ -937,6 +944,8 @@ pub fn ex(e: &EPtr) -> String {
             args.iter().map(|a| ex(&a.k.expr)).collect::<Vec<_>>().join(",")
         ),
         Expr::Index { recv, index } => format!("{}[{}]", ex(recv), ex(index)),
+        Expr::AddrOf { operand } => format!("&{}", ex(operand)),
+        Expr::Deref { operand } => format!("*{}", ex(operand)),
         Expr::Unary { op, operand } => format!("({}{})", op, ex(operand)),
         Expr::Binary { op, lhs, rhs } => format!("({} {} {})", ex(lhs), op, ex(rhs)),
         Expr::Ternary { cond, then_, els } => {

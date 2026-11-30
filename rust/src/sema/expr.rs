@@ -292,6 +292,32 @@ impl<'a> Sema<'a> {
             Expr::ArrayLit { .. } => self.check_array_lit(e, expected),
             Expr::BraceLit { .. } => self.check_brace_lit(e, expected),
             Expr::Unary { .. } => self.check_unary(e, expected),
+            /// 取地址 `&x`：结果类型为 `Ptr(T)`，操作数必须是 place（左值）
+            Expr::AddrOf { operand } => {
+                let t = self.check_expr(operand, None);
+                if let Some(res) = self.res_of(operand.id) {
+                    if matches!(res, Res::Const(_)) {
+                        self.err("E7009", &e.tok, "O-16", "`const` 不能取地址，应先复制到变量", &[]);
+                    }
+                }
+                if !self.is_place(operand) {
+                    self.err("E7007", &e.tok, "O-8", "`&` 只能作用于可写位置（变量、字段、元素）", &[]);
+                } else {
+                    self.sl(e.id).is_borrow = true;
+                }
+                t_ptr(t)
+            }
+            /// 解引用 `*p`：操作数必须是 `Ptr(T)`，结果为 `T` 的左值
+            Expr::Deref { operand } => {
+                let t = self.check_expr(operand, None);
+                match &*t {
+                    TyS::Ptr(inner) => inner.clone(),
+                    _ => {
+                        self.err("E7012", &e.tok, "O-9", "解引用操作数必须是指针类型，得到 {0}", &[&self.ts(&t)]);
+                        t_int()
+                    }
+                }
+            }
             Expr::Binary { .. } => {
                 let (op, lhs, rhs) = match &e.k {
                     Expr::Binary { op, lhs, rhs } => (op.clone(), lhs, rhs),

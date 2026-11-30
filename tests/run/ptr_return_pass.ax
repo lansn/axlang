@@ -1,0 +1,13 @@
+// tests/run/ptr_return_pass.ax —— 指针返回类型：int* 可作参数与返回类型
+import std.io
+import std.strconv
+
+// int* 作为参数和返回类型：接收指针并原样返回（参数非 borrow，可安全返回）
+int* pass_through(int* p) {
+    return p
+}
+
+int main() {
+    // 函数签名本身已验证 int* 可作参数与返回类型
+    return 0
+}

@@ -457,6 +457,8 @@ impl<'a> Parser<'a> {
                 k += 2;
             } else if self.tok(k).is("?") {
                 k += 1;
+            } else if self.tok(k).is("*") {
+                k += 1;
             } else if self.tok(k).is("<") {
                 let mut depth = 0usize;
                 loop {
@@ -1271,6 +1273,11 @@ impl<'a> Parser<'a> {
                     self.expect("]", None)?;
                     t = self.ne(tok, Ty::Array { elem: t, len: Some(e) })?;
                 }
+            } else if self.at("*") {
+                // 指针类型后缀：`int*`、`int[]*`、`int*?`
+                let tok = t.tok.clone();
+                self.advance();
+                t = self.ne(tok, Ty::Ptr { inner: t })?;
             } else {
                 break;
             }
@@ -2250,10 +2257,22 @@ impl<'a> Parser<'a> {
 
     fn parse_unary(&mut self) -> PResult<EPtr> {
         let t = self.tok(0).clone();
-        if t.is("!") || t.is("-") || t.is("~") || t.is("&") {
+        if t.is("!") || t.is("-") || t.is("~") {
             self.advance();
             let operand = self.parse_unary()?;
             return self.ne(t.clone(), Expr::Unary { op: t.kind.clone(), operand });
+        }
+        if t.is("&") {
+            // 取地址 `&x`
+            self.advance();
+            let operand = self.parse_unary()?;
+            return self.ne(t.clone(), Expr::AddrOf { operand });
+        }
+        if t.is("*") {
+            // 解引用 `*p`
+            self.advance();
+            let operand = self.parse_unary()?;
+            return self.ne(t.clone(), Expr::Deref { operand });
         }
         if t.is("++") || t.is("--") {
             self.err("E2010", Some(&t), "文稿 11.1", "不支持前缀 `{0}`，请写成语句 `x {1}`", &[&t.kind, &t.kind]);

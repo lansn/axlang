@@ -2621,6 +2621,9 @@ impl<'a> Sema<'a> {
                     _ => None,
                 }
             }
+            /// 取地址 / 解引用不是编译期常量操作
+            Expr::AddrOf { .. } => None,
+            Expr::Deref { .. } => None,
             Expr::Binary { op, lhs, rhs } => {
                 let a = self.eval_const(lhs)?;
                 let b = self.eval_const(rhs)?;

@@ -275,7 +275,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             }
             Expr::ArrayLit { .. } => self.array_lit(e),
             Expr::BraceLit { .. } => self.brace_lit(e),
-            Expr::Unary { .. } => self.unary(e),
+            Expr::Unary { .. } | Expr::AddrOf { .. } | Expr::Deref { .. } => self.unary(e),
             Expr::Binary { .. } => self.binary(e),
             Expr::Ternary { cond, then_, els } => {
                 // 两分支不在这里转 want：转换统一由 gen 的出口做一次，
@@ -814,32 +814,43 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
     }
 
     fn unary(&mut self, e: &'a ast::EPtr) -> String {
-        let (op, operand) = match &e.k {
-            Expr::Unary { op, operand } => (op, operand),
-            _ => unreachable!(),
-        };
-        if let Some(crate::sema::ConstVal::Int(v)) = self.slot_folded(e.id) {
-            return format!("INT64_C({})", v);
-        }
-        let v = self.gen(operand, None, false, false);
-        if op == "-" {
-            let t = self.ty_or_int(e.id);
-            match &*t {
-                TyS::Int(..) => {
-                    let pa = self.pos_args(&e.tok);
-                    return format!("ax_neg_i64({}, {})", v, pa);
-                }
-                TyS::Float => return format!("(-{})", v),
-                _ => return format!("ax_dec_sub(ax_dec_from_i64(0), {})", v),
+        match &e.k {
+            Expr::AddrOf { operand } => {
+                // 取地址：操作数必须是左值，生成 C 层 &operand
+                let v = self.gen(operand, None, false, false);
+                return format!("(&{})", v);
             }
+            Expr::Deref { operand } => {
+                // 解引用：生成 C 层 *operand
+                let v = self.gen(operand, None, false, false);
+                return format!("(*{})", v);
+            }
+            Expr::Unary { op, operand } => {
+                if let Some(crate::sema::ConstVal::Int(v)) = self.slot_folded(e.id) {
+                    return format!("INT64_C({})", v);
+                }
+                let v = self.gen(operand, None, false, false);
+                if op == "-" {
+                    let t = self.ty_or_int(e.id);
+                    match &*t {
+                        TyS::Int(..) => {
+                            let pa = self.pos_args(&e.tok);
+                            return format!("ax_neg_i64({}, {})", v, pa);
+                        }
+                        TyS::Float => return format!("(-{})", v),
+                        _ => return format!("ax_dec_sub(ax_dec_from_i64(0), {})", v),
+                    }
+                }
+                if op == "!" {
+                    return format!("(!{})", v);
+                }
+                if op == "~" {
+                    return format!("(~{})", v);
+                }
+                v
+            }
+            _ => unreachable!(),
         }
-        if op == "!" {
-            return format!("(!{})", v);
-        }
-        if op == "~" {
-            return format!("(~{})", v);
-        }
-        v
     }
 
     fn slot_folded(&self, id: u32) -> Option<crate::sema::ConstVal> {

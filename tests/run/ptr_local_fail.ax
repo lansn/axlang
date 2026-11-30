@@ -1,0 +1,12 @@
+// tests/run/ptr_local_fail.ax —— E7011：禁止返回指向局部变量的指针（会悬垂）
+// EXPECT: E7011
+import std.io
+
+int* bad() {
+    int x = 10
+    return &x  // 返回指向局部变量 x 的指针，x 随函数结束而释放
+}
+
+int main() {
+    return 0
+}

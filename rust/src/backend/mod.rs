@@ -47,6 +47,8 @@ pub fn kind_name(e: &ast::Expr) -> &'static str {
         ast::Expr::SafeCall { .. } => "SafeCall",
         ast::Expr::Index { .. } => "Index",
         ast::Expr::Unary { .. } => "Unary",
+        ast::Expr::AddrOf { .. } => "AddrOf",
+        ast::Expr::Deref { .. } => "Deref",
         ast::Expr::Binary { .. } => "Binary",
         ast::Expr::Ternary { .. } => "Ternary",
         ast::Expr::Coalesce { .. } => "Coalesce",
@@ -372,6 +374,8 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                     format!("axfix_{}", self.cn(ty))
                 }
             },
+            /// 指针类型 `T*` 映射为 C 层 `T*`，如 `int64_t*`、`ax_str*`、`ax_box**`
+            TyS::Ptr(inner) => format!("{}*", self.ct(inner)),
             TyS::Map(..) => "ax_map".to_string(),
             TyS::Tuple(_) => format!("axtup_{}", self.cn(ty)),
             TyS::Record(_) => format!("axrec_{}", self.cn(ty)),
@@ -471,6 +475,9 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             | TyS::Null
             | TyS::Enum(_)
             | TyS::Unknown => {}
+            TyS::Ptr(inner) => {
+                self.need(inner);
+            }
             TyS::Array(elem, len) => {
                 self.need(elem);
                 if let Some(n) = len {

@@ -34,6 +34,8 @@ pub enum TyS {
     /// (bits, signed)
     Int(i32, bool),
     Array(Ty, Option<i64>),
+    /// 指针类型 `T*`，指向 inner 类型的对象
+    Ptr(Ty),
     Map(Ty, Ty),
     Tuple(Vec<Ty>),
     Func(Vec<Ty>, Ty),
@@ -115,6 +117,11 @@ pub fn t_int_b(bits: i32, signed: bool) -> Ty {
 
 pub fn t_array(elem: Ty, length: Option<i64>) -> Ty {
     Rc::new(TyS::Array(elem, length))
+}
+
+/// 指针类型 `T*` 工厂函数。
+pub fn t_ptr(inner: Ty) -> Ty {
+    Rc::new(TyS::Ptr(inner))
 }
 
 pub fn t_map(k: Ty, v: Ty) -> Ty {
@@ -287,6 +294,7 @@ pub fn canonical(t: &Ty, namer: Option<Namer>) -> String {
                         Some(n) => format!("fix_{}_{}", i, n),
                     }
                 }
+                TyS::Ptr(inner) => format!("ptr_{}", canonical(inner, namer)),
                 TyS::Map(a, b) => {
                     format!("map_{}_{}", canonical(a, namer), canonical(b, namer))
                 }
@@ -375,6 +383,7 @@ pub fn ty_str(t: &Ty, namer: Option<Namer>) -> String {
                     None => format!("{}[]", ty_str(inner, namer)),
                     Some(n) => format!("{}[{}]", ty_str(inner, namer), n),
                 },
+                TyS::Ptr(inner) => format!("{}*", ty_str(inner, namer)),
                 TyS::Map(a, b) => {
                     format!("map<{}, {}>", ty_str(a, namer), ty_str(b, namer))
                 }
@@ -587,6 +596,19 @@ pub fn assignable(src: &Ty, dst: &Ty, ctx: &dyn AssignCtx, allow_unbox: bool) ->
         } else {
             AssignResult::No("ArenaRef 元素类型不一致")
         };
+    }
+    // 指针类型：Ptr(S) -> Ptr(D) 要求元素类型完全一致；NULL 可赋给任意指针
+    match (&**src, &**dst) {
+        (TyS::Ptr(_), TyS::Ptr(_)) => {
+            if src == dst {
+                return AssignResult::Yes;
+            }
+            return AssignResult::No("指针元素类型不一致");
+        }
+        (TyS::Null, TyS::Ptr(_)) => return AssignResult::Yes,
+        (TyS::Ptr(_), _) => return AssignResult::No("指针只能赋给相同元素类型的指针"),
+        (_, TyS::Ptr(_)) => return AssignResult::No("只能将指针或 NULL 赋给指针类型"),
+        _ => {}
     }
     // float32 → float 隐式扩大（无损，C 层 float 自动提升为 double）
     if matches!(&**src, TyS::Float32) && matches!(&**dst, TyS::Float) {

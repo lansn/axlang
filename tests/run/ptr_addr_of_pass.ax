@@ -1,0 +1,9 @@
+// tests/run/ptr_addr_of_pass.ax —— 取地址 & 与解引用 *：*( &x ) 等价于 x
+import std.io
+import std.strconv
+
+int main() {
+    int x = 100
+    io.writeLine(strconv.itoa(*(&x)))
+    return 0
+}

@@ -1,0 +1,9 @@
+// tests/run/ptr_deref_fail.ax —— E7012：解引用操作数必须是指针类型
+// EXPECT: E7012
+import std.io
+
+int main() {
+    int x = 10
+    int y = *x  // x 不是指针类型，不能解引用
+    return 0
+}

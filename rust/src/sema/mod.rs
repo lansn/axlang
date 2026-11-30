@@ -1970,6 +1970,10 @@ impl<'a> Sema<'a> {
             ast::Ty::Tuple { elems } => Rc::new(TyS::Tuple(
                 elems.iter().map(|e| self.resolve_type_g(e, env)).collect(),
             )),
+            ast::Ty::Ptr { inner } => {
+                let inner = self.resolve_type_g(inner, env);
+                t_ptr(inner)
+            }
         }
     }
 
