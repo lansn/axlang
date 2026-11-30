@@ -1,0 +1,67 @@
+// tests/run/mod_inverse_pass.ax —— 递归求模逆元测试
+// 使用扩展欧几里得算法（递归版）求模逆元
+// axlang 不支持多返回值，通过指针参数输出 gcd、x、y
+// 预期输出：见 mod_inverse_pass.out
+
+import std.io
+import std.strconv
+
+// ---------- 扩展欧几里得算法（递归） ----------
+// 求 g = gcd(a, b)，并通过 x, y 指针返回满足 a*x + b*y = g 的系数
+void ext_gcd(int a, int b, int* g, int* x, int* y) {
+    if (b == 0) {
+        *g = a
+        *x = 1
+        *y = 0
+        return
+    }
+    int g1 = 0
+    int x1 = 0
+    int y1 = 0
+    ext_gcd(b, a % b, &g1, &x1, &y1)
+    *g = g1
+    *x = y1
+    *y = x1 - (a / b) * y1
+}
+
+// ---------- 模逆元 ----------
+// 求 a 在模 m 下的逆元 x，使 (a*x) % m == 1
+// 要求 gcd(a, m) == 1；返回 -1 表示无逆元
+int mod_inverse(int a, int m) {
+    int g = 0
+    int x = 0
+    int y = 0
+    ext_gcd(a, m, &g, &x, &y)
+    if (g != 1) {
+        return -1
+    }
+    int r = x % m
+    if (r < 0) {
+        r = r + m
+    }
+    return r
+}
+
+int main() {
+    // ========== 有逆元的情况 ==========
+    io.writeLine("mod_inverse(3,10)=")
+    io.writeLine(strconv.itoa(mod_inverse(3, 10)))   // 7
+
+    io.writeLine("mod_inverse(7,10)=")
+    io.writeLine(strconv.itoa(mod_inverse(7, 10)))   // 3
+
+    io.writeLine("mod_inverse(5,22)=")
+    io.writeLine(strconv.itoa(mod_inverse(5, 22)))   // 9
+
+    io.writeLine("mod_inverse(17,43)=")
+    io.writeLine(strconv.itoa(mod_inverse(17, 43)))  // 38
+
+    // ========== 无逆元的情况 ==========
+    io.writeLine("mod_inverse(2,4)=")
+    io.writeLine(strconv.itoa(mod_inverse(2, 4)))    // -1
+
+    io.writeLine("mod_inverse(6,9)=")
+    io.writeLine(strconv.itoa(mod_inverse(6, 9)))    // -1
+
+    return 0
+}
