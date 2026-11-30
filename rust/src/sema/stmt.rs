@@ -459,7 +459,8 @@ impl<'a> Sema<'a> {
                 _ => t,
             });
         }
-        // 始终走 coerce，以便触发 E7003（借用不能逃逸）等检查。
+        // 始终走 coerce，以便触发 assignable 类型兼容性检查。
+        // E7003（借用不能逃逸）已移除，&x 现作为一等值传递（赋值、参数、返回）。
         // 但若初始化表达式已是 Null/Void/Range（已在上方报 E4007），跳过 coerce 避免重复 E4001。
         let dst = ty.clone().unwrap();
         let init_ty = self.ty_of(init.id).unwrap_or_else(|| t_object());

@@ -459,8 +459,8 @@ pub struct Slot {
     pub folded: Option<ConstVal>,
     pub as_dec: bool,
     pub is_move: bool,
-    /// 本表达式是 `&x` 借用表达式（& 不是一等值，不能逃逸到变量/返回值/容器）。
-    /// 由 check_unary 设置，由赋值/返回/容器存储检查并报 E7003。
+    /// 本表达式是 `&x` 借用表达式（& 作为一等值，可赋给变量/作为参数/作为返回值）。
+    /// 由 check_unary 设置；E7003 已移除，不再因 is_borrow 拦截，悬垂指针由 E7011 兜底。
     pub is_borrow: bool,
     pub ckind: Option<&'static str>,
     pub bname: Option<String>,
