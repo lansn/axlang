@@ -16,6 +16,7 @@
 mod expr;
 mod member;
 mod stmt;
+mod recursion;
 
 /// 后端查内建模块签名用（`json.Stringify` 的实参要按声明类型装箱）
 pub use expr::{module_sig, camel_member};
@@ -393,6 +394,32 @@ impl std::fmt::Debug for ConstCell {
     pub nested: BTreeMap<String, usize>,
     /// 可变参数：最后一个形参为 `...` 时为 true，调用时允许任意数量实参
     pub varargs: bool,
+    /// 累加器自动引入转换信息（Scheme A）：None 表示不适用或未检测到线性递归
+    pub acc_transform: Option<AccTransform>,
+}
+
+/// 累加器自动引入（Scheme A）的转换信息。
+/// sema 阶段检测线性递归并推导累加器，codegen 阶段据此生成辅助尾递归函数。
+#[derive(Clone)]
+pub struct AccTransform {
+    /// 累加器参数名（如 "acc"）
+    pub acc_name: String,
+    /// 辅助尾递归函数名（如 "fact_acc"）
+    pub acc_func_name: String,
+    /// 累加器类型（等于函数返回类型）
+    pub acc_ty: Ty,
+    /// 基准情况条件表达式的节点 id（如 `n <= 1`），codegen 通过 find_expr_by_id 定位
+    pub base_cond_id: u32,
+    /// 基准情况返回表达式的节点 id，即累加器初始值（如 `1`）
+    pub base_expr_id: u32,
+    /// 递归调用的实参节点 id 列表（如 [`n - 1`]）
+    pub rec_arg_ids: Vec<u32>,
+    /// 累加器更新表达式中非递归一侧的节点 id（如 `n` 在 `n * fact(n-1)` 中）
+    pub other_side_id: u32,
+    /// 二元运算符（如 `*`）
+    pub binop_op: String,
+    /// 递归调用是否在二元表达式的左侧（true 表示 `rec_call(op) other_side`，false 表示 `other_side op rec_call`）
+    pub rec_is_left: bool,
 }
 
 #[derive(Clone)]
@@ -1609,6 +1636,7 @@ impl<'a> Sema<'a> {
             parent: None,
             nested: BTreeMap::new(),
             varargs: false,
+            acc_transform: None,
         };
         self.funcs.push(f);
         self.func_by_name.insert(reg.clone(), self.funcs.len() - 1);
@@ -1665,6 +1693,7 @@ impl<'a> Sema<'a> {
             parent: None,
             nested: BTreeMap::new(),
             varargs: false,
+            acc_transform: None,
         };
         self.funcs.push(f);
         self.func_by_name.insert(reg.clone(), self.funcs.len() - 1);
@@ -2718,6 +2747,10 @@ impl<'a> Sema<'a> {
         }
         if let Some(b) = body {
             self.check_block(b, false);
+            // P0：非尾递归自动转迭代（Scheme A）——线性递归检测 + 累加器推导
+            if let Some(acc) = self.detect_linear_recursion(&self.funcs[f]) {
+                self.funcs[f].acc_transform = Some(acc);
+            }
         }
         let is_void = matches!(&*ret, TyS::Void);
         let is_abs = self.funcs[f].is_abstract;

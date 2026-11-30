@@ -1145,11 +1145,187 @@ impl<'s, 'a> CodeGen<'s, 'a> {
         // 槽表按实例号隔离：生成实例函数体时切到该实例的槽
         self.cur_inst = s.inst_slot_of.get(&fid).copied().unwrap_or(0);
         let f: &'s crate::sema::FuncInfo<'a> = &s.funcs[fid];
+
+        // P1：非尾递归自动转迭代（Scheme A）——生成辅助尾递归函数 f_acc，
+        // 原函数改为 wrapper `return f_acc(args..., init_acc);`，
+        // 辅助函数的尾递归由现有 TCO 自动转为 while(1) 循环。
+        if let Some(acc) = &f.acc_transform {
+            return self.gen_func_with_acc(fid, cname, owner, acc);
+        }
+
         let mut fg = crate::backend::codegen_fn::FnGen::new(self, f, cname, owner, false);
         let decl = fg.decl();
         let body = fg.body(true);
         self.fn_decls.push(decl);
         body
+    }
+
+    /// 为带有 `acc_transform` 的函数生成 C 代码：
+    /// 1. 原函数作为 wrapper：`T f(params) { return f_acc(params..., init_acc); }`
+    /// 2. 辅助尾递归函数：`T f_acc(params..., T acc) { while(1) { if (cond) return acc; rebind; continue; } }`
+    fn gen_func_with_acc(
+        &mut self,
+        fid: usize,
+        cname: String,
+        owner: Option<u32>,
+        acc: &crate::sema::AccTransform,
+    ) -> String {
+        let s = self.s;
+        let f = &s.funcs[fid];
+        let body = f.body.as_ref().expect("acc_transform requires function body");
+        let acc_cname = format!("{}_acc", cname);
+        let ret_ct = self.ct(&f.ret);
+        let acc_name_c = self.pv(&acc.acc_name);
+
+        // ---------- 辅助函数 f_acc 的参数列表 ----------
+        let mut acc_params: Vec<String> = Vec::new();
+        for (name, ty, borrow) in &f.params {
+            let ct_str = if borrow.is_some() {
+                match borrow.as_deref() {
+                    Some("const") => format!("const {}*", self.ct(ty)),
+                    _ => format!("{}*", self.ct(ty)),
+                }
+            } else {
+                self.ct(ty)
+            };
+            acc_params.push(format!("{} {}", ct_str, self.pv(name)));
+        }
+        acc_params.push(format!("{} {}", self.ct(&acc.acc_ty), acc_name_c));
+
+        // ---------- 辅助函数声明 ----------
+        let static_kw = if f.is_export || self.compile_stdlib_mod.is_some() {
+            ""
+        } else {
+            "static"
+        };
+        let acc_decl = if static_kw.is_empty() {
+            format!("{} {}({});", ret_ct, acc_cname, acc_params.join(", "))
+        } else {
+            format!("static {} {}({});", ret_ct, acc_cname, acc_params.join(", "))
+        };
+        self.fn_decls.push(acc_decl);
+
+        // ---------- 查找关键表达式 AST 节点（按节点 id 定位） ----------
+        let base_cond_expr = s
+            .find_expr_by_id(body, acc.base_cond_id)
+            .expect("base_cond_id not found in function body");
+        let base_expr_node = s
+            .find_expr_by_id(body, acc.base_expr_id)
+            .expect("base_expr_id not found in function body");
+        let other_side_expr = s
+            .find_expr_by_id(body, acc.other_side_id)
+            .expect("other_side_id not found in function body");
+        let rec_arg_exprs: Vec<&'a ast::Expr> = acc
+            .rec_arg_ids
+            .iter()
+            .map(|&id| {
+                s.find_expr_by_id(body, id)
+                    .expect("rec_arg id not found in function body")
+            })
+            .collect();
+
+        // ---------- 生成辅助函数体：while(1) { if (cond) return acc; rebind; continue; } ----------
+        let aux_body = {
+            let mut fg = crate::backend::codegen_fn::FnGen::new(
+                self,
+                f,
+                acc_cname.clone(),
+                owner,
+                false,
+            );
+            fg.emit(format!(
+                "static {} {}({}) {{",
+                ret_ct, acc_cname, acc_params.join(", ")
+            ));
+            fg.emit("  while (1) {".to_string());
+
+            // if (cond) return acc;
+            let cond_c = fg.gen_expr_ref(acc.base_cond_id, base_cond_expr, None);
+            fg.emit(format!("    if ({}) {{", cond_c));
+            fg.emit("      return acc;".to_string());
+            fg.emit("    }".to_string());
+
+            // 计算新参数值到临时变量（两遍式：先算所有新值，再赋回，避免旧值被覆盖）
+            let mut bound: Vec<(String, String)> = Vec::new();
+            for (i, rec_arg_expr) in rec_arg_exprs.iter().enumerate() {
+                let (pname, pty, _) = &f.params[i];
+                let val_c = fg.gen_expr_ref(acc.rec_arg_ids[i], rec_arg_expr, Some(pty));
+                let temp = fg.declare(pty, &val_c);
+                bound.push((pname.clone(), temp));
+            }
+
+            // 累加器更新表达式：other_side op acc 或 acc op other_side
+            let other_side_c =
+                fg.gen_expr_ref(acc.other_side_id, other_side_expr, None);
+            let acc_update_c = if acc.rec_is_left {
+                format!("{} {} {}", acc_name_c, acc.binop_op, other_side_c)
+            } else {
+                format!("{} {} {}", other_side_c, acc.binop_op, acc_name_c)
+            };
+            let acc_temp = fg.declare(&acc.acc_ty, &acc_update_c);
+
+            // 赋回参数
+            for (pname, temp) in &bound {
+                fg.emit(format!("      {} = {};", self.pv(pname), temp));
+            }
+            // 赋回累加器
+            fg.emit(format!("      {} = {};", acc_name_c, acc_temp));
+            fg.emit("      continue;".to_string());
+
+            fg.emit("  }".to_string());
+            fg.emit("}".to_string());
+
+            fg.lines.join("\n")
+        };
+
+        // ---------- 原函数作为 wrapper：return f_acc(args..., init_acc); ----------
+        // 生成 init_acc（基准情况表达式的 C 代码）
+        let init_acc_c = {
+            let mut fg = crate::backend::codegen_fn::FnGen::new(
+                self,
+                f,
+                cname.clone(),
+                owner,
+                false,
+            );
+            fg.gen_expr_ref(acc.base_expr_id, base_expr_node, None)
+        };
+
+        // 原函数签名（与 decl() 相同，但不推入 fn_decls，由调用方统一处理）
+        let mut orig_params: Vec<String> = Vec::new();
+        for (name, ty, borrow) in &f.params {
+            let ct_str = if borrow.is_some() {
+                match borrow.as_deref() {
+                    Some("const") => format!("const {}*", self.ct(ty)),
+                    _ => format!("{}*", self.ct(ty)),
+                }
+            } else {
+                self.ct(ty)
+            };
+            orig_params.push(format!("{} {}", ct_str, self.pv(name)));
+        }
+        let orig_sig = if static_kw.is_empty() {
+            format!("{} {}({}) {{", ret_ct, cname, orig_params.join(", "))
+        } else {
+            format!("static {} {}({}) {{", ret_ct, cname, orig_params.join(", "))
+        };
+
+        // 原函数调用 f_acc：传递原始参数 + init_acc
+        let mut call_args: Vec<String> = Vec::new();
+        for (name, _, _) in &f.params {
+            call_args.push(self.pv(name));
+        }
+        call_args.push(init_acc_c);
+
+        let orig_body = format!(
+            "{}\n    return {}({});\n  }}",
+            orig_sig,
+            acc_cname,
+            call_args.join(", ")
+        );
+
+        // 返回两个函数的定义，用空行分隔
+        format!("{}\n\n{}", aux_body, orig_body)
     }
 
     pub fn gen_type_methods(&mut self, d: &TypeDef) -> Vec<String> {

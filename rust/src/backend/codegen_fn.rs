@@ -108,6 +108,21 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         self.ty_opt(id).unwrap_or_else(t_int)
     }
 
+    /// 以 `(id, &'a ast::Expr)` 生成 C 表达式（供 acc_transform 使用）。
+    /// 内部包装成临时 `Box<N<Expr>>` 并安全地调用 `gen()` —— gen() 仅在调用期间读取节点，
+    /// 不跨调用保存引用，因此 transmute 生命周期到 'a 是安全的。
+    pub fn gen_expr_ref(&mut self, id: u32, expr: &'a ast::Expr, want: Option<&Ty>) -> String {
+        let tmp = ast::N {
+            id,
+            tok: expr.tok,
+            k: expr.k.clone(),
+        };
+        let boxed: ast::EPtr = Box::new(tmp);
+        // SAFETY: gen() 只在调用期间读取节点引用，boxed 在 gen() 返回前仍然存活。
+        let eptr_ref: &'a ast::EPtr = unsafe { std::mem::transmute(&boxed) };
+        self.gen(eptr_ref, want, false, false)
+    }
+
     pub fn res_of(&self, id: u32) -> Option<Res> {
         self.slot(id).and_then(|s| s.res.clone())
     }

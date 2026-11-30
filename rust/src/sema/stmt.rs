@@ -1441,6 +1441,7 @@ impl<'a> Sema<'a> {
                                     parent,
                                     nested: BTreeMap::new(),
                                     varargs: false,
+                                    acc_transform: None,
                                 };
                                 let inst = self.funcs.len();
                                 self.funcs.push(inst_fi);

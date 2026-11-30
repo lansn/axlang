@@ -1,0 +1,51 @@
+// tests/run/non_tail_recursion_pass.ax —— 非尾递归自动转迭代（Scheme A）测试
+// 验证点：线性递归自动引入累加器，转为尾递归后由 TCO 转为 while 循环
+// 案例：fact 阶乘、sum_down 累加求和、fact_tail 已尾递归（不应被重复转换）
+import std.io
+import std.strconv
+
+// ---------- 案例 1：阶乘（非尾递归，应自动转迭代） ----------
+// int fact(int n) { if (n <= 1) return 1; return n * fact(n - 1) }
+// 转换后：fact_acc(n, acc)，TCO → while 循环
+int fact(int n) {
+    if (n <= 1) return 1
+    return n * fact(n - 1)
+}
+
+// ---------- 案例 2：从 n 累加到 1 的求和（非尾递归，应自动转迭代） ----------
+// int sum_down(int n) { if (n <= 0) return 0; return n + sum_down(n - 1) }
+// 转换后：sum_down_acc(n, acc)，TCO → while 循环
+int sum_down(int n) {
+    if (n <= 0) return 0
+    return n + sum_down(n - 1)
+}
+
+// ---------- 案例 3：已尾递归的阶乘（不应被 acc_transform 处理，仅 TCO） ----------
+int fact_tail(int n, int acc) {
+    if (n <= 1) return acc
+    return fact_tail(n - 1, n * acc)
+}
+
+int main() {
+    // fact(5) = 120
+    io.writeLine("fact5=")
+    io.writeLine(strconv.itoa(fact(5)))
+
+    // sum_down(5) = 5+4+3+2+1 = 15
+    io.writeLine("sum_down5=")
+    io.writeLine(strconv.itoa(sum_down(5)))
+
+    // fact_tail(5, 1) = 120
+    io.writeLine("fact_tail5=")
+    io.writeLine(strconv.itoa(fact_tail(5, 1)))
+
+    // fact(10) = 3628800
+    io.writeLine("fact10=")
+    io.writeLine(strconv.itoa(fact(10)))
+
+    // sum_down(10) = 55
+    io.writeLine("sum_down10=")
+    io.writeLine(strconv.itoa(sum_down(10)))
+
+    return 0
+}

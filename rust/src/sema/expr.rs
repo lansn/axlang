@@ -434,6 +434,7 @@ impl<'a> Sema<'a> {
                 parent: None,
                 nested: BTreeMap::new(),
                     varargs: false,
+                    acc_transform: None,
                     body: Some(leaked),
                 });
                 self.anon_funcs.push(f);
@@ -1874,6 +1875,7 @@ impl<'a> Sema<'a> {
                         parent: None,
                         nested: BTreeMap::new(),
                         varargs: fi.varargs,
+                        acc_transform: None,
                     };
                     let inst = self.funcs.len();
                     self.funcs.push(inst_fi);
@@ -2294,6 +2296,7 @@ impl<'a> Sema<'a> {
                 parent: None,
                 nested: BTreeMap::new(),
                 varargs: false,
+                acc_transform: None,
             });
             self.inst_slot_of.insert(nfid, iid);
             self.inst_env.insert(nfid, env.clone());
@@ -2355,6 +2358,7 @@ impl<'a> Sema<'a> {
                 parent: None,
                 nested: BTreeMap::new(),
                 varargs: false,
+                acc_transform: None,
             });
             self.inst_slot_of.insert(nfid, iid);
             self.inst_env.insert(nfid, env.clone());
