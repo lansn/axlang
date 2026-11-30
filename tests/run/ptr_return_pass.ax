@@ -2,12 +2,23 @@
 import std.io
 import std.strconv
 
+int global_val = 42
+
+// 返回指向全局变量的指针（安全，全局变量生命周期贯穿整个程序）
+int* get_global_ptr() {
+    return &global_val
+}
+
 // int* 作为参数和返回类型：接收指针并原样返回（参数非 borrow，可安全返回）
 int* pass_through(int* p) {
     return p
 }
 
 int main() {
-    // 函数签名本身已验证 int* 可作参数与返回类型
+    int* gp = get_global_ptr()
+    io.writeLine(strconv.itoa(*gp))   // 42
+    int local = 7
+    int* lp = pass_through(&local)    // &x 作为实参传递
+    io.writeLine(strconv.itoa(*lp))   // 7
     return 0
 }

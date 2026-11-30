@@ -721,13 +721,22 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     }
                 }
             }
+            // 解引用赋值 `*p = value`：生成 C 层 *ptr = value
+            Expr::Deref { operand } => {
+                let ptr = if matches!(&operand.k, Expr::Path { .. }) {
+                    self.path(operand)
+                } else {
+                    let et = self.ty_or_int(operand.id);
+                    let e = self.gen(operand, None, false, false);
+                    self.declare(&et, &e)
+                };
+                self.emit(format!("*{} = {};", ptr, rhs));
+            }
             _ => {
                 self.emit("/* unsupported assign */".to_string());
             }
         }
     }
-
-    /// 把可能带副作用的接收者落成临时变量，返回变量名（值语义）。
     pub fn hoist(&mut self, node: &'a ast::EPtr, ty: &Ty) -> String {
         if matches!(&node.k, Expr::Path { .. }) {
             return self.path(node);

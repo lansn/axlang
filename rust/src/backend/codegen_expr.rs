@@ -1463,6 +1463,11 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         }
                         let mut val =
                             self.gen(&arg.k.expr, Some(&ty), false, false);
+                        if arg.k.borrow {
+                            // 用户显式写了 & 实参，解析器已消耗 & 并设 borrow=true，
+                            // 但未包装成 AddrOf 节点；这里在 C 层补上 & 取地址。
+                            val = format!("&({})", val);
+                        }
                         if is_extern_c_lib && matches!(&*ty, TyS::Str) {
                             // ax_str -> const char*：取底层指针（AX_S 等字面量已空终止）
                             val = format!("(const char*)({}).p", val);

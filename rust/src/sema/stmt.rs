@@ -684,6 +684,8 @@ impl<'a> Sema<'a> {
         match &e.k {
             Expr::Path { segs, .. } => self.lookup_var(&segs[0]).is_some() || self.globals.contains_key(&segs[0]),
             Expr::FieldAccess { .. } | Expr::Index { .. } => true,
+            // 解引用 `*p` 是可写位置（指针指向的对象可通过 *p 读写）
+            Expr::Deref { .. } => true,
             _ => false,
         }
     }
@@ -1284,17 +1286,8 @@ impl<'a> Sema<'a> {
     // ---------------------------------------------------------------- coerce / take
 
     pub fn coerce(&mut self, node: &ast::EPtr, dst: &Ty, what: &str) {
-        // E7003：借用不能作为返回值、赋给变量或存入容器（`&` 不是一等值）。
-        if self.sl(node.id).is_borrow {
-            self.err(
-                "E7003",
-                &node.tok,
-                "O-11",
-                "借用不能作为返回值、赋给变量或存入容器（`&` 不是一等值）",
-                &[],
-            );
-            return;
-        }
+        // &x 现在作为一等值传递（赋值、参数、返回）：不再因 is_borrow 拦截，
+        // 类型兼容性由 assignable 检查；悬垂指针由 E7011（return &local）兜底。
         let src = match self.ty_of(node.id) {
             Some(t) => t,
             None => return,
