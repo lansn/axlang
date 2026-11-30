@@ -436,6 +436,7 @@ impl<'a> Sema<'a> {
                     varargs: false,
                     acc_transform: None,
                     multi_rec_transform: None,
+                    mutual_rec_transform: None,
                     body: Some(leaked),
                 });
                 self.anon_funcs.push(f);
@@ -1878,6 +1879,7 @@ impl<'a> Sema<'a> {
                         varargs: fi.varargs,
                         acc_transform: None,
                         multi_rec_transform: None,
+                        mutual_rec_transform: None,
                     };
                     let inst = self.funcs.len();
                     self.funcs.push(inst_fi);
@@ -2300,6 +2302,7 @@ impl<'a> Sema<'a> {
                 varargs: false,
                 acc_transform: None,
                 multi_rec_transform: None,
+                mutual_rec_transform: None,
             });
             self.inst_slot_of.insert(nfid, iid);
             self.inst_env.insert(nfid, env.clone());
@@ -2363,6 +2366,7 @@ impl<'a> Sema<'a> {
                 varargs: false,
                 acc_transform: None,
                 multi_rec_transform: None,
+                mutual_rec_transform: None,
             });
             self.inst_slot_of.insert(nfid, iid);
             self.inst_env.insert(nfid, env.clone());

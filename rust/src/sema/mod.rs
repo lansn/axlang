@@ -31,7 +31,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
-pub use crate::sema::recursion::MultiRecTransform;
+pub use crate::sema::recursion::{MultiRecTransform, MutualRecTransform};
 
 pub const RESERVED_EXTRA: [&str; 9] = [
     "func", "map", "Self", "result", "error", "range", "Rounding", "Arena", "ArenaRef",
@@ -400,6 +400,8 @@ impl std::fmt::Debug for ConstCell {
     pub acc_transform: Option<AccTransform>,
     /// 多递归显式栈转换信息（Scheme B）：None 表示不适用或未检测到多递归
     pub multi_rec_transform: Option<MultiRecTransform>,
+    /// 互递归显式栈转换信息（Scheme B 扩展）：None 表示不适用或未检测到互递归
+    pub mutual_rec_transform: Option<MutualRecTransform>,
 }
 
 /// 累加器自动引入（Scheme A）的转换信息。
@@ -880,6 +882,7 @@ impl<'a> Sema<'a> {
                 varargs: false,
                 acc_transform: None,
                 multi_rec_transform: None,
+                mutual_rec_transform: None,
             };
             self.funcs.push(f);
             let fid = self.funcs.len() - 1;
@@ -1644,6 +1647,7 @@ impl<'a> Sema<'a> {
             varargs: false,
             acc_transform: None,
             multi_rec_transform: None,
+            mutual_rec_transform: None,
         };
         self.funcs.push(f);
         self.func_by_name.insert(reg.clone(), self.funcs.len() - 1);
@@ -1702,6 +1706,7 @@ impl<'a> Sema<'a> {
             varargs: false,
             acc_transform: None,
             multi_rec_transform: None,
+            mutual_rec_transform: None,
         };
         self.funcs.push(f);
         self.func_by_name.insert(reg.clone(), self.funcs.len() - 1);
@@ -2365,6 +2370,7 @@ impl<'a> Sema<'a> {
                                 varargs: false,
                                 acc_transform: None,
                                 multi_rec_transform: None,
+                                mutual_rec_transform: None,
                                 body: Some(body),
                             };
                             self.funcs.push(f);
@@ -2413,6 +2419,7 @@ impl<'a> Sema<'a> {
                                 varargs: false,
                                 acc_transform: None,
                                 multi_rec_transform: None,
+                                mutual_rec_transform: None,
                                 body: Some(body),
                             };
                             self.funcs.push(f);
@@ -2461,6 +2468,7 @@ impl<'a> Sema<'a> {
                         varargs: false,
                         acc_transform: None,
                         multi_rec_transform: None,
+                        mutual_rec_transform: None,
                     };
                     self.funcs.push(f);
                     let fid = self.funcs.len() - 1;
@@ -2640,6 +2648,8 @@ impl<'a> Sema<'a> {
         // 泛型实例：check_main / 常量求值期间又可能发现新实例，drain 循环到空
         self.drain_insts();
         self.check_struct_recursion();
+        // Scheme B 扩展：互递归显式栈转换检测（所有函数 check_func 完成后统一建立调用图）
+        self.detect_mutual_recursion();
     }
 
     /// 消费待查实例队列：实例体检查中再发现新实例会继续入队，直到收敛。

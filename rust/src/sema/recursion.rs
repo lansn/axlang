@@ -528,3 +528,537 @@ pub struct MultiRecTransform {
     /// 需要的 tmp 字段数量（= 非最后一个调用的数量）
     pub tmp_count: usize,
 }
+
+// ========================================================================
+// Scheme B 扩展：互递归显式栈转换
+// ========================================================================
+
+/// 互递归调用站点：调用环内另一个函数。
+/// 每个站点记录目标函数、实参、返回后的 stage 及 tmp 保存信息。
+#[derive(Clone, Debug)]
+pub struct MutRecSite {
+    /// 进入此调用前的 stage 编号
+    pub enter_stage: u32,
+    /// 从此调用返回后的 stage 编号
+    pub return_stage: u32,
+    /// 目标函数在环内的索引（0..func_ids.len()-1）
+    pub target_func_idx: usize,
+    /// 目标函数的 fid
+    pub target_fid: usize,
+    /// 实参节点 id 列表
+    pub arg_ids: Vec<u32>,
+    /// 是否需要将此调用结果保存到 tmp 字段（非最后一个调用需要保存）
+    pub save_to_tmp: bool,
+    /// tmp 字段索引（save_to_tmp 为 true 时有效）
+    pub tmp_idx: Option<usize>,
+    /// 合并运算符（仅最后一个调用有效，如 "+"），用于生成 `tmp_left op result`
+    pub combine_op: Option<String>,
+    /// 合并时左操作数来自哪个 tmp 字段（仅最后一个调用有效）
+    pub combine_left_tmp: Option<usize>,
+}
+
+/// 互递归环转换信息（Scheme B 扩展：显式栈）。
+///
+/// codegen 阶段据此生成一个统一的 while(1)+switch(stage) 状态机，
+/// 外层 switch 按 func_id 分派，内层 switch 按 stage 执行各函数逻辑，
+/// 所有互递归函数共享一个显式栈 `Frame stack[1024]`，避免 C 栈溢出。
+#[derive(Clone, Debug)]
+pub struct MutualRecTransform {
+    /// 环内函数 fid 列表（按检测顺序，索引 0 为入口函数）
+    pub func_ids: Vec<usize>,
+    /// 每个函数的基准情况条件表达式节点 id（如 `n <= 0`）
+    pub base_cond_ids: Vec<u32>,
+    /// 每个函数的基准情况返回表达式节点 id（如 `1` 或 `0`）
+    pub base_expr_ids: Vec<u32>,
+    /// 每个函数的调用站点（按函数索引对齐，站点内按求值顺序）
+    pub rec_sites_per_func: Vec<Vec<MutRecSite>>,
+    /// 返回类型（环内所有函数必须相同）
+    pub ret_ty: Ty,
+    /// 每个函数的参数数量（环内函数假设同签名，取第一个函数的参数数）
+    pub param_count: usize,
+    /// 需要的 tmp 字段总数（取各函数所需 tmp 最大值）
+    pub tmp_count: usize,
+}
+
+impl<'a> Sema<'a> {
+    /// 检测所有函数中的互递归环（强连通分量，大小 ≥ 2）。
+    /// 调用点：`Sema::run()` 中所有 `check_func` 完成之后、结构体递归检查之后。
+    /// 对每个互递归环，若每个函数都有基准情况且包含对环内函数的调用，
+    /// 则生成 `MutualRecTransform` 存入对应函数的 `mutual_rec_transform`。
+    pub fn detect_mutual_recursion(&mut self) {
+        // 收集所有有函数体的非泛型顶层函数 fid
+        let func_fids: Vec<usize> = (0..self.funcs.len())
+            .filter(|&f| {
+                let fi = &self.funcs[f];
+                fi.body.is_some() && fi.generics.is_empty() && fi.owner.is_none()
+            })
+            .collect();
+
+        // 建立 fid -> 节点索引的映射
+        let mut fid_to_idx: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
+        for (i, &fid) in func_fids.iter().enumerate() {
+            fid_to_idx.insert(fid, i);
+        }
+        let n = func_fids.len();
+
+        // 对每个函数，扫描函数体，收集它直接调用的函数 fid（仅限 func_fids 中的函数）
+        let mut adj: Vec<Vec<usize>> = vec![Vec::new(); n];
+        for (i, &fid) in func_fids.iter().enumerate() {
+            let fi = &self.funcs[fid];
+            let body = match &fi.body {
+                Some(b) => b,
+                None => continue,
+            };
+            let called = self.collect_callee_fids(body);
+            for &target in &called {
+                if let Some(&ti) = fid_to_idx.get(&target) {
+                    // 只加入互递归候选环中的函数（排除自身，自身由 Scheme B 单函数多递归处理）
+                    if ti != i {
+                        adj[i].push(ti);
+                    }
+                }
+            }
+        }
+
+        // Tarjan 强连通分量
+        let mut index = 0;
+        let mut stack: Vec<usize> = Vec::new();
+        let mut on_stack = vec![false; n];
+        let mut indices = vec![None; n];
+        let mut lowlink = vec![0; n];
+        let mut sccs: Vec<Vec<usize>> = Vec::new();
+
+        fn strongconnect(
+            v: usize,
+            adj: &[Vec<usize>],
+            index: &mut usize,
+            stack: &mut Vec<usize>,
+            on_stack: &mut Vec<bool>,
+            indices: &mut Vec<Option<u32>>,
+            lowlink: &mut Vec<u32>,
+            sccs: &mut Vec<Vec<usize>>,
+        ) {
+            indices[v] = Some(*index as u32);
+            lowlink[v] = *index as u32;
+            *index += 1;
+            stack.push(v);
+            on_stack[v] = true;
+
+            for &w in &adj[v] {
+                if indices[w].is_none() {
+                    strongconnect(w, adj, index, stack, on_stack, indices, lowlink, sccs);
+                    lowlink[v] = lowlink[v].min(lowlink[w]);
+                } else if on_stack[w] {
+                    lowlink[v] = lowlink[v].min(indices[w].unwrap());
+                }
+            }
+
+            if lowlink[v] == indices[v].unwrap() {
+                let mut comp = Vec::new();
+                loop {
+                    let w = stack.pop().unwrap();
+                    on_stack[w] = false;
+                    comp.push(w);
+                    if w == v {
+                        break;
+                    }
+                }
+                sccs.push(comp);
+            }
+        }
+
+        for v in 0..n {
+            if indices[v].is_none() {
+                strongconnect(v, &adj, &mut index, &mut stack, &mut on_stack, &mut indices, &mut lowlink, &mut sccs);
+            }
+        }
+
+        // 对每个大小 ≥ 2 的 SCC，尝试构建互递归 transform
+        for comp in &sccs {
+            if comp.len() < 2 {
+                continue;
+            }
+            // comp 中的节点索引（0..n），映射回 fid
+            let comp_fids: Vec<usize> = comp.iter().map(|&i| func_fids[i]).collect();
+
+            // 为 comp 内的每个 fid 分配环内索引
+            let mut func_idx_in_env: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
+            for (pos, &fid) in comp_fids.iter().enumerate() {
+                func_idx_in_env.insert(fid, pos);
+            }
+
+            // 检查每个函数是否有基准情况和对环内函数的调用
+            let mut base_cond_ids: Vec<u32> = Vec::new();
+            let mut base_expr_ids: Vec<u32> = Vec::new();
+            let mut rec_sites_per_func: Vec<Vec<MutRecSite>> = Vec::new();
+            let mut ret_ty: Option<Ty> = None;
+            let mut param_count: Option<usize> = None;
+            let mut ok = true;
+
+            for &fid in &comp_fids {
+                let fi = &self.funcs[fid];
+                let body = fi.body.as_ref().expect("mutual_rec requires body");
+
+                // 基准情况
+                let (bc, be) = match self.extract_base_cond_expr(body) {
+                    Some((b, e)) => (b, e),
+                    None => { ok = false; break; }
+                };
+                base_cond_ids.push(bc);
+                base_expr_ids.push(be);
+
+                // 返回类型和参数数
+                if ret_ty.is_none() {
+                    ret_ty = Some(fi.ret.clone());
+                    param_count = Some(fi.params.len());
+                } else if ret_ty.as_ref().unwrap() != &fi.ret {
+                    // 返回类型不一致，暂不支持
+                    ok = false;
+                    break;
+                }
+
+                // 收集该函数对环内其他函数的调用站点
+                let sites = self.extract_mut_rec_sites(body, fid, &func_idx_in_env);
+                if sites.is_empty() {
+                    ok = false;
+                    break;
+                }
+                rec_sites_per_func.push(sites);
+            }
+
+            if !ok {
+                continue;
+            }
+
+            let ret_ty = ret_ty.unwrap();
+            let param_count = param_count.unwrap();
+
+            // 计算 tmp_count（各函数非最后站点数的最大值）
+            let mut tmp_count = 0usize;
+            for sites in &rec_sites_per_func {
+                let cnt = sites.iter().filter(|s| s.save_to_tmp).count();
+                tmp_count = tmp_count.max(cnt);
+            }
+
+            // 为每个站点分配 stage、tmp_idx、combine 字段
+            self.assign_mutual_stages(&mut rec_sites_per_func, tmp_count);
+
+            let mrt = MutualRecTransform {
+                func_ids: comp_fids.clone(),
+                base_cond_ids,
+                base_expr_ids,
+                rec_sites_per_func,
+                ret_ty,
+                param_count,
+                tmp_count,
+            };
+
+            // 存入环内每个函数的 mutual_rec_transform
+            for &fid in &comp_fids {
+                self.funcs[fid].mutual_rec_transform = Some(mrt.clone());
+            }
+        }
+    }
+
+    /// 扫描语句块，收集所有直接调用的函数 fid。
+    fn collect_callee_fids(&self, block: &ast::Block) -> Vec<usize> {
+        let mut fids = Vec::new();
+        for sp in &block.stmts {
+            self.collect_callee_fids_from_stmt(&sp.k, &mut fids);
+        }
+        fids
+    }
+
+    fn collect_callee_fids_from_stmt(&self, stmt: &ast::Stmt, fids: &mut Vec<usize>) {
+        match stmt {
+            ast::Stmt::Return { value } => {
+                if let Some(v) = value {
+                    self.collect_callee_fids_from_expr(v, fids);
+                }
+            }
+            ast::Stmt::If(n) => {
+                self.collect_callee_fids_from_expr(&n.cond, fids);
+                self.collect_callee_fids_from_block(&n.then_, fids);
+                if let Some(ast::IfTail::Block(b)) = &n.els {
+                    self.collect_callee_fids_from_block(b, fids);
+                }
+            }
+            ast::Stmt::Block(b) => self.collect_callee_fids_from_block(b, fids),
+            ast::Stmt::While { cond, body, .. } => {
+                self.collect_callee_fids_from_expr(cond, fids);
+                self.collect_callee_fids_from_block(body, fids);
+            }
+            ast::Stmt::For { body, .. } => self.collect_callee_fids_from_block(body, fids),
+            _ => {}
+        }
+    }
+
+    fn collect_callee_fids_from_block(&self, block: &ast::Block, fids: &mut Vec<usize>) {
+        for sp in &block.stmts {
+            self.collect_callee_fids_from_stmt(&sp.k, fids);
+        }
+    }
+
+    fn collect_callee_fids_from_expr(&self, expr: &'a ast::N<ast::Expr>, fids: &mut Vec<usize>) {
+        match &expr.k {
+            ast::Expr::Call { callee, args } => {
+                if let Some(crate::sema::Res::Func(fid)) = self.res_of(callee.id) {
+                    fids.push(fid);
+                }
+                for a in args {
+                    self.collect_callee_fids_from_expr(&a.k.expr, fids);
+                }
+                // callee 本身也可能是表达式（如函数指针），递归查找
+                self.collect_callee_fids_from_expr(callee, fids);
+            }
+            ast::Expr::Binary { lhs, rhs, .. } => {
+                self.collect_callee_fids_from_expr(lhs, fids);
+                self.collect_callee_fids_from_expr(rhs, fids);
+            }
+            ast::Expr::Unary { operand, .. } => {
+                self.collect_callee_fids_from_expr(operand, fids);
+            }
+            ast::Expr::Ternary { cond, then_, els, .. } => {
+                self.collect_callee_fids_from_expr(cond, fids);
+                self.collect_callee_fids_from_expr(then_, fids);
+                self.collect_callee_fids_from_expr(els, fids);
+            }
+            ast::Expr::If(if_node) => {
+                self.collect_callee_fids_from_expr(&if_node.cond, fids);
+                self.collect_callee_fids_from_block(&if_node.then_, fids);
+                if let Some(ast::IfTail::Block(b)) = &if_node.els {
+                    self.collect_callee_fids_from_block(b, fids);
+                }
+            }
+            ast::Expr::Index { recv, index, .. } => {
+                self.collect_callee_fids_from_expr(recv, fids);
+                self.collect_callee_fids_from_expr(index, fids);
+            }
+            ast::Expr::FieldAccess { recv, .. } => {
+                self.collect_callee_fids_from_expr(recv, fids);
+            }
+            ast::Expr::SafeAccess { recv, .. } => {
+                self.collect_callee_fids_from_expr(recv, fids);
+            }
+            ast::Expr::MethodCall { recv, args, .. } => {
+                self.collect_callee_fids_from_expr(recv, fids);
+                for a in args {
+                    self.collect_callee_fids_from_expr(&a.k.expr, fids);
+                }
+            }
+            ast::Expr::SafeCall { recv, args, .. } => {
+                self.collect_callee_fids_from_expr(recv, fids);
+                for a in args {
+                    self.collect_callee_fids_from_expr(&a.k.expr, fids);
+                }
+            }
+            ast::Expr::New { args, .. } => {
+                for a in args {
+                    self.collect_callee_fids_from_expr(&a.k.expr, fids);
+                }
+            }
+            ast::Expr::TupleLit { elems } => {
+                for e in elems {
+                    self.collect_callee_fids_from_expr(e, fids);
+                }
+            }
+            ast::Expr::ArrayLit { elems } => {
+                for e in elems {
+                    self.collect_callee_fids_from_expr(e, fids);
+                }
+            }
+            ast::Expr::BraceLit { pairs } => {
+                for (_, e) in pairs {
+                    self.collect_callee_fids_from_expr(e, fids);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// 从函数体中提取基准情况条件和基准表达式：要求 `if (cond) return base;`。
+    fn extract_base_cond_expr(&self, block: &ast::Block) -> Option<(u32, u32)> {
+        for sp in &block.stmts {
+            if let ast::Stmt::If(n) = &sp.k {
+                if let Some(base_id) = self.extract_base_return_id(&n.then_) {
+                    return Some((n.cond.id, base_id));
+                }
+            }
+        }
+        None
+    }
+
+    /// 从函数体中提取对环内函数的调用站点，按左到右求值顺序。
+    fn extract_mut_rec_sites(
+        &self,
+        block: &ast::Block,
+        fid: usize,
+        func_idx_in_env: &std::collections::HashMap<usize, usize>,
+    ) -> Vec<MutRecSite> {
+        let mut sites: Vec<MutRecSite> = Vec::new();
+        self.collect_mut_rec_sites_from_block(block, fid, func_idx_in_env, &mut sites);
+        sites
+    }
+
+    fn collect_mut_rec_sites_from_expr(
+        &self,
+        expr: &'a ast::N<ast::Expr>,
+        fid: usize,
+        func_idx_in_env: &std::collections::HashMap<usize, usize>,
+        sites: &mut Vec<MutRecSite>,
+    ) {
+        match &expr.k {
+            ast::Expr::Call { callee, args } => {
+                if let Some(crate::sema::Res::Func(target_fid)) = self.res_of(callee.id) {
+                    let target_fid = target_fid;
+                    // 只记录对环内其他函数的调用（非自身，自身由单函数多递归处理）
+                    if target_fid != fid {
+                        if let Some(&target_idx) = func_idx_in_env.get(&target_fid) {
+                            let arg_ids: Vec<u32> = args
+                                .iter()
+                                .map(|a| a.k.expr.id)
+                                .collect();
+                            sites.push(MutRecSite {
+                                enter_stage: 0,
+                                return_stage: 0,
+                                target_func_idx: target_idx,
+                                target_fid,
+                                arg_ids,
+                                save_to_tmp: false,
+                                tmp_idx: None,
+                                combine_op: None,
+                                combine_left_tmp: None,
+                            });
+                        }
+                    }
+                }
+                // 继续递归查找嵌套调用
+                for a in args {
+                    self.collect_mut_rec_sites_from_expr(&a.k.expr, fid, func_idx_in_env, sites);
+                }
+            }
+            ast::Expr::Binary { lhs, rhs, .. } => {
+                self.collect_mut_rec_sites_from_expr(lhs, fid, func_idx_in_env, sites);
+                self.collect_mut_rec_sites_from_expr(rhs, fid, func_idx_in_env, sites);
+            }
+            ast::Expr::Unary { operand, .. } => {
+                self.collect_mut_rec_sites_from_expr(operand, fid, func_idx_in_env, sites);
+            }
+            ast::Expr::Ternary { cond, then_, els, .. } => {
+                self.collect_mut_rec_sites_from_expr(cond, fid, func_idx_in_env, sites);
+                self.collect_mut_rec_sites_from_expr(then_, fid, func_idx_in_env, sites);
+                self.collect_mut_rec_sites_from_expr(els, fid, func_idx_in_env, sites);
+            }
+            ast::Expr::If(if_node) => {
+                self.collect_mut_rec_sites_from_expr(&if_node.cond, fid, func_idx_in_env, sites);
+                self.collect_mut_rec_sites_from_block(&if_node.then_, fid, func_idx_in_env, sites);
+                if let Some(ast::IfTail::Block(b)) = &if_node.els {
+                    self.collect_mut_rec_sites_from_block(b, fid, func_idx_in_env, sites);
+                }
+            }
+            ast::Expr::Index { recv, index, .. } => {
+                self.collect_mut_rec_sites_from_expr(recv, fid, func_idx_in_env, sites);
+                self.collect_mut_rec_sites_from_expr(index, fid, func_idx_in_env, sites);
+            }
+            ast::Expr::FieldAccess { recv, .. } => {
+                self.collect_mut_rec_sites_from_expr(recv, fid, func_idx_in_env, sites);
+            }
+            ast::Expr::SafeAccess { recv, .. } => {
+                self.collect_mut_rec_sites_from_expr(recv, fid, func_idx_in_env, sites);
+            }
+            ast::Expr::MethodCall { recv, args, .. } => {
+                self.collect_mut_rec_sites_from_expr(recv, fid, func_idx_in_env, sites);
+                for a in args {
+                    self.collect_mut_rec_sites_from_expr(&a.k.expr, fid, func_idx_in_env, sites);
+                }
+            }
+            ast::Expr::SafeCall { recv, args, .. } => {
+                self.collect_mut_rec_sites_from_expr(recv, fid, func_idx_in_env, sites);
+                for a in args {
+                    self.collect_mut_rec_sites_from_expr(&a.k.expr, fid, func_idx_in_env, sites);
+                }
+            }
+            ast::Expr::New { args, .. } => {
+                for a in args {
+                    self.collect_mut_rec_sites_from_expr(&a.k.expr, fid, func_idx_in_env, sites);
+                }
+            }
+            ast::Expr::TupleLit { elems } => {
+                for e in elems {
+                    self.collect_mut_rec_sites_from_expr(e, fid, func_idx_in_env, sites);
+                }
+            }
+            ast::Expr::ArrayLit { elems } => {
+                for e in elems {
+                    self.collect_mut_rec_sites_from_expr(e, fid, func_idx_in_env, sites);
+                }
+            }
+            ast::Expr::BraceLit { pairs } => {
+                for (_, e) in pairs {
+                    self.collect_mut_rec_sites_from_expr(e, fid, func_idx_in_env, sites);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn collect_mut_rec_sites_from_block(
+        &self,
+        block: &ast::Block,
+        fid: usize,
+        func_idx_in_env: &std::collections::HashMap<usize, usize>,
+        sites: &mut Vec<MutRecSite>,
+    ) {
+        for sp in &block.stmts {
+            match &sp.k {
+                ast::Stmt::Return { value } => {
+                    if let Some(v) = value {
+                        self.collect_mut_rec_sites_from_expr(v, fid, func_idx_in_env, sites);
+                    }
+                }
+                ast::Stmt::If(n) => {
+                    self.collect_mut_rec_sites_from_expr(&n.cond, fid, func_idx_in_env, sites);
+                    self.collect_mut_rec_sites_from_block(&n.then_, fid, func_idx_in_env, sites);
+                    if let Some(ast::IfTail::Block(b)) = &n.els {
+                        self.collect_mut_rec_sites_from_block(b, fid, func_idx_in_env, sites);
+                    }
+                }
+                ast::Stmt::Block(b) => {
+                    self.collect_mut_rec_sites_from_block(b, fid, func_idx_in_env, sites);
+                }
+                ast::Stmt::While { body, .. } | ast::Stmt::For { body, .. } => {
+                    self.collect_mut_rec_sites_from_block(body, fid, func_idx_in_env, sites);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// 为互递归环的每个站点分配 stage、tmp_idx、combine 字段。
+    /// 逻辑与单函数多递归相同，但每个函数独立编号 stage。
+    fn assign_mutual_stages(
+        &self,
+        rec_sites_per_func: &mut Vec<Vec<MutRecSite>>,
+        tmp_count: usize,
+    ) {
+        for sites in rec_sites_per_func.iter_mut() {
+            let k = sites.len();
+            let mut tmp_count_local = 0usize;
+            for (i, site) in sites.iter_mut().enumerate() {
+                site.enter_stage = i as u32;
+                site.return_stage = (i + 1) as u32;
+                if i < k - 1 {
+                    site.save_to_tmp = true;
+                    site.tmp_idx = Some(tmp_count_local);
+                    tmp_count_local += 1;
+                } else {
+                    site.save_to_tmp = false;
+                    site.tmp_idx = None;
+                    if tmp_count_local > 0 {
+                        site.combine_left_tmp = Some(0);
+                    }
+                }
+            }
+        }
+    }
+}
