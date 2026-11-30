@@ -1655,8 +1655,8 @@ impl<'s, 'a> CodeGen<'s, 'a> {
         // ---------- 栈帧结构体字段 ----------
         let mut frame_fields: Vec<String> = Vec::new();
         frame_fields.push("int func_id".to_string());
-        for i in 0..param_count {
-            frame_fields.push(format!("int64_t p{}", i));
+        for (name, _, _) in &f.params {
+            frame_fields.push(format!("int64_t {}", self.pv(name)));
         }
         frame_fields.push("int stage".to_string());
         for i in 0..tmp_count {
@@ -1664,7 +1664,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
         }
         frame_fields.push("int ret_func_id".to_string());
         frame_fields.push("int ret_stage".to_string());
-        let frame_fields_str = frame_fields.join(", ");
+        let frame_fields_str = frame_fields.join("; ");
 
         // ---------- 初始栈帧初始化值（用于外部入口） ----------
         // 注意：实际初始值由调用站点动态构造，这里只给出结构模板
@@ -1830,6 +1830,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             code.push("                            sp--;".to_string());
             code.push("                        }".to_string());
             code.push("                    }".to_string()); // if base_cond
+            code.push("                    else {".to_string()); // else: enter first call
 
             if k > 0 {
                 // 进入第一个调用站点
@@ -1841,7 +1842,8 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                 code.push("                    stack[sp++] = (Frame){".to_string());
                 code.push(format!("                        .func_id = {},", site0.target_func_idx));
                 for (j, arg_c) in all_rec_arg_cs[env_idx][0].iter().enumerate() {
-                    code.push(format!("                        .p{} = {},", j, arg_c));
+                    let pname = &f.params[j].0;
+                    code.push(format!("                        .{} = {},", self.pv(pname), arg_c));
                 }
                 code.push("                        .stage = 0,".to_string());
                 for i in 0..tmp_count {
@@ -1850,6 +1852,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                 code.push(format!("                        .ret_func_id = {},", env_idx));
                 code.push(format!("                        .ret_stage = {},", site0.return_stage));
                 code.push("                    };".to_string());
+                code.push("                    }".to_string()); // close else
             }
             code.push("                    break;".to_string());
 
@@ -1861,7 +1864,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                 // 保存前一个调用结果到 tmp
                 if prev_site.save_to_tmp {
                     if let Some(tmp_idx) = prev_site.tmp_idx {
-                        code.push(format!("                    f->tmp{} = result;", tmp_idx));
+                        code.push(format!("                    f->tmp{} = {};", tmp_idx, result_name));
                     }
                 }
                 code.push(format!(
@@ -1872,7 +1875,8 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                 code.push("                    stack[sp++] = (Frame){".to_string());
                 code.push(format!("                        .func_id = {},", site.target_func_idx));
                 for (j, arg_c) in all_rec_arg_cs[env_idx][i].iter().enumerate() {
-                    code.push(format!("                        .p{} = {},", j, arg_c));
+                    let pname = &f.params[j].0;
+                    code.push(format!("                        .{} = {},", self.pv(pname), arg_c));
                 }
                 code.push("                        .stage = 0,".to_string());
                 for ti in 0..tmp_count {

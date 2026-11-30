@@ -1,11 +1,11 @@
 glob *.ax=
-113
+115
 glob *.ax end
 glob nonexistent_*.xyz=
 0
 glob nonexistent_*.xyz end
 walk .=
-468
+476
 walk . end
 walk nonexistent_dir=
 1

@@ -610,11 +610,13 @@ impl<'a> Sema<'a> {
                 None => continue,
             };
             let called = self.collect_callee_fids(body);
+            eprintln!("[DEBUG mutual] fid={} name={} called={:?}", fid, fi.name, called);
             for &target in &called {
                 if let Some(&ti) = fid_to_idx.get(&target) {
                     // 只加入互递归候选环中的函数（排除自身，自身由 Scheme B 单函数多递归处理）
                     if ti != i {
                         adj[i].push(ti);
+                        eprintln!("[DEBUG mutual]   edge {} -> {} (idx {} -> {})", fid, target, i, ti);
                     }
                 }
             }
@@ -672,6 +674,10 @@ impl<'a> Sema<'a> {
                 strongconnect(v, &adj, &mut index, &mut stack, &mut on_stack, &mut indices, &mut lowlink, &mut sccs);
             }
         }
+
+        // 调试：打印 SCC 检测结果
+        eprintln!("[DEBUG mutual] sccs: {:?}", sccs);
+        eprintln!("[DEBUG mutual] func_fids: {:?}", func_fids);
 
         // 对每个大小 ≥ 2 的 SCC，尝试构建互递归 transform
         for comp in &sccs {
@@ -733,15 +739,16 @@ impl<'a> Sema<'a> {
             let ret_ty = ret_ty.unwrap();
             let param_count = param_count.unwrap();
 
+            // 为每个站点分配 stage、tmp_idx、combine 字段（会设置 save_to_tmp）
+            self.assign_mutual_stages(&mut rec_sites_per_func, 0);
+
             // 计算 tmp_count（各函数非最后站点数的最大值）
+            // 必须在 assign_mutual_stages 之后，因为 save_to_tmp 才在那里被设置。
             let mut tmp_count = 0usize;
             for sites in &rec_sites_per_func {
                 let cnt = sites.iter().filter(|s| s.save_to_tmp).count();
                 tmp_count = tmp_count.max(cnt);
             }
-
-            // 为每个站点分配 stage、tmp_idx、combine 字段
-            self.assign_mutual_stages(&mut rec_sites_per_func, tmp_count);
 
             let mrt = MutualRecTransform {
                 func_ids: comp_fids.clone(),
@@ -753,9 +760,12 @@ impl<'a> Sema<'a> {
                 tmp_count,
             };
 
+            eprintln!("[DEBUG mutual] created mrt for comp={:?}, func_ids={:?}", comp, comp_fids);
+
             // 存入环内每个函数的 mutual_rec_transform
             for &fid in &comp_fids {
                 self.funcs[fid].mutual_rec_transform = Some(mrt.clone());
+                eprintln!("[DEBUG mutual] set mutual_rec_transform for fid={}", fid);
             }
         }
     }
@@ -802,7 +812,18 @@ impl<'a> Sema<'a> {
     fn collect_callee_fids_from_expr(&self, expr: &'a ast::N<ast::Expr>, fids: &mut Vec<usize>) {
         match &expr.k {
             ast::Expr::Call { callee, args } => {
+                // 优先用 res_of 查找；若失败，通过 Path segs + func_by_name 回退
+                let mut resolved_fid: Option<usize> = None;
                 if let Some(crate::sema::Res::Func(fid)) = self.res_of(callee.id) {
+                    resolved_fid = Some(fid);
+                } else if let ast::Expr::Path { segs, .. } = &callee.k {
+                    if segs.len() == 1 {
+                        if let Some(&fid) = self.func_by_name.get(segs[0].as_str()) {
+                            resolved_fid = Some(fid);
+                        }
+                    }
+                }
+                if let Some(fid) = resolved_fid {
                     fids.push(fid);
                 }
                 for a in args {
@@ -909,27 +930,35 @@ impl<'a> Sema<'a> {
     ) {
         match &expr.k {
             ast::Expr::Call { callee, args } => {
-                if let Some(crate::sema::Res::Func(target_fid)) = self.res_of(callee.id) {
-                    let target_fid = target_fid;
-                    // 只记录对环内其他函数的调用（非自身，自身由单函数多递归处理）
-                    if target_fid != fid {
-                        if let Some(&target_idx) = func_idx_in_env.get(&target_fid) {
-                            let arg_ids: Vec<u32> = args
-                                .iter()
-                                .map(|a| a.k.expr.id)
-                                .collect();
-                            sites.push(MutRecSite {
-                                enter_stage: 0,
-                                return_stage: 0,
-                                target_func_idx: target_idx,
-                                target_fid,
-                                arg_ids,
-                                save_to_tmp: false,
-                                tmp_idx: None,
-                                combine_op: None,
-                                combine_left_tmp: None,
-                            });
+                // 优先用 res_of 查找；若失败，通过 Path segs + func_by_name 回退
+                let mut target_fid: Option<usize> = None;
+                if let Some(crate::sema::Res::Func(fid2)) = self.res_of(callee.id) {
+                    target_fid = Some(fid2);
+                } else if let ast::Expr::Path { segs, .. } = &callee.k {
+                    if segs.len() == 1 {
+                        if let Some(&fid2) = self.func_by_name.get(segs[0].as_str()) {
+                            target_fid = Some(fid2);
                         }
+                    }
+                }
+                if let Some(target_fid) = target_fid {
+                    // 记录对环内函数的调用（包括自身，自身由显式栈模拟自递归）
+                    if let Some(&target_idx) = func_idx_in_env.get(&target_fid) {
+                        let arg_ids: Vec<u32> = args
+                            .iter()
+                            .map(|a| a.k.expr.id)
+                            .collect();
+                        sites.push(MutRecSite {
+                            enter_stage: 0,
+                            return_stage: 0,
+                            target_func_idx: target_idx,
+                            target_fid,
+                            arg_ids,
+                            save_to_tmp: false,
+                            tmp_idx: None,
+                            combine_op: None,
+                            combine_left_tmp: None,
+                        });
                     }
                 }
                 // 继续递归查找嵌套调用
@@ -937,9 +966,22 @@ impl<'a> Sema<'a> {
                     self.collect_mut_rec_sites_from_expr(&a.k.expr, fid, func_idx_in_env, sites);
                 }
             }
-            ast::Expr::Binary { lhs, rhs, .. } => {
+            ast::Expr::Binary { op, lhs, rhs } => {
+                let sites_before = sites.len();
                 self.collect_mut_rec_sites_from_expr(lhs, fid, func_idx_in_env, sites);
                 self.collect_mut_rec_sites_from_expr(rhs, fid, func_idx_in_env, sites);
+                // 为最后添加的站点设置合并运算符（如 "f1(n-1) + f2(n-1)" 中的 "+"）
+                if sites.len() > sites_before {
+                    // 先在不可变借用下统计前面站点中需保存到 tmp 的数量，
+                    // 避免与随后的 sites.last_mut() 可变借用冲突。
+                    let tmp_count_before = sites[..sites.len()-1].iter().filter(|s| s.save_to_tmp).count();
+                    if let Some(last) = sites.last_mut() {
+                        last.combine_op = Some(op.clone());
+                        if tmp_count_before > 0 {
+                            last.combine_left_tmp = Some(0);
+                        }
+                    }
+                }
             }
             ast::Expr::Unary { operand, .. } => {
                 self.collect_mut_rec_sites_from_expr(operand, fid, func_idx_in_env, sites);
