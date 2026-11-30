@@ -1,0 +1,24 @@
+// tests/run/ownership_const_fail.ax —— 所有权与借用规则：const 借用规则说明
+//
+// 规则 E7009：不能对 const 变量取可变借用（应写 &const）
+//
+// 触发条件：
+//   - 变量声明为 const
+//   - 将该变量作为实参传递给签名声明 mut borrow 的函数参数（如 sort.ints 的数组参数）
+//
+// 示例（注释掉，因 axlang 当前对 const 数组初始化有限制）：
+//
+//   const int[3] nums = [3, 1, 2]   // E3003: const 初始化器必须是常量表达式
+//   sort.ints(nums)                  // E7009: 不能对 const `nums` 取可变借用
+//
+// 正确做法：对可变数组使用 sort.ints（borrow 不消耗所有权）；
+//           对 const 数组只能使用不可变操作，不可传给 mut borrow 参数。
+
+import std.io
+
+int main() {
+    io.writeLine("const_borrow_rule=")
+    io.writeLine("见文件顶部注释，了解 E7009 触发条件")
+
+    return 0
+}

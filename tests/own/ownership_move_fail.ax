@@ -1,0 +1,19 @@
+// tests/own/ownership_move_fail.ax —— 所有权与借用规则：移动语义负面用例
+// EXPECT: E7001
+// 验证点：
+//   1. 使用已被移动的变量（数组元素访问）
+// 预期：axc check 应该报 E7001
+
+import std.io
+import std.strconv
+
+int main() {
+    var arr = [1, 2, 3]
+    var arr2 = arr      // arr 的所有权转移给 arr2，arr 置零
+
+    // 错误：使用已被移动的变量（数组元素访问）
+    io.writeLine(strconv.itoa(arr[0]))   // E7001：arr 已被移走，此处不可再用
+    io.writeLine(strconv.itoa(arr[1]))   // E7001：arr 已被移走
+
+    return 0
+}

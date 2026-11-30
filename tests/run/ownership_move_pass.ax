@@ -1,0 +1,36 @@
+// tests/run/ownership_move_pass.ax —— 所有权与借用规则：移动语义正面用例
+// 验证点：
+//   1. 标量（copy 类型）：按值拷贝，源变量仍为 Live，可继续使用
+//   2. 数组（引用类型）：发生 move，源变量置零，目标变量正常使用
+//   3. 重新赋值可“复活”已移动变量
+// 预期：axc check 应该通过（退出码 0）
+
+import std.io
+import std.strconv
+
+int main() {
+    // ---------- 1. 标量（copy 类型）：按值拷贝，不受 move 影响 ----------
+    int a = 10
+    int b = a           // a 被拷贝（非 move），a 仍为 Live
+    io.writeLine("scalar_a=")
+    io.writeLine(strconv.itoa(a))   // 合法：a 仍可使用
+    io.writeLine("scalar_b=")
+    io.writeLine(strconv.itoa(b))
+
+    // ---------- 2. 数组（引用类型）：发生 move，源变量置零 ----------
+    var nums = [1, 2, 3]
+    var nums2 = nums      // nums 的所有权转移给 nums2，nums 置零
+    // nums 以下代码被注释，否则会触发 E7001：
+    // io.writeLine(strconv.itoa(nums[0]))   // E7001：nums 已被移走
+
+    // nums2 正常使用
+    io.writeLine("array_nums2_0=")
+    io.writeLine(strconv.itoa(nums2[0]))
+
+    // ---------- 3. 重新赋值可“复活”已移动变量 ----------
+    nums = [4, 5, 6]    // 重新赋值，nums 变回 Live
+    io.writeLine("array_nums_revived_0=")
+    io.writeLine(strconv.itoa(nums[0]))   // 合法：nums 已被复活
+
+    return 0
+}

@@ -1,0 +1,24 @@
+// tests/run/ownership_borrow_pass.ax —— 所有权与借用规则：借用正面用例
+// 验证点：
+//   1. 借用不转移所有权（sort.ints 使用 mut borrow，arr 在调用后仍可使用）
+// 预期：axc check 应该通过（退出码 0）
+
+import std.io
+import std.strconv
+
+int main() {
+    var nums = [3, 1, 2]
+
+    // ---------- 1. 借用不转移所有权 ----------
+    // sort.ints 使用 mut borrow 传参（签名中标记为 Some("mut")），
+    // 原地修改 nums，但不消耗 nums，调用后 nums 仍为 Live
+    sort.ints(nums)
+    io.writeLine("borrow_after_sort_0=")
+    io.writeLine(strconv.itoa(nums[0]))   // 合法：nums 仍可使用（被排序后最小值）
+    io.writeLine("borrow_after_sort_1=")
+    io.writeLine(strconv.itoa(nums[1]))
+    io.writeLine("borrow_after_sort_2=")
+    io.writeLine(strconv.itoa(nums[2]))
+
+    return 0
+}
