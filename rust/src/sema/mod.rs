@@ -16,7 +16,7 @@
 mod expr;
 mod member;
 mod stmt;
-mod recursion;
+pub mod recursion;
 
 /// 后端查内建模块签名用（`json.Stringify` 的实参要按声明类型装箱）
 pub use expr::{module_sig, camel_member};
@@ -30,6 +30,8 @@ use crate::types::*;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
+
+pub use crate::sema::recursion::MultiRecTransform;
 
 pub const RESERVED_EXTRA: [&str; 9] = [
     "func", "map", "Self", "result", "error", "range", "Rounding", "Arena", "ArenaRef",
@@ -396,6 +398,8 @@ impl std::fmt::Debug for ConstCell {
     pub varargs: bool,
     /// 累加器自动引入转换信息（Scheme A）：None 表示不适用或未检测到线性递归
     pub acc_transform: Option<AccTransform>,
+    /// 多递归显式栈转换信息（Scheme B）：None 表示不适用或未检测到多递归
+    pub multi_rec_transform: Option<MultiRecTransform>,
 }
 
 /// 累加器自动引入（Scheme A）的转换信息。
@@ -874,6 +878,8 @@ impl<'a> Sema<'a> {
                 parent: None,
                 nested: BTreeMap::new(),
                 varargs: false,
+                acc_transform: None,
+                multi_rec_transform: None,
             };
             self.funcs.push(f);
             let fid = self.funcs.len() - 1;
@@ -1637,6 +1643,7 @@ impl<'a> Sema<'a> {
             nested: BTreeMap::new(),
             varargs: false,
             acc_transform: None,
+            multi_rec_transform: None,
         };
         self.funcs.push(f);
         self.func_by_name.insert(reg.clone(), self.funcs.len() - 1);
@@ -1694,6 +1701,7 @@ impl<'a> Sema<'a> {
             nested: BTreeMap::new(),
             varargs: false,
             acc_transform: None,
+            multi_rec_transform: None,
         };
         self.funcs.push(f);
         self.func_by_name.insert(reg.clone(), self.funcs.len() - 1);
@@ -2355,6 +2363,8 @@ impl<'a> Sema<'a> {
                                 parent: Some(d as usize),
                                 nested: BTreeMap::new(),
                                 varargs: false,
+                                acc_transform: None,
+                                multi_rec_transform: None,
                                 body: Some(body),
                             };
                             self.funcs.push(f);
@@ -2401,6 +2411,8 @@ impl<'a> Sema<'a> {
                                 parent: Some(d as usize),
                                 nested: BTreeMap::new(),
                                 varargs: false,
+                                acc_transform: None,
+                                multi_rec_transform: None,
                                 body: Some(body),
                             };
                             self.funcs.push(f);
@@ -2447,6 +2459,8 @@ impl<'a> Sema<'a> {
                 nested: BTreeMap::new(),
                         body: m.k.default_body.as_ref(),
                         varargs: false,
+                        acc_transform: None,
+                        multi_rec_transform: None,
                     };
                     self.funcs.push(f);
                     let fid = self.funcs.len() - 1;
@@ -2750,6 +2764,13 @@ impl<'a> Sema<'a> {
             // P0：非尾递归自动转迭代（Scheme A）——线性递归检测 + 累加器推导
             if let Some(acc) = self.detect_linear_recursion(&self.funcs[f]) {
                 self.funcs[f].acc_transform = Some(acc);
+            }
+            // P0：非尾递归自动转迭代（Scheme B）——多递归检测 + 显式栈转换
+            // 仅在 Scheme A 未命中时检测（线性递归和多递归互斥）
+            if self.funcs[f].acc_transform.is_none() {
+                if let Some(mrt) = self.detect_multi_recursion(&self.funcs[f]) {
+                    self.funcs[f].multi_rec_transform = Some(mrt);
+                }
             }
         }
         let is_void = matches!(&*ret, TyS::Void);

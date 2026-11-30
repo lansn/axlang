@@ -64,6 +64,9 @@ pub struct FnGen<'s, 'a, 'c> {
     /// `while (1) { ... }` 包装函数体，return_stmt 会将尾递归返回改写为
     /// 参数重绑 + continue，实现尾递归优化（TCO）。
     pub has_tail_recursion: bool,
+    /// 显式栈模式下的栈帧指针前缀（如 "f->"）。为 Some 时，var_c 生成的
+    /// 变量名会加此前缀，使参数/局部变量引用栈帧字段而非局部变量。
+    pub stack_prefix: Option<String>,
 }
 
 impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
@@ -90,6 +93,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             is_ctor,
             is_main,
             has_tail_recursion: false,
+            stack_prefix: None,
         }
     }
 
@@ -108,19 +112,23 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         self.ty_opt(id).unwrap_or_else(t_int)
     }
 
-    /// 以 `(id, &'a ast::Expr)` 生成 C 表达式（供 acc_transform 使用）。
+    /// 以 `(id, &'a ast::Expr)` 生成 C 表达式（供 acc_transform / multi_rec_transform 使用）。
     /// 内部包装成临时 `Box<N<Expr>>` 并安全地调用 `gen()` —— gen() 仅在调用期间读取节点，
     /// 不跨调用保存引用，因此 transmute 生命周期到 'a 是安全的。
-    pub fn gen_expr_ref(&mut self, id: u32, expr: &'a ast::Expr, want: Option<&Ty>) -> String {
+    /// 若 `self.stack_prefix` 为 Some（如 "f->"），生成的路径表达式会加此前缀，
+    /// 用于显式栈模式下引用栈帧字段。
+    pub fn gen_expr_ref(&mut self, id: u32, expr: &'a ast::N<ast::Expr>, want: Option<&Ty>) -> String {
         let tmp = ast::N {
             id,
-            tok: expr.tok,
+            tok: expr.tok.clone(),
             k: expr.k.clone(),
         };
         let boxed: ast::EPtr = Box::new(tmp);
         // SAFETY: gen() 只在调用期间读取节点引用，boxed 在 gen() 返回前仍然存活。
         let eptr_ref: &'a ast::EPtr = unsafe { std::mem::transmute(&boxed) };
-        self.gen(eptr_ref, want, false, false)
+        let mut fg = FnGen::new(self.cg, self.f, self.cname.clone(), self.owner, false);
+        fg.stack_prefix = self.stack_prefix.clone();
+        fg.gen(eptr_ref, want, false, false)
     }
 
     pub fn res_of(&self, id: u32) -> Option<Res> {
@@ -880,9 +888,17 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             .map(|v| v.borrow().is_param)
             .unwrap_or(false);
         let mut base = if v.is_some() && is_param {
-            self.pv(&name)
+            let n = self.pv(&name);
+            match &self.stack_prefix {
+                Some(p) => format!("{}{}", p, n),
+                None => n,
+            }
         } else {
-            self.lv(&name)
+            let n = self.lv(&name);
+            match &self.stack_prefix {
+                Some(p) => format!("{}{}", p, n),
+                None => n,
+            }
         };
         let v_nullable = v
             .as_ref()

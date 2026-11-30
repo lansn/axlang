@@ -17,7 +17,7 @@ mod codegen_expr;
 mod codegen_fn;
 
 use crate::frontend::ast;
-use crate::sema::{ConstVal, Sema, TypeDef, STDLIB_MODULES};
+use crate::sema::{ConstVal, MultiRecTransform, Sema, TypeDef, STDLIB_MODULES};
 use crate::types::*;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -1153,6 +1153,12 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             return self.gen_func_with_acc(fid, cname, owner, acc);
         }
 
+        // P1：非尾递归自动转迭代（Scheme B）——多递归显式栈转换，
+        // 将函数体重写为 while(1)+switch(stage) 状态机，使用显式栈模拟调用栈。
+        if let Some(mrt) = &f.multi_rec_transform {
+            return self.gen_func_with_stack(fid, cname, owner, mrt);
+        }
+
         let mut fg = crate::backend::codegen_fn::FnGen::new(self, f, cname, owner, false);
         let decl = fg.decl();
         let body = fg.body(true);
@@ -1215,7 +1221,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
         let other_side_expr = s
             .find_expr_by_id(body, acc.other_side_id)
             .expect("other_side_id not found in function body");
-        let rec_arg_exprs: Vec<&'a ast::Expr> = acc
+        let rec_arg_exprs: Vec<&'a ast::N<ast::Expr>> = acc
             .rec_arg_ids
             .iter()
             .map(|&id| {
@@ -1266,7 +1272,8 @@ impl<'s, 'a> CodeGen<'s, 'a> {
 
             // 赋回参数
             for (pname, temp) in &bound {
-                fg.emit(format!("      {} = {};", self.pv(pname), temp));
+                let pname_c = format!("p_{}", san(pname));
+                fg.emit(format!("      {} = {};", pname_c, temp));
             }
             // 赋回累加器
             fg.emit(format!("      {} = {};", acc_name_c, acc_temp));
@@ -1326,6 +1333,242 @@ impl<'s, 'a> CodeGen<'s, 'a> {
 
         // 返回两个函数的定义，用空行分隔
         format!("{}\n\n{}", aux_body, orig_body)
+    }
+
+    /// 为带有 `multi_rec_transform` 的函数生成显式栈版本的 C 代码（Scheme B）。
+    ///
+    /// 将多递归函数体重写为 `while(1) + switch(stage)` 状态机，使用显式栈
+    /// 模拟调用栈，避免栈溢出。适用于 fib 等多递归模式。
+    ///
+    /// 生成的 C 代码形态：
+    /// ```c
+    /// static int fib(int n) {
+    ///     typedef struct { int n; int stage; int tmp0; } Frame;
+    ///     Frame stack[1024];
+    ///     int sp = 0;
+    ///     int result = 0;
+    ///     stack[sp++] = (Frame){ .n = n, .stage = 0, .tmp0 = 0 };
+    ///     while (sp > 0) {
+    ///         Frame *f = &stack[sp - 1];
+    ///         switch (f->stage) {
+    ///         case 0:
+    ///             if (f->n <= 1) { result = f->n; sp--; break; }
+    ///             f->stage = 1;
+    ///             stack[sp++] = (Frame){ .n = f->n - 1, .stage = 0, .tmp0 = 0 };
+    ///             break;
+    ///         case 1:
+    ///             f->tmp0 = result;
+    ///             f->stage = 2;
+    ///             stack[sp++] = (Frame){ .n = f->n - 2, .stage = 0, .tmp0 = 0 };
+    ///             break;
+    ///         case 2:
+    ///             result = f->tmp0 + result;
+    ///             sp--;
+    ///             break;
+    ///         }
+    ///     }
+    ///     return result;
+    /// }
+    /// ```
+    fn gen_func_with_stack(
+        &mut self,
+        fid: usize,
+        cname: String,
+        owner: Option<u32>,
+        mrt: &MultiRecTransform,
+    ) -> String {
+        let s = self.s;
+        let f = &s.funcs[fid];
+        let body = f.body.as_ref().expect("multi_rec_transform requires function body");
+        let ret_ct = self.ct(&f.ret);
+        let result_name = self.pv("result");
+        let k = mrt.rec_sites.len(); // 递归调用数量（≥2）
+
+        // ---------- 栈帧结构体字段 ----------
+        let mut frame_fields: Vec<String> = Vec::new();
+        for (name, ty, _) in &f.params {
+            let ct = self.ct(ty);
+            frame_fields.push(format!("{} {}", ct, self.pv(name)));
+        }
+        frame_fields.push("int stage".to_string());
+        for i in 0..mrt.tmp_count {
+            frame_fields.push(format!("int tmp{}", i));
+        }
+        let frame_fields_str = frame_fields.join(", ");
+
+        // ---------- 初始栈帧初始化值 ----------
+        let mut init_values: Vec<String> = Vec::new();
+        for (name, _, _) in &f.params {
+            init_values.push(self.pv(name));
+        }
+        init_values.push("0".to_string()); // stage
+        for _ in 0..mrt.tmp_count {
+            init_values.push("0".to_string()); // tmp
+        }
+        let init_values_str = init_values.join(", ");
+
+        // ---------- 生成每个 rec_site 的参数 C 表达式（引用栈帧 f->param） ----------
+        let mut rec_arg_c_exprs: Vec<Vec<String>> = Vec::new();
+        for site in &mrt.rec_sites {
+            let mut args: Vec<String> = Vec::new();
+            for &arg_id in &site.arg_ids {
+                let arg_expr = s
+                    .find_expr_by_id(body, arg_id)
+                    .expect("rec_arg id not found in function body");
+                let arg_c = {
+                    let mut fg = crate::backend::codegen_fn::FnGen::new(
+                        self, f, cname.clone(), owner, false);
+                    fg.stack_prefix = Some("f->".to_string());
+                    fg.gen_expr_ref(arg_id, arg_expr, None)
+                };
+                args.push(arg_c);
+            }
+            rec_arg_c_exprs.push(args);
+        }
+
+        // ---------- 生成基准条件和基准表达式的 C 代码 ----------
+        let base_cond_expr = s
+            .find_expr_by_id(body, mrt.base_cond_id)
+            .expect("base_cond_id not found in function body");
+        let base_expr_node = s
+            .find_expr_by_id(body, mrt.base_expr_id)
+            .expect("base_expr_id not found in function body");
+        let base_cond_c = {
+            let mut fg = crate::backend::codegen_fn::FnGen::new(
+                self, f, cname.clone(), owner, false);
+            fg.stack_prefix = Some("f->".to_string());
+            fg.gen_expr_ref(mrt.base_cond_id, base_cond_expr, None)
+        };
+        let base_expr_c = {
+            let mut fg = crate::backend::codegen_fn::FnGen::new(
+                self, f, cname.clone(), owner, false);
+            fg.stack_prefix = Some("f->".to_string());
+            fg.gen_expr_ref(mrt.base_expr_id, base_expr_node, None)
+        };
+
+        // ---------- 函数签名 ----------
+        let static_kw = if f.is_export || self.compile_stdlib_mod.is_some() {
+            ""
+        } else {
+            "static"
+        };
+        let mut params_str: Vec<String> = Vec::new();
+        for (name, ty, borrow) in &f.params {
+            let ct = self.ct(ty);
+            let ct_str = if borrow.is_some() {
+                match borrow.as_deref() {
+                    Some("const") => format!("const {}*", ct),
+                    _ => format!("{}*", ct),
+                }
+            } else {
+                ct
+            };
+            params_str.push(format!("{} {}", ct_str, self.pv(name)));
+        }
+        if params_str.is_empty() {
+            params_str.push("void".to_string());
+        }
+        let sig = if static_kw.is_empty() {
+            format!("{} {}({}) {{", ret_ct, cname, params_str.join(", "))
+        } else {
+            format!("static {} {}({}) {{", ret_ct, cname, params_str.join(", "))
+        };
+
+        // ---------- 生成 C 代码 ----------
+        let mut code: Vec<String> = Vec::new();
+        code.push(sig);
+
+        // 结构体定义
+        code.push(format!("    typedef struct {{ {}; }} Frame;", frame_fields_str));
+        code.push("    Frame stack[1024];".to_string());
+        code.push("    int sp = 0;".to_string());
+        code.push(format!("    {} {} = 0;", ret_ct, result_name));
+        code.push(format!(
+            "    stack[sp++] = (Frame){{ {} }};",
+            init_values_str
+        ));
+        code.push("    while (sp > 0) {".to_string());
+        code.push("        Frame *f = &stack[sp - 1];".to_string());
+        code.push("        switch (f->stage) {".to_string());
+
+        // stage 0: 检查基准情况，否则进入第一个递归调用
+        code.push("        case 0:".to_string());
+        code.push(format!("            if ({}) {{", base_cond_c));
+        code.push(format!("                {} = {};", result_name, base_expr_c));
+        code.push("                sp--;".to_string());
+        code.push("                break;".to_string());
+        code.push("            }".to_string());
+        code.push(format!(
+            "            f->stage = {};",
+            mrt.rec_sites[0].return_stage
+        ));
+        code.push("            stack[sp++] = (Frame){".to_string());
+        for (j, arg_c) in rec_arg_c_exprs[0].iter().enumerate() {
+            let (pname, _, _) = &f.params[j];
+            code.push(format!(
+                "                .{} = {},",
+                self.pv(pname), arg_c
+            ));
+        }
+        code.push("                .stage = 0,".to_string());
+        for i in 0..mrt.tmp_count {
+            code.push(format!("                .tmp{} = 0,", i));
+        }
+        code.push("            };".to_string());
+        code.push("            break;".to_string());
+
+        // stage 1..k-1: 从前一个递归调用返回，保存到 tmp，进入下一个调用
+        for i in 1..k {
+            let site = &mrt.rec_sites[i];
+            let prev_site = &mrt.rec_sites[i - 1];
+            code.push(format!("        case {}:", i));
+            // 保存前一个调用结果到 tmp
+            if prev_site.save_to_tmp {
+                if let Some(tmp_idx) = prev_site.tmp_idx {
+                    code.push(format!("            f->tmp{} = result;", tmp_idx));
+                }
+            }
+            code.push(format!(
+                "            f->stage = {};",
+                site.return_stage
+            ));
+            // 压入下一个递归调用
+            code.push("            stack[sp++] = (Frame){".to_string());
+            for (j, arg_c) in rec_arg_c_exprs[i].iter().enumerate() {
+                let (pname, _, _) = &f.params[j];
+                code.push(format!(
+                    "                .{} = {},",
+                    self.pv(pname), arg_c
+                ));
+            }
+            code.push("                .stage = 0,".to_string());
+            for ti in 0..mrt.tmp_count {
+                code.push(format!("                .tmp{} = 0,", ti));
+            }
+            code.push("            };".to_string());
+            code.push("            break;".to_string());
+        }
+
+        // stage k: 最后一个递归调用返回，合并结果，sp--
+        let last_site = &mrt.rec_sites[k - 1];
+        code.push(format!("        case {}:", k));
+        if let (Some(op), Some(left_tmp)) = (&last_site.combine_op, last_site.combine_left_tmp) {
+            code.push(format!(
+                "            {} = f->tmp{} {} {};",
+                result_name, left_tmp, op, result_name
+            ));
+        } else {
+            code.push("            /* no combine op */".to_string());
+        }
+        code.push("            sp--;".to_string());
+        code.push("            break;".to_string());
+
+        code.push("        }".to_string()); // switch
+        code.push("    }".to_string()); // while
+        code.push(format!("    return {};", result_name));
+        code.push("}".to_string());
+
+        code.join("\n")
     }
 
     pub fn gen_type_methods(&mut self, d: &TypeDef) -> Vec<String> {
