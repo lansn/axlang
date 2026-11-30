@@ -81,6 +81,7 @@ pub enum ConstVal {
     Null,
     Rounding(String),
     Enum(u32, String),
+    Array(Vec<ConstVal>),
 }
 
 /// 常量值的 repr 字符串（repr 语义），E6006 的重复字面量文案里会用到。
@@ -124,6 +125,17 @@ pub fn py_repr(v: &ConstVal) -> String {
         ConstVal::Null => "('null',)".to_string(),
         ConstVal::Rounding(n) => format!("('rounding', '{}')", n),
         ConstVal::Enum(id, n) => format!("('enum', {}, '{}')", id, n),
+        ConstVal::Array(items) => {
+            let mut o = String::from("[");
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    o.push_str(", ");
+                }
+                o.push_str(&py_repr(item));
+            }
+            o.push(']');
+            o
+        }
     }
 }
 
@@ -3299,6 +3311,17 @@ impl<'a> Sema<'a> {
                         ConstVal::Rounding(n) => format!("rounding({n})"),
                         ConstVal::Enum(id, n) => format!("enum({id}, {n})"),
                         ConstVal::Null => "null".to_string(),
+                        ConstVal::Array(items) => {
+                            let mut o = String::from("[");
+                            for (i, item) in items.iter().enumerate() {
+                                if i > 0 {
+                                    o.push_str(", ");
+                                }
+                                o.push_str(&py_repr(item));
+                            }
+                            o.push(']');
+                            o
+                        }
                     })
                     .unwrap_or_else(|| "<?unresolved>".to_string())
             ));

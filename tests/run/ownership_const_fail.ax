@@ -6,9 +6,9 @@
 //   - 变量声明为 const
 //   - 将该变量作为实参传递给签名声明 mut borrow 的函数参数（如 sort.ints 的数组参数）
 //
-// 示例（注释掉，因 axlang 当前对 const 数组初始化有限制）：
+// 示例：
 //
-//   const int[3] nums = [3, 1, 2]   // E3003: const 初始化器必须是常量表达式
+//   const int[3] nums = [3, 1, 2]   // 现已支持：const 数组字面量可作为常量表达式
 //   sort.ints(nums)                  // E7009: 不能对 const `nums` 取可变借用
 //
 // 正确做法：对可变数组使用 sort.ints（borrow 不消耗所有权）；

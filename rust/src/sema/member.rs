@@ -2687,6 +2687,14 @@ impl<'a> Sema<'a> {
                 }
                 None
             }
+            Expr::ArrayLit { elems } => {
+                let mut items = Vec::with_capacity(elems.len());
+                for x in elems {
+                    let v = self.eval_const(x)?;
+                    items.push(v);
+                }
+                Some(ConstVal::Array(items))
+            }
             _ => None,
         }
     }
