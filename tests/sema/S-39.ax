@@ -1,0 +1,13 @@
+// tests/sema/S-39.ax
+// EXPECT: E7011
+// 返回指向局部变量的指针会悬垂
+import std.io
+
+int* bad_return_local() {
+    int x = 10
+    return &x  // E7011：x 随函数结束而释放
+}
+
+int main() {
+    return 0
+}

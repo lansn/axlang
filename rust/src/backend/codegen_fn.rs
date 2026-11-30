@@ -1362,10 +1362,18 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             self.emit("return 1;".to_string());
         } else {
             let rt = self.f.ret.clone();
-            let rtc = self.cg.ct(&rt);
-            self.emit(format!("{} r_ = {{0}};", rtc));
-            self.emit(format!("r_.tag = {}; r_.u.err = {};", AX_FAIL, ev));
-            self.emit("return r_;".to_string());
+            // 仅当返回类型为 result<T> 时才能将错误包装为返回值；
+            // 否则（基本类型、结构体等）无法包装，改为打印错误并返回 1。
+            if matches!(&*rt, TyS::Result(_)) {
+                let rtc = self.cg.ct(&rt);
+                self.emit(format!("{} r_ = {{0}};", rtc));
+                self.emit(format!("r_.tag = {}; r_.u.err = {};", AX_FAIL, ev));
+                self.emit("return r_;".to_string());
+            } else {
+                self.emit(format!("ax_write_stderr({}.msg);", ev));
+                self.emit("ax_write_stderr(AX_S(\"\\n\"));".to_string());
+                self.emit("return 1;".to_string());
+            }
         }
     }
 
