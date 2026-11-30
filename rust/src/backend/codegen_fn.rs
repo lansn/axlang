@@ -695,11 +695,11 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     }
                     TyS::Array(_, len) => {
                         if len.is_some() {
-                            let (a, deref) = self.recv_c(recv);
+                            // 固定长度数组：生成嵌套左值，如 base.v[i].v[j]
+                            // 不 hoist 中间层，确保修改作用于原数组（值语义）
+                            let base = self.array_index_lhs(recv);
                             let idx = self.gen(index, None, false, false);
-                            let sep = if deref { "->" } else { "." };
-                            // sep 已含 `.` 或 `->`，后面不能再补点
-                            self.emit(format!("{}{}v[{}] = {};", a, sep, idx, rhs));
+                            self.emit(format!("{}.v[{}] = {};", base, idx, rhs));
                             return;
                         }
                         let m = self.hoist(recv, &rt);
@@ -737,6 +737,48 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             }
         }
     }
+
+    /// 为固定长度数组生成左值表达式，如 `mm.v[1].v[0]`。
+    /// 递归穿透嵌套的 `Expr::Index`，不 hoist 中间层，确保修改作用于原数组
+    /// （固定长度数组在 C 层是嵌套 struct，按值语义，hoist 到临时变量会修改副本）。
+    fn array_index_lhs(&mut self, e: &'a ast::EPtr) -> String {
+        match &e.k {
+            Expr::Path { segs, .. } => {
+                let res = self.res_of(e.id);
+                // 模块级全局变量：带 module_prefix 前缀
+                if let Some(crate::sema::Res::Global(name)) = res {
+                    return format!("{}__{}", self.cg.module_prefix, san(&name));
+                }
+                let v = match res {
+                    Some(crate::sema::Res::Local(v)) => Some(v),
+                    _ => None,
+                };
+                let (is_param, _) = match &v {
+                    Some(v) => {
+                        let b = v.borrow();
+                        (b.is_param, b.borrow.clone())
+                    }
+                    None => (false, None),
+                };
+                if is_param {
+                    self.pv(&segs[0])
+                } else {
+                    self.lv(&segs[0])
+                }
+            }
+            Expr::Index { recv, index } => {
+                let base = self.array_index_lhs(recv);
+                let idx = self.gen(index, None, false, false);
+                format!("{}.v[{}]", base, idx)
+            }
+            _ => {
+                // 兜底：hoist（仅用于非数组类型的接收者）
+                let ty = self.ty_or_int(e.id);
+                self.hoist(e, &ty)
+            }
+        }
+    }
+
     pub fn hoist(&mut self, node: &'a ast::EPtr, ty: &Ty) -> String {
         if matches!(&node.k, Expr::Path { .. }) {
             return self.path(node);
