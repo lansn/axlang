@@ -497,6 +497,7 @@ pub static CATALOG: &[(&str, &str, &str)] = &[
     ("E7005", "`arena.Alloc` 只收引用类型（class 实例），得到 {0}", "`arena.Alloc` only accepts reference types (class instances), found {0}"),
     ("E7006", "`ArenaRef` 不能逃出 arena 的作用域（{0}）", "`ArenaRef` cannot escape the arena's scope ({0})"),
     ("E7007", "`&` 只能作用于可写位置（变量、字段、元素）", "`&` can only be applied to writable places (variables, fields, elements)"),
+    ("E7008", "保留（暂不触发），用于行为兼容", "reserved (not triggered), kept for behavior compatibility"),
     ("E7009", "不能对 const `{0}` 取可变借用（写 `&const`）", "cannot take a mutable borrow of const `{0}` (write `&const`)"),
     ("E7009", "`const` 不能可变借用，应写 `&const`", "cannot take a mutable borrow of const; write `&const`"),
     ("E7009", "`const` 不能取地址，应先复制到变量", "cannot take address of const; copy it to a variable first"),

@@ -1,5 +1,5 @@
 <!-- 本文件由 tools/gen_errdoc.py 生成，请勿手改；修改诊断文案后重新运行。 -->
-<!-- 生成时间：2026-11-30 13:44:21 -->
+<!-- 生成时间：2026-11-30 13:48:04 -->
 
 # axlang 错误码清单（多语言）
 
@@ -7,7 +7,7 @@
 `E4xxx` 类型与表达式 / `E5xxx` 转换与装箱 / `E6xxx` match 与错误传播 /
 `E7xxx` 所有权与借用。输出语言由 `--lang` / `AXC_LANG` / `axc.toml`（`lang = "zh"`）决定，默认英文。
 
-共 149 个码、364 条文案。
+共 150 个码、365 条文案。
 
 ## E1（词法）
 
@@ -529,6 +529,8 @@
 | `E7006` | `ArenaRef` 不能逃出 arena 的作用域（{0}）（O-18） | `ArenaRef` cannot escape the arena's scope ({0}) |
 
 | `E7007` | `&` 只能作用于可写位置（变量、字段、元素）（O-8） | `&` can only be applied to writable places (variables, fields, elements) |
+
+| `E7008` | 保留（暂不触发），用于行为兼容 | reserved (not triggered), kept for behavior compatibility |
 
 | `E7009` | 不能对 const `{0}` 取可变借用（写 `&const`）（O-9） | cannot take a mutable borrow of const `{0}` (write `&const`) |
 | `E7009` | `const` 不能可变借用，应写 `&const`（O-16） | cannot take a mutable borrow of const; write `&const` |
