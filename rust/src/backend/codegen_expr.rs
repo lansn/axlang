@@ -4015,6 +4015,13 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     _ => {}
                 }
                 if len.is_some() {
+                    // 只要接收者本身是数组下标表达式（多维数组中间层或最内层读取），
+                    // 就递归生成嵌套读取，不 hoist 中间层，避免复制整个数组。
+                    if matches!(&recv.k, Expr::Index { .. }) {
+                        let base = self.array_index_rhs(recv);
+                        let idx = self.gen(index, None, false, false);
+                        return format!("{}.v[{}]", base, idx);
+                    }
                     let (a, deref) = self.recv_c(recv);
                     let idx = self.gen(index, None, false, false);
                     // 定长数组在 C 里展开成 `T v_x[N]` 或 struct 成员 `.v[N]`；

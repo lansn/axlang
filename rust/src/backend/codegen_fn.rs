@@ -800,6 +800,47 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         }
     }
 
+    /// 递归生成多维数组的嵌套读取表达式，如 `mm.v[1].v[0]`。
+    /// 不 hoist 中间层，避免复制整个数组（值语义下 O(N) 不必要开销）。
+    /// 与 `array_index_lhs` 对应，用于 rvalue 场景。
+    pub(crate) fn array_index_rhs(&mut self, e: &'a ast::EPtr) -> String {
+        match &e.k {
+            Expr::Path { segs, .. } => {
+                let res = self.res_of(e.id);
+                // 模块级全局变量：带 module_prefix 前缀
+                if let Some(crate::sema::Res::Global(name)) = res {
+                    return format!("{}__{}", self.cg.module_prefix, san(&name));
+                }
+                let v = match res {
+                    Some(crate::sema::Res::Local(v)) => Some(v),
+                    _ => None,
+                };
+                let (is_param, _) = match &v {
+                    Some(v) => {
+                        let b = v.borrow();
+                        (b.is_param, b.borrow.clone())
+                    }
+                    None => (false, None),
+                };
+                if is_param {
+                    self.pv(&segs[0])
+                } else {
+                    self.lv(&segs[0])
+                }
+            }
+            Expr::Index { recv, index } => {
+                let base = self.array_index_rhs(recv);
+                let idx = self.gen(index, None, false, false);
+                format!("{}.v[{}]", base, idx)
+            }
+            _ => {
+                // 兜底：hoist（仅用于非数组类型的接收者）
+                let ty = self.ty_or_int(e.id);
+                self.hoist(e, &ty)
+            }
+        }
+    }
+
     pub fn hoist(&mut self, node: &'a ast::EPtr, ty: &Ty) -> String {
         if matches!(&node.k, Expr::Path { .. }) {
             return self.path(node);
