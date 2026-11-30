@@ -1,5 +1,5 @@
 <!-- 本文件由 tools/gen_errdoc.py 生成，请勿手改；修改诊断文案后重新运行。 -->
-<!-- 生成时间：2026-11-28 15:55:20 -->
+<!-- 生成时间：2026-11-30 13:22:40 -->
 
 # axlang 错误码清单（多语言）
 
@@ -7,7 +7,7 @@
 `E4xxx` 类型与表达式 / `E5xxx` 转换与装箱 / `E6xxx` match 与错误传播 /
 `E7xxx` 所有权与借用。输出语言由 `--lang` / `AXC_LANG` / `axc.toml`（`lang = "zh"`）决定，默认英文。
 
-共 147 个码、360 条文案。
+共 149 个码、364 条文案。
 
 ## E1（词法）
 
@@ -531,8 +531,14 @@
 | `E7007` | `&` 只能作用于可写位置（变量、字段、元素）（O-8） | `&` can only be applied to writable places (variables, fields, elements) |
 
 | `E7009` | 不能对 const `{0}` 取可变借用（写 `&const`）（O-9） | cannot take a mutable borrow of const `{0}` (write `&const`) |
+| `E7009` | `const` 不能可变借用，应写 `&const`（O-16） | cannot take a mutable borrow of const; write `&const` |
+| `E7009` | `const` 不能取地址，应先复制到变量（O-16） | cannot take address of const; copy it to a variable first |
 
 | `E7010` | 返回局部变量 `{0}` 的引用会悬垂（局部变量随函数结束而释放）（O-10） | returning reference to local variable `{0}` would dangle |
+
+| `E7011` | 返回指向局部变量 `{0}` 的指针会悬垂（局部变量随函数结束而释放）（O-11） | returning pointer to local variable `{0}` would dangle |
+
+| `E7012` | 解引用操作数必须是指针类型，得到 {0}（O-9） | dereference operand must be a pointer type, found {0} |
 
 ## FILE_NOT_FOUND（CLI）
 
