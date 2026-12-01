@@ -13,7 +13,7 @@ void cleanup() {
 // 尾递归阶乘，但函数体内有 defer，导致 TCO 被禁用
 int fact_defer(int n, int acc) {
     defer cleanup()
-    if (n <= 1) {
+    if n <= 1 {
         return acc
     }
     return fact_defer(n - 1, n * acc)

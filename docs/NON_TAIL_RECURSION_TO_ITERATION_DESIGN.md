@@ -140,7 +140,10 @@ int fact(int n) {
 - try-catch-finally：需要模拟错误展开，与显式栈交互极其复杂
 - 性能：栈操作有运行时开销，不如直接 TCO
 
-**可行性评估**：⭐⭐（低，短期不建议）
+**可行性评估**：⭐⭐⭐⭐（高，已落地）。方案 B 显式栈已实现并集成到编译器：
+- 单函数多递归：`gen_func_with_stack`（`fib(n-1)+fib(n-2)` 等）
+- 互递归：`gen_func_with_mutual_stack`（≥2 函数环，含 ≥3 函数环多站点调用和混合自递归+互递归）
+- 限制：函数有 defer 或 try/catch/finally 时不转换；参数和返回值必须为标量
 
 ---
 
@@ -253,12 +256,12 @@ int sum_acc(int[] arr, int i, int acc) {
 
 | 情况 | 处理方式 |
 |------|----------|
-| 多递归调用（`fib(n-1)+fib(n-2)`） | 不转换，保持原样，建议用户手动重写为尾递归 |
+| 多递归调用（`fib(n-1)+fib(n-2)`） | 已支持（方案 B 显式栈），`rust/src/sema/recursion.rs` `detect_multi_recursion` + `rust/src/backend/mod.rs` `gen_func_with_stack`，生成 `while(1)+switch(stage)` 状态机，显式栈 `Frame stack[1024]` |
 | 递归调用在循环中 | 不转换 |
 | 涉及数组/对象参数的 move | 不转换（所有权系统无法安全转换） |
 | 函数有 defer | 不转换（defer 与累加器语义冲突） |
 | 函数有 try/catch/finally | 不转换 |
-| 互递归（A 调用 B，B 调用 A） | 不转换（第一阶段不支持） |
+| 互递归（A 调用 B，B 调用 A，≥2 函数环） | 已支持（方案 B 扩展，互递归显式栈），`rust/src/sema/recursion.rs` `detect_mutual_recursion` + `rust/src/backend/mod.rs` `gen_func_with_mutual_stack`，支持 ≥3 函数环中单函数多站点调用和混合自递归+互递归；Tarjan SCC 检测，统一 `while(1)+switch(func_id)+switch(stage)` 状态机，所有函数共享 `Frame stack[1024]` |
 
 ---
 
@@ -272,16 +275,18 @@ int sum_acc(int[] arr, int i, int acc) {
 
 ## 7. 实施优先级
 
-1. **P0**：sema 阶段实现线性递归检测 + 累加器推导
-2. **P1**：codegen 阶段实现 AST 转换（生成辅助尾递归函数）
-3. **P2**：添加测试（fact, sum, 线性查找等）
-4. **P3**：考虑方案 B（显式栈）扩展到多递归
+1. **P0**（已完成）：sema 阶段实现线性递归检测 + 累加器推导（方案 A）
+2. **P1**（已完成）：codegen 阶段实现 AST 转换（生成辅助尾递归函数，方案 A）
+3. **P2**（已完成）：添加测试（fact, sum, 线性查找等）
+4. **P3**（已完成）：方案 B 显式栈扩展到多递归（`gen_func_with_stack`）和互递归（`gen_func_with_mutual_stack`），含 ≥3 函数环多站点调用和混合自递归+互递归；测试 `tests/run/mutual_recursion_multi_site_pass.ax/.out`、`tests/run/mutual_recursion_mixed_pass.ax/.out`
 
 ---
 
 ## 8. 文件影响
 
-- `rust/src/sema/stmt.rs` 或新增 `rust/src/sema/recursion.rs`：线性递归检测
-- `rust/src/backend/codegen_fn.rs`：AST 转换，生成辅助尾递归函数
-- `tests/run/non_tail_recursion_pass.ax`：测试文件
+- `rust/src/sema/recursion.rs`：线性递归检测（方案 A `detect_linear_recursion`）、多递归检测（方案 B `detect_multi_recursion`）、互递归检测（方案 B 扩展 `detect_mutual_recursion`，Tarjan SCC）；`AccTransform`、`MultiRecTransform`、`MutualRecTransform`、`RecSite`、`MutRecSite` 数据结构
+- `rust/src/backend/mod.rs`：代码生成主类；`gen_func_with_acc`（方案 A）、`gen_func_with_stack`（方案 B 单函数多递归显式栈）、`gen_func_with_mutual_stack`（方案 B 扩展互递归显式栈）；`gen_func` 中按 `acc_transform` / `multi_rec_transform` / `mutual_rec_transform` 分派
+- `tests/run/mutual_recursion_multi_site_pass.ax/.out`：3 函数环中单函数多站点调用测试
+- `tests/run/mutual_recursion_mixed_pass.ax/.out`：混合自递归+互递归测试
+- `tests/run/filepath_test.out`：更新 glob/walk 文件计数
 - `docs/ERRORS.md`：如需新增诊断码

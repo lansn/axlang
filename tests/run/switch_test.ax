@@ -3,7 +3,7 @@ import std.io
 int main() {
     // switch on int with default
     var x = 2
-    switch (x) {
+    switch x {
         case 1: {
             io.writeLine("one")
         }
@@ -17,7 +17,7 @@ int main() {
 
     // switch on int without default
     var y = 3
-    switch (y) {
+    switch y {
         case 1: {
             io.writeLine("one")
         }
@@ -28,7 +28,7 @@ int main() {
 
     // switch on string
     var s = "hello"
-    switch (s) {
+    switch s {
         case "hello": {
             io.writeLine("greeting")
         }
@@ -42,7 +42,7 @@ int main() {
 
     // switch on bool
     var flag = true
-    switch (flag) {
+    switch flag {
         case true: {
             io.writeLine("yes")
         }
@@ -53,7 +53,7 @@ int main() {
 
     // switch on int, no match (no default) -> nothing printed
     var z = 99
-    switch (z) {
+    switch z {
         case 1: {
             io.writeLine("one")
         }

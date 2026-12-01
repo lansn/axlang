@@ -450,13 +450,13 @@ impl<'a> Sema<'a> {
                     // 对常量下标做编译期边界检查
                     if let Some(n) = len {
                         if let Expr::IntLit { value: lo_val, .. } = &lo.k {
-                            if *lo_val < 0 || *lo_val >= *n {
+                            if *lo_val < 0 || *lo_val >= (*n as i128) {
                                 self.err("E4005", &lo.tok, "S-1", "定长数组长度为 {0}，切片下标 {1} 越界（合法范围 0..{2}）", &[&n, &lo_val, &(n - 1)]);
                             }
                         }
                         if let Expr::IntLit { value: hi_val, .. } = &hi.k {
                             let eff_hi = if *inclusive { *hi_val + 1 } else { *hi_val };
-                            if eff_hi < 0 || eff_hi > *n {
+                            if eff_hi < 0 || eff_hi > (*n as i128) {
                                 self.err("E4005", &hi.tok, "S-1", "定长数组长度为 {0}，切片结束下标 {1} 越界（合法范围 0..{2}）", &[&n, &eff_hi, &n]);
                             }
                         }
@@ -469,7 +469,7 @@ impl<'a> Sema<'a> {
                         self.err("E4009", &index.tok, "文稿 3.3", "数组下标必须是 int，得到 {0}", &[&self.ts(&it)]);
                     }
                     if let (Some(n), Expr::IntLit { value, .. }) = (len, &index.k) {
-                        if *value < 0 || *value >= *n {
+                        if *value < 0 || *value >= (*n as i128) {
                             self.err("E4005", &index.tok, "S-1", "定长数组长度为 {0}，常量下标 {1} 越界（合法范围 0..{2}）", &[&n, &value, &(n - 1)]);
                         }
                     }
@@ -2574,7 +2574,13 @@ impl<'a> Sema<'a> {
     // ---------------------------------------------------------------- 常量求值
 
     pub fn eval_const(&self, e: &ast::EPtr) -> Option<ConstVal> {        match &e.k {
-            Expr::IntLit { value, .. } => Some(ConstVal::Int(*value)),
+            Expr::IntLit { value, .. } => {
+                if *value > i64::MAX as i128 || *value < i64::MIN as i128 {
+                    None // 超出 int64 范围，无法作为 ConstVal::Int 折叠
+                } else {
+                    Some(ConstVal::Int(*value as i64))
+                }
+            }
             Expr::FloatLit { value, .. } => Some(ConstVal::Float(*value)),
             Expr::DecLit { coeff, scale, .. } => Some(ConstVal::Dec(*coeff, *scale)),
             Expr::BoolLit { value } => Some(ConstVal::Bool(*value)),

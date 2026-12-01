@@ -11,15 +11,17 @@ int main() {
         io.writeLine("if-no-paren-neg")
     }
 
-    // if 省略括号 + 单条语句分支（无需 {}）
-    if x < 0
+    // if 省略括号 + 花括号分支（分支强制 {}）
+    if x < 0 {
         io.writeLine("if-neg-only")
+    }
 
-    // if-else 省略括号 + 单条语句分支
-    if x > 0
+    // if-else 省略括号 + 花括号分支
+    if x > 0 {
         io.writeLine("if-pos-single")
-    else
+    } else {
         io.writeLine("if-neg-single")
+    }
 
     // while 省略括号 + 块
     int i = 0

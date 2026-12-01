@@ -2,6 +2,10 @@
 #include "axrt.h"
 #include "axrt_internal.h"
 
+#ifndef _WIN32
+#include <sys/wait.h>   /* WIFEXITED / WEXITSTATUS：解析 system() 返回值 */
+#endif
+
 
 #ifdef _WIN32
 static UINT ax_cp_out_saved = 0;
@@ -392,6 +396,163 @@ ax_str ax_os_executable(void) {
     buf[n] = 0;
     return ax_str_from_cstr(buf);
 #endif
+}
+
+/* ---------------- os.exec 模块（对标 Go os/exec，标准 C11 system/popen 实现） ---------------- */
+
+#define AX_EXEC_MAX_CMDS 64
+
+typedef struct {
+    int    used;
+    char*  name;   /* 命令名，null-terminated，malloc 分配 */
+    char** argv;   /* 参数数组，argv[argc] == NULL，malloc 分配 */
+    int    argc;
+} ax_exec_cmd_t;
+
+static ax_exec_cmd_t g_exec_cmds[AX_EXEC_MAX_CMDS];
+
+/* 将 ax_str 复制为 malloc 分配的 null-terminated C 字符串 */
+static char* ax_exec_strdup(ax_str s) {
+    char* p = (char*)malloc((size_t)s.len + 1);
+    if (!p) return NULL;
+    memcpy(p, s.p, (size_t)s.len);
+    p[s.len] = '\0';
+    return p;
+}
+
+/* 释放命令条目占用的所有内存 */
+static void ax_exec_cmd_free(ax_exec_cmd_t* c) {
+    if (!c->used) return;
+    free(c->name);
+    c->name = NULL;
+    if (c->argv) {
+        for (int i = 0; i < c->argc; i++) {
+            free(c->argv[i]);
+        }
+        free(c->argv);
+        c->argv = NULL;
+    }
+    c->argc = 0;
+    c->used = 0;
+}
+
+/* ax_os_exec_command：创建命令句柄，返回索引（0..AX_EXEC_MAX_CMDS-1），失败返回 -1 */
+int ax_os_exec_command(ax_str name, ax_arr args) {
+    int slot = -1;
+    for (int i = 0; i < AX_EXEC_MAX_CMDS; i++) {
+        if (!g_exec_cmds[i].used) { slot = i; break; }
+    }
+    if (slot < 0) return -1;
+
+    ax_exec_cmd_t* c = &g_exec_cmds[slot];
+    c->name = ax_exec_strdup(name);
+    if (!c->name) return -1;
+
+    c->argc = (int)args.len;
+    c->argv = (char**)malloc((size_t)(c->argc + 1) * sizeof(char*));
+    if (!c->argv) { free(c->name); c->name = NULL; return -1; }
+
+    for (int i = 0; i < c->argc; i++) {
+        ax_str* s = (ax_str*)ax_arr_at(&args, i, (int64_t)sizeof(ax_str), __FILE__, __LINE__, 0);
+        if (!s) {
+            for (int j = 0; j < i; j++) free(c->argv[j]);
+            free(c->argv);
+            free(c->name);
+            c->name = NULL;
+            c->argv = NULL;
+            c->argc = 0;
+            return -1;
+        }
+        c->argv[i] = ax_exec_strdup(*s);
+        if (!c->argv[i]) {
+            for (int j = 0; j <= i; j++) free(c->argv[j]);
+            free(c->argv);
+            free(c->name);
+            c->name = NULL;
+            c->argv = NULL;
+            c->argc = 0;
+            return -1;
+        }
+    }
+    c->argv[c->argc] = NULL;
+    c->used = 1;
+    return slot;
+}
+
+/* 构建 shell 命令行字符串（命令名 + 空格 + 各参数），返回 malloc 分配的 null-terminated 字符串 */
+static char* ax_exec_build_cmdline(const ax_exec_cmd_t* c) {
+    int64_t total = (int64_t)strlen(c->name);
+    for (int i = 0; i < c->argc; i++) {
+        total += 1;                                   /* 空格 */
+        total += (int64_t)strlen(c->argv[i]);
+    }
+    char* buf = (char*)malloc((size_t)(total + 1));
+    if (!buf) return NULL;
+    int64_t pos = 0;
+    size_t nlen = strlen(c->name);
+    memcpy(buf + pos, c->name, nlen);
+    pos += (int64_t)nlen;
+    for (int i = 0; i < c->argc; i++) {
+        buf[pos++] = ' ';
+        size_t alen = strlen(c->argv[i]);
+        memcpy(buf + pos, c->argv[i], alen);
+        pos += (int64_t)alen;
+    }
+    buf[pos] = '\0';
+    return buf;
+}
+
+int ax_os_exec_run(int cmd) {
+    if (cmd < 0 || cmd >= AX_EXEC_MAX_CMDS || !g_exec_cmds[cmd].used) return -1;
+    const ax_exec_cmd_t* c = &g_exec_cmds[cmd];
+
+    char* cmdline = ax_exec_build_cmdline(c);
+    if (!cmdline) return -1;
+
+    int rc = system(cmdline);
+    free(cmdline);
+
+    if (rc == -1) return -1;
+#ifdef _WIN32
+    return (int)(unsigned int)rc;
+#else
+    if (WIFEXITED(rc)) return WEXITSTATUS(rc);
+    return -1;
+#endif
+}
+
+ax_str ax_os_exec_output(int cmd) {
+    if (cmd < 0 || cmd >= AX_EXEC_MAX_CMDS || !g_exec_cmds[cmd].used)
+        return ax_str_empty();
+    const ax_exec_cmd_t* c = &g_exec_cmds[cmd];
+
+    char* cmdline = ax_exec_build_cmdline(c);
+    if (!cmdline) return ax_str_empty();
+
+    ax_sb sb;
+    ax_sb_init(&sb);
+
+#ifdef _WIN32
+    FILE* fp = _popen(cmdline, "r");
+#else
+    FILE* fp = popen(cmdline, "r");
+#endif
+    free(cmdline);
+
+    if (!fp) return ax_str_empty();
+
+    char tmp[4096];
+    size_t n;
+    while ((n = fread(tmp, 1, sizeof(tmp), fp)) > 0) {
+        ax_sb_push(&sb, ax_str_from_bytes((const uint8_t*)tmp, (int64_t)n));
+    }
+#ifdef _WIN32
+    _pclose(fp);
+#else
+    pclose(fp);
+#endif
+
+    return ax_sb_finish(&sb);
 }
 
 /* ---------------- rand 模块（对标 Go math/rand） ---------------- */

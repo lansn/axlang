@@ -46,8 +46,8 @@ pub fn is_reserved(name: &str) -> bool {
 /// 包括：数据库驱动（db.query）、日志（log.print/printf/fatal）、Map 集合工具（maps.*）、
 /// 运行时类型反射（reflect.typeOf/numField）、排序原语（sort.ints/strings/slice 等）、
 /// 唯一句柄（unique.Handle[T]）、格式化输出（fmt.print/println/printf/sprintf/fprintf/scanf）。
-pub const INTERNAL_BUILTINS: [&str; 7] = [
-    "db", "fmt", "log", "maps", "reflect", "sort", "unique",
+pub const INTERNAL_BUILTINS: [&str; 8] = [
+    "db", "errors", "fmt", "log", "maps", "reflect", "sort", "unique",
 ];
 
 /// axlang 标准库模块（STDLIB_MODULES）：用 ax 语法编写，预转译为标准 C，随编译器发布，
@@ -55,7 +55,7 @@ pub const INTERNAL_BUILTINS: [&str; 7] = [
 /// 不引入 ax 编译器内建能力。codegen 将模块方法调用映射为 ax_std_* 标准库 C 接口调用。
 /// 模块名统一以 `std.` 前缀开头，如 `std.string`、`std.file`、`std.sync`、`std.atomic`，
 /// 与用户库 import/use 方式一致。每个模块对应 axc/std/ 下的同名 .ax 文件。
-pub const STDLIB_MODULES: [&str; 47] = ["std.string", "std.file", "std.sync", "std.atomic", "std.io", "std.json", "std.os", "std.strconv", "std.math", "std.errors", "std.flag", "std.env", "std.time", "std.rand", "std.bytes", "std.bufio", "std.csv", "std.filepath", "std.slices", "std.base64", "std.hex", "std.crypto.sha1", "std.crypto.sha256", "std.hash", "std.log", "std.unicode.utf8", "std.unicode.utf16", "std.signal", "std.regexp", "std.compress.gzip", "std.compress.zlib", "std.compress.bzip2", "std.compress.flate", "std.compress.zip", "std.compress.tar", "std.crypto.md5", "std.crypto.aes", "std.crypto.hmac", "std.math.cmp", "std.encoding.base32", "std.path", "std.locale", "std.encoding.xml", "std.math.big", "os.exec", "os.user", "std.iter"];
+pub const STDLIB_MODULES: [&str; 48] = ["std.string", "std.file", "std.sync", "std.atomic", "std.io", "std.json", "std.os", "std.strconv", "std.math", "std.errors", "std.flag", "std.env", "std.time", "std.rand", "std.bytes", "std.bufio", "std.csv", "std.filepath", "std.slices", "std.base64", "std.hex", "std.crypto.sha1", "std.crypto.sha256", "std.hash", "std.log", "std.unicode.utf8", "std.unicode.utf16", "std.signal", "std.regexp", "std.compress.gzip", "std.compress.zlib", "std.compress.bzip2", "std.compress.flate", "std.compress.zip", "std.compress.tar", "std.crypto.md5", "std.crypto.aes", "std.crypto.hmac", "std.math.cmp", "std.encoding.base32", "std.path", "std.locale", "std.encoding.xml", "std.math.big", "os.exec", "os.user", "std.iter", "std.net.http"];
 
 /// 兼容别名列表（现已清空）。编译器处于剧烈变动阶段，不保留单段兼容名：
 /// 用户必须统一使用 `std.*` 多段名导入标准库模块（如 `import std.file` 而非 `import file`）。
@@ -584,6 +584,9 @@ pub struct Sema<'a> {
     pub loop_depth: u32,
     pub loop_labels: Vec<String>,
     pub iter_targets: Vec<String>,
+    /// 当前 `unsafe` 块的嵌套深度。>0 时允许使用 `c_field`/`c_field_ptr`/`c_offset`
+    /// 等直接访问内存布局的原语；=0 时使用这些原语报 E7013。
+    pub unsafe_depth: usize,
     pub next_type_id: u32,
     /// 语义槽：键 = `(实例号 << 32) | 节点 id`。实例号 0 是"非泛型世界"；
     /// 泛型函数的每个单态化实例有独立实例号，同一份 AST 体按不同类型实参
@@ -726,6 +729,7 @@ impl<'a> Sema<'a> {
             loop_depth: 0,
             loop_labels: Vec::new(),
             iter_targets: Vec::new(),
+            unsafe_depth: 0,
             next_type_id: 1,
             slots: HashMap::new(),
             cur_inst: 0,

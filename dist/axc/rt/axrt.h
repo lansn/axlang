@@ -59,6 +59,7 @@
 #include <sys/time.h>
 #include <pthread.h>
 #include <unistd.h>    /* getpid/getppid/gethostname/environ */
+#include <pwd.h>       /* getpwuid/getpwnam：os.user current/lookup 所需，标准 C11/POSIX */
 #endif
 
 #define AX_I64_HIGH_BIT ((uint64_t)1 << 63)
@@ -377,6 +378,16 @@ int64_t ax_mod_i64(int64_t a, int64_t b, const char* f, int l, int c);
 int64_t ax_shl_i64(int64_t a, int64_t b, const char* f, int l, int c);
 int64_t ax_shr_i64(int64_t a, int64_t b, const char* f, int l, int c);
 int64_t ax_neg_i64(int64_t a, const char* f, int l, int c);
+
+/* ---------------- uint64 无溢出陷阱算术（包装语义） ---------------- */
+uint64_t ax_add_u64(uint64_t a, uint64_t b);
+uint64_t ax_sub_u64(uint64_t a, uint64_t b);
+uint64_t ax_mul_u64(uint64_t a, uint64_t b);
+uint64_t ax_div_u64(uint64_t a, uint64_t b);   /* 除以 0 时结果未定义，调用者需自行保护 */
+uint64_t ax_mod_u64(uint64_t a, uint64_t b);   /* 同上 */
+uint64_t ax_shl_u64(uint64_t a, uint64_t b);   /* 移位量取模 64 */
+uint64_t ax_shr_u64(uint64_t a, uint64_t b);   /* 逻辑右移，移位量取模 64 */
+uint64_t ax_neg_u64(uint64_t a);               /* 取反（补码，环绕） */
 int64_t ax_narrow(int64_t v, int bits, int is_signed, const char* f, int l, int c);
 double  ax_fadd(double a, double b);
 double  ax_fsub(double a, double b);
@@ -404,6 +415,14 @@ ax_str  ax_json_stringify(ax_box* v);
  * ax_json_valid：判断 JSON 是否合法，1=合法 0=非法。 */
 ax_str  ax_json_marshal_indent(ax_box* v, ax_str prefix, ax_str indent);
 int     ax_json_valid(ax_str s);
+
+/* ---------------- encoding.xml 模块（对标 Go encoding/xml，C 原语包装型） ----------------
+ * ax_std_encoding_xml_marshal：对象序列化为 XML 字符串；
+ * ax_std_encoding_xml_unmarshal：XML 字符串反序列化为对象，返回 0 表示成功，非 0 表示失败。
+ * 底层实现在 axc/rt/encoding/axrt_encoding_xml.c。
+ */
+ax_str  ax_std_encoding_xml_marshal(ax_box* v);
+int     ax_std_encoding_xml_unmarshal(ax_str s, ax_box** v);
 
 int64_t ax_now_ms(void);
 int64_t ax_time_now(void);  /* 当前 Unix 毫秒（time 类型，与 ax_now_ms 同值） */
@@ -512,6 +531,10 @@ ax_res_file ax_file_tempfile(ax_str dir, ax_str prefix);
 ax_str  ax_os_getenv(ax_str name);
 /* 用户主目录，对标 Go os.UserHomeDir：Windows 读 USERPROFILE，Unix 读 HOME；未设置返回空串 */
 ax_str  ax_os_user_home_dir(void);
+/* 查询当前用户信息，对标 Go os/user.Current；返回用户名字符串，失败返回空串 */
+ax_str  ax_os_user_current(void);
+/* 根据用户名查询用户信息，对标 Go os/user.Lookup；返回用户名字符串，失败返回空串 */
+ax_str  ax_os_user_lookup(ax_str username);
 /* 终止进程，对标 C exit() */
 void    ax_os_exit(int code);
 /* 命令行参数：main 包装器会在进入 main 前调用 ax_os_set_args 设置；
@@ -905,6 +928,26 @@ int     ax_env_clearenv(void);
 int     ax_env_exists(ax_str key);
 /* 返回所有环境变量 "KEY=VALUE" 数组（对标 Go os.Environ，ax_arr 元素为 ax_str） */
 ax_arr  ax_env_all(void);
+
+/* ---------------- os.exec 模块（对标 Go os/exec，标准 C11 system/popen 实现） ----------------
+ * ax_os_exec_command：创建外部命令句柄，返回索引（int）；
+ * ax_os_exec_run：运行命令，不捕获输出，返回退出码；
+ * ax_os_exec_output：运行命令，捕获标准输出，返回字符串。
+ * 命令句柄为全局命令表索引（最大 64 个并发命令）。
+ */
+int     ax_os_exec_command(ax_str name, ax_arr args);
+int     ax_os_exec_run(int cmd);
+ax_str  ax_os_exec_output(int cmd);
+
+/* ---------------- net/http 模块（对标 Go net/http，标准 C11 Socket 实现） ----------------
+ * ax_http_get / ax_http_post：发送 HTTP 请求，返回响应体字符串（ax_str）；
+ * ax_http_get_status / ax_http_post_status：返回 HTTP 状态码（int），失败返回 -1。
+ * URL 格式支持 http://host[:port]/path，底层使用标准 C Socket API（POSIX / Winsock2）。
+ */
+ax_str  ax_http_get(ax_str url);
+ax_str  ax_http_post(ax_str url, ax_str content_type, ax_str body);
+int     ax_http_get_status(ax_str url);
+int     ax_http_post_status(ax_str url, ax_str content_type, ax_str body);
 
 #ifdef __cplusplus
 }

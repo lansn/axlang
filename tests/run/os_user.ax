@@ -1,0 +1,14 @@
+// tests/run/os_user.ax —— os.user 模块功能测试（对标 Go os/user，用户信息查询）
+// 验证 user.current() / user.lookup() 的语义检查与运行时调用。
+import std.io
+import std.os.user
+
+int main() {
+    // 查询当前用户（值随系统环境而变化，此处主要验证调用不崩溃）
+    io.writeLine("current=")
+    io.writeLine(user.current())
+    // 查询不存在的用户，应返回空字符串
+    io.writeLine("lookup(nobody)=")
+    io.writeLine(user.lookup("nobody"))
+    return 0
+}

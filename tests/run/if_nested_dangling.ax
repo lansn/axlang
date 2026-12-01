@@ -1,0 +1,97 @@
+// tests/run/if_nested_dangling.ax —— 嵌套 if-else / 悬空 else 全面测试
+// 强制 {} 后，else 归属由花括号明确决定，与缩进直觉一致，杜绝 C 式悬空 else 陷阱。
+// 所有条件来自函数参数（避免常量折叠影响分支归属判断）。
+import std.io
+
+// 经典悬空场景：外层 then 内嵌一个 if（无内层 else），外层 else 必须配外层 if。
+// C 里 if(a) if(b) X; else Y; 的 else 会被内层抢走；ax 强制 {} 后 else 明确配外层。
+string dangling(int a, int b) {
+    if a > 0 {
+        if b > 0 {
+            return "inner-then"
+        }
+    } else {
+        return "outer-else"
+    }
+    return "no-branch"
+}
+
+// 内外层都带 else：内层 else 配内层 if，外层 else 配外层 if。
+string bothElse(int a, int b) {
+    if a > 0 {
+        if b > 0 {
+            return "both-then"
+        } else {
+            return "inner-else"
+        }
+    } else {
+        return "outer-else"
+    }
+    return "no-branch"
+}
+
+// 三层嵌套：每层 else 归属明确，不依赖缩进。
+string deep(int a, int b, int c) {
+    if a > 0 {
+        if b > 0 {
+            if c > 0 {
+                return "aaa"
+            } else {
+                return "a-b-notc"
+            }
+        } else {
+            return "a-notb"
+        }
+    } else {
+        return "nota"
+    }
+    return "no-branch"
+}
+
+// else-if 链 + 末尾 else。
+string chain(int score) {
+    if score >= 90 {
+        return "A"
+    } else if score >= 60 {
+        return "B"
+    } else {
+        return "C"
+    }
+    return "no-branch"
+}
+
+// 同一行嵌套：即便压缩在一行，花括号仍消歧义。
+string inlineNested(bool a, bool b) {
+    if a { if b { return "it" } else { return "ie" } } else { return "oe" }
+    return "no-branch"
+}
+
+int main() {
+    // 经典悬空：a 非正 → 走外层 else（若 else 被内层抢走会得到 no-branch）
+    io.writeLine("dangling(-1,1)=" + dangling(-1, 1))
+    // a>0,b<=0：内层假且无内层 else → no-branch（不会误走外层 else）
+    io.writeLine("dangling(1,-1)=" + dangling(1, -1))
+    // a>0,b>0：内层 then
+    io.writeLine("dangling(1,1)=" + dangling(1, 1))
+
+    // 内外 else 各归各位
+    io.writeLine("bothElse(1,-1)=" + bothElse(1, -1))
+    io.writeLine("bothElse(-1,1)=" + bothElse(-1, 1))
+    io.writeLine("bothElse(1,1)=" + bothElse(1, 1))
+
+    // 三层嵌套
+    io.writeLine("deep(1,1,-1)=" + deep(1, 1, -1))
+    io.writeLine("deep(1,-1,1)=" + deep(1, -1, 1))
+    io.writeLine("deep(-1,1,1)=" + deep(-1, 1, 1))
+
+    // else-if 链
+    io.writeLine("chain(95)=" + chain(95))
+    io.writeLine("chain(70)=" + chain(70))
+    io.writeLine("chain(30)=" + chain(30))
+
+    // 同一行嵌套
+    io.writeLine("inlineNested(false,true)=" + inlineNested(false, true))
+    io.writeLine("inlineNested(true,false)=" + inlineNested(true, false))
+
+    return 0
+}

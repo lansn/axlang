@@ -347,7 +347,7 @@ pub enum SPart {
 
 #[derive(Clone, Debug)]
 pub enum Expr {
-    IntLit { value: i64, raw: String },
+    IntLit { value: i128, raw: String },
     FloatLit { value: f64, raw: String, is_f32: bool },
     DecLit { coeff: i128, scale: i32, raw: String },
     BoolLit { value: bool },

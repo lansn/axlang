@@ -2,6 +2,14 @@
 #include "axrt.h"
 #include "axrt_internal.h"
 #include <locale.h>
+#include <string.h>   /* memcpy：math.big 大数运算所需，标准 C11 */
+#if defined(_WIN32)
+#include <ws2tcpip.h> /* getaddrinfo / addrinfo / freeaddrinfo：net.HTTP 实现所需 */
+#endif
+
+#if !defined(_WIN32)
+#include <sys/wait.h>   /* WIFEXITED / WEXITSTATUS */
+#endif
 
 
 ax_i128 i128_make(int64_t hi, uint64_t lo) {
@@ -1882,77 +1890,756 @@ ax_arr ax_sha256_sum_file(ax_str path) {
 }
 
 /* ================================================================
- * encoding/xml 子模块 stub（对标 Go encoding/xml，纯 stub，不做真实解析）
+ * encoding/xml 子模块（对标 Go encoding/xml，纯 C11 实现）
+ *
+ * 值域映射（与 axrt_json.c 一致）：
+ *   object → ax_map（string → ax_box*）   array → ax_arr（元素 ax_box*）
+ *   string → tag 14（payload ax_str）     int   → tag 2
+ *   float  → tag 6                        bool  → tag 1
+ *   null   → ax_box* 为 NULL
+ *
+ * marshal：object/标量 → XML 字符串
+ * unmarshal：XML 字符串 → object（仅支持一层级对象，键为标签名，值为文本内容）
  * ================================================================ */
 
-/* XML marshal stub：返回空字符串 */
+/* XML 转义：& < > " ' */
+static void xml_escape(ax_sb* out, ax_str s) {
+    ax_sb_push_cstr(out, "\"");
+    for (int64_t i = 0; i < s.len; i++) {
+        unsigned char c = s.p[i];
+        switch (c) {
+        case '&':  ax_sb_push_cstr(out, "&amp;"); break;
+        case '<':  ax_sb_push_cstr(out, "&lt;");  break;
+        case '>':  ax_sb_push_cstr(out, "&gt;");  break;
+        case '"':  ax_sb_push_cstr(out, "&quot;"); break;
+        case '\'': ax_sb_push_cstr(out, "&apos;"); break;
+        default:
+            if (c < 0x20) {
+                char b[8];
+                int n = sprintf(b, "&#x%02X;", (unsigned)c);
+                ax_sb_push_cstr(out, b);
+            } else {
+                ax_sb_push(out, ax_str_from_bytes(s.p + i, 1));
+            }
+        }
+    }
+    ax_sb_push_cstr(out, "\"");
+}
+
+/* 递归序列化 ax_box 为 XML */
+static void xml_marshal_box(const ax_box* b, ax_sb* out, const char* tag) {
+    if (b == NULL) {
+        if (tag) { ax_sb_push_cstr(out, "<"); ax_sb_push_cstr(out, tag); ax_sb_push_cstr(out, "></"); ax_sb_push_cstr(out, tag); ax_sb_push_cstr(out, ">"); }
+        else { ax_sb_push_cstr(out, "<null/>"); }
+        return;
+    }
+
+    /* 标量 */
+    if (b->tag == AX_TAG_BOOL) {
+        int v = *(const int*)b->payload;
+        if (tag) { ax_sb_push_cstr(out, "<"); ax_sb_push_cstr(out, tag); ax_sb_push_cstr(out, ">"); }
+        ax_sb_push_cstr(out, v ? "true" : "false");
+        if (tag) { ax_sb_push_cstr(out, "</"); ax_sb_push_cstr(out, tag); ax_sb_push_cstr(out, ">"); }
+        return;
+    }
+    if (b->tag == AX_TAG_INT) {
+        if (tag) { ax_sb_push_cstr(out, "<"); ax_sb_push_cstr(out, tag); ax_sb_push_cstr(out, ">"); }
+        ax_sb_push_int(out, *(const int64_t*)b->payload);
+        if (tag) { ax_sb_push_cstr(out, "</"); ax_sb_push_cstr(out, tag); ax_sb_push_cstr(out, ">"); }
+        return;
+    }
+    if (b->tag == AX_TAG_FLOAT) {
+        if (tag) { ax_sb_push_cstr(out, "<"); ax_sb_push_cstr(out, tag); ax_sb_push_cstr(out, ">"); }
+        ax_sb_push_f64(out, *(const double*)b->payload);
+        if (tag) { ax_sb_push_cstr(out, "</"); ax_sb_push_cstr(out, tag); ax_sb_push_cstr(out, ">"); }
+        return;
+    }
+    if (b->tag == AX_TAG_STRING) {
+        if (tag) { ax_sb_push_cstr(out, "<"); ax_sb_push_cstr(out, tag); ax_sb_push_cstr(out, ">"); }
+        xml_escape(out, *(const ax_str*)b->payload);
+        if (tag) { ax_sb_push_cstr(out, "</"); ax_sb_push_cstr(out, tag); ax_sb_push_cstr(out, ">"); }
+        return;
+    }
+
+    /* 对象：ax_map（size == sizeof(ax_map)） */
+    if (b->size == (int64_t)sizeof(ax_map)) {
+        const ax_map* m = (const ax_map*)b->payload;
+        for (int64_t i = 0; i < m->len; i++) {
+            ax_str* key = (ax_str*)m->entries[i].k;
+            /* 值类型由 map 的 value 类型决定；tag==0 表示 boxed object，*v 为 ax_box*；
+               否则按原始值类型读取（map<string,int> 等） */
+            char kbuf[256];
+            int64_t klen = key->len < (int64_t)sizeof(kbuf) - 1 ? key->len : (int64_t)sizeof(kbuf) - 1;
+            memcpy(kbuf, key->p, (size_t)klen);
+            kbuf[klen] = '\0';
+            if (b->tag == 0) {
+                /* boxed object 值：*v 为 ax_box* */
+                ax_box* val = *(ax_box* const*)m->entries[i].v;
+                xml_marshal_box(val, out, kbuf);
+            } else if (b->tag >= 50 && b->tag <= 54) {
+                /* map 值是 ax_arr 结构体（如 map<string,int[]>），按 sizeof(ax_arr) 步长读取，
+                   构造临时 box（tag = outer_tag - 30，即 20-24）递归处理 */
+                const ax_arr* val_arr = (const ax_arr*)m->entries[i].v;
+                ax_box val_box;
+                val_box.tag = (uint32_t)(b->tag - 30);  /* 50→20, 51→21, ..., 54→24 */
+                val_box.size = (int64_t)sizeof(ax_arr);
+                val_box.payload = (void*)val_arr;
+                if (kbuf[0]) { ax_sb_push_cstr(out, "<"); ax_sb_push_cstr(out, kbuf); ax_sb_push_cstr(out, ">"); }
+                xml_marshal_box(&val_box, out, NULL);
+                if (kbuf[0]) { ax_sb_push_cstr(out, "</"); ax_sb_push_cstr(out, kbuf); ax_sb_push_cstr(out, ">"); }
+            } else {
+                /* 原始值：按 int64_t 输出（暂只支持 int64 值类型） */
+                int64_t v = *(const int64_t*)m->entries[i].v;
+                if (kbuf[0]) { ax_sb_push_cstr(out, "<"); ax_sb_push_cstr(out, kbuf); ax_sb_push_cstr(out, ">"); }
+                ax_sb_push_int(out, v);
+                if (kbuf[0]) { ax_sb_push_cstr(out, "</"); ax_sb_push_cstr(out, kbuf); ax_sb_push_cstr(out, ">"); }
+            }
+        }
+        return;
+    }
+
+    /* 数组：ax_arr（size == sizeof(ax_arr)） */
+    if (b->size == (int64_t)sizeof(ax_arr)) {
+        const ax_arr* a = (const ax_arr*)b->payload;
+        if (b->tag == 0) {
+            /* boxed object 元素：*elem 为 ax_box* */
+            for (int64_t i = 0; i < a->len; i++) {
+                ax_box* elem = *(ax_box* const*)((const uint8_t*)a->data + (size_t)i * sizeof(ax_box*));
+                xml_marshal_box(elem, out, "item");
+            }
+        } else {
+            /* 原始元素或嵌套复合类型元素：按 tag 对应的元素类型读取 */
+            if (b->tag >= 40 && b->tag <= 44) {
+                /* 嵌套数组：元素是 ax_arr 结构体（如 int[][]），按 sizeof(ax_arr) 步长读取，
+                   构造临时 box（tag = outer_tag - 20，即 20-24）递归处理 */
+                int64_t esz = (int64_t)sizeof(ax_arr);
+                for (int64_t i = 0; i < a->len; i++) {
+                    const ax_arr* elem_arr = (const ax_arr*)((const uint8_t*)a->data + (size_t)i * (size_t)esz);
+                    ax_box elem_box;
+                    elem_box.tag = (uint32_t)(b->tag - 20);  /* 40→20, 41→21, ..., 44→24 */
+                    elem_box.size = (int64_t)sizeof(ax_arr);
+                    elem_box.payload = (void*)elem_arr;
+                    ax_sb_push_cstr(out, "<item>");
+                    xml_marshal_box(&elem_box, out, NULL);
+                    ax_sb_push_cstr(out, "</item>");
+                }
+            } else {
+                /* 原始元素：按 tag 对应的元素类型读取，使用正确的元素步长 */
+                int64_t esz = 8;
+                if (b->tag == 23) esz = 1;       /* bool[] 元素为 C _Bool（1 字节） */
+                if (b->tag == 24) esz = 16;      /* string[] 元素为 ax_str（16 字节） */
+                for (int64_t i = 0; i < a->len; i++) {
+                    const uint8_t* elem_ptr = (const uint8_t*)a->data + (size_t)i * (size_t)esz;
+                    if (b->tag == 20) { /* int[] */
+                        int64_t v; memcpy(&v, elem_ptr, 8);
+                        ax_sb_push_cstr(out, "<item>");
+                        ax_sb_push_int(out, v);
+                        ax_sb_push_cstr(out, "</item>");
+                    } else if (b->tag == 21) { /* uint64[] */
+                        uint64_t v; memcpy(&v, elem_ptr, 8);
+                        ax_sb_push_cstr(out, "<item>");
+                        ax_sb_push_uint(out, v);
+                        ax_sb_push_cstr(out, "</item>");
+                    } else if (b->tag == 22) { /* float[] */
+                        double v; memcpy(&v, elem_ptr, 8);
+                        ax_sb_push_cstr(out, "<item>");
+                        ax_sb_push_f64(out, v);
+                        ax_sb_push_cstr(out, "</item>");
+                    } else if (b->tag == 23) { /* bool[] */
+                        int8_t v; memcpy(&v, elem_ptr, 1);
+                        ax_sb_push_cstr(out, "<item>");
+                        ax_sb_push_cstr(out, v ? "true" : "false");
+                        ax_sb_push_cstr(out, "</item>");
+                    } else if (b->tag == 24) { /* string[] */
+                        ax_str v; memcpy(&v, elem_ptr, 16);
+                        ax_sb_push_cstr(out, "<item>");
+                        xml_escape(out, v);
+                        ax_sb_push_cstr(out, "</item>");
+                    } else {
+                        /* 未知元素类型：输出空 item */
+                        ax_sb_push_cstr(out, "<item></item>");
+                    }
+                }
+            }
+        }
+        return;
+    }
+
+    /* 未知类型 */
+    if (tag) { ax_sb_push_cstr(out, "<"); ax_sb_push_cstr(out, tag); ax_sb_push_cstr(out, "></"); ax_sb_push_cstr(out, tag); ax_sb_push_cstr(out, ">"); }
+    else { ax_sb_push_cstr(out, "<null/>"); }
+}
+
+/* ax_std_encoding_xml_marshal：object/标量 → XML 字符串 */
 ax_str ax_std_encoding_xml_marshal(ax_box* v) {
-    ax_str s; s.p = (const uint8_t*)""; s.len = 0; return s;
+    ax_sb sb;
+    ax_sb_init(&sb);
+    xml_marshal_box(v, &sb, NULL);
+    return ax_sb_finish(&sb);
 }
 
-/* XML unmarshal stub：返回 -1（失败） */
-int ax_std_encoding_xml_unmarshal(ax_str s, ax_box** v) {
-    (void)s; (void)v;
-    return -1;
+/* ---------- XML 解析器（简单递归下降） ---------- */
+
+typedef struct {
+    const char* p;
+    int64_t n, i;
+    ax_str  emsg;
+} xparse;
+
+static void xskip_ws(xparse* x) {
+    while (x->i < x->n) {
+        char c = x->p[x->i];
+        if (c == ' ' || c == '\t' || c == '\n' || c == '\r') x->i++;
+        else break;
+    }
 }
 
-/* ================================================================
- * math.big 子模块 stub（对标 Go math/big，纯 stub，不做真实大数运算）
- * ================================================================ */
+static int xpeek(xparse* x) { return x->i < x->n ? (unsigned char)x->p[x->i] : -1; }
 
-/* 大整数相加 stub：返回空字符串 */
-ax_str ax_std_math_big_add(ax_str a, ax_str b) {
-    (void)a; (void)b;
-    ax_str s; s.p = (const uint8_t*)""; s.len = 0; return s;
-}
-
-/* 大整数相乘 stub：返回空字符串 */
-ax_str ax_std_math_big_mul(ax_str a, ax_str b) {
-    (void)a; (void)b;
-    ax_str s; s.p = (const uint8_t*)""; s.len = 0; return s;
-}
-
-/* 大整数相除 stub：返回空字符串 */
-ax_str ax_std_math_big_div(ax_str a, ax_str b) {
-    (void)a; (void)b;
-    ax_str s; s.p = (const uint8_t*)""; s.len = 0; return s;
-}
-
-/* ================================================================
- * os.exec 子模块 stub（对标 Go os/exec，纯 stub，不执行外部命令）
- * ================================================================ */
-
-/* 创建外部命令 stub：返回 0（失败） */
-int ax_os_exec_command(ax_str name, ax_arr args) {
-    (void)name; (void)args;
+static int xfail(xparse* x, const char* what) {
+    if (x->emsg.len == 0) {
+        x->emsg = ax_str_from_cstr(what);
+    }
     return 0;
 }
 
-/* 运行外部命令 stub：返回 -1（失败） */
-int ax_os_exec_run(int cmd) {
-    (void)cmd;
-    return -1;
+static int xmatch_lit(xparse* x, const char* lit) {
+    int64_t len = (int64_t)strlen(lit);
+    if (x->i + len > x->n) return 0;
+    if (memcmp(x->p + x->i, lit, (size_t)len) == 0) { x->i += len; return 1; }
+    return 0;
 }
 
-/* 获取命令输出 stub：返回空字符串 */
-ax_str ax_os_exec_output(int cmd) {
-    (void)cmd;
-    ax_str s; s.p = (const uint8_t*)""; s.len = 0; return s;
+/* 读取标签名：字母、数字、下划线、连字符、冒号、点 */
+static ax_str xread_tag(xparse* x) {
+    int64_t start = x->i;
+    while (x->i < x->n) {
+        char c = x->p[x->i];
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+            (c >= '0' && c <= '9') || c == '_' || c == '-' || c == ':' || c == '.') {
+            x->i++;
+        } else break;
+    }
+    return ax_str_from_bytes((const uint8_t*)(x->p + start), x->i - start);
+}
+
+/* 跳过直到 '>'，返回 '>' 的位置，失败返回 -1 */
+static int64_t xskip_to_gt(xparse* x) {
+    while (x->i < x->n && x->p[x->i] != '>') x->i++;
+    if (x->i >= x->n) return -1;
+    return x->i;
+}
+
+/* 读取元素文本内容（直到下一个 '<'） */
+static ax_str xread_text(xparse* x) {
+    int64_t start = x->i;
+    while (x->i < x->n && x->p[x->i] != '<') x->i++;
+    return ax_str_from_bytes((const uint8_t*)(x->p + start), x->i - start);
+}
+
+/* 解析一个元素：<tag>content</tag> 或 <tag/>，返回 ax_box*（对象或标量）。
+   如果 out_tag 不为 NULL，将元素标签名写入其中（供父级用作 map key）。 */
+static ax_box* xparse_element(xparse* x, ax_str* out_tag);
+
+/* 解析子元素，构建 ax_map */
+static ax_box* xparse_object(xparse* x, const char* tag) {
+    ax_map m;
+    ax_map_init(&m, 1, (int64_t)sizeof(ax_str), (int64_t)sizeof(ax_box*));
+
+    for (;;) {
+        xskip_ws(x);
+        if (xpeek(x) == '<') {
+            if (xmatch_lit(x, "</")) {
+                /* 结束标签 */
+                ax_str end_tag = xread_tag(x);
+                xskip_ws(x);
+                if (!xmatch_lit(x, ">")) { xfail(x, "expected '>'"); return NULL; }
+                /* 验证结束标签与开始标签匹配（忽略大小写不敏感，这里做精确匹配） */
+                if (tag && end_tag.len == (int64_t)strlen(tag)
+                    && memcmp(end_tag.p, tag, (size_t)end_tag.len) == 0) {
+                    break;
+                } else {
+                    xfail(x, "mismatched end tag");
+                    return NULL;
+                }
+            } else if (xmatch_lit(x, "<?")) {
+                /* XML 声明 <?xml ...?> 跳过 */
+                int64_t gt = xskip_to_gt(x);
+                if (gt < 0) { xfail(x, "unterminated XML declaration"); return NULL; }
+                x->i++; /* 跳过 '>' */
+                continue;
+            } else if (xmatch_lit(x, "<!")) {
+                /* 注释 <!-- ...--> 或 CDATA <![CDATA[...]]> 跳过 */
+                int64_t gt = xskip_to_gt(x);
+                if (gt < 0) { xfail(x, "unterminated declaration"); return NULL; }
+                x->i++; /* 跳过 '>' */
+                continue;
+            } else {
+                /* 子元素：解析子元素，用子标签名作为 key 存入 map */
+                ax_str child_tag;
+                ax_box* child = xparse_element(x, &child_tag);
+                if (child == NULL) return NULL;
+                ax_map_put(&m, &child_tag, &child);
+            }
+        } else {
+            /* 纯文本内容 */
+            ax_str text = xread_text(x);
+            if (text.len > 0) {
+                /* 去掉前后空白 */
+                int64_t s = 0, e = text.len;
+                while (s < e && (text.p[s] == ' ' || text.p[s] == '\t' || text.p[s] == '\n' || text.p[s] == '\r')) s++;
+                while (e > s && (text.p[e-1] == ' ' || text.p[e-1] == '\t' || text.p[e-1] == '\n' || text.p[e-1] == '\r')) e--;
+                if (e > s) {
+                    ax_str trimmed = ax_str_from_bytes(text.p + s, e - s);
+                    ax_box* box = ax_box_new(AX_TAG_STRING, &trimmed, (int64_t)sizeof(ax_str));
+                    ax_str key = ax_str_from_cstr("content");
+                    ax_map_put(&m, &key, &box);
+                }
+            }
+            xskip_ws(x);
+            if (xpeek(x) == '<') {
+                if (xmatch_lit(x, "</")) {
+                    ax_str end_tag = xread_tag(x);
+                    xskip_ws(x);
+                    if (!xmatch_lit(x, ">")) { xfail(x, "expected '>'"); return NULL; }
+                    if (tag && end_tag.len == (int64_t)strlen(tag)
+                        && memcmp(end_tag.p, tag, (size_t)end_tag.len) == 0) {
+                        break;
+                    } else {
+                        xfail(x, "mismatched end tag");
+                        return NULL;
+                    }
+                } else {
+                    /* 还有子元素，继续循环 */
+                    continue;
+                }
+            } else {
+                break;
+            }
+        }
+    }
+
+    return ax_box_new(0, &m, (int64_t)sizeof(ax_map));
+}
+
+static ax_box* xparse_element(xparse* x, ax_str* out_tag) {
+    xskip_ws(x);
+    if (!xmatch_lit(x, "<")) { xfail(x, "expected '<'"); return NULL; }
+
+    /* 检查是否是结束标签 </ */
+    if (x->i < x->n && x->p[x->i] == '/') { xfail(x, "unexpected end tag"); return NULL; }
+
+    ax_str tag = xread_tag(x);
+    if (out_tag) *out_tag = tag;
+    if (tag.len == 0) { xfail(x, "empty tag name"); return NULL; }
+
+    xskip_ws(x);
+    /* 跳过属性（简化：忽略所有属性直到 '>' 或 '/>'） */
+    int self_closing = 0;
+    if (x->i < x->n && x->p[x->i] == '/') {
+        self_closing = 1;
+        x->i++;
+    }
+    if (!xmatch_lit(x, ">")) { xfail(x, "expected '>'"); return NULL; }
+
+    if (self_closing) {
+        /* <tag/> 返回空对象 */
+        ax_map m;
+        ax_map_init(&m, 1, (int64_t)sizeof(ax_str), (int64_t)sizeof(ax_box*));
+        return ax_box_new(0, &m, (int64_t)sizeof(ax_map));
+    }
+
+    /* 解析内容 */
+    ax_box* obj = xparse_object(x, (const char*)tag.p);
+    return obj;
+}
+
+static ax_box* xparse_value(xparse* x) {
+    xskip_ws(x);
+    if (xpeek(x) == '<') return xparse_element(x, NULL);
+    /* 顶层纯文本 */
+    ax_str text = xread_text(x);
+    ax_box* box = ax_box_new(AX_TAG_STRING, &text, (int64_t)sizeof(ax_str));
+    return box;
+}
+
+/* ax_std_encoding_xml_unmarshal：XML 字符串 → object，返回 0 成功，非 0 失败 */
+int ax_std_encoding_xml_unmarshal(ax_str s, ax_box** v) {
+    xparse x;
+    x.p = (const char*)s.p;
+    x.n = s.len;
+    x.i = 0;
+    x.emsg = ax_str_empty();
+
+    ax_box* val = xparse_value(&x);
+    if (x.emsg.len != 0 || val == NULL) {
+        if (v) *v = NULL;
+        return -1;
+    }
+
+    xskip_ws(&x);
+    if (x.i != x.n) {
+        /* 允许尾随空白 */
+        if (x.emsg.len == 0) {
+            x.emsg = ax_str_from_cstr("trailing content after root element");
+        }
+        if (v) *v = NULL;
+        return -1;
+    }
+
+    if (v) *v = val;
+    return 0;
 }
 
 /* ================================================================
- * os.user 子模块 stub（对标 Go os/user，纯 stub，不查询系统用户）
+ * math.big 子模块（对标 Go math/big，十进制字符串大整数运算，标准 C11）
+ * add/mul/div 接收并返回十进制字符串，支持任意精度、正负号。
  * ================================================================ */
 
-/* 查询当前用户 stub：返回空字符串 */
-ax_str ax_os_user_current() {
-    ax_str s; s.p = (const uint8_t*)""; s.len = 0; return s;
+typedef struct {
+    int8_t* d;   /* 小端数位（d[0] 为个位），NULL 表示数值为 0 */
+    int64_t n;   /* 数位个数 */
+    int sign;    /* 1 或 -1（n==0 时忽略） */
+} BigInt;
+
+static void ax_big_free(BigInt* b) {
+    if (b && b->d) { ax_free(b->d); b->d = NULL; b->n = 0; }
 }
 
-/* 查询用户信息 stub：返回空字符串 */
+/* 解析十进制字符串为 BigInt。返回 0 成功，非零失败。空/仅空白视为 0。 */
+static int ax_big_from_str(ax_str s, BigInt* out) {
+    out->d = NULL; out->n = 0; out->sign = 1;
+    const uint8_t* p = s.p;
+    int64_t len = s.len;
+    int64_t i = 0;
+    while (i < len && (p[i] == ' ' || p[i] == '\t' || p[i] == '\n' || p[i] == '\r')) i++;
+    if (i >= len) return 0;
+    int sign = 1;
+    if (p[i] == '-') { sign = -1; i++; }
+    else if (p[i] == '+') { i++; }
+    while (i < len && p[i] == '0') i++; /* 去掉前导零 */
+    int64_t start = i;
+    while (i < len && p[i] >= '0' && p[i] <= '9') i++;
+    int64_t ndig = i - start;
+    if (ndig == 0) return 0; /* 零或无有效数字 */
+    for (int64_t k = start; k < i; k++) {
+        if (p[k] < '0' || p[k] > '9') return -1; /* 非法字符 */
+    }
+    int8_t* digs = (int8_t*)ax_alloc(ndig);
+    if (!digs) return -2;
+    for (int64_t k = 0; k < ndig; k++) {
+        digs[k] = (int8_t)(p[start + ndig - 1 - k] - '0');
+    }
+    out->d = digs; out->n = ndig; out->sign = sign;
+    return 0;
+}
+
+/* 比较两个数的大小（仅数值）：-1 表示 |a|<|b|，0 相等，1 表示 |a|>|b| */
+static int ax_big_cmp_mag(const BigInt* a, const BigInt* b) {
+    if (a->n != b->n) return a->n < b->n ? -1 : 1;
+    for (int64_t k = a->n - 1; k >= 0; k--) {
+        if (a->d[k] != b->d[k]) return a->d[k] < b->d[k] ? -1 : 1;
+    }
+    return 0;
+}
+
+/* out = |a| + |b|（不考虑符号） */
+static int ax_big_add_mag(const BigInt* a, const BigInt* b, BigInt* out) {
+    out->d = NULL; out->n = 0; out->sign = 1;
+    int64_t na = a->n, nb = b->n;
+    int64_t n = na > nb ? na : nb;
+    int8_t* d = (int8_t*)ax_alloc(n + 1);
+    if (!d) return -1;
+    int64_t carry = 0;
+    for (int64_t k = 0; k < n; k++) {
+        int64_t s = carry;
+        if (k < na) s += a->d[k];
+        if (k < nb) s += b->d[k];
+        d[k] = (int8_t)(s % 10);
+        carry = s / 10;
+    }
+    if (carry) { d[n] = (int8_t)carry; n++; }
+    while (n > 1 && d[n - 1] == 0) n--;
+    out->d = d; out->n = n;
+    if (n == 1 && d[0] == 0) { ax_free(d); out->d = NULL; out->n = 0; }
+    return 0;
+}
+
+/* out = |a| - |b|（要求 |a| >= |b|，不考虑符号） */
+static int ax_big_sub_mag(const BigInt* a, const BigInt* b, BigInt* out) {
+    out->d = NULL; out->n = 0; out->sign = 1;
+    int64_t na = a->n;
+    int8_t* d = (int8_t*)ax_alloc(na);
+    if (!d) return -1;
+    int64_t borrow = 0;
+    for (int64_t k = 0; k < na; k++) {
+        int64_t s = (int64_t)a->d[k] - borrow;
+        if (k < b->n) s -= b->d[k];
+        if (s < 0) { s += 10; borrow = 1; } else borrow = 0;
+        d[k] = (int8_t)s;
+    }
+    int64_t n = na;
+    while (n > 1 && d[n - 1] == 0) n--;
+    out->d = d; out->n = n;
+    if (n == 1 && d[0] == 0) { ax_free(d); out->d = NULL; out->n = 0; }
+    return 0;
+}
+
+/* out = in * small（small 为 0..9，不考虑符号） */
+static int ax_big_mul_small(const BigInt* in, int8_t small, BigInt* out) {
+    out->d = NULL; out->n = 0; out->sign = 1;
+    if (in->n == 0 || small == 0) return 0;
+    int8_t* d = (int8_t*)ax_alloc(in->n + 1);
+    if (!d) return -1;
+    int64_t carry = 0;
+    for (int64_t k = 0; k < in->n; k++) {
+        int64_t s = (int64_t)in->d[k] * (int64_t)small + carry;
+        d[k] = (int8_t)(s % 10);
+        carry = s / 10;
+    }
+    int64_t n = in->n;
+    if (carry) { d[n] = (int8_t)carry; n++; }
+    while (n > 1 && d[n - 1] == 0) n--;
+    out->d = d; out->n = n;
+    if (n == 1 && d[0] == 0) { ax_free(d); out->d = NULL; out->n = 0; }
+    return 0;
+}
+
+/* out = in + small（small 为 0..9，不考虑符号） */
+static int ax_big_add_small(const BigInt* in, int8_t small, BigInt* out) {
+    out->d = NULL; out->n = 0; out->sign = 1;
+    if (small == 0) {
+        if (in->n == 0) return 0;
+        int8_t* d = (int8_t*)ax_alloc(in->n);
+        if (!d) return -1;
+        memcpy(d, in->d, (size_t)in->n);
+        out->d = d; out->n = in->n;
+        return 0;
+    }
+    int64_t n = in->n;
+    int8_t* d = (int8_t*)ax_alloc(n + 1);
+    if (!d) return -1;
+    memcpy(d, in->d, (size_t)n);
+    int64_t carry = small;
+    for (int64_t k = 0; k < n && carry; k++) {
+        int64_t s = (int64_t)d[k] + carry;
+        d[k] = (int8_t)(s % 10);
+        carry = s / 10;
+    }
+    if (carry) { d[n] = (int8_t)carry; n++; }
+    while (n > 1 && d[n - 1] == 0) n--;
+    out->d = d; out->n = n;
+    if (n == 1 && d[0] == 0) { ax_free(d); out->d = NULL; out->n = 0; }
+    return 0;
+}
+
+/* out = |a| * |b|（不考虑符号） */
+static int ax_big_mul_mag(const BigInt* a, const BigInt* b, BigInt* out) {
+    out->d = NULL; out->n = 0; out->sign = 1;
+    if (a->n == 0 || b->n == 0) return 0;
+    int64_t na = a->n, nb = b->n;
+    int8_t* d = (int8_t*)ax_alloc(na + nb);
+    if (!d) return -1;
+    for (int64_t k = 0; k < na + nb; k++) d[k] = 0;
+    for (int64_t i = 0; i < na; i++) {
+        int64_t carry = 0;
+        for (int64_t j = 0; j < nb; j++) {
+            int64_t s = (int64_t)d[i + j] + (int64_t)a->d[i] * (int64_t)b->d[j] + carry;
+            d[i + j] = (int8_t)(s % 10);
+            carry = s / 10;
+        }
+        int64_t pos = i + nb;
+        while (carry) {
+            int64_t s = (int64_t)d[pos] + carry;
+            d[pos] = (int8_t)(s % 10);
+            carry = s / 10;
+            pos++;
+        }
+    }
+    int64_t n = na + nb;
+    while (n > 1 && d[n - 1] == 0) n--;
+    out->d = d; out->n = n;
+    if (n == 1 && d[0] == 0) { ax_free(d); out->d = NULL; out->n = 0; }
+    return 0;
+}
+
+/* out = |a| / |b| 商（整除、向零截断，要求 b 非零，不考虑符号） */
+static int ax_big_div_mag(const BigInt* a, const BigInt* b, BigInt* out) {
+    out->d = NULL; out->n = 0; out->sign = 1;
+    if (b->n == 0) return -1; /* 除以零 */
+    if (ax_big_cmp_mag(a, b) < 0) return 0; /* 商为 0 */
+    int64_t na = a->n;
+    BigInt rem; rem.d = NULL; rem.n = 0; rem.sign = 1;
+    int8_t* qdigs = (int8_t*)ax_alloc(na);
+    if (!qdigs) { ax_big_free(&rem); return -1; }
+    int64_t qlen = 0;
+    int started = 0;
+    for (int64_t i = na - 1; i >= 0; i--) {
+        BigInt tmp;
+        if (ax_big_mul_small(&rem, 10, &tmp) != 0) { ax_big_free(&rem); ax_free(qdigs); return -1; }
+        ax_big_free(&rem);
+        rem = tmp;
+        BigInt tmp2;
+        if (ax_big_add_small(&rem, a->d[i], &tmp2) != 0) { ax_big_free(&rem); ax_free(qdigs); return -1; }
+        ax_big_free(&rem);
+        rem = tmp2;
+        int8_t q = 0;
+        for (int8_t cand = 9; cand >= 0; cand--) {
+            BigInt prod;
+            if (ax_big_mul_small(b, cand, &prod) != 0) { ax_big_free(&rem); ax_free(qdigs); return -1; }
+            int cmp = ax_big_cmp_mag(&rem, &prod);
+            ax_big_free(&prod);
+            if (cmp >= 0) { q = cand; break; }
+        }
+        if (q > 0) {
+            BigInt prod;
+            if (ax_big_mul_small(b, q, &prod) != 0) { ax_big_free(&rem); ax_free(qdigs); return -1; }
+            BigInt newrem;
+            if (ax_big_sub_mag(&rem, &prod, &newrem) != 0) { ax_big_free(&rem); ax_big_free(&prod); ax_free(qdigs); return -1; }
+            ax_big_free(&rem); ax_big_free(&prod);
+            rem = newrem;
+        }
+        if (started || q > 0) {
+            qdigs[qlen++] = q;
+            started = 1;
+        }
+    }
+    ax_big_free(&rem);
+    if (qlen == 0) { ax_free(qdigs); return 0; }
+    int8_t* d = (int8_t*)ax_alloc(qlen);
+    if (!d) { ax_free(qdigs); return -1; }
+    for (int64_t k = 0; k < qlen; k++) d[k] = qdigs[qlen - 1 - k];
+    ax_free(qdigs);
+    out->d = d; out->n = qlen; out->sign = 1;
+    while (out->n > 1 && out->d[out->n - 1] == 0) out->n--;
+    if (out->n == 1 && out->d[0] == 0) { ax_free(out->d); out->d = NULL; out->n = 0; }
+    return 0;
+}
+
+/* BigInt -> ax_str 十进制字符串（结果由 ax_sb 托管） */
+static int ax_big_to_str(const BigInt* b, ax_str* out) {
+    out->p = NULL; out->len = 0;
+    ax_sb sb; ax_sb_init(&sb);
+    if (b->n == 0) {
+        ax_sb_push_cstr(&sb, "0");
+    } else {
+        if (b->sign < 0) ax_sb_push_cstr(&sb, "-");
+        int8_t* buf = (int8_t*)ax_alloc(b->n + 1);
+        if (!buf) return -1;
+        for (int64_t k = 0; k < b->n; k++) buf[k] = (int8_t)('0' + b->d[b->n - 1 - k]);
+        buf[b->n] = '\0';
+        ax_sb_push_cstr(&sb, (const char*)buf);
+        ax_free(buf);
+    }
+    *out = ax_sb_finish(&sb);
+    return 0;
+}
+
+/* 大整数相加：返回字符串；非法输入或除以零返回空字符串。 */
+ax_str ax_std_math_big_add(ax_str a, ax_str b) {
+    ax_str empty; empty.p = (const uint8_t*)""; empty.len = 0;
+    BigInt A, B, R;
+    if (ax_big_from_str(a, &A) != 0 || ax_big_from_str(b, &B) != 0) { ax_big_free(&A); ax_big_free(&B); return empty; }
+    if (A.n == 0) { ax_big_free(&A); ax_str r; if (ax_big_to_str(&B, &r) != 0) { ax_big_free(&B); return empty; } ax_big_free(&B); return r; }
+    if (B.n == 0) { ax_big_free(&B); ax_str r; if (ax_big_to_str(&A, &r) != 0) { ax_big_free(&A); return empty; } ax_big_free(&A); return r; }
+    int sign;
+    if (A.sign == B.sign) {
+        sign = A.sign;
+        ax_big_add_mag(&A, &B, &R);
+    } else {
+        int cmp = ax_big_cmp_mag(&A, &B);
+        if (cmp == 0) { ax_big_free(&A); ax_big_free(&B); empty.p = (const uint8_t*)"0"; empty.len = 1; return empty; }
+        if (cmp > 0) { sign = A.sign; ax_big_sub_mag(&A, &B, &R); }
+        else { sign = B.sign; ax_big_sub_mag(&B, &A, &R); }
+    }
+    ax_big_free(&A); ax_big_free(&B);
+    R.sign = sign;
+    ax_str r;
+    if (ax_big_to_str(&R, &r) != 0) { ax_big_free(&R); return empty; }
+    ax_big_free(&R);
+    return r;
+}
+
+/* 大整数相乘：返回字符串；非法输入或除以零返回空字符串。 */
+ax_str ax_std_math_big_mul(ax_str a, ax_str b) {
+    ax_str empty; empty.p = (const uint8_t*)""; empty.len = 0;
+    BigInt A, B, R;
+    if (ax_big_from_str(a, &A) != 0 || ax_big_from_str(b, &B) != 0) { ax_big_free(&A); ax_big_free(&B); return empty; }
+    if (A.n == 0 || B.n == 0) { ax_big_free(&A); ax_big_free(&B); empty.p = (const uint8_t*)"0"; empty.len = 1; return empty; }
+    ax_big_mul_mag(&A, &B, &R);
+    R.sign = A.sign * B.sign;
+    ax_big_free(&A); ax_big_free(&B);
+    ax_str r;
+    if (ax_big_to_str(&R, &r) != 0) { ax_big_free(&R); return empty; }
+    ax_big_free(&R);
+    return r;
+}
+
+/* 大整数相除（整除，向零截断）：返回字符串；除以零或非法输入返回空字符串。 */
+ax_str ax_std_math_big_div(ax_str a, ax_str b) {
+    ax_str empty; empty.p = (const uint8_t*)""; empty.len = 0;
+    BigInt A, B, R;
+    if (ax_big_from_str(a, &A) != 0 || ax_big_from_str(b, &B) != 0) { ax_big_free(&A); ax_big_free(&B); return empty; }
+    if (B.n == 0) { ax_big_free(&A); ax_big_free(&B); return empty; } /* 除以零 */
+    if (A.n == 0) { ax_big_free(&A); ax_big_free(&B); empty.p = (const uint8_t*)"0"; empty.len = 1; return empty; }
+    ax_big_div_mag(&A, &B, &R);
+    if (R.n == 0) { ax_big_free(&A); ax_big_free(&B); empty.p = (const uint8_t*)"0"; empty.len = 1; return empty; }
+    R.sign = A.sign * B.sign;
+    ax_big_free(&A); ax_big_free(&B);
+    ax_str r;
+    if (ax_big_to_str(&R, &r) != 0) { ax_big_free(&R); return empty; }
+    ax_big_free(&R);
+    return r;
+}
+
+/* ================================================================
+ * os.user 子模块（对标 Go os/user，C11 真实实现）
+ * current：Windows 用 GetUserNameA，Unix 用 getpwuid(getuid())->pw_name
+ * lookup：Unix 用 getpwnam，Windows 暂不支持（返回空串）
+ * 结果由 ax_sb 构建，调用方无需手动释放。
+ * ================================================================ */
+
+/* 查询当前用户信息：返回用户名字符串，失败返回空串。 */
+ax_str ax_os_user_current(void) {
+    ax_sb sb; ax_sb_init(&sb);
+#if defined(_WIN32)
+    DWORD n = 0;
+    if (!GetUserNameA(NULL, &n) && GetLastError() != ERROR_INSUFFICIENT_BUFFER) {
+        return ax_str_empty();
+    }
+    char* buf = (char*)ax_alloc((int64_t)n);
+    if (!buf) return ax_str_empty();
+    if (GetUserNameA(buf, &n)) {
+        ax_sb_push_cstr(&sb, buf);
+    }
+    ax_free(buf);
+#else
+    uid_t uid = getuid();
+    struct passwd* pw = getpwuid(uid);
+    if (pw && pw->pw_name) {
+        ax_sb_push_cstr(&sb, pw->pw_name);
+    }
+#endif
+    return ax_sb_finish(&sb);
+}
+
+/* 根据用户名查询用户信息：返回用户名字符串，失败返回空串。 */
 ax_str ax_os_user_lookup(ax_str username) {
-    (void)username;
-    ax_str s; s.p = (const uint8_t*)""; s.len = 0; return s;
+    ax_sb sb; ax_sb_init(&sb);
+#if !defined(_WIN32)
+    char* name = (char*)ax_alloc(username.len + 1);
+    if (!name) return ax_sb_finish(&sb);
+    memcpy(name, username.p, username.len);
+    name[username.len] = '\0';
+    struct passwd* pw = getpwnam(name);
+    ax_free(name);
+    if (pw && pw->pw_name) {
+        ax_sb_push_cstr(&sb, pw->pw_name);
+    }
+#else
+    (void)username; /* Windows 暂不支持按名查询 */
+#endif
+    return ax_sb_finish(&sb);
 }
 
 /* ================================================================
@@ -2469,5 +3156,539 @@ ax_str ax_std_locale_localeconv(void) {
         lc->p_sign_posn, lc->n_sign_posn);
     ax_str s; s.p = (const uint8_t*)buf; s.len = (int64_t)pos;
     return s;
+}
+
+/* ================================================================
+ * net/http（对标 Go net/http，标准 C11 Socket 实现）
+ *
+ * 提供 HTTP GET/POST 客户端能力，底层使用标准 C Socket API：
+ * - Windows：Winsock2 (<winsock2.h>, <ws2tcpip.h>)
+ * - Unix/Linux/macOS：POSIX Socket (<sys/socket.h>, <netdb.h>, <arpa/inet.h>, <unistd.h>)
+ *
+ * URL 格式：http://host[:port]/path
+ * 默认端口：80
+ * ================================================================ */
+
+#if defined(_WIN32)
+#pragma comment(lib, "ws2_32.lib")
+#endif
+
+/* URL 分解结果：host、port、path */
+typedef struct {
+    ax_str host;
+    ax_str port;
+    ax_str path;
+} http_url_t;
+
+/* 将 ax_str 转换为以 '\0' 结尾的 C 字符串（调用者负责 ax_free 返回的指针） */
+static char* ax_str_to_cstr(ax_str s) {
+    char* buf = (char*)ax_alloc(s.len + 1);
+    if (!buf) return NULL;
+    memcpy(buf, s.p, (size_t)s.len);
+    buf[s.len] = '\0';
+    return buf;
+}
+
+/* 解析 URL：http://host[:port]/path
+ * 成功返回 1，失败返回 0。host/port/path 均指向 url 内部的子串（不拷贝）。 */
+static int http_parse_url(ax_str url, http_url_t* out) {
+    const char* p = (const char*)url.p;
+    int64_t len = url.len;
+    int64_t i = 0;
+
+    /* 期望以 "http://" 开头（7 个字符） */
+    if (len < 8 || memcmp(p, "http://", 7) != 0) return 0;
+    i = 7;
+
+    /* 解析 host */
+    int64_t host_start = i;
+    while (i < len && p[i] != ':' && p[i] != '/' && p[i] != '@') i++;
+    out->host.p = (const uint8_t*)(p + host_start);
+    out->host.len = i - host_start;
+    if (out->host.len == 0) return 0;
+
+    /* 可选端口 */
+    out->port.p = (const uint8_t*)"80";
+    out->port.len = 2;
+    if (i < len && p[i] == ':') {
+        i++; /* 跳过 ':' */
+        int64_t port_start = i;
+        while (i < len && p[i] >= '0' && p[i] <= '9') i++;
+        if (i > port_start) {
+            out->port.p = (const uint8_t*)(p + port_start);
+            out->port.len = i - port_start;
+        }
+    }
+
+    /* 路径 */
+    if (i < len && p[i] == '/') {
+        out->path.p = (const uint8_t*)(p + i);
+        out->path.len = len - i;
+    } else {
+        out->path.p = (const uint8_t*)"/";
+        out->path.len = 1;
+    }
+    return 1;
+}
+
+/* 创建 TCP socket 并连接到 host:port，成功返回 socket 描述符，失败返回 -1 */
+static int http_connect(const ax_str* host, const ax_str* port) {
+#if defined(_WIN32)
+    WSADATA wsa;
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return -1;
+#endif
+
+    struct addrinfo hints;
+    struct addrinfo* res = NULL;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    hints.ai_protocol = IPPROTO_TCP;
+
+    char* h = ax_str_to_cstr(*host);
+    char* po = ax_str_to_cstr(*port);
+    if (!h || !po) {
+        ax_free(h);
+        ax_free(po);
+#if defined(_WIN32)
+        WSACleanup();
+#endif
+        return -1;
+    }
+
+    int rc = getaddrinfo(h, po, &hints, &res);
+    ax_free(h);
+    ax_free(po);
+    if (rc != 0) {
+#if defined(_WIN32)
+        WSACleanup();
+#endif
+        return -1;
+    }
+
+    int sockfd = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
+    if (sockfd < 0) {
+        freeaddrinfo(res);
+#if defined(_WIN32)
+        WSACleanup();
+#endif
+        return -1;
+    }
+
+    /* 设置连接超时（秒） */
+#if defined(_WIN32)
+    DWORD timeout = 10000; /* 10 秒 */
+    setsockopt(sockfd, SOL_SOCKET, SO_RCVTIMEO, (const char*)&timeout, sizeof(timeout));
+    setsockopt(sockfd, SOL_SOCKET, SO_SNDTIMEO, (const char*)&timeout, sizeof(timeout));
+#else
+    struct timeval tv;
+    tv.tv_sec = 10;
+    tv.tv_usec = 0;
+    setsockopt(sockfd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(sockfd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+#endif
+
+    if (connect(sockfd, res->ai_addr, (int)res->ai_addrlen) != 0) {
+        closesocket(sockfd);
+        freeaddrinfo(res);
+#if defined(_WIN32)
+        WSACleanup();
+#endif
+        return -1;
+    }
+
+    freeaddrinfo(res);
+#if defined(_WIN32)
+    WSACleanup();
+#endif
+    return sockfd;
+}
+
+/* 向 socket 发送全部数据，失败返回 -1 */
+static int http_send_all(int sockfd, const char* buf, int64_t len) {
+    int64_t sent = 0;
+    while (sent < len) {
+        int n = (int)send(sockfd, buf + sent, (size_t)(len - sent), 0);
+        if (n <= 0) return -1;
+        sent += (int64_t)n;
+    }
+    return 0;
+}
+
+/* 从 socket 读取数据到 ax_str（动态增长），失败返回 NULL */
+static ax_str http_recv_all(int sockfd) {
+    ax_str result; result.p = NULL; result.len = 0;
+    int64_t cap = 4096;
+    uint8_t* buf = (uint8_t*)ax_alloc(cap);
+    if (!buf) return result;
+
+    int64_t total = 0;
+    uint8_t tmp[2048];
+    for (;;) {
+        int n = (int)recv(sockfd, tmp, sizeof(tmp), 0);
+        if (n <= 0) break; /* EOF 或出错 */
+        if (total + n > cap) {
+            int64_t new_cap = cap * 2;
+            while (new_cap < total + n) new_cap *= 2;
+            uint8_t* nb = (uint8_t*)ax_alloc(new_cap);
+            if (!nb) { ax_free(buf); return result; }
+            memcpy(nb, buf, (size_t)total);
+            ax_free(buf);
+            buf = nb;
+            cap = new_cap;
+        }
+        memcpy(buf + total, tmp, (size_t)n);
+        total += (int64_t)n;
+    }
+
+    result.p = buf;
+    result.len = total;
+    return result;
+}
+
+/* 查找响应头与响应体的分隔位置 "\r\n\r\n"，返回分隔符后的索引，未找到返回 -1 */
+static int64_t http_find_header_end(const ax_str* resp) {
+    const uint8_t* p = resp->p;
+    int64_t len = resp->len;
+    for (int64_t i = 0; i + 3 < len; i++) {
+        if (p[i] == '\r' && p[i+1] == '\n' && p[i+2] == '\r' && p[i+3] == '\n') {
+            return i + 4;
+        }
+    }
+    return -1;
+}
+
+/* 从响应头中提取 HTTP 状态码（如 "HTTP/1.1 200 OK" -> 200），未找到返回 -1 */
+static int http_extract_status(const ax_str* resp) {
+    const char* p = (const char*)resp->p;
+    int64_t len = resp->len;
+    /* 期望以 "HTTP/" 开头 */
+    if (len < 9 || memcmp(p, "HTTP/", 5) != 0) return -1;
+    int64_t i = 5;
+    while (i < len && p[i] != ' ') i++; /* 跳过版本号 */
+    if (i >= len || p[i] != ' ') return -1;
+    i++; /* 跳过空格 */
+    int64_t status_start = i;
+    while (i < len && p[i] >= '0' && p[i] <= '9') i++;
+    if (i == status_start) return -1;
+    int status = 0;
+    for (int64_t j = status_start; j < i; j++) {
+        status = status * 10 + (int)(p[j] - '0');
+    }
+    return status;
+}
+
+/* 提取响应体：从 header_end 处开始的所有内容 */
+static ax_str http_extract_body(const ax_str* resp, int64_t header_end) {
+    ax_str body;
+    if (header_end < 0 || header_end >= resp->len) {
+        body.p = NULL; body.len = 0;
+        return body;
+    }
+    body.p = resp->p + header_end;
+    body.len = resp->len - header_end;
+    return body;
+}
+
+/* 核心：执行 HTTP 请求，method 为 "GET" 或 "POST"。
+ * 成功返回响应完整字符串（含头部和体），失败返回空 ax_str。 */
+static ax_str http_request(const char* method, ax_str url, ax_str content_type, ax_str body) {
+    ax_str empty; empty.p = NULL; empty.len = 0;
+
+    http_url_t u;
+    if (!http_parse_url(url, &u)) return empty;
+
+    char* host = ax_str_to_cstr(u.host);
+    char* port = ax_str_to_cstr(u.port);
+    char* path = ax_str_to_cstr(u.path);
+    if (!host || !port || !path) {
+        ax_free(host); ax_free(port); ax_free(path);
+        return empty;
+    }
+
+    int sockfd = http_connect(&u.host, &u.port);
+    ax_free(host); ax_free(port); ax_free(path);
+    if (sockfd < 0) return empty;
+
+    /* 构造请求行和请求头 */
+    ax_sb sb;
+    ax_sb_init(&sb);
+    ax_sb_push_cstr(&sb, method);
+    ax_sb_push_cstr(&sb, " ");
+    ax_sb_push(&sb, u.path);
+    ax_sb_push_cstr(&sb, " HTTP/1.1\r\n");
+    ax_sb_push_cstr(&sb, "Host: ");
+    ax_sb_push(&sb, u.host);
+    ax_sb_push_cstr(&sb, "\r\n");
+    ax_sb_push_cstr(&sb, "Connection: close\r\n");
+    if (content_type.len > 0) {
+        ax_sb_push_cstr(&sb, "Content-Type: ");
+        ax_sb_push(&sb, content_type);
+        ax_sb_push_cstr(&sb, "\r\n");
+    }
+    if (body.len > 0) {
+        char clen[32];
+        int n = snprintf(clen, sizeof(clen), "%lld", (long long)body.len);
+        ax_sb_push_cstr(&sb, "Content-Length: ");
+        ax_sb_push_cstr(&sb, clen);
+        ax_sb_push_cstr(&sb, "\r\n");
+    }
+    ax_sb_push_cstr(&sb, "\r\n"); /* 头部结束 */
+    if (body.len > 0) {
+        ax_sb_push(&sb, body);
+    }
+    ax_str request = ax_sb_finish(&sb);
+
+    if (http_send_all(sockfd, (const char*)request.p, request.len) != 0) {
+        closesocket(sockfd);
+        return empty;
+    }
+
+    ax_str response = http_recv_all(sockfd);
+    closesocket(sockfd);
+    return response;
+}
+
+/* ax_http_get：HTTP GET 请求，返回响应体字符串（ax_str） */
+ax_str ax_http_get(ax_str url) {
+    ax_str resp = http_request("GET", url, ax_str_empty(), ax_str_empty());
+    if (resp.len == 0) return ax_str_empty();
+    int64_t header_end = http_find_header_end(&resp);
+    ax_str body = http_extract_body(&resp, header_end);
+    ax_free((void*)resp.p);
+    return body;
+}
+
+/* ax_http_post：HTTP POST 请求，返回响应体字符串（ax_str） */
+ax_str ax_http_post(ax_str url, ax_str content_type, ax_str body) {
+    ax_str resp = http_request("POST", url, content_type, body);
+    if (resp.len == 0) return ax_str_empty();
+    int64_t header_end = http_find_header_end(&resp);
+    ax_str rbody = http_extract_body(&resp, header_end);
+    ax_free((void*)resp.p);
+    return rbody;
+}
+
+/* ax_http_get_status：HTTP GET 请求，返回 HTTP 状态码，失败返回 -1 */
+int ax_http_get_status(ax_str url) {
+    ax_str resp = http_request("GET", url, ax_str_empty(), ax_str_empty());
+    if (resp.len == 0) return -1;
+    int status = http_extract_status(&resp);
+    ax_free((void*)resp.p);
+    return status;
+}
+
+/* ax_http_post_status：HTTP POST 请求，返回 HTTP 状态码，失败返回 -1 */
+int ax_http_post_status(ax_str url, ax_str content_type, ax_str body) {
+    ax_str resp = http_request("POST", url, content_type, body);
+    if (resp.len == 0) return -1;
+    int status = http_extract_status(&resp);
+    ax_free((void*)resp.p);
+    return status;
+}
+
+
+/* ================================================================
+ * os.exec（对标 Go os/exec，标准 C11 system/popen 实现）
+ *
+ * 提供外部命令执行能力：
+ * - ax_os_exec_command：将 name 和 args 拼接为 shell 命令字符串，
+ *   存入全局命令表，返回索引（int）作为句柄。
+ * - ax_os_exec_run：使用 system() 执行命令，不捕获输出，返回退出码。
+ * - ax_os_exec_output：使用 popen() 执行命令，捕获标准输出，返回字符串。
+ *
+ * 命令句柄为全局命令表索引（最大 64 个并发命令）。
+ * Windows 使用 system() / _popen()，Unix 使用 system() / popen()。
+ * ================================================================ */
+
+#define AX_MAX_CMDS 64
+
+typedef struct {
+    char* cmd_str;
+    int used;
+} ax_exec_cmd_t;
+
+static ax_exec_cmd_t ax_exec_cmd_table[AX_MAX_CMDS];
+static int ax_exec_cmd_count = 0;
+
+/* 将 ax_str 转换为以 '\0' 结尾的 C 字符串（调用者负责 ax_free 返回的指针） */
+static char* ax_exec_str_to_cstr(ax_str s) {
+    char* buf = (char*)ax_alloc(s.len + 1);
+    if (!buf) return NULL;
+    memcpy(buf, s.p, (size_t)s.len);
+    buf[s.len] = '\0';
+    return buf;
+}
+
+/* 构建 shell 命令字符串：name arg1 arg2 ...
+ * 返回分配的缓冲区（调用者负责 ax_free），失败返回 NULL。 */
+static char* ax_exec_build_cmd(ax_str name, ax_arr args) {
+    char* name_c = ax_exec_str_to_cstr(name);
+    if (!name_c) return NULL;
+
+    /* 先计算总长度 */
+    int64_t total = (int64_t)strlen(name_c) + 1; /* +1 for space or NUL */
+    for (int64_t i = 0; i < args.len; i++) {
+        ax_str* arg = (ax_str*)((uint8_t*)args.data + (size_t)i * sizeof(ax_str));
+        char* arg_c = ax_exec_str_to_cstr(*arg);
+        if (!arg_c) {
+            ax_free(name_c);
+            return NULL;
+        }
+        total += (int64_t)strlen(arg_c) + 1; /* +1 for space or NUL */
+        ax_free(arg_c);
+    }
+
+    char* buf = (char*)ax_alloc((size_t)total + 1);
+    if (!buf) {
+        ax_free(name_c);
+        return NULL;
+    }
+
+    int64_t pos = 0;
+    pos += (int64_t)sprintf(buf + pos, "%s", name_c);
+    ax_free(name_c);
+
+    for (int64_t i = 0; i < args.len; i++) {
+        ax_str* arg = (ax_str*)((uint8_t*)args.data + (size_t)i * sizeof(ax_str));
+        char* arg_c = ax_exec_str_to_cstr(*arg);
+        if (!arg_c) {
+            ax_free(buf);
+            return NULL;
+        }
+        buf[pos++] = ' ';
+        int64_t arglen = (int64_t)strlen(arg_c);
+        memcpy(buf + pos, arg_c, (size_t)arglen);
+        pos += arglen;
+        ax_free(arg_c);
+    }
+    buf[pos] = '\0';
+    return buf;
+}
+
+/* 在命令表中查找空闲槽位，返回索引；表满返回 -1。 */
+static int ax_exec_alloc_slot(void) {
+    for (int i = 0; i < AX_MAX_CMDS; i++) {
+        if (!ax_exec_cmd_table[i].used) {
+            ax_exec_cmd_table[i].used = 1;
+            return i;
+        }
+    }
+    return -1;
+}
+
+/* ax_os_exec_command：创建外部命令句柄，返回索引（int）；失败返回 -1。 */
+int ax_os_exec_command(ax_str name, ax_arr args) {
+    char* cmd = ax_exec_build_cmd(name, args);
+    if (!cmd) return -1;
+
+    int slot = ax_exec_alloc_slot();
+    if (slot < 0) {
+        ax_free(cmd);
+        return -1;
+    }
+
+    ax_exec_cmd_table[slot].cmd_str = cmd;
+    return slot;
+}
+
+/* ax_os_exec_run：运行命令，不捕获输出，返回退出码；失败返回 -1。 */
+int ax_os_exec_run(int cmd) {
+    if (cmd < 0 || cmd >= AX_MAX_CMDS || !ax_exec_cmd_table[cmd].used)
+        return -1;
+
+    const char* cmd_str = ax_exec_cmd_table[cmd].cmd_str;
+    int rc = system(cmd_str);
+    ax_free((void*)cmd_str);
+    ax_exec_cmd_table[cmd].used = 0;
+    ax_exec_cmd_table[cmd].cmd_str = NULL;
+
+#if defined(_WIN32)
+    return rc; /* system() 返回 exit code */
+#else
+    if (WIFEXITED(rc)) return WEXITSTATUS(rc);
+    return -1;
+#endif
+}
+
+/* ax_os_exec_output：运行命令，捕获标准输出，返回字符串；失败返回空字符串。 */
+ax_str ax_os_exec_output(int cmd) {
+    ax_str empty; empty.p = NULL; empty.len = 0;
+
+    if (cmd < 0 || cmd >= AX_MAX_CMDS || !ax_exec_cmd_table[cmd].used)
+        return empty;
+
+    const char* cmd_str = ax_exec_cmd_table[cmd].cmd_str;
+
+#if defined(_WIN32)
+    FILE* fp = _popen(cmd_str, "r");
+#else
+    FILE* fp = popen(cmd_str, "r");
+#endif
+    if (!fp) {
+        ax_free((void*)cmd_str);
+        ax_exec_cmd_table[cmd].used = 0;
+        ax_exec_cmd_table[cmd].cmd_str = NULL;
+        return empty;
+    }
+
+    int64_t cap = 4096;
+    uint8_t* buf = (uint8_t*)ax_alloc(cap);
+    if (!buf) {
+#if defined(_WIN32)
+        _pclose(fp);
+#else
+        pclose(fp);
+#endif
+        ax_free((void*)cmd_str);
+        ax_exec_cmd_table[cmd].used = 0;
+        ax_exec_cmd_table[cmd].cmd_str = NULL;
+        return empty;
+    }
+
+    int64_t total = 0;
+    char tmp[2048];
+    for (;;) {
+        size_t n = fread(tmp, 1, sizeof(tmp), fp);
+        if (n == 0) break;
+        if (total + (int64_t)n > cap) {
+            int64_t new_cap = cap * 2;
+            while (new_cap < total + (int64_t)n) new_cap *= 2;
+            uint8_t* nb = (uint8_t*)ax_alloc(new_cap);
+            if (!nb) {
+                ax_free(buf);
+#if defined(_WIN32)
+                _pclose(fp);
+#else
+                pclose(fp);
+#endif
+                ax_free((void*)cmd_str);
+                ax_exec_cmd_table[cmd].used = 0;
+                ax_exec_cmd_table[cmd].cmd_str = NULL;
+                return empty;
+            }
+            memcpy(nb, buf, (size_t)total);
+            ax_free(buf);
+            buf = nb;
+            cap = new_cap;
+        }
+        memcpy(buf + total, tmp, n);
+        total += (int64_t)n;
+    }
+
+#if defined(_WIN32)
+    _pclose(fp);
+#else
+    pclose(fp);
+#endif
+
+    ax_free((void*)cmd_str);
+    ax_exec_cmd_table[cmd].used = 0;
+    ax_exec_cmd_table[cmd].cmd_str = NULL;
+
+    ax_str result;
+    result.p = buf;
+    result.len = total;
+    return result;
 }
 

@@ -4,7 +4,7 @@ import std.strconv
 
 int main() {
     int x = 5
-    if (x > 0) {
+    if x > 0 {
         io.writeLine("pos")
     } else {
         io.writeLine("non-pos")
@@ -16,7 +16,7 @@ int main() {
     io.writeLine("sum=")
     io.writeLine(strconv.itoa(sum))
     int j = 0
-    while (j < 3) {
+    while j < 3 {
         io.writeLine("j=")
         io.writeLine(strconv.itoa(j))
         j = j + 1

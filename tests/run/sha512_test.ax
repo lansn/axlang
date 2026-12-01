@@ -10,7 +10,7 @@ int main() {
     io.writeLine("sha512(\"\")=")
     int[] d1 = std.crypto.sha512.sum([])
     int i1 = 0
-    while (i1 < 64) {
+    while i1 < 64 {
         io.writeLine(strconv.itoa(d1[i1]))
         i1 = i1 + 1
     }
@@ -19,7 +19,7 @@ int main() {
     io.writeLine("sha512(\"a\")=")
     int[] d2 = std.crypto.sha512.sum([97])
     int i2 = 0
-    while (i2 < 64) {
+    while i2 < 64 {
         io.writeLine(strconv.itoa(d2[i2]))
         i2 = i2 + 1
     }
@@ -28,7 +28,7 @@ int main() {
     io.writeLine("sha512(\"abc\")=")
     int[] d3 = std.crypto.sha512.sum([97, 98, 99])
     int i3 = 0
-    while (i3 < 64) {
+    while i3 < 64 {
         io.writeLine(strconv.itoa(d3[i3]))
         i3 = i3 + 1
     }

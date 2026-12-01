@@ -151,6 +151,30 @@ pub fn tag_of(ty: &Ty) -> u32 {    match &**ty {
         TyS::Float32 => 15,
         TyS::Decimal => 7,
         TyS::Str => 14,
+        // 数组/映射：返回基于元素/值类型的标签，供 xml_marshal_box 等 C 层函数识别
+        // tag 20-24：原始数组元素类型（int[], uint64[], float[], bool[], string[]）
+        // tag 30：map（primitive values，如 map<string,int>）
+        // tag 40-44：嵌套数组，元素是 ax_arr 结构体（如 int[][]），内层 tag = outer_tag - 20
+        // tag 45：嵌套数组，元素是 ax_arr 且内层也是嵌套复合类型（如 int[][][]）
+        // tag 46：嵌套数组，元素是 ax_map 结构体
+        // tag 50-54：map 值是 ax_arr 结构体（如 map<string,int[]>），内层 tag = outer_tag - 30
+        // tag 55：map 值是 ax_arr 且内层也是嵌套复合类型（如 map<string,int[][]>）
+        // tag 56：map 值是 ax_map 结构体
+        TyS::Array(elem, _) => match &**elem {
+            TyS::Int(64, true)  => 20,  // int[]
+            TyS::Int(64, false) => 21,  // uint64[]
+            TyS::Float          => 22,  // float[]
+            TyS::Bool           => 23,  // bool[]
+            TyS::Str            => 24,  // string[]
+            TyS::Array(_, _)    => 40,  // 元素是 ax_arr（如 int[][]），C 层按 sizeof(ax_arr) 步长
+            TyS::Map(_, _)      => 46,  // 元素是 ax_map
+            _                   => 1000 + fnv1a32(&canonical(ty, None)) % 100000,
+        },
+        TyS::Map(_, v) => match &**v {
+            TyS::Array(_, _)    => 50,  // 值是 ax_arr（如 map<string,int[]>），C 层按 sizeof(ax_arr) 步长
+            TyS::Map(_, _)      => 56,  // 值是 ax_map
+            _                   => 30,  // map<K, V> primitive values
+        },
         _ => 1000 + fnv1a32(&canonical(ty, None)) % 100000,
     }
 }
@@ -972,7 +996,13 @@ impl<'s, 'a> CodeGen<'s, 'a> {
     /// 将全局变量初始化表达式转换为 C 常量表达式。仅处理字面量，复杂表达式返回 None（零初始化）。
     fn global_init_c(&self, init: &'a ast::Expr) -> Option<String> {
         match init {
-            ast::Expr::IntLit { value, .. } => Some(format!("{}", value)),
+            ast::Expr::IntLit { value, .. } => {
+                if *value > i64::MAX as i128 {
+                    Some(format!("UINT64_C({})", value))
+                } else {
+                    Some(format!("{}", value))
+                }
+            }
             ast::Expr::BoolLit { value } => {
                 Some(if *value { "true".to_string() } else { "false".to_string() })
             }
@@ -2350,7 +2380,15 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                 // skip_stdlib 且无目标模块：用于用户程序编译。
                 // 跳过标准库模块函数（定义由预编译的 .o 提供），保留用户/入口函数，
                 // 以免入口 main 的前置声明缺失而导致隐式函数声明错误。
-                !STDLIB_MODULES.contains(&mod_name.as_str())
+                //
+                // 注意：sema 中 imported 模块的 `module` 字段为文件 stem（如 "time"），
+                // 而 STDLIB_MODULES 条目带 "std." 前缀（如 "std.time"）；需同时匹配
+                // 直名和以 ".{name}" 结尾的条目（如 "os.exec" → "exec"）。
+                let name = mod_name.as_str();
+                let is_stdlib = STDLIB_MODULES.iter().any(|m| {
+                    *m == name || m.ends_with(&format!(".{}", name))
+                });
+                !is_stdlib
             }
             Some(target_mod) => mod_name == target_mod.as_str() || mod_name.is_empty(), // 仅生成目标模块（无 package 声明的 ax 标准库文件 module 为空）
         }

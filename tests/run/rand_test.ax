@@ -17,7 +17,7 @@ int main() {
     io.writeLine("rand.bytes(16)=")
     int[] b1 = std.crypto.rand.bytes(16)
     int i1 = 0
-    while (i1 < 16) {
+    while i1 < 16 {
         io.writeLine(strconv.itoa(b1[i1]))
         i1 = i1 + 1
     }

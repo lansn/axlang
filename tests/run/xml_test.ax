@@ -1,21 +1,32 @@
-// tests/run/xml_test.ax —— 测试 std.encoding.xml 的 marshal / unmarshal（stub）
-// marshal 返回空字符串，unmarshal 返回 -1（失败）。
+// tests/run/xml_test.ax —— 测试 std.encoding.xml 的 marshal / unmarshal
 import std.io
 import std.strconv
 import std.encoding.xml
 
 int main() {
+    // 测试 marshal：标量（int）
     object v = 42
-    io.writeLine("xml.marshal=")
-    string s = std.encoding.xml.marshal(v)
+    string s = xml.marshal(v)
+    io.writeLine("marshal_int=")
     io.writeLine(s)
-    io.writeLine("xml.marshal end")
 
-    v = 42
-    io.writeLine("xml.unmarshal=")
-    int r = std.encoding.xml.unmarshal("", v)
+    // 测试 marshal：标量（string）
+    v = "hello"
+    s = xml.marshal(v)
+    io.writeLine("marshal_str=")
+    io.writeLine(s)
+
+    // 测试 unmarshal：简单 XML
+    v = 0
+    int r = xml.unmarshal("<root>hello</root>", v)
+    io.writeLine("unmarshal_ok=")
     io.writeLine(strconv.itoa(r))
-    io.writeLine("xml.unmarshal end")
+
+    // 测试 unmarshal：空字符串（应失败）
+    v = 0
+    r = xml.unmarshal("", v)
+    io.writeLine("unmarshal_empty=")
+    io.writeLine(strconv.itoa(r))
 
     io.writeLine("ok")
     return 0

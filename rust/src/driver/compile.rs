@@ -18,7 +18,7 @@ use std::process::Command;
 use crate::backend::CodeGen;
 use crate::diag::Diags;
 use crate::diag_msg::Lang;
-use crate::frontend::{lexer, parser};
+use crate::frontend::{ast, lexer, parser};
 use crate::sema::{self, STDLIB_MODULES};
 
 /// 检查指定的 C 编译器是否可用（通过运行 `--version` 验证）。
@@ -588,6 +588,7 @@ fn mod_name_to_c_file(mod_name: &str) -> String {
 /// 预编译标准库：为 axc/std/ 下的每个 .ax 模块生成独立的 .c 文件，
 /// 写入 dist/axc/lib/src/，供后续编译为 .o 缓存。
 /// 支持子目录（如 axc/std/unicode/utf8.ax -> std.unicode.utf8 -> unicode_utf8.c）。
+/// 支持 stdlib 模块间互相导入（如 std.math.big 导入 std.strconv）。
 /// 返回生成的 .c 文件路径列表。
 pub fn precompile_lib() -> Vec<PathBuf> {
     let std_src_dir = match find_std_src_dir() {
@@ -598,10 +599,6 @@ pub fn precompile_lib() -> Vec<PathBuf> {
         }
     };
 
-    // 生成目录：lib_gen_dir() 已解析为 axc/lib/src/（存放 .c 文件的目录），
-    // 与头文件 axc_stdlib.h（在 axc/lib/）分离。
-    // 以 lib_gen_dir() 解析的目录为基准，确保预编译写入的位置与
-    // compile_c_files() 读取 .c / .o 的位置一致。
     let lib_dir = match lib_gen_dir() {
         Some(d) => d,
         None => {
@@ -619,7 +616,16 @@ pub fn precompile_lib() -> Vec<PathBuf> {
     collect_ax_files(&std_src_dir, &mut ax_files);
     ax_files.sort();
 
-    let mut generated = Vec::new();
+    // ========================================================================
+    // 第一阶段：读取、词法、语法分析所有 .ax 文件（保留源码以供 Diags 使用）
+    // ========================================================================
+    struct ParsedModule {
+        canon: String,
+        path: PathBuf,
+        source: String,
+        module: ast::Module,
+    }
+    let mut parsed: Vec<ParsedModule> = Vec::new();
 
     for ax_path in &ax_files {
         let mod_name = match lib_mod_name(ax_path, &std_src_dir) {
@@ -627,7 +633,6 @@ pub fn precompile_lib() -> Vec<PathBuf> {
             None => continue,
         };
 
-        // 读取源码
         let src = match fs::read_to_string(ax_path) {
             Ok(s) => s,
             Err(e) => {
@@ -636,7 +641,6 @@ pub fn precompile_lib() -> Vec<PathBuf> {
             }
         };
 
-        // 词法+语法分析
         let mut d = Diags::new();
         d.lang = Lang::resolve(None);
         let normalized = lexer::normalize(&src);
@@ -657,14 +661,54 @@ pub fn precompile_lib() -> Vec<PathBuf> {
             continue;
         }
 
+        parsed.push(ParsedModule {
+            canon: mod_name,
+            path: ax_path.clone(),
+            source: src,
+            module: mod_,
+        });
+    }
+
+    // 构建 path_canon：所有 stdlib 模块名 → 其本身，供导入解析使用
+    let mut path_canon = HashMap::new();
+    for pm in &parsed {
+        path_canon.insert(pm.canon.clone(), pm.canon.clone());
+    }
+
+    // ========================================================================
+    // 第二阶段：语义分析 + C 代码生成（每个模块可引用其他 stdlib 模块）
+    // ========================================================================
+    let mut generated = Vec::new();
+
+    for (i, pm) in parsed.iter().enumerate() {
+        let mod_name = &pm.canon;
+        let ax_path = &pm.path;
+
+        // 构建 extras：除了当前模块外的所有解析模块，使互相导入能够解析
+        let extras: Vec<sema::ExtraMod> = parsed
+            .iter()
+            .enumerate()
+            .filter(|(j, _)| *j != i)
+            .map(|(_, other)| sema::ExtraMod {
+                canon: other.canon.clone(),
+                file_path: other.path.to_string_lossy().to_string(),
+                module: &other.module,
+            })
+            .collect();
+
         // 语义分析
+        let mut d = Diags::new();
+        d.lang = Lang::resolve(None);
+        let normalized = lexer::normalize(&pm.source);
+        d.add_source(ax_path.to_string_lossy().as_ref(), &normalized);
+
         let mut s = sema::analyze_multi(
-            &mod_,
+            &pm.module,
             &mut d,
             ax_path.to_string_lossy().as_ref(),
             false, // require_main
-            Vec::new(), // extras（stdlib 模块不互相导入）
-            HashMap::new(), // path_canon
+            extras,
+            path_canon.clone(),
         );
 
         if (*s.d).has_error() {
@@ -679,16 +723,14 @@ pub fn precompile_lib() -> Vec<PathBuf> {
             ax_path.to_string_lossy().as_ref(),
             "exe",
             true,
-            Some(&mod_name),
+            Some(mod_name),
         );
 
         // 写入生成目录：扁平化 C 文件名，如 unicode_utf8.c
-        let c_file_name = mod_name_to_c_file(&mod_name);
+        let c_file_name = mod_name_to_c_file(mod_name);
         let c_path = gen_dir.join(&c_file_name);
 
         // 铁律断言：禁止重复嵌套（历史曾出现 generated/generated/ 导致 .c 找不到）。
-        // c_path 必须位于 lib_gen_dir() 返回的目录直接下方，且文件名必须以 .c 结尾，
-        // 路径片段中不得出现重复的 "generated"。
         let c_path_str = c_path.to_string_lossy().to_string();
         let gen_count = c_path_str.match_indices("generated").count();
         assert!(
@@ -829,8 +871,9 @@ pub fn compile_multi_c_files(
             let path = entry.path();
             if path.extension().map_or(false, |e| e == "o") {
                 let fname = path.file_name().unwrap().to_string_lossy().to_string();
-                // 仅当模块名在 used_stdlib_mods 中时才链接
-                if used_stdlib_mods.is_empty() || used_stdlib_mods.iter().any(|m| fname.contains(m)) {
+                // 链接所有标准库 .o；-Wl,--gc-sections 会剔除未引用代码，
+                // 无需按 ax_std_* 前缀按需筛选（纯 ax 模块无此前缀）。
+                if true {
                     let dst = workdir.join(&fname);
                     if fs::copy(&path, &dst).is_ok() {
                         lib_objs.push(dst);
@@ -1012,8 +1055,11 @@ pub fn compile_multi_c_files(
         cmd.arg(obj);
     }
 
-    cmd.arg("-lm")
-        .current_dir(&workdir);
+    cmd.arg("-lm");
+    if cfg!(windows) {
+        cmd.arg("-lws2_32"); /* Winsock2：运行时 net.HTTP 实现所需 */
+    }
+    cmd.current_dir(&workdir);
 
     // 添加所有标准库 .o（预编译缓存，直接链接）
     for obj in &lib_objs {

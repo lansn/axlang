@@ -200,12 +200,17 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         match &e.k {
             Expr::IntLit { value, .. } => {
                 let ty = self.ty_opt(e.id);
-                if let Some(t) = &ty {
+                if *value > i64::MAX as i128 {
+                    // 大于 int64 范围的 uint64 字面量使用 UINT64_C 宏
+                    format!("UINT64_C({})", value)
+                } else if let Some(t) = &ty {
                     if matches!(&**t, TyS::Decimal) {
                         return format!("ax_dec_from_i64(INT64_C({}))", value);
                     }
+                    format!("INT64_C({})", value)
+                } else {
+                    format!("INT64_C({})", value)
                 }
-                format!("INT64_C({})", value)
             }
             Expr::FloatLit { value, is_f32, .. } => {
                 let mut s = super::float_repr(*value);
@@ -299,7 +304,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             }
             Expr::Range { .. } => "0".to_string(),
             Expr::Try { .. } => self.try_expr(e),
-            Expr::Call { .. } => self.call(e, want),
+            Expr::Call { .. } => {
+                self.call(e, want)
+            }
             Expr::MethodCall { .. } => self.method_call(e),
             Expr::SafeCall { .. } => self.safe_call(),
             Expr::FieldAccess { .. } => self.field_access(e),
@@ -833,6 +840,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 if op == "-" {
                     let t = self.ty_or_int(e.id);
                     match &*t {
+                        TyS::Int(64, false) => {
+                            return format!("ax_neg_u64({})", v);
+                        }
                         TyS::Int(..) => {
                             let pa = self.pos_args(&e.tok);
                             return format!("ax_neg_i64({}, {})", v, pa);
@@ -1000,56 +1010,72 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 }
                 format!("({} {} {})", a, op, b)
             }
-            TyS::Int(bits, _signed) => {
+            TyS::Int(bits, signed) => {
                 let is64 = *bits == 64;
-                match op {
-                    "+" | "-" | "*" => {
-                        let f = match op {
-                            "+" => "ax_add_i64",
-                            "-" => "ax_sub_i64",
-                            _ => "ax_mul_i64",
-                        };
-                        if is64 {
-                            let pa = self.pos_args(node.tok);
-                            format!("{}({}, {}, {})", f, a, b, pa)
-                        } else {
-                            format!("({} {} {})", a, op, b)
-                        }
+                if is64 && !*signed {
+                    // uint64：无溢出陷阱，使用 ax_add_u64 / ax_sub_u64 等包装语义原语
+                    match op {
+                        "+" => format!("ax_add_u64({}, {})", a, b),
+                        "-" => format!("ax_sub_u64({}, {})", a, b),
+                        "*" => format!("ax_mul_u64({}, {})", a, b),
+                        "/" => format!("ax_div_u64({}, {})", a, b),
+                        "%" => format!("ax_mod_u64({}, {})", a, b),
+                        "&" | "|" | "^" => format!("({} {} {})", a, op, b),
+                        "<<" => format!("ax_shl_u64({}, {})", a, b),
+                        ">>" => format!("ax_shr_u64({}, {})", a, b),
+                        _ => format!("({} {} {})", a, op, b),
                     }
-                    "/" => {
-                        if is64 {
-                            let pa = self.pos_args(node.tok);
-                            format!("ax_div_i64({}, {}, {})", a, b, pa)
-                        } else {
-                            format!("({} / {})", a, b)
+                } else {
+                    // int64（有符号）及非 64 位整数：原有逻辑
+                    match op {
+                        "+" | "-" | "*" => {
+                            let f = match op {
+                                "+" => "ax_add_i64",
+                                "-" => "ax_sub_i64",
+                                _ => "ax_mul_i64",
+                            };
+                            if is64 {
+                                let pa = self.pos_args(node.tok);
+                                format!("{}({}, {}, {})", f, a, b, pa)
+                            } else {
+                                format!("({} {} {})", a, op, b)
+                            }
                         }
-                    }
-                    "%" => {
-                        if is64 {
-                            let pa = self.pos_args(node.tok);
-                            format!("ax_mod_i64({}, {}, {})", a, b, pa)
-                        } else {
-                            format!("({} % {})", a, b)
+                        "/" => {
+                            if is64 {
+                                let pa = self.pos_args(node.tok);
+                                format!("ax_div_i64({}, {}, {})", a, b, pa)
+                            } else {
+                                format!("({} / {})", a, b)
+                            }
                         }
-                    }
-                    "&" | "|" | "^" => format!("({} {} {})", a, op, b),
-                    "<<" => {
-                        if is64 {
-                            let pa = self.pos_args(node.tok);
-                            format!("ax_shl_i64({}, {}, {})", a, b, pa)
-                        } else {
-                            format!("({} << {})", a, b)
+                        "%" => {
+                            if is64 {
+                                let pa = self.pos_args(node.tok);
+                                format!("ax_mod_i64({}, {}, {})", a, b, pa)
+                            } else {
+                                format!("({} % {})", a, b)
+                            }
                         }
-                    }
-                    ">>" => {
-                        if is64 {
-                            let pa = self.pos_args(node.tok);
-                            format!("ax_shr_i64({}, {}, {})", a, b, pa)
-                        } else {
-                            format!("({} >> {})", a, b)
+                        "&" | "|" | "^" => format!("({} {} {})", a, op, b),
+                        "<<" => {
+                            if is64 {
+                                let pa = self.pos_args(node.tok);
+                                format!("ax_shl_i64({}, {}, {})", a, b, pa)
+                            } else {
+                                format!("({} << {})", a, b)
+                            }
                         }
+                        ">>" => {
+                            if is64 {
+                                let pa = self.pos_args(node.tok);
+                                format!("ax_shr_i64({}, {}, {})", a, b, pa)
+                            } else {
+                                format!("({} >> {})", a, b)
+                            }
+                        }
+                        _ => format!("({} {} {})", a, op, b),
                     }
-                    _ => format!("({} {} {})", a, op, b),
                 }
             }
             TyS::Enum(_) => format!("({} {} {})", a, op, b),
@@ -1189,8 +1215,11 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             Expr::Call { args, .. } => args,
             _ => &[],
         };
-        // 函数值调用（文稿 4.1）：`f(x)`，f 是 func 类型的局部变量/参数
-        // → C 函数指针可直接调用
+        let ck = self
+            .cg
+            .slot(&e.id)
+            .and_then(|s| s.ckind)
+            .unwrap_or("");
         if let Expr::Call { callee, .. } = &e.k {
             if let Expr::Path { segs, .. } = &callee.k {
                 if segs.len() == 1 {
@@ -1313,6 +1342,66 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             let cty = self.cg.ct(&aty);
             return format!("((int64_t)sizeof({}))", cty);
         }
+        if ck == "rt_type_tag" {
+            // rt_type_tag(v) -> int：实参先按 object 装箱（coerce_c -> box_()），
+            // 然后生成 C 代码 ((ax_box*)<boxed>)->tag 读取运行时类型标签。
+            let arg = &args[0].k.expr;
+            let v = self.gen_to(arg, &t_object());
+            return format!("((int64_t)((ax_box*)({}))->tag)", v);
+        }
+        if ck == "c_field" {
+            // c_field(obj, field_name) -> 字段值：生成 ((CType*)(&obj))->field
+            // 若 obj 的 C 类型已是指针（如 ax_box*），则不再取地址。
+            // 用户 struct 的 C 字段名为 f_<name>（与 field_access 一致）；
+            // 运行时结构体（ax_arr/ax_map/ax_box）使用原始字段名。
+            let obj_arg = &args[0].k.expr;
+            let field_arg = &args[1].k.expr;
+            let ov = self.gen(obj_arg, None, false, false);
+            let ot = self.ty_or_int(obj_arg.id);
+            let octy = self.cg.ct(&ot);
+            let field = self.cg_extract_str_lit(field_arg);
+            let slot = self.cg.slot(&e.id);
+            let is_user_struct = slot.and_then(|s| s.field_owner).is_some();
+            let c_field = if is_user_struct { format!("f_{}", san(&field)) } else { field };
+            let (ptr_cast, addr) = if octy.ends_with('*') {
+                (octy.clone(), ov)
+            } else {
+                (format!("{}*", octy), format!("&({})", ov))
+            };
+            return format!("(({})({}))->{}", ptr_cast, addr, c_field);
+        }
+        if ck == "c_field_ptr" {
+            // c_field_ptr(obj, field_name) -> 字段地址 &field：生成 &((CType*)(&obj))->field
+            let obj_arg = &args[0].k.expr;
+            let field_arg = &args[1].k.expr;
+            let ov = self.gen(obj_arg, None, false, false);
+            let ot = self.ty_or_int(obj_arg.id);
+            let octy = self.cg.ct(&ot);
+            let field = self.cg_extract_str_lit(field_arg);
+            let slot = self.cg.slot(&e.id);
+            let is_user_struct = slot.and_then(|s| s.field_owner).is_some();
+            let c_field = if is_user_struct { format!("f_{}", san(&field)) } else { field };
+            let (ptr_cast, addr) = if octy.ends_with('*') {
+                (octy.clone(), ov)
+            } else {
+                (format!("{}*", octy), format!("&({})", ov))
+            };
+            return format!("&(({})({}))->{}", ptr_cast, addr, c_field);
+        }
+        if ck == "c_offset" {
+            // c_offset(ptr, offset) -> T*：生成 ((T*)((char*)ptr + offset))
+            let ptr_arg = &args[0].k.expr;
+            let offset_arg = &args[1].k.expr;
+            let pv = self.gen(ptr_arg, None, false, false);
+            let pt = self.ty_or_int(ptr_arg.id);
+            let inner = match &*pt {
+                TyS::Ptr(inner) => inner.clone(),
+                _ => t_object(),
+            };
+            let icty = self.cg.ct(&inner);
+            let offv = self.gen(offset_arg, None, false, false);
+            return format!("(({icty}*)((char*)({pv}) + {offv}))");
+        }
         if ck == "typeof" {
             // 编译期常量：直接生成字符串字面量，实参根本不出现在生成代码里
             let name = self
@@ -1426,6 +1515,25 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             let params = f.params.clone();
             let f_varargs = f.varargs;
             let fixed_param_count = params.len();
+            // 为 extern "C" 函数生成前置声明，避免 gcc 隐式函数声明（如 int 返回）
+            //   - axrt 函数（is_extern_c_lib == false，名以 ax_ 开头）：已在 axrt.h/axc_stdlib.h 中声明，
+            //     重复声明且类型一致时无害，推入 fn_decls 确保可见性。
+            //   - C 库函数（is_extern_c_lib == true，如 puts）：已在 C 标准头文件（通过 axrt.h 引入）中声明，
+            //     ax 类型映射（如 int→int64_t）与 C 头文件可能冲突，故不推入，避免 gcc 重定义错误。
+            if f.is_extern && !is_extern_c_lib {
+                let ret_ty = f.ret.clone();
+                let ret_c = self.cg.ct(&ret_ty);
+                let param_cs: Vec<String> = params
+                    .iter()
+                    .map(|(_, pt, _)| self.cg.ct(pt))
+                    .collect();
+                self.cg.fn_decls.push(format!(
+                    "extern {} {}({});",
+                    ret_c,
+                    nm,
+                    param_cs.join(", ")
+                ));
+            }
             let mut out = Vec::new();
             for (i, arg) in args.iter().enumerate() {
                 // 可变参数位置（含 varargs 形参本身及超出实参）：不做类型期望，直接传递
@@ -1938,14 +2046,80 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             Expr::MethodCall { recv, name, args } => (recv, name, args),
             _ => unreachable!(),
         };
+        // 先解析模块名，用于判断是否为 C 包装型内建模块
+        let module = match &recv.k {
+            Expr::Path { segs, .. } => segs.join("."),
+            _ => String::new(),
+        };
+        // `std.time.xxx()` / `std.string.xxx()` 等标准库多段名，需去掉 "std." 前缀
+        // 后再匹配 codegen 内建模块签名（key 为 ("time", ...)、("string", ...) 等）。
+        // 若 recv 是嵌套 MethodCall（如 (std.time).parse()），module 为空，则从 sema slot 的 bname 获取。
+        let module = if module.is_empty() {
+            self.cg
+                .slot(&e.id)
+                .and_then(|sl| sl.bname.clone())
+                .unwrap_or_default()
+        } else {
+            module.strip_prefix("std.").unwrap_or(&module).to_string()
+        };
+
+        // C 包装型内建模块（strconv/io/flag 等）：直接走内建 C 符号映射，
+        // 不走 fn_name_idx（会把跨模块函数名错误地 mangled 为 {module_prefix}__{已 mangled 的函数名}，
+        // 如 big__std_strconv__parseInt 而非 ax_parse_int_base）。
+        const BUILTIN_C_MODULES: &[&str] = &[
+            "mutex", "rwmutex", "waitgroup", "once",
+            "fmt", "log", "io", "time", "string", "flag", "env",
+            "os.exec", "os.user", "strconv", "filepath", "maps",
+            "unique", "slices", "base64", "hex", "xml",
+            "md5", "sha1", "sha256", "http", "sync",
+        ];
+        let is_builtin_c_module = BUILTIN_C_MODULES.contains(&module.as_str());
+
         // 用户模块调用（文稿 9.2）：sema 已把符号解析为 func/ctor，
         // 这里按 slot 标记生成——顶层函数直接调用，类型走构造
-        {
+        // C 包装型内建模块跳过此路径，避免 fn_name_idx 错误地 mangled 跨模块符号
+        if !is_builtin_c_module {
             let sl = self.cg.slot(&e.id).cloned().unwrap_or_default();
             if sl.ckind.as_deref() == Some("func") {
                 if let Some(f) = sl.func {
                     let params = self.cg.s.funcs[f].params.clone();
-                    let nm = self.cg.fn_name_idx(f);
+                    // 跨模块调用：f.name 已是 reg_name 结果（如 "big__add"，已带目标模块前缀），
+                    // 直接使用；同模块调用才走 fn_name_idx 加当前 module_prefix。
+                    let nm = if !self.cg.s.funcs[f].module.is_empty()
+                        && self.cg.s.funcs[f].module != format!("std.{}", self.cg.module_prefix)
+                        && self.cg.s.funcs[f].module != self.cg.module_prefix
+                    {
+                        // 跨模块调用：f.name = reg_name 输出（如 "std.math.big__add"），含点，
+                        // 不能直接用作 C 标识符。需构造 C 层函数名：
+                        //   {file_stem}__{bare_func_name}
+                        // 其中 file_stem 由 canon 推导：去掉 "std." 前缀后，只取最后一段
+                        // 路径组件（如 "std.math.big" → "big"），与 precompile_lib() 的
+                        // lib_mod_name()/file stem 一致。
+                        let canon = &self.cg.s.funcs[f].module;
+                        let rest = canon.strip_prefix("std.").unwrap_or(canon);
+                        let c_mod_prefix = rest.split('.').last().unwrap_or(rest);
+                        // 从 f.name 中提取 bare func name（reg_name 格式：{canon}__{bare_name}）
+                        let fname = &self.cg.s.funcs[f].name;
+                        let parts: Vec<&str> = fname.split("__").collect();
+                        let bare = parts.last().copied().unwrap_or(fname.as_str());
+                        format!("{}__{}", c_mod_prefix, bare)
+                    } else {
+                        self.cg.fn_name_idx(f)
+                    };
+                    // 为跨模块调用生成 extern 前置声明（stdlib 函数由预编译 .o 提供，
+                    // 但用户程序的 C 代码需看到声明，否则 gcc 会隐式声明为 int 返回）
+                    let ret_ty = self.ty_or_int(e.id);
+                    let ret_c = self.cg.ct(&ret_ty);
+                    let param_cs: Vec<String> = params
+                        .iter()
+                        .map(|(_, pt, _)| self.cg.ct(pt))
+                        .collect();
+                    self.cg.fn_decls.push(format!(
+                        "extern {} {}({});",
+                        ret_c,
+                        nm,
+                        param_cs.join(", ")
+                    ));
                     let mut a: Vec<String> = Vec::new();
                     for (i, x) in args.iter().enumerate() {
                         let v = match params.get(i) {
@@ -2019,21 +2193,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 return format!("{}({})", nm, a.join(", "));
             }
         }
-        let module = match &recv.k {
-            Expr::Path { segs, .. } => segs.join("."),
-            _ => String::new(),
-        };
-        // `std.time.xxx()` / `std.string.xxx()` 等标准库多段名，需去掉 "std." 前缀
-        // 后再匹配 codegen 内建模块签名（key 为 ("time", ...)、("string", ...) 等）。
-        // 若 recv 是嵌套 MethodCall（如 (std.time).parse()），module 为空，则从 sema slot 的 bname 获取。
-        let module = if module.is_empty() {
-            self.cg
-                .slot(&e.id)
-                .and_then(|sl| sl.bname.clone())
-                .unwrap_or_default()
-        } else {
-            module.strip_prefix("std.").unwrap_or(&module).to_string()
-        };
         // fmt.printf 在 sema 已被解析并核对，这里直接展开成插值式拼接——
         // 要赶在下面的通用实参 gen 循环之前，避免格式串字面量被多生成一份未使用的临时串
         if module == "fmt" && name == "printf" {
@@ -2413,6 +2572,13 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             }
             ("env", "exists") => format!("ax_std_env_exists({})", a[0]),
             ("env", "all") => "ax_env_all()".to_string(),
+            /* ---------------- os.exec 模块（对标 Go os/exec） ---------------- */
+            ("os.exec", "command") => format!("ax_os_exec_command({}, {})", a[0], a[1]),
+            ("os.exec", "run") => { self.emit(format!("ax_os_exec_run({});", a[0])); "0".to_string() }
+            ("os.exec", "output") => format!("ax_os_exec_output({})", a[0]),
+            /* ---------------- os.user 模块（对标 Go os/user，用户信息查询） ---------------- */
+            ("os.user", "current") => "ax_os_user_current()".to_string(),
+            ("os.user", "lookup") => format!("ax_os_user_lookup({})", a[0]),
             /* ---------------- strconv 模块 ---------------- */
             ("strconv", "atoi") => {
                 format!("({{ int64_t v_; ax_parse_i64({}, &v_) ? v_ : 0; }})", a[0])
@@ -2647,12 +2813,20 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             /* ---------------- hex 模块（对标 Go encoding/hex） ---------------- */
             ("hex", "encode") => format!("ax_hex_encode({})", a[0]),
             ("hex", "decode") => format!("ax_hex_decode({})", a[0]),
+            /* ---------------- encoding/xml 模块（对标 Go encoding/xml） ---------------- */
+            ("xml", "marshal") => format!("ax_std_encoding_xml_marshal({})", a[0]),
+            ("xml", "unmarshal") => format!("ax_std_encoding_xml_unmarshal({}, {})", a[0], a[1]),
             /* ---------------- crypto/md5 模块（对标 Go crypto/md5） ---------------- */
             ("md5", "sum") => format!("ax_md5_sum({})", a[0]),
             /* ---------------- crypto/sha1 模块（对标 Go crypto/sha1） ---------------- */
             ("sha1", "sum") => format!("ax_sha1_sum({})", a[0]),
             /* ---------------- crypto/sha256 模块（对标 Go crypto/sha256） ---------------- */
             ("sha256", "sum") => format!("ax_sha256_sum({})", a[0]),
+            /* ---------------- net/http 模块（对标 Go net/http） ---------------- */
+            ("http", "get") => format!("ax_http_get({})", a[0]),
+            ("http", "post") => format!("ax_http_post({}, {}, {})", a[0], a[1], a[2]),
+            ("http", "getStatus") => format!("ax_http_get_status({})", a[0]),
+            ("http", "postStatus") => format!("ax_http_post_status({}, {}, {})", a[0], a[1], a[2]),
             /* ---------------- sync 模块（对标 Go sync） ---------------- */
             // 所有 sync 函数返回 void，以 self.emit 作为语句生成，表达式值返回 "0"。
             // 第一个实参均为 ref 句柄，已在上面的实参循环中生成 &x 取地址。
@@ -4621,5 +4795,23 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             &e.k,
             Expr::Path { .. } | Expr::IntLit { .. } | Expr::StrLit { .. }
         )
+    }
+
+    /// 从字符串字面量表达式中提取纯文本内容。仅支持单段且无插值的字面量，
+    /// 如 `"len"`、`"tag"`。若提取失败，返回空字符串。
+    fn cg_extract_str_lit(&self, e: &'a ast::EPtr) -> String {
+        match &e.k {
+            Expr::StrLit { parts } => {
+                if parts.len() == 1 {
+                    match &parts[0] {
+                        SPart::Text(s) => s.clone(),
+                        _ => String::new(),
+                    }
+                } else {
+                    String::new()
+                }
+            }
+            _ => String::new(),
+        }
     }
 }

@@ -7,11 +7,11 @@ import std.strconv
 
 // 尾递归，函数体内包含 while 循环作为前置处理
 int tail_with_loop(int n, int acc) {
-    if (n <= 0) {
+    if n <= 0 {
         return acc
     }
     int i = 0
-    while (i < 3) {
+    while i < 3 {
         acc = acc + 1
         i = i + 1
     }

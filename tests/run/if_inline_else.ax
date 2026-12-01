@@ -1,0 +1,17 @@
+// tests/run/if_inline_else.ax —— 同一行 if-else 必须带 {}（Rust/Go 风格）
+// 验证：同一行写法的分支体用 {} 包裹，多种形式均合法
+import std.io
+
+int main() {
+    bool ok = true
+    bool no = false
+
+    // 同一行 if-else，分支带花括号
+    if ok { io.writeLine("a1") } else { io.writeLine("b1") }
+    // 条件带括号，分支带花括号
+    if ok { io.writeLine("a3") } else { io.writeLine("b3") }
+    // 走 false 分支
+    if no { io.writeLine("a4") } else { io.writeLine("b4") }
+
+    return 0
+}

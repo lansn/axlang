@@ -1,31 +1,30 @@
-// axc/std/iter.ax —— axlang 标准库 iter 子模块（ax 语法源码）
+// axc/std/iter.ax —— axlang 标准库 iter 子模块（纯 ax 实现，无 extern "C"）
 // 对标 Go iter，迭代器定义与操作。
-// 当前为 stub 实现，range 返回空数组，map/filter 返回空数组。
-
-extern "C" {
-    /* 序列迭代器，返回下一个值 */
-    int ax_std_iter_seq(int f);
-    /* 范围迭代，返回 [start, end) 的整数数组 */
-    int[] ax_std_iter_rangeSeq(int start, int end);
-    /* 迭代器映射，返回映射后的数组 */
-    int[] ax_std_iter_mapIter(int[] it, int f);
-    /* 迭代器过滤，返回过滤后的数组 */
-    int[] ax_std_iter_filter(int[] it, int f);
-}
+// 纯 ax 实现：仅依赖内建 int / int[] / func 类型与数组方法 push / resize / len / 索引，
+// 无需在 module_sig()、codegen_expr.rs、compile.rs stdlib_prefixes 中注册。
+//
+// 导出函数命名采用 camelCase 风格，如 seq / rangeSeq / mapIter / filter。
+// ax 代码中通过 std.iter.seq(...) 调用模块级函数。
 
 // ---------- 模块级函数（camelCase 命名） ----------
 
 /**
  * 函数名：seq
- * 功能：序列迭代器
- * 输入参数：f (func(int) int) - 迭代函数
- * 输出参数：int - 下一个值
- * 修订日期：2026-12-01
+ * 功能：序列迭代器，反复调用 f(i)，直到 f(i) 返回 0 为止
+ * 输入参数：f (func(int)int) - 迭代函数，f(i) 返回下一个值，返回 0 表示结束
+ * 输出参数：int - 已迭代的次数
+ * 修订日期：2026-12-02
  */
-public int seq(int f) {
-    unsafe {
-        return ax_std_iter_seq(f)
+public int seq(func(int)int f) {
+    int i = 0
+    while true {
+        int v = f(i)
+        if v == 0 {
+            break
+        }
+        i = i + 1
     }
+    return i
 }
 
 /**
@@ -33,36 +32,58 @@ public int seq(int f) {
  * 功能：范围迭代，返回 [start, end) 的整数数组
  * 输入参数：start (int) - 起始值，end (int) - 结束值（不含）
  * 输出参数：int[] - 整数数组
- * 修订日期：2026-12-01
+ * 修订日期：2026-12-02
  */
 public int[] rangeSeq(int start, int end) {
-    unsafe {
-        return ax_std_iter_rangeSeq(start, end)
+    int[] result = []
+    int n = end - start
+    if n < 0 {
+        n = 0
     }
+    result.resize(n)
+    int i = 0
+    while i < n {
+        result[i] = start + i
+        i = i + 1
+    }
+    return result
 }
 
 /**
  * 函数名：mapIter
- * 功能：迭代器映射
- * 输入参数：it (int[]) - 输入数组，f (func(int) int) - 映射函数
+ * 功能：迭代器映射，对每个元素调用 f，返回映射后的数组
+ * 输入参数：it (int[]) - 输入数组，f (func(int)int) - 映射函数
  * 输出参数：int[] - 映射后的数组
- * 修订日期：2026-12-01
+ * 修订日期：2026-12-02
  */
-public int[] mapIter(int[] it, int f) {
-    unsafe {
-        return ax_std_iter_mapIter(it, f)
+public int[] mapIter(int[] it, func(int)int f) {
+    int[] result = []
+    int i = 0
+    int n = it.len()
+    while i < n {
+        result.push(f(it[i]))
+        i = i + 1
     }
+    return result
 }
 
 /**
  * 函数名：filter
- * 功能：迭代器过滤
- * 输入参数：it (int[]) - 输入数组，f (func(int) int) - 过滤函数
+ * 功能：迭代器过滤，保留 f 返回非 0 的元素
+ * 输入参数：it (int[]) - 输入数组，f (func(int)int) - 过滤函数
  * 输出参数：int[] - 过滤后的数组
- * 修订日期：2026-12-01
+ * 修订日期：2026-12-02
  */
-public int[] filter(int[] it, int f) {
-    unsafe {
-        return ax_std_iter_filter(it, f)
+public int[] filter(int[] it, func(int)int f) {
+    int[] result = []
+    int i = 0
+    int n = it.len()
+    while i < n {
+        int v = it[i]
+        if f(v) != 0 {
+            result.push(v)
+        }
+        i = i + 1
     }
+    return result
 }

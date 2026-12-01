@@ -1,18 +1,16 @@
-// axc/std/encoding/base32.ax —— axlang 标准库 encoding.base32 子模块（ax 语法源码）
-// 对标 Go encoding/base32（RFC 4648 标准 Base32 编码，无换行）。ax 层仅包装 axrt C 原语，
-// 通过 extern "C" 声明 + unsafe 块调用，不引入 ax 编译器内建能力。
+// axc/std/encoding/base32.ax —— axlang 标准库 encoding.base32 子模块（纯 ax 实现，无 extern "C"）
+//
+// 对标 Go encoding/base32（RFC 4648 标准 Base32 编码，无换行）。
+// Base32 字母表：A-Z2-7，输出长度始终为 8 的倍数，不足补 '='。
+//
+// 纯 ax 实现：仅依赖 string/int 类型、string.at()、string.indexOf()、
+// 字符串拼接、int[] 数组、位运算。无需 C 原语包装。
 //
 // 导出函数命名采用 camelCase 风格，如 encode / decode。
 // ax 代码中通过 std.encoding.base32.encode(...) 调用模块级函数。
-//
-// int[] 在 ax 层用于表示字节数组，C 层对应 ax_arr（元素为 uint8_t）。
-// Base32 字母表：A-Z2-7，输出长度始终为 8 的倍数，不足补 '='。
 
-extern "C" {
-    /* Base32 编解码（对标 Go encoding/base32，RFC 4648） */
-    string ax_std_encoding_base32_encode(int[] input);
-    int[] ax_std_encoding_base32_decode(string input);
-}
+// Base32 字母表（RFC 4648）：A-Z2-7
+const string base32Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
 
 // ---------- 模块级函数（camelCase 命名） ----------
 
@@ -21,12 +19,35 @@ extern "C" {
  * 功能：对字节数组进行 Base32 标准编码（RFC 4648，无换行）
  * 输入参数：input (int[]) - 待编码的字节数组（每个元素 0-255）
  * 输出参数：string - Base32 编码后的字符串（长度为 8 的倍数，不足补 '='）
- * 修订日期：2026-12-03
  */
 public string encode(int[] input) {
-    unsafe {
-        return ax_std_encoding_base32_encode(input)
+    string result = ""
+    int buffer = 0
+    int bitsInBuffer = 0
+    int i = 0
+    while i < input.len() {
+        buffer = (buffer << 8) | (input[i] & 0xFF)
+        bitsInBuffer = bitsInBuffer + 8
+        while bitsInBuffer >= 5 {
+            bitsInBuffer = bitsInBuffer - 5
+            int index = (buffer >> bitsInBuffer) & 31
+            buffer = buffer & ((1 << bitsInBuffer) - 1)
+            result = result + (base32Alphabet.at(index) ?? "")
+        }
+        i = i + 1
     }
+    if bitsInBuffer > 0 {
+        int index = (buffer << (5 - bitsInBuffer)) & 31
+        result = result + (base32Alphabet.at(index) ?? "")
+    }
+    // 补齐填充字符，使总长度为 8 的倍数
+    int padding = (8 - (result.len() % 8)) % 8
+    int p = 0
+    while p < padding {
+        result = result + "="
+        p = p + 1
+    }
+    return result
 }
 
 /**
@@ -34,10 +55,32 @@ public string encode(int[] input) {
  * 功能：对 Base32 字符串进行解码，返回原始字节数组
  * 输入参数：input (string) - Base32 编码的字符串
  * 输出参数：int[] - 解码后的字节数组，解码失败返回空数组
- * 修订日期：2026-12-03
  */
 public int[] decode(string input) {
-    unsafe {
-        return ax_std_encoding_base32_decode(input)
+    int[] result = []
+    int buffer = 0
+    int bitsInBuffer = 0
+    // 去掉尾部填充字符 '='
+    int paddedLen = input.len()
+    while paddedLen > 0 && (input.at(paddedLen - 1) ?? "") == "=" {
+        paddedLen = paddedLen - 1
     }
+    int i = 0
+    while i < paddedLen {
+        string ch = input.at(i) ?? ""
+        int index = base32Alphabet.indexOf(ch)
+        if index < 0 {
+            index = 0
+        }
+        buffer = (buffer << 5) | index
+        bitsInBuffer = bitsInBuffer + 5
+        while bitsInBuffer >= 8 {
+            bitsInBuffer = bitsInBuffer - 8
+            int byteVal = (buffer >> bitsInBuffer) & 0xFF
+            buffer = buffer & ((1 << bitsInBuffer) - 1)
+            result.push(byteVal)
+        }
+        i = i + 1
+    }
+    return result
 }

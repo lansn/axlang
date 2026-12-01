@@ -9,7 +9,7 @@ import std.strconv
 // ---------- 扩展欧几里得算法（递归） ----------
 // 求 g = gcd(a, b)，并通过 x, y 指针返回满足 a*x + b*y = g 的系数
 void ext_gcd(int a, int b, int* g, int* x, int* y) {
-    if (b == 0) {
+    if b == 0 {
         *g = a
         *x = 1
         *y = 0
@@ -32,11 +32,11 @@ int mod_inverse(int a, int m) {
     int x = 0
     int y = 0
     ext_gcd(a, m, &g, &x, &y)
-    if (g != 1) {
+    if g != 1 {
         return -1
     }
     int r = x % m
-    if (r < 0) {
+    if r < 0 {
         r = r + m
     }
     return r

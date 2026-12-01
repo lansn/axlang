@@ -1,0 +1,74 @@
+// axc/std/net/http.ax —— axlang 标准库 net.http 模块（ax 语法源码）
+// 对标 Go net/http，提供 HTTP GET/POST 客户端能力。
+// ax 层仅定义接口，C 层（axrt 运行时）负责 TCP Socket 连接与 HTTP 协议收发。
+//
+// 导出函数命名采用 camelCase 风格，如 get / post / getStatus / postStatus。
+// ax 代码中通过 std.net.http.get(...) 调用模块级函数。
+//
+// int[] 在 ax 层用于表示字节数组，string 用于表示文本（URL、响应体等）。
+// get/getStatus 返回响应体/状态码；post/postStatus 发送请求体并返回响应体/状态码。
+
+extern "C" {
+    /* HTTP GET 请求，返回响应体字符串 */
+    string ax_http_get(string url);
+    /* HTTP POST 请求，返回响应体字符串 */
+    string ax_http_post(string url, string contentType, string body);
+    /* HTTP GET 请求，返回 HTTP 状态码（如 200、404、500 等） */
+    int ax_http_get_status(string url);
+    /* HTTP POST 请求，返回 HTTP 状态码 */
+    int ax_http_post_status(string url, string contentType, string body);
+}
+
+// ---------- 模块级函数（camelCase 命名） ----------
+
+/**
+ * 函数名：get
+ * 功能：发送 HTTP GET 请求，返回响应体字符串
+ * 输入参数：url (string) - 目标 URL，如 "http://example.com/api/data"
+ * 输出参数：string - HTTP 响应体；请求失败时返回空字符串
+ */
+public string get(string url) {
+    unsafe {
+        return ax_http_get(url)
+    }
+}
+
+/**
+ * 函数名：post
+ * 功能：发送 HTTP POST 请求，返回响应体字符串
+ * 输入参数：url (string) - 目标 URL
+ *         contentType (string) - Content-Type，如 "application/json"
+ *         body (string) - 请求体内容
+ * 输出参数：string - HTTP 响应体；请求失败时返回空字符串
+ */
+public string post(string url, string contentType, string body) {
+    unsafe {
+        return ax_http_post(url, contentType, body)
+    }
+}
+
+/**
+ * 函数名：getStatus
+ * 功能：发送 HTTP GET 请求，返回 HTTP 状态码
+ * 输入参数：url (string) - 目标 URL
+ * 输出参数：int - HTTP 状态码（如 200、404、500）；请求失败时返回 -1
+ */
+public int getStatus(string url) {
+    unsafe {
+        return ax_http_get_status(url)
+    }
+}
+
+/**
+ * 函数名：postStatus
+ * 功能：发送 HTTP POST 请求，返回 HTTP 状态码
+ * 输入参数：url (string) - 目标 URL
+ *         contentType (string) - Content-Type，如 "application/json"
+ *         body (string) - 请求体内容
+ * 输出参数：int - HTTP 状态码（如 200、201、400 等）；请求失败时返回 -1
+ */
+public int postStatus(string url, string contentType, string body) {
+    unsafe {
+        return ax_http_post_status(url, contentType, body)
+    }
+}

@@ -167,8 +167,13 @@ fn load_module_rec(
     }
     stack.pop();
 
-    // 规范前缀：取文件名 sanitized，冲突时加序号。
-    let canon = file_stem_canon(&fpath, used_prefixes);
+    // 规范前缀：标准库模块使用完整路径名（如 "std.math.big"），与 precompile_lib()
+    // 的 lib_mod_name() 保持一致；用户模块使用文件名 sanitized，冲突时加序号。
+    let canon = if sema::STDLIB_MODULES.contains(&joined) {
+        joined.to_string()
+    } else {
+        file_stem_canon(&fpath, used_prefixes)
+    };
 
     let idx = arena.len();
     arena.push((canon.clone(), fpath, m));
@@ -306,6 +311,10 @@ pub struct Opts {
     pub env_set: Option<String>,
     /// `axc librtcompile`：预编译 axrt 运行时和标准库为 .o 缓存
     pub librtcompile: bool,
+    /// `axc rtcompile`：仅预编译 axrt 运行时为 .o 缓存
+    pub rtcompile: bool,
+    /// `axc libcompile`：仅预编译标准库为 .o 缓存
+    pub libcompile: bool,
 }
 
 impl Default for Opts {
@@ -329,6 +338,8 @@ impl Default for Opts {
             env_cmd: false,
             env_set: None,
             librtcompile: false,
+            rtcompile: false,
+            libcompile: false,
         }
     }
 }
@@ -558,6 +569,8 @@ pub fn parse_args(argv: &[String]) -> Opts {
             "check" | "build" | "run" => o.cmd = a.clone(),
             "env" => o.env_cmd = true,
             "librtcompile" => o.librtcompile = true,
+            "rtcompile" => o.rtcompile = true,
+            "libcompile" => o.libcompile = true,
             "-h" | "--help" => o.help = true,
             "-v" | "-V" | "--version" => o.version = true,
             "-I" | "--include" => {
@@ -618,6 +631,8 @@ pub fn print_help() {
     println!("  env     显示或设置编译器环境（类似 go env）");
     println!("  librtcompile  预编译 axrt 运行时和标准库为 .o 缓存，");
     println!("            后续 axc run/build 将直接复用，无需重新编译库代码");
+    println!("  rtcompile   仅预编译 axrt 运行时为 .o 缓存（不含标准库）");
+    println!("  libcompile  仅预编译标准库为 .o 缓存（不含运行时）");
     println!();
     println!("选项:");
     println!("  -I <dir>            追加模块搜索根（可多次；入口文件目录优先）");
@@ -756,6 +771,73 @@ fn run_librtcompile(opts: &Opts) -> i32 {
     0
 }
 
+/// `axc rtcompile` 子命令：仅预编译 axrt 运行时为 .o 缓存，
+/// 不处理标准库和用户代码。
+fn run_rtcompile(opts: &Opts) -> i32 {
+    let cc = &opts.cc;
+    let mut total_objs = 0usize;
+
+    if let (Some(rt), Some(odir)) = (
+        crate::driver::compile::rt_dir(),
+        crate::driver::compile::rt_obj_dir(),
+    ) {
+        let objs = crate::driver::compile::rt_obj_files(&rt, &odir, cc);
+        total_objs += objs.len();
+        println!(
+            "axc: 预编译 axrt 运行时 {} 个文件 -> {}",
+            objs.len(),
+            odir.display()
+        );
+    } else {
+        eprintln!("axc: 找不到运行时目录 axc/rt（缺 axrt.h / axrt.c）");
+        return 1;
+    }
+
+    println!(
+        "axc: 运行时预编译完成，共 {} 个 .o 缓存已就绪，后续 axc run/build 将复用缓存",
+        total_objs
+    );
+    0
+}
+
+/// `axc libcompile` 子命令：仅预编译标准库为 .o 缓存，
+/// 不处理 axrt 运行时和用户代码。
+fn run_libcompile(opts: &Opts) -> i32 {
+    let cc = &opts.cc;
+    let mut total_objs = 0usize;
+
+    if let (Some(sdir), Some(odir)) = (
+        crate::driver::compile::lib_gen_dir(),
+        crate::driver::compile::lib_obj_dir(),
+    ) {
+        // 先确保标准库 .c 已预转译生成
+        if !crate::driver::compile::lib_src_complete() {
+            crate::driver::compile::precompile_lib();
+        }
+        if let (Some(rt), Some(hdir)) = (
+            crate::driver::compile::rt_dir(),
+            crate::driver::compile::lib_header_dir(),
+        ) {
+            let objs = crate::driver::compile::lib_obj_files(&sdir, &odir, cc, &rt, &hdir);
+            total_objs += objs.len();
+            println!(
+                "axc: 预编译 lib 标准库 {} 个文件 -> {}",
+                objs.len(),
+                odir.display()
+            );
+        }
+    } else {
+        eprintln!("axc: 找不到标准库目录 axc/lib/ 或 axc/lib/src/");
+        return 1;
+    }
+
+    println!(
+        "axc: 标准库预编译完成，共 {} 个 .o 缓存已就绪，后续 axc run/build 将复用缓存",
+        total_objs
+    );
+    0
+}
+
 pub fn run(argv: &[String]) -> i32 {
     let opts = parse_args(argv);
     if opts.version {
@@ -771,6 +853,14 @@ pub fn run(argv: &[String]) -> i32 {
     // `axc librtcompile`：预编译 axrt 运行时和标准库为 .o 缓存
     if opts.librtcompile {
         return run_librtcompile(&opts);
+    }
+    // `axc rtcompile`：仅预编译 axrt 运行时为 .o 缓存
+    if opts.rtcompile {
+        return run_rtcompile(&opts);
+    }
+    // `axc libcompile`：仅预编译标准库为 .o 缓存
+    if opts.libcompile {
+        return run_libcompile(&opts);
     }
     if opts.help || opts.files.is_empty() {
         print_help();

@@ -4,7 +4,7 @@
 
 extern "C" {
     /* 创建外部命令，返回命令句柄（int） */
-    int ax_os_exec_command(string name, int[] args);
+    int ax_os_exec_command(string name, string[] args);
     /* 运行外部命令，返回退出码 */
     int ax_os_exec_run(int cmd);
     /* 运行命令并获取输出，返回标准输出字符串 */
@@ -20,7 +20,7 @@ extern "C" {
  * 输出参数：int - 命令句柄
  * 修订日期：2026-12-01
  */
-public int command(string name, int[] args) {
+public int command(string name, string[] args) {
     unsafe {
         return ax_os_exec_command(name, args)
     }

@@ -5,12 +5,12 @@ int main() {
     // 外层 int switch，内层 string switch
     var x = 2
     var s = "hello"
-    switch (x) {
+    switch x {
         case 1: {
             io.writeLine("outer-one")
         }
         case 2: {
-            switch (s) {
+            switch s {
                 case "hello": {
                     io.writeLine("inner-hello")
                 }
@@ -31,7 +31,7 @@ int main() {
     var flag = true
     switch {
         case flag: {
-            switch (x) {
+            switch x {
                 case 2: {
                     io.writeLine("nested-exprless-2")
                 }

@@ -1646,23 +1646,28 @@ impl<'a> Parser<'a> {
         if self.at("{") {
             return self.parse_block();
         }
-        // 支持 C 系习惯：单条语句作为分支体，不需要 {}
-        let stmt = self.parse_stmt()?;
-        match stmt {
-            Some(s) => {
-                let tok = s.tok.clone();
-                Ok(Block { tok, stmts: vec![Box::new(s)] })
-            }
-            None => {
-                let t = self.tok(0).clone();
-                self.fail("E2004", &t, "G-1", "{0} 必须用 `{{}}` 括起来（即使只有一条语句）", &[&what])
-            }
-        }
+        // 强制花括号（Rust/Go 风格）：所有 if/else/while 分支体必须用 `{}` 括起来。
+        // 消除悬空 else 歧义，降低学习心智负担；单语句分支也不再允许省略。
+        let t = self.tok(0).clone();
+        self.fail("E2004", &t, "G-1", "{0} 必须用 `{{}}` 括起来（即使只有一条语句）", &[&what])
     }
 
     fn parse_if(&mut self) -> PResult<IfNode> {
         let t = self.expect("if", None)?;
         self.nl();
+        // if 条件不得加括号，强制只保留 `if 条件 {{ ... }}` 的写法
+        if self.at("(") {
+            let tk = self.tok(0).clone();
+            self.err("E2016", Some(&tk), "文稿 5.1", "if 条件不得加括号，请写成 `if 条件 {{ ... }}`", &[]);
+            // 跳过括号内的表达式，直到 { 或 行尾，避免级联错误
+            self.advance(); // consume '('
+            while !self.at("{") && !self.at("NL") && !self.at("EOF") {
+                self.advance();
+            }
+            if self.at(")") {
+                self.advance(); // consume ')'
+            }
+        }
         let cond = self.parse_expr()?;
         self.nl();
         // G-18：if 条件中不能出现赋值表达式（if a = b），应报 E4001 而非 E2004
@@ -1699,6 +1704,18 @@ impl<'a> Parser<'a> {
     fn parse_while(&mut self) -> PResult<N<Stmt>> {
         let t = self.expect("while", None)?;
         self.nl();
+        // while 条件不得加括号，强制只保留 `while 条件 {{ ... }}` 的写法
+        if self.at("(") {
+            let tk = self.tok(0).clone();
+            self.err("E2016", Some(&tk), "文稿 5.1", "while 条件不得加括号，请写成 `while 条件 {{ ... }}`", &[]);
+            self.advance(); // consume '('
+            while !self.at("{") && !self.at("NL") && !self.at("EOF") {
+                self.advance();
+            }
+            if self.at(")") {
+                self.advance(); // consume ')'
+            }
+        }
         let cond = self.parse_expr()?;
         self.nl();
         let body = self.parse_branch("while 的分支体")?;
@@ -1782,6 +1799,18 @@ impl<'a> Parser<'a> {
     fn parse_match(&mut self) -> PResult<MatchNode> {
         let t = self.expect("match", None)?;
         self.nl();
+        // match 条件不得加括号，强制只保留 `match 值 {{ ... }}` 的写法
+        if self.at("(") {
+            let tk = self.tok(0).clone();
+            self.err("E2016", Some(&tk), "文稿 5.1", "match 条件不得加括号，请写成 `match 值 {{ ... }}`", &[]);
+            self.advance(); // consume '('
+            while !self.at("{") && !self.at("NL") && !self.at("EOF") {
+                self.advance();
+            }
+            if self.at(")") {
+                self.advance(); // consume ')'
+            }
+        }
         let scrut = self.parse_expr()?;
         self.nl();
         self.expect("{", None)?;
@@ -1813,17 +1842,23 @@ impl<'a> Parser<'a> {
         let t = self.expect("switch", None)?;
         self.nl();
 
+        // switch 条件不得加括号，强制只保留 `switch 值 {{ ... }}` 或 `switch {{ ... }}` 的写法
+        if self.at("(") {
+            let tk = self.tok(0).clone();
+            self.err("E2016", Some(&tk), "文稿 5.1", "switch 条件不得加括号，请写成 `switch 值 {{ ... }}` 或 `switch {{ ... }}`", &[]);
+            self.advance(); // consume '('
+            while !self.at("{") && !self.at("NL") && !self.at("EOF") {
+                self.advance();
+            }
+            if self.at(")") {
+                self.advance(); // consume ')'
+            }
+        }
+
         // 判断是否有表达式：
-        //   `switch (` 或 `switch {` —— 原有行为（有表达式带括号 / expressionless）
-        //   `switch expr {` —— Go 风格：有表达式但省略括号
-        let scrutinee = if self.at("(") {
-            self.advance();
-            self.nl();
-            let s = self.parse_expr()?;
-            self.nl();
-            self.expect(")", None)?;
-            Some(s)
-        } else if self.at("{") {
+        //   `switch {` —— expressionless（无表达式 switch）
+        //   `switch expr {` —— 有表达式但省略括号（Go 风格）
+        let scrutinee = if self.at("{") {
             None
         } else {
             let s = self.parse_expr()?;

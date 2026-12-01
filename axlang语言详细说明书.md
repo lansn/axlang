@@ -1,6 +1,6 @@
 # axlang 语言详细说明书
 
-**版本**：0.0.28  
+**版本**：0.0.30  
 **编译器**：axc（Rust 实现，生成 C11 代码，再由系统 gcc 编译）  
 **真相源**：`D:/Project/axlang/rust/src/` 编译器源码  
 **适用**：以编译器源码为准，与之前的设计文稿和实现规格书同步更新
@@ -161,7 +161,7 @@ defer ax_arena_free(arena)
 词法上是 `IDENT`，语义上是根模块内建类型，不可重新声明：
 
 ```
-bool byte int int64 int8 int16 int32 uint uint8 uint16 uint32
+bool byte int int64 int8 int16 int32 uint uint64 uint8 uint16 uint32
 float float64 float32 decimal string object void result error
 func map Self range Rounding Arena ArenaRef
 ```
@@ -180,7 +180,7 @@ func map Self range Rounding Arena ArenaRef
 | `?.` `??` | 安全访问 / 空合并 |
 | `<<` `>>` | 移位 |
 | `<=` `>=` `==` `!=` | 关系/相等 |
-| `&&` `||` | 逻辑与/或 |
+| `&&` `||` | 逻辑与/或（条件用法详见 §3.3.4） |
 | `+=` `-=` `*=` `/=` `%=` | 复合赋值 |
 | `=>` | match 分支箭头 |
 | `++` `--` | 自增/自减（仅语句级） |
@@ -386,7 +386,7 @@ extern "C" {
 | 下标 | `arr[i]` | 数组/ map 下标 |
 | 一元 | `-x` `!x` `~x` `&x` `++x` `--x` | 一元运算 |
 | 二元 | `+` `-` `*` `/` `%` `==` `!=` `<` `>` `<=` `>=` `&&` `||` `&` `\|` `^` `<<` `>>` | 二元运算 |
-| 三目 | `c ? a : b` | 三目运算 |
+| 三目 | `c ? a : b` | 三目运算（即条件运算符，详见 §3.3.4） |
 | 空合并 | `a ?? b` | 左侧非 null 则取左，否则取右 |
 | 区间 | `0..10` `0..=10` | 区间表达式 |
 | try | `try expr` | result<T> 隐式展开 |
@@ -407,6 +407,104 @@ extern "C" {
 #### 3.3.3 字符串下标
 
 string 不支持 `s[i]`（`E4006`）；请用 `s.at(i)`（返回 `string?`）或切片方法。
+
+#### 3.3.4 条件与「或」运算（速查）
+
+> **术语对照**：§3.3 表中的「三目」即**条件运算符** `c ? a : b`；§2.6 表中的「逻辑与/或」即 `&&` / `||`。若按「条件」「或」搜不到，先看本节。
+
+**三种「或」不要混淆**
+
+| 写法 | 名称 | 操作数 | 结果 | 示例 |
+|------|------|--------|------|------|
+| `a \|\| b` | 逻辑或 | 两侧必须 `bool` | `bool` | `false \|\| true` → `true` |
+| `a \| b` | 按位或 | 整数 | 整数 | `1 \| 2` → `3` |
+| `a ?? b` | 空合并 | 左侧可空 | 与左侧同型 | `null ?? "x"` → `"x"` |
+
+**条件必须是 `bool`**（`E4002`）：`if (x)` 中 `x` 只能是 `bool`，不能用 `int`/`object` 做真值隐式转换（与 C 不同）。
+
+**短路求值**：`&&`、`||` 均短路——`true || f()` 不执行 `f()`，`false && f()` 不执行 `f()`。
+
+**if 的两种形态**
+
+| 形态 | 语法 | 说明 |
+|------|------|------|
+| 语句 | `if c { ... } else { ... }` | 条件可省括号，**分支必须 `{}`** |
+| 表达式 | `if c { a } else { b }` | **必须有 `else`**（`E2005`），产生一个值 |
+
+**花括号强制规则（Rust/Go 风格）**
+
+- `if` / `else if` / `else` / `while` 的分支体**必须用 `{}` 包裹**，即使只有一条语句。省略花括号报 `E2004`（`if ok return 1` 非法，须写 `if ok { return 1 }`）。
+- 这样可彻底消除**悬空 else** 歧义：不会出现 `if a then if b then x else y` 中 `else` 归属不明的问题。
+- 条件括号 `()` 可省：`if (ok)` 与 `if ok` 等价（省略的是条件括号，**不是分支花括号**）。
+- 若 `if` 出现在**表达式**位置（赋值右侧等），**必须有 `else`**（`E2005`）：`int x = if ok { 1 } else { 2 }` 合法，`int x = if ok { 1 }` 报错。
+
+**条件相关约束**
+
+| 约束 | 诊断码 |
+|------|--------|
+| 条件操作数必须是 `bool` | `E4002` |
+| 比较不能连写：`1 < x < 3` 应写 `1 < x && x < 3` | `E4016` |
+| `float` 不能用比较运算符 | `E4011` |
+| if/三目两分支类型必须一致 | `E4013` |
+| if/else/while 分支体必须用 `{}` | `E2004` |
+| if 作表达式必须有 `else` | `E2005` |
+| `??` 左侧必须是可空值 | `E4022` |
+
+**完整示例**（`tests/run/op_cond_test.ax`，已 `axc check` 与 `axc run` 验证，退出码 0）：
+
+```ax
+import std.io
+import std.strconv
+
+int sideHits = 0
+bool condTrue = true
+bool condFalse = false
+
+bool touch() {
+    sideHits = sideHits + 1
+    return true
+}
+
+int main() {
+    bool a = false
+    bool b = true
+
+    if (a || b) { io.writeLine("or-in-if: PASS") }         // 逻辑或作 if 条件
+    if (a && b || !a) { io.writeLine("and-or-mix: PASS") } // && 优先级高于 ||
+
+    io.writeLine("bit-or: " + strconv.itoa(1 | 2))         // 按位或 → 3
+    io.writeLine("ternary: " + (a ? "T" : "F"))            // 三目（条件运算符）→ F
+
+    string? opt = null
+    io.writeLine("coalesce: " + (opt ?? "fallback"))       // 空合并 → fallback
+
+    string ie = if b { "yes" } else { "no" }               // if 表达式 → yes
+    io.writeLine("if-expr: " + ie)
+
+    sideHits = 0
+    bool sc = condTrue || touch()                          // 短路：右侧不执行
+    io.writeLine("short-circuit: hits=" + strconv.itoa(sideHits) + " val=" + strconv.formatBool(sc))
+
+    sideHits = 0
+    bool sc2 = condFalse || touch()                        // 非短路：右侧执行
+    io.writeLine("no-short-circuit: hits=" + strconv.itoa(sideHits) + " val=" + strconv.formatBool(sc2))
+
+    return 0
+}
+```
+
+**预期输出**
+
+```
+or-in-if: PASS
+and-or-mix: PASS
+bit-or: 3
+ternary: F
+coalesce: fallback
+if-expr: yes
+short-circuit: hits=0 val=true
+no-short-circuit: hits=1 val=true
+```
 
 ### 3.4 语句
 
@@ -570,7 +668,7 @@ switch (obj) {           // obj 必须是 object 或 类/具名类型
 | `byte` | `uint8_t` | 字节（uint8 别名） |
 | `int`/`int64` | `int64_t` | 64 位有符号整数 |
 | `int8`/`int16`/`int32` | `int8_t`/`int16_t`/`int32_t` | 定宽整数 |
-| `uint` | `uint64_t` | 64 位无符号整数 |
+| `uint`/`uint64` | `uint64_t` | 64 位无符号整数 |
 | `uint8`/`uint16`/`uint32` | `uint8_t`/`uint16_t`/`uint32_t` | 定宽无符号 |
 | `float`/`float64` | `double` | 64 位双精度浮点 |
 | `float32` | `float` | 32 位单精度浮点，字面量后缀 `f32`/`F32` |

@@ -3,7 +3,7 @@ import std.io
 // 重复的 case 值，应报 E4031
 int main() {
     var x = 1
-    switch (x) {
+    switch x {
         case 1: {
             io.writeLine("one")
         }

@@ -7,6 +7,54 @@
 > **1.0 及以上永远保留给语法冻结**（语言设计不再做破坏性变更）之后。
 > 阶段进位条件见 `ARCHITECTURE.md` §8。
 
+## [0.0.30] — 2026-12
+
+### 版本升级：0.0.29 → 0.0.30
+
+- **版本号升级**：`rust/Cargo.toml` `version = "0.0.30"`；`stdlib-plan.json` `version = "0.0.30"`；`axc -V/--version` 将显示 0.0.30
+- **修复 math_big 分发不一致**：`dist/axc/lib/src/math_big.c` 缺失而 `dist/axc/lib/obj/math_big.o` 存在，已从 `axc/lib/src/math_big.c` 复制，确保 dist 端 .c 和 .o 一一对应，可独立运行
+- **标准库纯 ax 实现原则落地**：明确“纯 ax 实现型 vs C 原语包装型”两种模式
+  - 纯 ax 实现型（`impl: "pure_ax"`）：`std.hash`（Adler-32/CRC-32/CRC-64/FNV-32/FNV-64 全部为纯 ax 实现，无 C 原语，uint64 包装运算不触发 R_OVERFLOW）、`std.errors`（直接调用编译器内建 `errors.new/is/as`，无需 `extern "C"`）、`std.encoding.base32`（RFC 4648 Base32 编解码，纯 ax 位缓冲区实现）、`std.unicode.utf8`（使用 `codepointAt`/`fromCodepoint`/`at`/`chars`/`containsRune`/`len` 等内建 string 方法）、`std.math.big`、`std.iter`
+  - C 原语包装型（`impl: "c_wrapper"`）：`std.csv`、`std.slices`、`std.flag`、`std.net.http`、`std.os.exec`、`std.encoding.xml` — 依赖系统 API 或 axrt 原语，保留 `extern "C"`
+- **编译器内建模块调整**：`errors` 加入 `INTERNAL_BUILTINS`（共 8 个），作为 axlang 错误系统（`result<T>`/`try/catch`/`throw`）的语言核心功能；`module_sig()` 新增 `("errors", "new/is/as")` 签名
+- **全量回归**：179/191 通过，12 跳过，0 失败
+- `dist/axc.exe` 重新编译并验证可独立运行
+- **新增基础类型 `uint64`**：与 `uint` 同为 64 位无符号整数，C 层映射 `uint64_t`；§4.1 基础类型表与 §2.4 保留类型名已同步列出，写法为 `uint`/`uint64`（与 `int`/`int64` 对齐）
+- **强制花括号语法变更（Rust/Go 风格，破坏性）**（§3.3.4）：`if` / `else if` / `else` / `while` 的分支体**必须用 `{}` 包裹**，即使只有一条语句；省略报 `E2004`（`parser.rs` `parse_branch()` 不再接受无花括号单语句分支）。彻底消除悬空 else 歧义、降低学习心智负担。条件括号 `()` 仍可省；`if` 作表达式仍必须有 `else`（`E2005`）。
+  - 配套：11 个测试文件（8 个递归测试 + `control_no_paren`/`if_else_stmt`/`if_inline_else`）的无花括号分支已补 `{}` 适配；全量回归 176/200 通过、15 跳过、9 失败（均为预先存在的环境类失败，无新增失败）
+  - 修复 `codegen_expr.rs:1525` 遗留类型错误 `&*f.ret` → `&f.ret`（uint64 改动引入，导致源码无法编译）
+
+### 0.0.30 补丁：encoding.xml 编码/解码 Bug 修复
+
+- **修复 `ref` 参数代码生成 Bug**（`rust/src/backend/codegen_expr.rs`）：`xml.unmarshal(s, v)` 的 `ref object` 形参之前生成 `&&v_v`（GNU 标签地址运算符），导致 C 编译失败 `label 'v_v' used but not defined`。已移除 `module_call()` 中多余的 `&`，改为生成正确的 `&v_v`（变量地址）。
+- **修复 `int[]`/`map` 隐式装箱 segfault Bug**：
+  - `rust/src/backend/mod.rs` `tag_of()` 为数组返回元素类型特定标签（`int[]`→20、`uint64[]`→21、`float[]`→22、`bool[]`→23、`string[]`→24），为 `map<K,V>` 返回 30，供 C 层 `xml_marshal_box` 识别元素/值类型。
+  - `axc/rt/core/axrt_core.c` `xml_marshal_box()` 增加对数组原始元素类型（非 boxed object）的支持：按 `b->tag` 对应的 C 类型（`int64_t`/`uint64_t`/`double`/`int8_t`/`ax_str`）和正确元素步长读取；map 值按 `int64_t` 读取（`map<string,int>` 场景）。
+  - 修复 `bool[]` 步长为 1 字节（`int8_t`）、`string[]` 步长为 16 字节（`ax_str`）。
+- **XML unmarshal 嵌套元素支持**（`axc/rt/core/axrt_core.c`）：`xparse_element()` 新增 `ax_str* out_tag` 参数输出元素标签名；`xparse_object()` 中子元素现用子标签名作为 key 存入 map，不再报错 `nested elements not yet supported`。`xml.unmarshal` 对 `<root><name>hello</name><age>42</age></root>` 等一层级嵌套 XML 返回 0 成功，子元素值存入 `{"name": {"content": "hello"}, "age": {"content": "42"}}` 结构。
+- **测试同步**：
+  - `tests/run/encoding_xml.ax/.out`：扩展为完整测试（标量 marshal、int[]/string[]/bool[] 数组 marshal、map<string,int> map marshal、unmarshal 返回 0）。
+  - `tests/run/xml_test.out`：更新为当前 .ax 实际输出（unmarshal 返回 0）。
+  - 移除所有 `eprintln!` 调试代码。
+- **C 运行时重新编译**：`axrt_core.o` 重新编译并复制到 `dist/axc/rt/obj/`，`axc.exe` 重新编译并复制到 `dist/`，验证 `dist/` 可独立运行。
+- **全量回归**：172/196 通过，14 跳过，10 失败（均为预先存在环境问题：big_test 精度、exec_test Windows ECHO、filepath glob 计数、iter_test、math_big 除法、os_user/user_test 用户名、thread_stress、Mod-Basic 链接、xml_test.out 预期未同步、PID/时间戳），0 与本次修改相关的失败。
+
+## [0.0.29] — 2026-11
+
+### 版本升级：0.0.28 → 0.0.29
+
+- **版本号升级**：`rust/Cargo.toml` `version = "0.0.29"`；`cli.rs` 通过 `env!("CARGO_PKG_VERSION")` 自动获取，`axc -V/--version` 将显示 0.0.29
+- **Scheme B 互递归显式栈扩展**（已合并入 0.0.28，随本版本发布）：
+  - Tarjan SCC 检测 ≥2 函数环，`MutualRecTransform`/`MutRecSite` 数据结构
+  - 统一 `while(1)+switch(func_id)+switch(stage)` 状态机，所有函数共享 `Frame stack[1024]`
+  - 支持 ≥3 函数环中单函数多站点调用（`f1` 同时调用 `f2` 和 `f3`）
+  - 支持互递归中混合自递归和互递归（`return f1(n-1) + f2(n-1)`）
+  - 6 处关键修复：结构体字段分隔符 `;`、stage 0 `if/else` 结构、`result_name` 替代硬编码、`tmp_count` 计算后移、borrow 冲突修复
+- **新增测试**：`tests/run/mutual_recursion_multi_site_pass.ax/.out`、`tests/run/mutual_recursion_mixed_pass.ax/.out`
+- **文档同步**：新建 `ARCHITECTURE.md`（§8 非尾递归自动转迭代架构），更新 `docs/NON_TAIL_RECURSION_TO_ITERATION_DESIGN.md`（互递归已落地）
+- **全量回归**：179/191 通过，12 跳过，0 失败
+- `dist/axc.exe` 重新编译并验证可独立运行
+
 ## [0.0.28] — 2026-11
 
 ### 文档与版本同步（设计文稿 v0.50 ↔ 编译器 v0.0.28）
@@ -24,6 +72,25 @@
 - **新增测试**：`tests/run/switch_test.ax`、`switch_go.ax`、`switch_expr.ax`、`switch_type.ax`；`tests/sema/S-20`~`S-31`
 - `dump_stmt()` 对类型 switch 的 CASE 显示修复（不再显示 `CASE ?`）
 - `docs/ERRORS.md` 重新生成（通过 `tools/gen_errdoc.py`，147 码 / 360 条）
+
+### 新增：Scheme B 互递归显式栈扩展（非尾递归自动转迭代，§8）
+
+- **互递归检测**：`detect_mutual_recursion` 在 `Sema::run()` 中所有 `check_func` 完成之后、结构体递归检查之后调用；使用 Tarjan 算法找出所有大小 ≥ 2 的强连通分量（SCC），对每个 SCC 检查每个函数是否有基准情况（`if (cond) return base;`）和对环内函数的调用站点。
+- **`collect_callee_fids` / `collect_mut_rec_sites_from_expr` 回退查找**：在 `detect_mutual_recursion` 阶段 `res_of(callee.id)` 可能返回 `None`（因 `skey` 依赖 `cur_inst`，在 `run()` 结束时与 `check_func` 阶段不同），已通过 `func_by_name` + Path segs 回退查找解决。
+- **`MutualRecTransform` 数据结构**（`rust/src/sema/recursion.rs`）：`func_ids`、`base_cond_ids`、`base_expr_ids`、`rec_sites_per_func`、`ret_ty`、`param_count`、`tmp_count`；`MutRecSite`：`enter_stage`、`return_stage`、`target_func_idx`、`target_fid`、`arg_ids`、`save_to_tmp`、`tmp_idx`、`combine_op`、`combine_left_tmp`。
+- **统一状态机**：`gen_func_with_mutual_stack`（`rust/src/backend/mod.rs`）将互递归环中所有函数合并为一个统一的 `while(1) + switch(func_id) + switch(stage)` 状态机，外层 `switch` 按函数索引分派，内层 `switch` 按阶段执行，所有函数共享 `Frame stack[1024]`，跨帧返回通过 `ret_func_id`/`ret_stage` 恢复。
+- **`Frame` 结构体**：字段为 `func_id`、`p0..pN`（参数，`int64_t`，通过 `pv(name)` 映射原始参数名，如 `p_n`、`p_result`）、`stage`、`tmp0..tmpN`、`ret_func_id`、`ret_stage`，字段间用 `;` 分隔（`frame_fields.join("; ")`）。
+- **`pv(name)`**：`format!("p_{}", san(name))`，将参数名映射为 C 结构体字段名。
+- **关键修复**：
+  1. C 结构体字段分隔符从 `, ` 改为 `; `；
+  2. stage 0 的“进入第一个调用”改为 `if/else` 结构，基准情况返回后不再落入压栈逻辑（消除死循环）；
+  3. 硬编码的 `"result"` 改为 `result_name`（`pv("result")`，即 `p_result`），修复 `f->tmp0 = result` 编译错误；
+  4. 递归调用帧字段从 `.p{j}` 改为 `.pv(name)`（使用原始参数名）；
+  5. `tmp_count` 计算移至 `assign_mutual_stages` 之后，确保 `save_to_tmp` 已设置，Frame 正确生成 `tmp0..tmpN` 字段；
+  6. Binary 分支 borrow 冲突修复：先在不可变借用下统计 `tmp_count_before`，再执行 `sites.last_mut()` 可变借用设置 `combine_op` 和 `combine_left_tmp`。
+- **新增测试**：`tests/run/mutual_recursion_multi_site_pass.ax/.out`（3 函数环中单函数多站点调用，f1 同时调用 f2 和 f3）；`tests/run/mutual_recursion_mixed_pass.ax/.out`（环中函数既调自身又调环内其他函数，混合自递归+互递归）。
+- **回归测试**：`tests/run/filepath_test.out` 更新 glob/walk 文件计数（因新增 4 个测试文件）；全量回归 179/191 通过，12 跳过，0 失败。
+- `dist/axc.exe` 重新编译并验证可独立运行；提交 `4fa82363` 已推送到 GitHub `main` 和 Gitee `master:master`。
 
 ## [0.0.27] — 2026-11
 

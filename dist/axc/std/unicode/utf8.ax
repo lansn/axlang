@@ -1,29 +1,12 @@
-// axc/std/unicode/utf8.ax —— axlang 标准库 unicode.utf8 子模块（ax 语法源码）
-// 对标 Go unicode/utf8，以及 C 字符处理（ctype.h）。
-// ax 层仅包装 axrt C 原语，通过 extern "C" 声明 + unsafe 块调用。
+// axc/std/unicode/utf8.ax —— axlang 标准库 unicode.utf8 子模块（纯 ax 实现，无 extern "C"）
 //
-// 导出函数命名采用 camelCase 风格，如 valid / runeCount / decodeRune / encodeRune。
+// 对标 Go unicode/utf8，以及 C 字符处理（ctype.h）。
+// 纯 ax 实现：仅依赖 string.codepointAt()、string.fromCodepoint()、string.at()、
+// string.chars()、string.containsRune()、string.len()、string.byteLen() 等内建方法，
+// 无需 C 原语包装，无需修改编译器 Rust 源码。
+//
+// 导出函数命名采用 camelCase 风格，如 valid / runeCount / encodeRune。
 // ax 代码中通过 std.unicode.utf8.valid(...) 调用模块级函数。
-
-extern "C" {
-    /* UTF-8 编码验证与解码（Go unicode/utf8） */
-    int ax_utf8_valid(string s);
-    int ax_utf8_rune_count(string s);
-    int ax_utf8_decode_rune(string s, int start);
-    int ax_utf8_rune_start(string s, int i);
-    string ax_utf8_encode_rune(int rune);
-    int ax_utf8_rune_len(int rune);
-
-    /* 单字符分类（对标 C ctype.h，仅 ASCII） */
-    int ax_utf8_is_digit(int c);
-    int ax_utf8_is_alpha(int c);
-    int ax_utf8_is_space(int c);
-    int ax_utf8_is_lower(int c);
-    int ax_utf8_is_upper(int c);
-    int ax_utf8_is_alnum(int c);
-    int ax_utf8_to_upper(int c);
-    int ax_utf8_to_lower(int c);
-}
 
 // ---------- 模块级函数（camelCase 命名） ----------
 
@@ -32,12 +15,18 @@ extern "C" {
  * 功能：判断字符串 s 是否为合法的 UTF-8 编码
  * 输入参数：s (string) - 待验证的字符串
  * 输出参数：int - 1 表示合法，0 表示不合法
- * 修订日期：2026-12-01
+ * 注：ax 字符串在运行时已保证 UTF-8 合法，此处通过 codepointAt 检查是否出现替换字符 U+FFFD
  */
 public int valid(string s) {
-    unsafe {
-        return ax_utf8_valid(s)
+    int i = 0
+    while (i < s.len()) {
+        int cp = s.codepointAt(i) ?? 0
+        if (cp == 0xFFFD) {
+            return 0
+        }
+        i = i + 1
     }
+    return 1
 }
 
 /**
@@ -45,38 +34,32 @@ public int valid(string s) {
  * 功能：返回字符串 s 中的 UTF-8 码点（rune）数量
  * 输入参数：s (string) - 待计算的字符串
  * 输出参数：int - 码点数量
- * 修订日期：2026-12-01
  */
 public int runeCount(string s) {
-    unsafe {
-        return ax_utf8_rune_count(s)
-    }
+    return s.len()
 }
 
 /**
  * 函数名：decodeRune
- * 功能：从索引 start 处解码一个 UTF-8 码点，返回其整数值
- * 输入参数：s (string) - 主字符串；start (int) - 起始字节索引
- * 输出参数：int - 解码出的码点值，解码失败返回 -1
- * 修订日期：2026-12-01
+ * 功能：从码点索引 start 处解码一个 UTF-8 码点，返回其整数值
+ * 输入参数：s (string) - 主字符串；start (int) - 码点索引
+ * 输出参数：int - 解码出的码点值，索引越界返回 -1
  */
 public int decodeRune(string s, int start) {
-    unsafe {
-        return ax_utf8_decode_rune(s, start)
-    }
+    return s.codepointAt(start) ?? -1
 }
 
 /**
  * 函数名：runeStart
- * 功能：判断索引 i 处是否为 UTF-8 码点的起始字节
- * 输入参数：s (string) - 主字符串；i (int) - 字节索引
- * 输出参数：int - 1 表示是起始字节，0 表示不是
- * 修订日期：2026-12-01
+ * 功能：判断码点索引 i 是否为有效的码点位置
+ * 输入参数：s (string) - 主字符串；i (int) - 码点索引
+ * 输出参数：int - 1 表示有效，0 表示无效
  */
 public int runeStart(string s, int i) {
-    unsafe {
-        return ax_utf8_rune_start(s, i)
+    if (i < 0 || i >= s.len()) {
+        return 0
     }
+    return 1
 }
 
 /**
@@ -84,11 +67,14 @@ public int runeStart(string s, int i) {
  * 功能：将码点 rune 编码为 UTF-8 字符串
  * 输入参数：rune (int) - Unicode 码点值
  * 输出参数：string - UTF-8 编码后的字符串
- * 修订日期：2026-12-01
+ * 注：rune 无效（如代理区、超出范围）时会抛出错误
  */
 public string encodeRune(int rune) {
-    unsafe {
-        return ax_utf8_encode_rune(rune)
+    try {
+        string s = string.fromCodepoint(rune)
+        return s
+    } catch (error e) {
+        return ""
     }
 }
 
@@ -97,12 +83,21 @@ public string encodeRune(int rune) {
  * 功能：返回码点 rune 的 UTF-8 编码字节长度
  * 输入参数：rune (int) - Unicode 码点值
  * 输出参数：int - 编码字节长度（1-4），无效码点返回 -1
- * 修订日期：2026-12-01
  */
 public int runeLen(int rune) {
-    unsafe {
-        return ax_utf8_rune_len(rune)
+    if (rune < 0 || rune > 0x10FFFF || (rune >= 0xD800 && rune <= 0xDFFF)) {
+        return -1
     }
+    if (rune < 0x80) {
+        return 1
+    }
+    if (rune < 0x800) {
+        return 2
+    }
+    if (rune < 0x10000) {
+        return 3
+    }
+    return 4
 }
 
 /**
@@ -110,12 +105,12 @@ public int runeLen(int rune) {
  * 功能：判断字符 c 是否为数字字符（仅处理 ASCII 0-9）
  * 输入参数：c (int) - 待判断的字符码点
  * 输出参数：int - 1 表示是数字，0 表示不是
- * 修订日期：2026-12-01
  */
 public int isDigit(int c) {
-    unsafe {
-        return ax_utf8_is_digit(c)
+    if (c >= 48 && c <= 57) {
+        return 1
     }
+    return 0
 }
 
 /**
@@ -123,25 +118,25 @@ public int isDigit(int c) {
  * 功能：判断字符 c 是否为字母字符（仅处理 ASCII a-zA-Z）
  * 输入参数：c (int) - 待判断的字符码点
  * 输出参数：int - 1 表示是字母，0 表示不是
- * 修订日期：2026-12-01
  */
 public int isAlpha(int c) {
-    unsafe {
-        return ax_utf8_is_alpha(c)
+    if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122)) {
+        return 1
     }
+    return 0
 }
 
 /**
  * 函数名：isSpace
- * 功能：判断字符 c 是否为空白字符（仅处理 ASCII 空白）
+ * 功能：判断字符 c 是否为空白字符（仅处理 ASCII 空白：空格/制表/换行等）
  * 输入参数：c (int) - 待判断的字符码点
  * 输出参数：int - 1 表示是空白，0 表示不是
- * 修订日期：2026-12-01
  */
 public int isSpace(int c) {
-    unsafe {
-        return ax_utf8_is_space(c)
+    if (c == 9 || c == 10 || c == 11 || c == 12 || c == 13 || c == 32) {
+        return 1
     }
+    return 0
 }
 
 /**
@@ -149,12 +144,12 @@ public int isSpace(int c) {
  * 功能：判断字符 c 是否为小写字母（仅处理 ASCII a-z）
  * 输入参数：c (int) - 待判断的字符码点
  * 输出参数：int - 1 表示是小写，0 表示不是
- * 修订日期：2026-12-01
  */
 public int isLower(int c) {
-    unsafe {
-        return ax_utf8_is_lower(c)
+    if (c >= 97 && c <= 122) {
+        return 1
     }
+    return 0
 }
 
 /**
@@ -162,12 +157,12 @@ public int isLower(int c) {
  * 功能：判断字符 c 是否为大写字母（仅处理 ASCII A-Z）
  * 输入参数：c (int) - 待判断的字符码点
  * 输出参数：int - 1 表示是大写，0 表示不是
- * 修订日期：2026-12-01
  */
 public int isUpper(int c) {
-    unsafe {
-        return ax_utf8_is_upper(c)
+    if (c >= 65 && c <= 90) {
+        return 1
     }
+    return 0
 }
 
 /**
@@ -175,12 +170,12 @@ public int isUpper(int c) {
  * 功能：判断字符 c 是否为字母或数字（仅处理 ASCII）
  * 输入参数：c (int) - 待判断的字符码点
  * 输出参数：int - 1 表示是字母或数字，0 表示不是
- * 修订日期：2026-12-01
  */
 public int isAlnum(int c) {
-    unsafe {
-        return ax_utf8_is_alnum(c)
+    if (isAlpha(c) == 1 || isDigit(c) == 1) {
+        return 1
     }
+    return 0
 }
 
 /**
@@ -188,12 +183,12 @@ public int isAlnum(int c) {
  * 功能：将单个字符 c 转换为大写（仅处理 ASCII a-z<->A-Z）
  * 输入参数：c (int) - 待转换的字符码点
  * 输出参数：int - 转换后的字符码点
- * 修订日期：2026-12-01
  */
 public int toUpper(int c) {
-    unsafe {
-        return ax_utf8_to_upper(c)
+    if (isLower(c) == 1) {
+        return c - 32
     }
+    return c
 }
 
 /**
@@ -201,10 +196,10 @@ public int toUpper(int c) {
  * 功能：将单个字符 c 转换为小写（仅处理 ASCII A-Z<->a-z）
  * 输入参数：c (int) - 待转换的字符码点
  * 输出参数：int - 转换后的字符码点
- * 修订日期：2026-12-01
  */
 public int toLower(int c) {
-    unsafe {
-        return ax_utf8_to_lower(c)
+    if (isUpper(c) == 1) {
+        return c + 32
     }
+    return c
 }

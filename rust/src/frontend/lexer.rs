@@ -28,8 +28,8 @@ pub const KEYWORDS: &[&str] = &[
 
 /// 保留类型名：词法上是 IDENT，语义上是根模块内建类型（E3018 用）。
 pub const RESERVED_TYPES: &[&str] = &[
-    "bool", "byte", "int", "int64", "int8", "int16", "int32", "uint", "uint8", "uint16",
-    "uint32", "float", "float64", "float32", "decimal", "string", "object", "void", "result",
+    "bool", "byte", "int", "int64", "int8", "int16", "int32", "uint",     "uint8", "uint16",
+    "uint32", "uint64", "float", "float64", "float32", "decimal", "string", "object", "void", "result",
     "error", "func", "map", "Self", "range", "Rounding", "Arena", "ArenaRef",
 ];
 
@@ -56,7 +56,7 @@ pub enum StrPart {
 #[derive(Clone, Debug, PartialEq)]
 pub enum TokVal {
     Nil,
-    Int { value: i64, raw: String },
+    Int { value: i128, raw: String },
     Float { value: f64, raw: String, is_f32: bool },
     Dec { coeff: i128, scale: i32, raw: String },
     Str(Vec<StrPart>),
@@ -419,10 +419,10 @@ impl<'a> Lexer<'a> {
                 self.err("E1005", "下划线只能出现在两个数字之间", i0, k, "L-6", &[]);
             }
             let clean = body.replace('_', "");
-            let mut val: i64 = 0;
+            let mut val: i128 = 0;
             for ch in clean.chars() {
                 if digit_ok.contains(ch) {
-                    val = val.wrapping_mul(base as i64) + ch.to_digit(16).unwrap() as i64;
+                    val = val.wrapping_mul(base as i128) + ch.to_digit(16).unwrap() as i128;
                 } else {
                     self.err(
                         "E1005",
@@ -530,11 +530,14 @@ impl<'a> Lexer<'a> {
             self.emit("FLOAT", TokVal::Float { value: v, raw, is_f32 }, i0, j);
         } else {
             let v = match clean.parse::<i64>() {
-                Ok(v) => v,
-                Err(_) => {
-                    self.err("E1005", "非法整数字面量 `{0}`", i0, j, "L-6", &[&raw]);
-                    0
-                }
+                Ok(v) => v as i128,
+                Err(_) => match clean.parse::<u64>() {
+                    Ok(v) => v as i128,
+                    Err(_) => {
+                        self.err("E1005", "非法整数字面量 `{0}`", i0, j, "L-6", &[&raw]);
+                        0
+                    }
+                },
             };
             self.emit("INT", TokVal::Int { value: v, raw }, i0, j);
         }

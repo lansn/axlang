@@ -1,7 +1,8 @@
-// if 分支现在支持无花括号的单语句形式（v0.0.28+）
+// EXPECT: E2004
+// if 分支强制 {}（Rust/Go 风格）：无花括号单语句分支应报 E2004
 int main() {
     int x = 5
-    if (x > 0)
+    if x > 0
         return 1
     return 0
 }

@@ -9,7 +9,7 @@ import std.strconv
 // 尾递归阶乘，但函数体内有 try/catch，导致 TCO 被禁用
 int fact_try(int n, int acc) {
     try {
-        if (n <= 1) {
+        if n <= 1 {
             return acc
         }
         return fact_try(n - 1, n * acc)

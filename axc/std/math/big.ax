@@ -1,53 +1,335 @@
-// axc/std/math/big.ax —— axlang 标准库 math.big 子模块（ax 语法源码）
-// 对标 Go math/big，任意精度算术。
-// 当前为 stub 实现，所有函数返回空字符串。
+// axc/std/math/big.ax —— axlang 标准库 math.big 子模块（纯 ax 实现，无 extern "C"）
+// 对标 Go math/big，任意精度整数运算。
+// 纯 ax 实现：仅依赖内建 string/int 类型、strconv.itoa/parseInt、
+// 字符串拼接、at() 取字符、len() 长度、int[] 数组 push/[]/len，
+// 无需在 module_sig()、codegen_expr.rs、compile.rs stdlib_prefixes、
+// axc_stdlib.h、axrt_core.c 中注册。
+//
+// 导出函数命名采用 camelCase 风格，如 add / mul / div。
+// ax 代码中通过 std.math.big.add(...) 调用模块级函数。
 
-extern "C" {
-    /* 大整数相加 */
-    string ax_std_math_big_add(string a, string b);
-    /* 大整数相乘 */
-    string ax_std_math_big_mul(string a, string b);
-    /* 大整数相除 */
-    string ax_std_math_big_div(string a, string b);
+import std.strconv
+
+// ---------- 内部辅助函数（camelCase 命名） ----------
+
+/**
+ * 函数名：bigStripSign
+ * 功能：去掉字符串前的负号，返回绝对值字符串
+ * 输入参数：s (string) - 带符号或不带符号的数字字符串
+ * 输出参数：string - 绝对值字符串
+ * 修订日期：2026-12-02
+ */
+public string bigStripSign(string s) {
+    if s.len() > 0 && (s.at(0) ?? "") == "-" {
+        string result = ""
+        int i = 1
+        while i < s.len() {
+            result = result + (s.at(i) ?? "0")
+            i = i + 1
+        }
+        return result
+    }
+    return s
+}
+
+/**
+ * 函数名: bigStripLeadingZeros
+ * 功能：去掉字符串前导零，保留至少一位
+ * 输入参数：s (string) - 数字字符串
+ * 输出参数：string - 去前导零后的字符串
+ * 修订日期：2026-12-02
+ */
+public string bigStripLeadingZeros(string s) {
+    int i = 0
+    while i < s.len() - 1 && (s.at(i) ?? "") == "0" {
+        i = i + 1
+    }
+    string result = ""
+    while i < s.len() {
+        result = result + (s.at(i) ?? "0")
+        i = i + 1
+    }
+    return result
+}
+
+/**
+ * 函数名：bigCmpAbs
+ * 功能：比较两个绝对值字符串的大小
+ * 输入参数：a (string), b (string) - 绝对值数字字符串
+ * 输出参数：int - 1 表示 a>b，0 表示 a=b，-1 表示 a<b
+ * 修订日期：2026-12-02
+ */
+public int bigCmpAbs(string a, string b) {
+    if a.len() > b.len() {
+        return 1
+    }
+    if a.len() < b.len() {
+        return -1
+    }
+    int i = 0
+    while i < a.len() {
+        string ca = a.at(i) ?? "0"
+        string cb = b.at(i) ?? "0"
+        if ca > cb {
+            return 1
+        }
+        if ca < cb {
+            return -1
+        }
+        i = i + 1
+    }
+    return 0
+}
+
+/**
+ * 函数名：bigAddAbs
+ * 功能：两个绝对值字符串相加（从低位到高位，处理进位）
+ * 输入参数：a (string), b (string) - 绝对值数字字符串
+ * 输出参数：string - 相加结果
+ * 修订日期：2026-12-02
+ */
+public string bigAddAbs(string a, string b) {
+    // 确保 a 是较长的，简化索引
+    if a.len() < b.len() {
+        string tmp = a
+        a = b
+        b = tmp
+    }
+    string result = ""
+    int carry = 0
+    int i = a.len() - 1
+    int j = b.len() - 1
+    while i >= 0 {
+        int da = strconv.parseInt(a.at(i) ?? "0", 10)
+        int db = 0
+        if j >= 0 {
+            db = strconv.parseInt(b.at(j) ?? "0", 10)
+        }
+        int sum = da + db + carry
+        result = strconv.itoa(sum % 10) + result
+        carry = sum / 10
+        i = i - 1
+        j = j - 1
+    }
+    if carry > 0 {
+        result = strconv.itoa(carry) + result
+    }
+    return bigStripLeadingZeros(result)
+}
+
+/**
+ * 函数名：bigSubAbs
+ * 功能：两个绝对值字符串相减（要求 |a| >= |b|，从低位到高位，处理借位）
+ * 输入参数：a (string), b (string) - 绝对值数字字符串，|a| >= |b|
+ * 输出参数：string - 相减结果
+ * 修订日期：2026-12-02
+ */
+public string bigSubAbs(string a, string b) {
+    string result = ""
+    int borrow = 0
+    int i = a.len() - 1
+    int j = b.len() - 1
+    while i >= 0 {
+        int da = strconv.parseInt(a.at(i) ?? "0", 10)
+        int db = 0
+        if j >= 0 {
+            db = strconv.parseInt(b.at(j) ?? "0", 10)
+        }
+        int diff = da - db - borrow
+        if diff < 0 {
+            diff = diff + 10
+            borrow = 1
+        } else {
+            borrow = 0
+        }
+        result = strconv.itoa(diff) + result
+        i = i - 1
+        j = j - 1
+    }
+    return bigStripLeadingZeros(result)
+}
+
+/**
+ * 函数名：bigMulAbs
+ * 功能：两个绝对值字符串相乘（长乘法，结果存入 int[] 数组）
+ * 输入参数：a (string), b (string) - 绝对值数字字符串
+ * 输出参数：string - 相乘结果
+ * 修订日期：2026-12-02
+ */
+public string bigMulAbs(string a, string b) {
+    if a == "0" || b == "0" {
+        return "0"
+    }
+    int n = a.len() + b.len()
+    int[] result = []
+    int k = 0
+    while k < n {
+        result.push(0)
+        k = k + 1
+    }
+    int i = a.len() - 1
+    while i >= 0 {
+        int da = strconv.parseInt(a.at(i) ?? "0", 10)
+        int carry = 0
+        int j = b.len() - 1
+        int pos = i + b.len()
+        while j >= 0 {
+            int db = strconv.parseInt(b.at(j) ?? "0", 10)
+            int prod = da * db + carry + result[pos]
+            result[pos] = prod % 10
+            carry = prod / 10
+            pos = pos - 1
+            j = j - 1
+        }
+        while carry > 0 {
+            int s = carry + result[pos]
+            result[pos] = s % 10
+            carry = s / 10
+            pos = pos - 1
+        }
+        i = i - 1
+    }
+    string resultStr = ""
+    int idx = 0
+    while idx < n && result[idx] == 0 {
+        idx = idx + 1
+    }
+    while idx < n {
+        resultStr = resultStr + strconv.itoa(result[idx])
+        idx = idx + 1
+    }
+    return resultStr
+}
+
+/**
+ * 函数名：bigDivAbs
+ * 功能：两个绝对值字符串相除（长除法，向零取整，商为整数）
+ * 输入参数：a (string), b (string) - 绝对值数字字符串，b != "0"
+ * 输出参数：string - 相除商（向零取整）
+ * 修订日期：2026-12-02
+ */
+public string bigDivAbs(string a, string b) {
+    if b == "0" {
+        return "0"
+    }
+    if bigCmpAbs(a, b) < 0 {
+        return "0"
+    }
+    string result = ""
+    string remainder = ""
+    int i = 0
+    while i < a.len() {
+        remainder = remainder + (a.at(i) ?? "0")
+        remainder = bigStripLeadingZeros(remainder)
+        int count = 0
+        while bigCmpAbs(remainder, b) >= 0 {
+            remainder = bigSubAbs(remainder, b)
+            count = count + 1
+        }
+        result = result + strconv.itoa(count)
+        i = i + 1
+    }
+    return bigStripLeadingZeros(result)
+}
+
+/**
+ * 函数名：bigSignOf
+ * 功能：判断字符串是否为负数（以 "-" 开头）
+ * 输入参数：s (string) - 数字字符串
+ * 输出参数：int - 1 表示负数，0 表示非负数
+ * 修订日期：2026-12-02
+ */
+public int bigSignOf(string s) {
+    if s.len() > 0 && (s.at(0) ?? "") == "-" {
+        return 1
+    }
+    return 0
 }
 
 // ---------- 模块级函数（camelCase 命名） ----------
 
 /**
  * 函数名：add
- * 功能：大整数相加
+ * 功能：大整数相加（支持负数）
  * 输入参数：a (string), b (string) - 大整数字符串
  * 输出参数：string - 相加结果
- * 修订日期：2026-12-01
+ * 修订日期：2026-12-02
  */
 public string add(string a, string b) {
-    unsafe {
-        return ax_std_math_big_add(a, b)
+    int aNeg = bigSignOf(a)
+    int bNeg = bigSignOf(b)
+    string aAbs = bigStripSign(a)
+    string bAbs = bigStripSign(b)
+
+    if aNeg == 1 && bNeg == 1 {
+        return "-" + bigAddAbs(aAbs, bAbs)
     }
+    if aNeg == 1 {
+        int c = bigCmpAbs(bAbs, aAbs)
+        if c == 0 {
+            return "0"
+        }
+        if c > 0 {
+            return bigSubAbs(bAbs, aAbs)
+        }
+        return "-" + bigSubAbs(aAbs, bAbs)
+    }
+    if bNeg == 1 {
+        int c = bigCmpAbs(aAbs, bAbs)
+        if c == 0 {
+            return "0"
+        }
+        if c > 0 {
+            return bigSubAbs(aAbs, bAbs)
+        }
+        return "-" + bigSubAbs(bAbs, aAbs)
+    }
+    return bigAddAbs(aAbs, bAbs)
 }
 
 /**
  * 函数名：mul
- * 功能：大整数相乘
+ * 功能：大整数相乘（支持负数）
  * 输入参数：a (string), b (string) - 大整数字符串
  * 输出参数：string - 相乘结果
- * 修订日期：2026-12-01
+ * 修订日期：2026-12-02
  */
 public string mul(string a, string b) {
-    unsafe {
-        return ax_std_math_big_mul(a, b)
+    if a == "0" || b == "0" {
+        return "0"
     }
+    int aNeg = bigSignOf(a)
+    int bNeg = bigSignOf(b)
+    string aAbs = bigStripSign(a)
+    string bAbs = bigStripSign(b)
+    string prod = bigMulAbs(aAbs, bAbs)
+    if aNeg == 1 && bNeg == 0 || (aNeg == 0 && bNeg == 1) {
+        return "-" + prod
+    }
+    return prod
 }
 
 /**
  * 函数名：div
- * 功能：大整数相除
+ * 功能：大整数相除（向零取整，支持负数，除数为 0 时返回 "0"）
  * 输入参数：a (string), b (string) - 大整数字符串
- * 输出参数：string - 相除结果
- * 修订日期：2026-12-01
+ * 输出参数：string - 相除商
+ * 修订日期：2026-12-02
  */
 public string div(string a, string b) {
-    unsafe {
-        return ax_std_math_big_div(a, b)
+    if b == "0" {
+        return "0"
     }
+    int aNeg = bigSignOf(a)
+    int bNeg = bigSignOf(b)
+    string aAbs = bigStripSign(a)
+    string bAbs = bigStripSign(b)
+    string quot = bigDivAbs(aAbs, bAbs)
+    if quot == "0" {
+        return "0"
+    }
+    if aNeg == 1 && bNeg == 0 || (aNeg == 0 && bNeg == 1) {
+        return "-" + quot
+    }
+    return quot
 }

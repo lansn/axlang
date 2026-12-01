@@ -7,9 +7,9 @@ import std.strconv
 
 // 尾递归数字求和，递归调用在 if-else 分支中
 int digit_sum(int n, int acc) {
-    if (n == 0) {
+    if n == 0 {
         return acc
-    } else if (n > 0) {
+    } else if n > 0 {
         return digit_sum(n / 10, acc + n % 10)
     } else {
         return digit_sum(-n, acc)

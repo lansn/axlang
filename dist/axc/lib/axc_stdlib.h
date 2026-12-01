@@ -176,12 +176,8 @@ int ax_hash_adler32(ax_arr data);
 int ax_hash_adler32_update(int old, ax_arr data);
 int ax_hash_crc32(ax_arr data);
 int ax_hash_crc32_update(int old, ax_arr data);
-int ax_hash_crc64(ax_arr data);
-int ax_hash_crc64_update(int old, ax_arr data);
 int ax_hash_fnv32(ax_arr data);
 int ax_hash_fnv32_string(ax_str s);
-int ax_hash_fnv64(ax_arr data);
-int ax_hash_fnv64_string(ax_str s);
 
 /* ================================================================
  * log 模块（对标 Go log）
@@ -355,14 +351,6 @@ ax_str ax_std_encoding_xml_marshal(ax_box* v);
 int ax_std_encoding_xml_unmarshal(ax_str s, ax_box** v);
 
 /* ================================================================
- * math.big 子模块 stub（对标 Go math/big）
- * ================================================================ */
-
-ax_str ax_std_math_big_add(ax_str a, ax_str b);
-ax_str ax_std_math_big_mul(ax_str a, ax_str b);
-ax_str ax_std_math_big_div(ax_str a, ax_str b);
-
-/* ================================================================
  * os.exec 子模块 stub（对标 Go os/exec）
  * ================================================================ */
 
@@ -385,5 +373,15 @@ int ax_std_iter_seq(int f);
 ax_arr ax_std_iter_rangeSeq(int start, int end);
 ax_arr ax_std_iter_mapIter(ax_arr it, int f);
 ax_arr ax_std_iter_filter(ax_arr it, int f);
+
+/* ================================================================
+ * net/http 模块（对标 Go net/http，标准 C11 Socket 实现）
+ * ax_http_* 函数由 axrt 运行时 Socket 原语实现
+ * ================================================================ */
+
+ax_str ax_http_get(ax_str url);
+ax_str ax_http_post(ax_str url, ax_str content_type, ax_str body);
+int ax_http_get_status(ax_str url);
+int ax_http_post_status(ax_str url, ax_str content_type, ax_str body);
 
 #endif /* AXC_STDLIB_H */

@@ -110,12 +110,40 @@ pub fn module_sig(mod_: &str, name: &str) -> Option<(Vec<Option<(Ty, Option<Stri
         /* ---------------- hex 模块（对标 Go encoding/hex） ---------------- */
         ("hex", "encode") => (vec![Some((t_array(t_int(), None), None))], t_string()),
         ("hex", "decode") => (vec![Some((t_string(), None))], t_array(t_int(), None)),
+        /* ---------------- encoding/xml 模块（对标 Go encoding/xml） ---------------- */
+        ("xml", "marshal") => (vec![Some((t_object(), None))], t_string()),
+        ("xml", "unmarshal") => (
+            vec![
+                Some((t_string(), None)),
+                Some((t_object(), Some("mut".to_string()))),
+            ],
+            t_int(),
+        ),
         /* ---------------- crypto/md5 模块（对标 Go crypto/md5） ---------------- */
         ("md5", "sum") => (vec![Some((t_array(t_int(), None), None))], t_array(t_int(), None)),
         /* ---------------- crypto/sha1 模块（对标 Go crypto/sha1） ---------------- */
         ("sha1", "sum") => (vec![Some((t_array(t_int(), None), None))], t_array(t_int(), None)),
         /* ---------------- crypto/sha256 模块（对标 Go crypto/sha256） ---------------- */
         ("sha256", "sum") => (vec![Some((t_array(t_int(), None), None))], t_array(t_int(), None)),
+        /* ---------------- net/http 模块（对标 Go net/http） ---------------- */
+        ("http", "get") => (vec![Some((t_string(), None))], t_string()),
+        ("http", "post") => (
+            vec![
+                Some((t_string(), None)),
+                Some((t_string(), None)),
+                Some((t_string(), None)),
+            ],
+            t_string(),
+        ),
+        ("http", "getStatus") => (vec![Some((t_string(), None))], t_int()),
+        ("http", "postStatus") => (
+            vec![
+                Some((t_string(), None)),
+                Some((t_string(), None)),
+                Some((t_string(), None)),
+            ],
+            t_int(),
+        ),
         /* ---------------- flag 模块（对标 Go flag） ---------------- */
         ("flag", "defineBool") => (vec![Some((t_string(), None)), Some((t_int(), None)), Some((t_string(), None))], t_int()),
         ("flag", "defineInt") => (vec![Some((t_string(), None)), Some((t_int(), None)), Some((t_string(), None))], t_int()),
@@ -136,6 +164,19 @@ pub fn module_sig(mod_: &str, name: &str) -> Option<(Vec<Option<(Ty, Option<Stri
         ("env", "clearenv") => (vec![], t_int()),
         ("env", "exists") => (vec![Some((t_string(), None))], t_int()),
         ("env", "all") => (vec![], t_array(t_string(), None)),
+        /* ---------------- os.exec 模块（对标 Go os/exec） ---------------- */
+        ("os.exec", "command") => (
+            vec![
+                Some((t_string(), None)),
+                Some((t_array(t_string(), None), None)),
+            ],
+            t_int(),
+        ),
+        ("os.exec", "run") => (vec![Some((t_int(), None))], t_int()),
+        ("os.exec", "output") => (vec![Some((t_int(), None))], t_string()),
+        /* ---------------- os.user 模块（对标 Go os/user，用户信息查询） ---------------- */
+        ("os.user", "current") => (vec![], t_string()),
+        ("os.user", "lookup") => (vec![Some((t_string(), None))], t_string()),
         /* ---------------- sync 模块（对标 Go sync） ---------------- */
         // 所有 sync 函数的首个参数均为 ref 句柄，borrow 标记为 Some("mut")，
         // codegen 会据此生成 &x 取地址调用 ax_*_lock(&m) 等。
@@ -155,6 +196,16 @@ pub fn module_sig(mod_: &str, name: &str) -> Option<(Vec<Option<(Ty, Option<Stri
         ("sync", "waitgroupDone") => (vec![Some((t_named(DefId::Name("WaitGroup"), Vec::new()), Some("mut".to_string())))], t_void()),
         ("sync", "waitgroupWait") => (vec![Some((t_named(DefId::Name("WaitGroup"), Vec::new()), Some("mut".to_string())))], t_void()),
         ("sync", "onceDo") => (vec![Some((t_named(DefId::Name("Once"), Vec::new()), Some("mut".to_string())))], t_void()),
+        /* ---------------- errors 模块（编译器内建错误原语） ---------------- */
+        ("errors", "new") => (vec![Some((t_string(), None))], t_error()),
+        ("errors", "is") => (vec![Some((t_error(), None)), Some((t_error(), None))], t_int()),
+        ("errors", "as") => (
+            vec![
+                Some((t_error(), None)),
+                Some((t_error(), Some("mut".to_string()))),
+            ],
+            t_int(),
+        ),
         _ => return None,
     })
 }
@@ -478,12 +529,20 @@ impl<'a> Sema<'a> {
                 return exp.clone();
             }
         }
+        // 无期望类型：先尝试 int64 范围，超出则尝试 uint64 范围，推断为 uint
         let (lo, hi) = int_range(&t_int());
         let vv = v as i128;
-        if !(lo <= vv && vv <= hi) {
-            self.err("E4003", &e.tok, "T-9", "整数字面量 {0} 超出 int 范围", &[&v]);
+        if lo <= vv && vv <= hi {
+            t_int()
+        } else {
+            let (ulo, uhi) = int_range(&t_uint());
+            if ulo <= vv && vv <= uhi {
+                t_uint()
+            } else {
+                self.err("E4003", &e.tok, "T-9", "整数字面量 {0} 超出 int/uint64 范围", &[&v]);
+                t_int()
+            }
         }
-        t_int()
     }
 
     fn check_array_lit(&mut self, e: &ast::EPtr, expected: Option<&Ty>) -> Ty {
@@ -624,7 +683,10 @@ impl<'a> Sema<'a> {
                 if let Some(exp) = expected {
                     if is_int(exp) {
                         let v = value.wrapping_neg();
-                        self.sl(e.id).folded = Some(ConstVal::Int(v));
+                        // 仅当折叠值在 int64 范围内才存储，避免 i128->i64 截断
+                        if v >= i64::MIN as i128 && v <= i64::MAX as i128 {
+                            self.sl(e.id).folded = Some(ConstVal::Int(v as i64));
+                        }
                         let (lo, hi) = int_range(exp);
                         let vv = v as i128;
                         if !(lo <= vv && vv <= hi) {
@@ -638,7 +700,9 @@ impl<'a> Sema<'a> {
             let t = self.check_expr(operand, None);
             if let TyS::Int(bits, signed) = &*t {
                 if !*signed {
-                    self.err("E4009", &e.tok, "文稿 11.1", "无符号整数不能取负", &[]);
+                    // 无符号整数取负：允许，生成 ax_neg_u64（包装语义，环绕）
+                    // 仅对 64 位无符号（uint/uint64）生成 ax_neg_u64，其余按位取反
+                    return t;
                 }
                 let _ = bits;
                 return t;
@@ -881,7 +945,7 @@ impl<'a> Sema<'a> {
                     TyS::Int(b, _) => *b as i64,
                     _ => 64,
                 };
-                if *value < 0 || *value >= bits {
+                if *value < 0 || *value >= bits as i128 {
                     self.err("E4012", &lhs.tok, "S-1", "常量移位量 {0} 越界（0 <= n < {1}）", &[&value, &bits]);
                 }
             }
@@ -1203,6 +1267,18 @@ impl<'a> Sema<'a> {
             }
             if segs.len() == 1 && name == "sizeof" {
                 return self.call_sizeof(e, args);
+            }
+            if segs.len() == 1 && name == "rt_type_tag" {
+                return self.call_rt_type_tag(e, args);
+            }
+            if segs.len() == 1 && name == "c_field" {
+                return self.call_c_field(e, args, expected);
+            }
+            if segs.len() == 1 && name == "c_field_ptr" {
+                return self.call_c_field_ptr(e, args, expected);
+            }
+            if segs.len() == 1 && name == "c_offset" {
+                return self.call_c_offset(e, args, expected);
             }
             if segs.len() == 1 && (name == "print" || name == "println") {
                 return self.call_print(e, args, name);
@@ -1561,6 +1637,305 @@ impl<'a> Sema<'a> {
         self.sl(e.id).bname = Some(name.clone());
         self.sl(e.id).const_value = Some(ConstVal::Str(name));
         t_string()
+    }
+
+    /// `rt_type_tag(v)`：运行期读取值的运行时类型标签 tag，返回 int。
+    /// 实参可为任意可装箱类型（标量、数组、map、class 实例等），sema 阶段
+    /// 不限制为 object，由 coerce 在 codegen 时自动装箱；codegen 生成
+    /// `((ax_box*)(<boxed>))->tag`。不可装箱类型（如 func、void）报 E4001。
+    fn call_rt_type_tag(&mut self, e: &ast::EPtr, args: &[ast::N<ast::Arg>]) -> Ty {
+        if args.len() != 1 {
+            self.err(
+                "E4031",
+                &e.tok,
+                "文稿 11.2",
+                "`rt_type_tag` 需要 1 个实参，得到 {1}",
+                &[&args.len()],
+            );
+            return t_int();
+        }
+        let arg = &args[0].k.expr;
+        let errs_before = self.d.error_count;
+        let t = self.check_expr(arg, None);
+        if self.d.error_count > errs_before {
+            return t_int();
+        }
+        if !crate::types::boxable(&t) {
+            self.err(
+                "E4001",
+                &arg.tok,
+                "文稿 11.2",
+                "`rt_type_tag` 的实参不可装箱为 object，得到 {0}",
+                &[&self.ts(&t)],
+            );
+            return t_int();
+        }
+        self.sl(arg.id).ty = Some(t);
+        self.sl(e.id).ckind = Some("rt_type_tag");
+        t_int()
+    }
+
+    /// 从字符串字面量表达式中提取纯文本内容。仅支持单段且无插值的字面量，
+    /// 如 `"len"`、`"tag"`。带插值的字符串（如 `format!("{}", x)`）返回 None。
+    fn extract_str_lit(e: &ast::EPtr) -> Option<String> {
+        match &e.k {
+            Expr::StrLit { parts } => {
+                if parts.len() == 1 {
+                    match &parts[0] {
+                        crate::frontend::ast::SPart::Text(s) => Some(s.clone()),
+                        _ => None,
+                    }
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// 根据 ax 类型和字段名，推断运行时结构体字段的 ax 类型。
+    /// 用于 `c_field`/`c_field_ptr`：当用户未显式指定返回类型时，从 struct 定义
+    /// 或运行时结构体布局中推断字段类型。
+    fn rt_struct_field_type(&self, obj_ty: &Ty, field: &str) -> Option<Ty> {
+        match &**obj_ty {
+            // ax_arr: { int64_t len, cap; void* data; }
+            TyS::Array(_, None) => match field {
+                "len" | "cap" => Some(t_int()),
+                "data" => Some(t_ptr(t_void())),
+                _ => None,
+            },
+            // ax_map: { int64_t len, cap; ax_mentry* entries; ... }
+            TyS::Map(_, _) => match field {
+                "len" | "cap" => Some(t_int()),
+                "entries" => Some(t_ptr(t_ptr(t_void()))),
+                _ => None,
+            },
+            // ax_box: { uint32_t tag; int64_t size; void* payload; }
+            TyS::Object => match field {
+                "tag" => Some(t_int_b(32, false)),
+                "size" => Some(t_int()),
+                "payload" => Some(t_ptr(t_void())),
+                _ => None,
+            },
+            // 用户定义的 struct：从 typedef 查找字段
+            TyS::Named(DefId::Id(did), _) => {
+                let td = &self.typedefs[*did as usize];
+                if td.kind == "struct" {
+                    for (_i, (fname, fty, _, _)) in td.fields.iter().enumerate() {
+                        if fname == field {
+                            return Some(fty.clone());
+                        }
+                    }
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+
+    /// `c_field(obj, field_name)`：读取结构体字段值，返回字段类型。
+    /// 仅在 `unsafe` 块中可用。
+    fn call_c_field(&mut self, e: &ast::EPtr, args: &[ast::N<ast::Arg>], expected: Option<&Ty>) -> Ty {
+        if self.unsafe_depth == 0 {
+            self.err(
+                "E7013",
+                &e.tok,
+                "文稿 11.2",
+                "`c_field` 只能在 `unsafe` 块中使用",
+                &[],
+            );
+            return t_int();
+        }
+        if args.len() != 2 {
+            self.err(
+                "E4031",
+                &e.tok,
+                "文稿 11.2",
+                "`c_field` 需要 2 个实参：(obj, field_name)，得到 {1}",
+                &[&args.len()],
+            );
+            return t_int();
+        }
+        let obj = &args[0].k.expr;
+        let field_arg = &args[1].k.expr;
+        let field = match Self::extract_str_lit(field_arg) {
+            Some(f) => f,
+            None => {
+                self.err(
+                    "E4031",
+                    &field_arg.tok,
+                    "文稿 11.2",
+                    "`c_field` 的字段名必须是字符串字面量（如 `\"len\"`）",
+                    &[],
+                );
+                return t_int();
+            }
+        };
+        let ot = self.check_expr(obj, None);
+        if self.d.error_count > 0 {
+            return t_int();
+        }
+        // 先提取字段归属信息（在 ot 被移入 slot 之前）
+        let field_owner = match &*ot {
+            TyS::Named(DefId::Id(did), _) => Some(*did),
+            _ => None,
+        };
+        let field_idx = match &*ot {
+            TyS::Named(DefId::Id(did), _) => {
+                let td = &self.typedefs[*did as usize];
+                td.fields.iter().position(|(f, _, _, _)| f == &field).map_or(0, |i| i as u32)
+            }
+            _ => 0,
+        };
+        // 确定返回类型：优先使用 expected；否则从 struct 字段推断
+        let ret_ty = expected.cloned().or_else(|| self.rt_struct_field_type(&ot, &field));
+        let ret_ty = ret_ty.unwrap_or_else(|| t_object());
+        self.sl(obj.id).ty = Some(ot);
+        self.sl(e.id).ty = Some(ret_ty.clone());
+        self.sl(e.id).ckind = Some("c_field");
+        self.sl(e.id).field_owner = field_owner;
+        self.sl(e.id).field_idx = field_idx;
+        ret_ty
+    }
+
+    /// `c_field_ptr(obj, field_name)`：读取结构体字段的指针，返回 `T*`。
+    /// 仅在 `unsafe` 块中可用。
+    fn call_c_field_ptr(&mut self, e: &ast::EPtr, args: &[ast::N<ast::Arg>], expected: Option<&Ty>) -> Ty {
+        if self.unsafe_depth == 0 {
+            self.err(
+                "E7013",
+                &e.tok,
+                "文稿 11.2",
+                "`c_field_ptr` 只能在 `unsafe` 块中使用",
+                &[],
+            );
+            return t_int();
+        }
+        if args.len() != 2 {
+            self.err(
+                "E4031",
+                &e.tok,
+                "文稿 11.2",
+                "`c_field_ptr` 需要 2 个实参：(obj, field_name)，得到 {1}",
+                &[&args.len()],
+            );
+            return t_int();
+        }
+        let obj = &args[0].k.expr;
+        let field_arg = &args[1].k.expr;
+        let field = match Self::extract_str_lit(field_arg) {
+            Some(f) => f,
+            None => {
+                self.err(
+                    "E4031",
+                    &field_arg.tok,
+                    "文稿 11.2",
+                    "`c_field_ptr` 的字段名必须是字符串字面量（如 `\"len\"`）",
+                    &[],
+                );
+                return t_int();
+            }
+        };
+        let ot = self.check_expr(obj, None);
+        if self.d.error_count > 0 {
+            return t_int();
+        }
+        // 先提取字段归属信息（在 ot 被移入 slot 之前）
+        let field_owner = match &*ot {
+            TyS::Named(DefId::Id(did), _) => Some(*did),
+            _ => None,
+        };
+        let field_idx = match &*ot {
+            TyS::Named(DefId::Id(did), _) => {
+                let td = &self.typedefs[*did as usize];
+                td.fields.iter().position(|(f, _, _, _)| f == &field).map_or(0, |i| i as u32)
+            }
+            _ => 0,
+        };
+        let elem_ty = match expected {
+            Some(et) => match &**et {
+                TyS::Ptr(inner) => inner.clone(),
+                _ => et.clone(),
+            },
+            None => self.rt_struct_field_type(&ot, &field).unwrap_or_else(|| t_object()),
+        };
+        let ret_ty = t_ptr(elem_ty.clone());
+        self.sl(obj.id).ty = Some(ot);
+        self.sl(e.id).ty = Some(ret_ty.clone());
+        self.sl(e.id).ckind = Some("c_field_ptr");
+        self.sl(e.id).field_owner = field_owner;
+        self.sl(e.id).field_idx = field_idx;
+        ret_ty
+    }
+
+    /// `c_offset(ptr, offset)`：指针偏移访问，返回 `T*`（指向偏移后地址的指针）。
+    /// 仅在 `unsafe` 块中可用。
+    fn call_c_offset(&mut self, e: &ast::EPtr, args: &[ast::N<ast::Arg>], expected: Option<&Ty>) -> Ty {
+        if self.unsafe_depth == 0 {
+            self.err(
+                "E7013",
+                &e.tok,
+                "文稿 11.2",
+                "`c_offset` 只能在 `unsafe` 块中使用",
+                &[],
+            );
+            return t_int();
+        }
+        if args.len() != 2 {
+            self.err(
+                "E4031",
+                &e.tok,
+                "文稿 11.2",
+                "`c_offset` 需要 2 个实参：(ptr, offset)，得到 {1}",
+                &[&args.len()],
+            );
+            return t_int();
+        }
+        let ptr = &args[0].k.expr;
+        let offset = &args[1].k.expr;
+        let pt = self.check_expr(ptr, None);
+        let ot = self.check_expr(offset, None);
+        if self.d.error_count > 0 {
+            return t_int();
+        }
+        // ptr 必须是 Ptr(T) 类型
+        let inner = match &*pt {
+            TyS::Ptr(inner) => inner.clone(),
+            _ => {
+                self.err(
+                    "E4001",
+                    &ptr.tok,
+                    "文稿 11.2",
+                    "`c_offset` 的第 1 个实参必须是指针类型，得到 {0}",
+                    &[&self.ts(&pt)],
+                );
+                return t_int();
+            }
+        };
+        // offset 必须是 int 类型
+        if !matches!(&*ot, TyS::Int(..)) {
+            self.err(
+                "E4001",
+                &offset.tok,
+                "文稿 11.2",
+                "`c_offset` 的第 2 个实参必须是 int 类型，得到 {0}",
+                &[&self.ts(&ot)],
+            );
+            return t_int();
+        }
+        // 确定返回类型：如果 expected 已经是 Ptr(T)，直接使用；否则从 ptr 推断
+        let ret_ty = match expected {
+            Some(et) => match &**et {
+                TyS::Ptr(inner) => et.clone(),
+                _ => t_ptr(inner.clone()),
+            },
+            None => t_ptr(inner.clone()),
+        };
+        self.sl(ptr.id).ty = Some(pt);
+        self.sl(offset.id).ty = Some(ot);
+        self.sl(e.id).ty = Some(ret_ty.clone());
+        self.sl(e.id).ckind = Some("c_offset");
+        ret_ty
     }
 
     /// `is(T == Type)` / `is(T : Interface)` / `is(typeof(Expr) == Type)`：编译期类型查询，

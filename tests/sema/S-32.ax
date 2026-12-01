@@ -5,7 +5,7 @@ import std.io
 
 int main() {
     int x = 5
-    if (x == null) {
+    if x == null {
         io.writeLine("null cmp")
     }
     return 0

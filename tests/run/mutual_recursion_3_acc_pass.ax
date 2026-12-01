@@ -8,17 +8,17 @@ import std.strconv
 // int f2(int n, int acc) { if (n <= 0) return acc; return f3(n - 1, acc + n) }
 // int f3(int n, int acc) { if (n <= 0) return acc; return f1(n - 1, acc + n) }
 int f1(int n, int acc) {
-    if (n <= 0) return acc
+    if n <= 0 { return acc }
     return f2(n - 1, acc + n)
 }
 
 int f2(int n, int acc) {
-    if (n <= 0) return acc
+    if n <= 0 { return acc }
     return f3(n - 1, acc + n)
 }
 
 int f3(int n, int acc) {
-    if (n <= 0) return acc
+    if n <= 0 { return acc }
     return f1(n - 1, acc + n)
 }
 

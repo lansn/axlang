@@ -10,7 +10,7 @@ enum Color {
 int main() {
     // enum switch，所有分支命中
     var c = Color.Green
-    switch (c) {
+    switch c {
         case Color.Red: {
             io.writeLine("red")
         }
@@ -24,7 +24,7 @@ int main() {
 
     // enum switch，无匹配无 default -> 无输出
     var c2 = Color.Red
-    switch (c2) {
+    switch c2 {
         case Color.Green: {
             io.writeLine("green2")
         }
@@ -35,7 +35,7 @@ int main() {
 
     // enum switch，只有 default
     var c3 = Color.Red
-    switch (c3) {
+    switch c3 {
         default: {
             io.writeLine("default-only")
         }

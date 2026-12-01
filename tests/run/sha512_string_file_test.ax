@@ -10,7 +10,7 @@ int main() {
     io.writeLine("sha512_sumString(\"\")=")
     int[] d1 = std.crypto.sha512.sumString("")
     int i1 = 0
-    while (i1 < 64) {
+    while i1 < 64 {
         io.writeLine(strconv.itoa(d1[i1]))
         i1 = i1 + 1
     }
@@ -19,7 +19,7 @@ int main() {
     io.writeLine("sha512_sumString(\"a\")=")
     int[] d2 = std.crypto.sha512.sumString("a")
     int i2 = 0
-    while (i2 < 64) {
+    while i2 < 64 {
         io.writeLine(strconv.itoa(d2[i2]))
         i2 = i2 + 1
     }
@@ -28,7 +28,7 @@ int main() {
     io.writeLine("sha512_sumString(\"abc\")=")
     int[] d3 = std.crypto.sha512.sumString("abc")
     int i3 = 0
-    while (i3 < 64) {
+    while i3 < 64 {
         io.writeLine(strconv.itoa(d3[i3]))
         i3 = i3 + 1
     }
@@ -37,7 +37,7 @@ int main() {
     io.writeLine("sha512_sumString(\"message digest\")=")
     int[] d4 = std.crypto.sha512.sumString("message digest")
     int i4 = 0
-    while (i4 < 64) {
+    while i4 < 64 {
         io.writeLine(strconv.itoa(d4[i4]))
         i4 = i4 + 1
     }
@@ -47,7 +47,7 @@ int main() {
     int w = std.file.writeAll("sha512_tmp_test.txt", "message digest")
     int[] d5 = std.crypto.sha512.sumFile("sha512_tmp_test.txt")
     int i5 = 0
-    while (i5 < 64) {
+    while i5 < 64 {
         io.writeLine(strconv.itoa(d5[i5]))
         i5 = i5 + 1
     }

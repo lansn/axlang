@@ -40,11 +40,11 @@ int main() {
 
     // 打印前 5 个（避免输出过多）
     int limit = 5
-    if (n < limit) {
+    if n < limit {
         limit = n
     }
     int i = 0
-    while (i < limit) {
+    while i < limit {
         io.writeLine("  env[")
         io.writeLine(strconv.itoa(i))
         io.writeLine("]=")

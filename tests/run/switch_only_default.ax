@@ -4,7 +4,7 @@ import std.io
 int main() {
     // 只有 default，无 case
     var x = 99
-    switch (x) {
+    switch x {
         default: {
             io.writeLine("only-default")
         }

@@ -1,7 +1,9 @@
-xml.marshal=
-
-xml.marshal end
-xml.unmarshal=
--1
-xml.unmarshal end
+marshal_int=
+42
+marshal_str=
+"hello"
+unmarshal_ok=
+0
+unmarshal_empty=
+0
 ok

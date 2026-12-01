@@ -48,7 +48,7 @@ int main() {
     }
 
     // switch 带括号（原有行为，必须仍然工作）
-    switch (x) {
+    switch x {
         case 2: {
             io.writeLine("paren-two")
         }

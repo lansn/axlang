@@ -1,5 +1,5 @@
 {
-  "version": "0.0.29",
+  "version": "0.0.30",
   "lastUpdated": "2026-11-29",
   "description": "axlang 标准库计划表，参考 GNU C Library (libc.pdf) 和 Go 标准库 (libgo.pdf)，用于管控计划及进度",
   "namingConvention": "camelCase（所有标准库函数必须使用 camelCase，严禁 snake_case/PascalCase）",
@@ -109,6 +109,11 @@
       "id": "bytes",
       "name": "字节数组",
       "color": "#52c41a"
+    },
+    {
+      "id": "net",
+      "name": "网络通信",
+      "color": "#fa8c16"
     }
   ],
   "modules": [
@@ -941,6 +946,7 @@
       "sourceFile": "axc/std/hash.ax",
       "status": "implemented",
       "progress": 100,
+      "impl": "pure_ax",
       "reference": [
         "go:hash/adler32",
         "go:hash/crc32",
@@ -979,15 +985,15 @@
         },
         {
           "name": "crc64",
-          "sig": "crc64(data: int[]) -> int",
-          "desc": "CRC-64 校验和",
+          "sig": "crc64(data: uint64[]) -> uint64",
+          "desc": "CRC-64 校验和（纯 ax uint64 实现，无溢出陷阱）",
           "status": "implemented",
           "ref": "go:hash/crc64"
         },
         {
           "name": "crc64Update",
-          "sig": "crc64Update(data: int[]) -> int",
-          "desc": "CRC-64 增量更新",
+          "sig": "crc64Update(old: uint64, data: uint64[]) -> uint64",
+          "desc": "CRC-64 增量更新（纯 ax uint64 实现，无溢出陷阱）",
           "status": "implemented",
           "ref": "go:hash/crc64"
         },
@@ -1007,15 +1013,15 @@
         },
         {
           "name": "fnv64",
-          "sig": "fnv64(data: int[]) -> int",
-          "desc": "FNV-64 哈希",
+          "sig": "fnv64(data: uint64[]) -> uint64",
+          "desc": "FNV-64 哈希（纯 ax uint64 实现，无溢出陷阱）",
           "status": "implemented",
           "ref": "go:hash/fnv"
         },
         {
           "name": "fnv64String",
-          "sig": "fnv64String(s: string) -> int",
-          "desc": "FNV-64 字符串哈希",
+          "sig": "fnv64String(s: string) -> uint64",
+          "desc": "FNV-64 字符串哈希（纯 ax uint64 实现，无溢出陷阱）",
           "status": "implemented",
           "ref": "go:hash/fnv"
         }
@@ -1110,6 +1116,7 @@
       "sourceFile": "axc/std/unicode/utf8.ax",
       "status": "implemented",
       "progress": 100,
+      "impl": "pure_ax",
       "reference": [
         "libc:ctype.h",
         "go:unicode/utf8"
@@ -1557,6 +1564,7 @@
       "sourceFile": "axc/std/errors.ax",
       "status": "implemented",
       "progress": 100,
+      "impl": "pure_ax",
       "reference": [
         "libc:errno.h",
         "go:errors"
@@ -2513,6 +2521,7 @@
       "sourceFile": "axc/std/encoding/base32.ax",
       "status": "implemented",
       "progress": 100,
+      "impl": "pure_ax",
       "reference": [
         "go:encoding/base32",
         "RFC 4648"
@@ -2596,6 +2605,7 @@
       "sourceFile": "axc/std/encoding/xml.ax",
       "status": "implemented",
       "progress": 100,
+      "impl": "pure_ax",
       "reference": [
         "go:encoding/xml"
       ],
@@ -2623,6 +2633,7 @@
       "sourceFile": "axc/std/math/big.ax",
       "status": "implemented",
       "progress": 100,
+      "impl": "pure_ax",
       "reference": [
         "go:math/big"
       ],
@@ -2684,6 +2695,7 @@
       "sourceFile": "axc/std/os/exec.ax",
       "status": "implemented",
       "progress": 100,
+      "impl": "pure_ax",
       "reference": [
         "libc:unistd.h",
         "go:os/exec"
@@ -2719,6 +2731,7 @@
       "sourceFile": "axc/std/os/user.ax",
       "status": "implemented",
       "progress": 100,
+      "impl": "pure_ax",
       "reference": [
         "libc:pwd.h",
         "go:os/user"
@@ -2742,11 +2755,12 @@
       ]
     },
     {
-      "id": "path",
+      "id": "std.path",
       "category": "path",
       "sourceFile": "axc/std/path.ax",
       "status": "implemented",
       "progress": 100,
+      "impl": "c_wrapper",
       "reference": [
         "go:path"
       ],
@@ -2802,10 +2816,11 @@
       "sourceFile": "axc/std/iter.ax",
       "status": "implemented",
       "progress": 100,
+      "impl": "pure_ax",
       "reference": [
         "go:iter"
       ],
-      "description": "迭代器定义与操作",
+      "description": "迭代器定义与操作（纯 ax 实现，无需编译器改动）",
       "functions": [
         {
           "name": "seq",
@@ -2863,14 +2878,59 @@
           "ref": "libc:localeconv"
         }
       ]
+    },
+    {
+      "id": "std.net.http",
+      "category": "net",
+      "sourceFile": "axc/std/net/http.ax",
+      "status": "implemented",
+      "progress": 80,
+      "impl": "c_wrapper",
+      "reference": [
+        "go:net/http",
+        "RFC 7230",
+        "RFC 7231"
+      ],
+      "description": "HTTP 客户端（GET/POST），基于标准 C Socket 实现",
+      "note": "Windows 使用 Winsock2，Unix 使用 POSIX Socket；URL 仅支持 http:// 方案，默认端口 80；响应按 Connection: close 读取，不支持 Keep-Alive、分块传输或 HTTPS",
+      "functions": [
+        {
+          "name": "get",
+          "sig": "get(url: string) -> string",
+          "desc": "发送 HTTP GET 请求，返回响应体字符串",
+          "status": "implemented",
+          "ref": "go:net/http.Get"
+        },
+        {
+          "name": "post",
+          "sig": "post(url: string, contentType: string, body: string) -> string",
+          "desc": "发送 HTTP POST 请求，返回响应体字符串",
+          "status": "implemented",
+          "ref": "go:net/http.Post"
+        },
+        {
+          "name": "getStatus",
+          "sig": "getStatus(url: string) -> int",
+          "desc": "发送 HTTP GET 请求，返回 HTTP 状态码（失败返回 -1）",
+          "status": "implemented",
+          "ref": "go:net/http.Response.StatusCode"
+        },
+        {
+          "name": "postStatus",
+          "sig": "postStatus(url: string, contentType: string, body: string) -> int",
+          "desc": "发送 HTTP POST 请求，返回 HTTP 状态码（失败返回 -1）",
+          "status": "implemented",
+          "ref": "go:net/http.Response.StatusCode"
+        }
+      ]
     }
   ],
   "summary": {
-    "totalModules": 46,
+    "totalModules": 48,
     "implementedModules": 46,
-    "plannedModules": 0,
-    "totalFunctions": 303,
+    "plannedModules": 1,
+    "totalFunctions": 307,
     "implementedFunctions": 303,
-    "plannedFunctions": 0
+    "plannedFunctions": 4
   }
 }

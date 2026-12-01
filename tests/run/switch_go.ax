@@ -3,7 +3,7 @@ import std.io
 int main() {
     // 多值 case (Go 风格 case 1, 2, 3:)
     var x = 2
-    switch (x) {
+    switch x {
         case 1, 2, 3: {
             io.writeLine("one-two-three")
         }
@@ -28,7 +28,7 @@ int main() {
 
     // fallthrough (Go 风格)
     var b = 1
-    switch (b) {
+    switch b {
         case 1: {
             io.writeLine("one")
             fallthrough

@@ -347,7 +347,11 @@ impl<'a> Sema<'a> {
             }
             Stmt::For { .. } => self.check_for(s),
             Stmt::While { .. } => self.check_while(s),
-            Stmt::Unsafe { body } => self.check_block(body, true),
+            Stmt::Unsafe { body } => {
+                self.unsafe_depth += 1;
+                self.check_block(body, true);
+                self.unsafe_depth -= 1;
+            }
             Stmt::Return { .. } => self.check_return(s),
             Stmt::Throw { .. } => self.check_throw(s),
             Stmt::TryCatch(_) => self.check_try_catch(s),
