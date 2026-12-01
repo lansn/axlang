@@ -1213,7 +1213,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
 
     /// 为带有 `acc_transform` 的函数生成 C 代码：
     /// 1. 原函数作为 wrapper：`T f(params) { return f_acc(params..., init_acc); }`
-    /// 2. 辅助尾递归函数：`T f_acc(params..., T acc) { while(1) { if (cond) return acc; rebind; continue; } }`
+    /// 2. 辅助尾递归函数：`T f_acc(params..., T acc) { while(1) { if cond { return acc; } rebind; continue; } }`
     fn gen_func_with_acc(
         &mut self,
         fid: usize,
@@ -1275,7 +1275,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             })
             .collect();
 
-        // ---------- 生成辅助函数体：while(1) { if (cond) return acc; rebind; continue; } ----------
+        // ---------- 生成辅助函数体：while(1) { if cond { return acc; } rebind; continue; } ----------
         let aux_body = {
             let mut fg = crate::backend::codegen_fn::FnGen::new(
                 self,
@@ -1290,7 +1290,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             ));
             fg.emit("  while (1) {".to_string());
 
-            // if (cond) return acc;
+            // if cond { return acc; }
             let cond_c = fg.gen_expr_ref(acc.base_cond_id, base_cond_expr, None);
             fg.emit(format!("    if ({}) {{", cond_c));
             fg.emit("      return acc;".to_string());

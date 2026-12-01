@@ -164,7 +164,7 @@ db, errors, fmt, log, maps, reflect, sort, unique
 ```ax
 // 原代码（非尾递归）
 int fact(int n) {
-    if (n <= 1) { return 1 }
+    if n <= 1 { return 1 }
     return n * fact(n - 1)
 }
 
@@ -173,7 +173,7 @@ int fact(int n) {
     return fact_acc(n, 1)
 }
 int fact_acc(int n, int acc) {
-    if (n <= 1) { return acc }
+    if n <= 1 { return acc }
     return fact_acc(n - 1, n * acc)  // 尾递归 → TCO 自动转为 while 循环
 }
 ```
@@ -196,7 +196,7 @@ int fact_acc(int n, int acc) {
 
 ```ax
 int fib(int n) {
-    if (n <= 1) { return n }
+    if n <= 1 { return n }
     return fib(n - 1) + fib(n - 2)
 }
 ```
@@ -254,7 +254,7 @@ static int fib(int n) {
 - **内层 `switch (f->stage)`** 按阶段执行各函数逻辑
 - **所有函数共享 `Frame stack[1024]`**，跨帧返回通过 `ret_func_id`/`ret_stage` 恢复调用者帧
 
-**检测**：`detect_mutual_recursion` 在 `Sema::run()` 中所有 `check_func` 完成之后、结构体递归检查之后调用。使用 Tarjan 算法找出所有大小 ≥ 2 的强连通分量，对每个 SCC 检查每个函数是否有基准情况（`if (cond) return base;`）和对环内函数的调用站点。
+**检测**：`detect_mutual_recursion` 在 `Sema::run()` 中所有 `check_func` 完成之后、结构体递归检查之后调用。使用 Tarjan 算法找出所有大小 ≥ 2 的强连通分量，对每个 SCC 检查每个函数是否有基准情况（`if cond { return base; }`）和对环内函数的调用站点。
 
 **`collect_callee_fids` 与 `collect_mut_rec_sites_from_expr` 的回退查找**：在 `detect_mutual_recursion` 阶段 `res_of(callee.id)` 可能返回 `None`（因 `skey` 依赖 `cur_inst`，在 `run()` 结束时与 `check_func` 阶段不同），已通过 `func_by_name` + Path segs 回退查找解决。
 

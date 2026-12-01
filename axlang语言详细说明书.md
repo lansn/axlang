@@ -420,7 +420,7 @@ string 不支持 `s[i]`（`E4006`）；请用 `s.at(i)`（返回 `string?`）或
 | `a \| b` | 按位或 | 整数 | 整数 | `1 \| 2` → `3` |
 | `a ?? b` | 空合并 | 左侧可空 | 与左侧同型 | `null ?? "x"` → `"x"` |
 
-**条件必须是 `bool`**（`E4002`）：`if (x)` 中 `x` 只能是 `bool`，不能用 `int`/`object` 做真值隐式转换（与 C 不同）。
+**条件必须是 `bool`**（`E4002`）：`if x` 中 `x` 只能是 `bool`，不能用 `int`/`object` 做真值隐式转换（与 C 不同）。
 
 **短路求值**：`&&`、`||` 均短路——`true || f()` 不执行 `f()`，`false && f()` 不执行 `f()`。
 
@@ -428,14 +428,14 @@ string 不支持 `s[i]`（`E4006`）；请用 `s.at(i)`（返回 `string?`）或
 
 | 形态 | 语法 | 说明 |
 |------|------|------|
-| 语句 | `if c { ... } else { ... }` | 条件可省括号，**分支必须 `{}`** |
+| 语句 | `if c { ... } else { ... }` | 条件**禁止**加括号（`E2016`），**分支必须 `{}`** |
 | 表达式 | `if c { a } else { b }` | **必须有 `else`**（`E2005`），产生一个值 |
 
 **花括号强制规则（Rust/Go 风格）**
 
 - `if` / `else if` / `else` / `while` 的分支体**必须用 `{}` 包裹**，即使只有一条语句。省略花括号报 `E2004`（`if ok return 1` 非法，须写 `if ok { return 1 }`）。
 - 这样可彻底消除**悬空 else** 歧义：不会出现 `if a then if b then x else y` 中 `else` 归属不明的问题。
-- 条件括号 `()` 可省：`if (ok)` 与 `if ok` 等价（省略的是条件括号，**不是分支花括号**）。
+- 条件**不得加括号**：`if` / `while` / `match` / `switch` 的条件**开头**不得加括号——`if (ok)` 非法，必须写 `if ok`（`E2016`）。条件表达式**内部**的括号不受此限制（如 `if a == 1 && (b == 1 || c == 1)` 合法，括号只改变优先级）。
 - 若 `if` 出现在**表达式**位置（赋值右侧等），**必须有 `else`**（`E2005`）：`int x = if ok { 1 } else { 2 }` 合法，`int x = if ok { 1 }` 报错。
 
 **条件相关约束**
@@ -447,6 +447,7 @@ string 不支持 `s[i]`（`E4006`）；请用 `s.at(i)`（返回 `string?`）或
 | `float` 不能用比较运算符 | `E4011` |
 | if/三目两分支类型必须一致 | `E4013` |
 | if/else/while 分支体必须用 `{}` | `E2004` |
+| 条件不得加括号（if/while/match/switch） | `E2016` |
 | if 作表达式必须有 `else` | `E2005` |
 | `??` 左侧必须是可空值 | `E4022` |
 
@@ -469,8 +470,8 @@ int main() {
     bool a = false
     bool b = true
 
-    if (a || b) { io.writeLine("or-in-if: PASS") }         // 逻辑或作 if 条件
-    if (a && b || !a) { io.writeLine("and-or-mix: PASS") } // && 优先级高于 ||
+    if a || b { io.writeLine("or-in-if: PASS") }           // 逻辑或作 if 条件
+    if a && b || !a { io.writeLine("and-or-mix: PASS") }   // && 优先级高于 ||
 
     io.writeLine("bit-or: " + strconv.itoa(1 | 2))         // 按位或 → 3
     io.writeLine("ternary: " + (a ? "T" : "F"))            // 三目（条件运算符）→ F
@@ -524,7 +525,7 @@ no-short-circuit: hits=1 val=true
 | defer | `defer f();` | 延迟调用 |
 | break | `break;` | 跳出循环 |
 | continue | `continue;` | 继续循环 |
-| switch | `switch (e) { case ... }` | 分支选择（向 Go 靠齐，见 3.4.5） |
+| switch | `switch e { case ... }` | 分支选择（向 Go 靠齐，见 3.4.5） |
 | unsafe | `unsafe { }` | 不安全块 |
 
 #### 3.4.1 for 循环变体
@@ -601,7 +602,7 @@ defer println("cleanup");
 **值 switch**：
 
 ```ax
-switch (expr) {
+switch expr {              // 条件不得加括号（E2016）
     case v1, v2, ...: { ... }   // 多值 case，任意一个匹配即可
     case expr: { ... }           // 任意表达式求值（函数调用、算术表达式等）
     default: { ... }             // 兜底，至多一个
@@ -627,7 +628,7 @@ switch {
 **类型 switch**（按运行时类型 tag 匹配）：
 
 ```ax
-switch (obj) {           // obj 必须是 object 或 类/具名类型
+switch obj {             // obj 必须是 object 或 类/具名类型；条件不得加括号（E2016）
     case TypeName binding: { ... }  // tag 匹配后 ax_unbox_* 解包为 binding 变量
     case TypeName: { ... }           // 只做类型判断，不绑定变量
     default: { ... }
@@ -1283,7 +1284,7 @@ decimal money = 19.99d;
 string name = "axlang";
 int? opt = null;
 
-if (opt != null) {
+if opt != null {
     println(opt);
 }
 ```

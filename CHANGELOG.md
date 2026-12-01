@@ -24,6 +24,18 @@
   - 配套：11 个测试文件（8 个递归测试 + `control_no_paren`/`if_else_stmt`/`if_inline_else`）的无花括号分支已补 `{}` 适配；全量回归 176/200 通过、15 跳过、9 失败（均为预先存在的环境类失败，无新增失败）
   - 修复 `codegen_expr.rs:1525` 遗留类型错误 `&*f.ret` → `&f.ret`（uint64 改动引入，导致源码无法编译）
 
+### 0.0.30 文档补丁：条件括号规则表述与编译器对齐（E2016）
+
+- **背景**：编译器源码实际行为为 `if`/`while`/`match`/`switch` 条件**开头不得加括号**（`E2016`，parser.rs 四处），但说明书中曾表述为"条件括号 `()` 可省"，与实现矛盾。本次按编译器源码统一文档表述。
+- **修正内容**（`axlang语言详细说明书.md`）：
+  - §3.3.4：「条件括号可省」→「条件不得加括号」；明确规则边界——条件**开头**不得加括号（`if (ok)` 非法），条件表达式**内部**括号不受限制（`if a == 1 && (b == 1 || c == 1)` 合法，实测验证）
+  - §3.3.4 条件约束表：新增 E2016 行
+  - §3.3.4 完整示例：`if (a || b)` → `if a || b`（与 `tests/run/op_cond_test.ax` 实际写法对齐）
+  - §3.4 语句表：`switch (e)` → `switch e`
+  - §3.4.5：两处 switch 示例去掉条件括号，并标注 E2016
+- **修正内容**（`docs/NON_TAIL_RECURSION_TO_ITERATION_DESIGN.md`）：§4.2/§4.3 共 4 处 ax 示例由 `if (cond) return x` 旧语法更新为 `if cond { return x }` 新语法（同时符合 E2016 与 E2004 强制花括号规则）；标量示例已 `axc check` 验证通过
+- `ARCHITECTURE.md` 中同类代码均为 C 伪代码块（```` ```c ````），条件括号合法，不属矛盾范围
+
 ### 0.0.30 补丁：encoding.xml 编码/解码 Bug 修复
 
 - **修复 `ref` 参数代码生成 Bug**（`rust/src/backend/codegen_expr.rs`）：`xml.unmarshal(s, v)` 的 `ref object` 形参之前生成 `&&v_v`（GNU 标签地址运算符），导致 C 编译失败 `label 'v_v' used but not defined`。已移除 `module_call()` 中多余的 `&`，改为生成正确的 `&v_v`（变量地址）。
@@ -75,7 +87,7 @@
 
 ### 新增：Scheme B 互递归显式栈扩展（非尾递归自动转迭代，§8）
 
-- **互递归检测**：`detect_mutual_recursion` 在 `Sema::run()` 中所有 `check_func` 完成之后、结构体递归检查之后调用；使用 Tarjan 算法找出所有大小 ≥ 2 的强连通分量（SCC），对每个 SCC 检查每个函数是否有基准情况（`if (cond) return base;`）和对环内函数的调用站点。
+- **互递归检测**：`detect_mutual_recursion` 在 `Sema::run()` 中所有 `check_func` 完成之后、结构体递归检查之后调用；使用 Tarjan 算法找出所有大小 ≥ 2 的强连通分量（SCC），对每个 SCC 检查每个函数是否有基准情况（`if cond { return base; }`）和对环内函数的调用站点。
 - **`collect_callee_fids` / `collect_mut_rec_sites_from_expr` 回退查找**：在 `detect_mutual_recursion` 阶段 `res_of(callee.id)` 可能返回 `None`（因 `skey` 依赖 `cur_inst`，在 `run()` 结束时与 `check_func` 阶段不同），已通过 `func_by_name` + Path segs 回退查找解决。
 - **`MutualRecTransform` 数据结构**（`rust/src/sema/recursion.rs`）：`func_ids`、`base_cond_ids`、`base_expr_ids`、`rec_sites_per_func`、`ret_ty`、`param_count`、`tmp_count`；`MutRecSite`：`enter_stage`、`return_stage`、`target_func_idx`、`target_fid`、`arg_ids`、`save_to_tmp`、`tmp_idx`、`combine_op`、`combine_left_tmp`。
 - **统一状态机**：`gen_func_with_mutual_stack`（`rust/src/backend/mod.rs`）将互递归环中所有函数合并为一个统一的 `while(1) + switch(func_id) + switch(stage)` 状态机，外层 `switch` 按函数索引分派，内层 `switch` 按阶段执行，所有函数共享 `Frame stack[1024]`，跨帧返回通过 `ret_func_id`/`ret_stage` 恢复。

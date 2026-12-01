@@ -18,20 +18,20 @@
 ```ax
 // 非尾递归：递归调用后还有乘法运算
 int fact(int n) {
-    if (n <= 1) return 1
+    if n <= 1 { return 1 }
     return n * fact(n - 1)   // fact 调用后还要 * n
 }
 
 // 非尾递归：双递归调用
 int fib(int n) {
-    if (n <= 1) return n
+    if n <= 1 { return n }
     return fib(n - 1) + fib(n - 2)  // 两个递归调用
 }
 
 // 非尾递归：递归调用在 if/else 分支中，非 return 直接位置
 int search(int[] arr, int target, int i) {
-    if (i >= arr.len()) return -1
-    if (arr[i] == target) return i
+    if i >= arr.len() { return -1 }
+    if arr[i] == target { return i }
     return search(arr, target, i + 1)  // 这是尾递归，可优化
 }
 ```
@@ -62,7 +62,7 @@ int search(int[] arr, int target, int i) {
 ```ax
 // 原代码（非尾递归）
 int fact(int n) {
-    if (n <= 1) return 1
+    if n <= 1 { return 1 }
     return n * fact(n - 1)
 }
 
@@ -71,7 +71,7 @@ int fact(int n) {
     return fact_acc(n, 1)   // 编译器自动生成
 }
 int fact_acc(int n, int acc) {
-    if (n <= 1) return acc
+    if n <= 1 { return acc }
     return fact_acc(n - 1, n * acc)  // 尾递归 → TCO 优化为 while 循环
 }
 ```
@@ -193,7 +193,7 @@ int fact(int n) {
 对于函数：
 ```ax
 T f(P1 p1, ..., Pn pn) {
-    if (cond) return base_expr  // 基准情况
+    if cond { return base_expr }  // 基准情况
     return combine(recursive_call(args'), ...)  // 递归情况
 }
 ```
@@ -205,7 +205,7 @@ T f(P1 p1, ..., Pn pn) {
 }
 
 T f_acc(P1 p1, ..., Pn pn, T acc) {
-    if (cond) return acc
+    if cond { return acc }
     return f_acc(args', combine_with_acc(...))  // 尾递归
 }
 ```
@@ -218,7 +218,7 @@ T f_acc(P1 p1, ..., Pn pn, T acc) {
 ```ax
 // 之前
 int fact(int n) {
-    if (n <= 1) return 1
+    if n <= 1 { return 1 }
     return n * fact(n - 1)
 }
 
@@ -227,7 +227,7 @@ int fact(int n) {
     return fact_acc(n, 1)
 }
 int fact_acc(int n, int acc) {
-    if (n <= 1) return acc
+    if n <= 1 { return acc }
     return fact_acc(n - 1, n * acc)  // TCO → while 循环
 }
 ```
@@ -236,7 +236,7 @@ int fact_acc(int n, int acc) {
 ```ax
 // 之前
 int sum(int[] arr, int i) {
-    if (i >= arr.len()) return 0
+    if i >= arr.len() { return 0 }
     return arr[i] + sum(arr, i + 1)
 }
 
@@ -245,7 +245,7 @@ int sum(int[] arr, int i) {
     return sum_acc(arr, i, 0)
 }
 int sum_acc(int[] arr, int i, int acc) {
-    if (i >= arr.len()) return acc
+    if i >= arr.len() { return acc }
     return sum_acc(arr, i + 1, arr[i] + acc)  // TCO → while 循环
 }
 ```
