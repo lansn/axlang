@@ -1,22 +1,138 @@
-// axc/std/net/http.ax —— axlang 标准库 net.http 模块（ax 语法源码）
+// axc/std/net/http.ax —— axlang 标准库 net.http 模块（纯 ax 实现，无 extern "C"，无 unsafe）
+//
 // 对标 Go net/http，提供 HTTP GET/POST 客户端能力。
-// ax 层仅定义接口，C 层（axrt 运行时）负责 TCP Socket 连接与 HTTP 协议收发。
+// 底层使用 std.net.socket 的 TCP Socket 原语实现 HTTP 协议收发，
+// 无需在 module_sig()、codegen_expr.rs、compile.rs、axc_stdlib.h、axrt 中注册。
 //
 // 导出函数命名采用 camelCase 风格，如 get / post / getStatus / postStatus。
 // ax 代码中通过 std.net.http.get(...) 调用模块级函数。
 //
-// int[] 在 ax 层用于表示字节数组，string 用于表示文本（URL、响应体等）。
-// get/getStatus 返回响应体/状态码；post/postStatus 发送请求体并返回响应体/状态码。
+// URL 格式支持 http://host[:port]/path，默认端口 80；
+// 响应按 Connection: close 读取，不支持 Keep-Alive、分块传输或 HTTPS。
 
-extern "C" {
-    /* HTTP GET 请求，返回响应体字符串 */
-    string ax_http_get(string url);
-    /* HTTP POST 请求，返回响应体字符串 */
-    string ax_http_post(string url, string contentType, string body);
-    /* HTTP GET 请求，返回 HTTP 状态码（如 200、404、500 等） */
-    int ax_http_get_status(string url);
-    /* HTTP POST 请求，返回 HTTP 状态码 */
-    int ax_http_post_status(string url, string contentType, string body);
+import std.net.socket
+import std.strconv
+
+// ---------- 内部辅助函数 ----------
+
+// 解析 URL，返回 [host, portStr, path]。
+// 支持 http://host[:port]/path 格式，无路径时默认 path 为 "/"。
+string[] parseUrl(string url) {
+    string[] result = []
+    result.resize(3)
+
+    // 分离 scheme 和其余部分：url.split("://") -> ["http", "host:port/path"]
+    string[] schemeParts = url.split("://")
+    string rest = schemeParts[1]
+
+    // 分离 host:port 和 path：rest.split("/") -> ["host:port", "path1", "path2", ...]
+    string[] pathParts = rest.split("/")
+    string hostPort = pathParts[0]
+
+    // 重建 path（确保以 "/" 开头）
+    string path = "/"
+    int i = 1
+    int n = pathParts.len()
+    while i < n {
+        path = path + "/"
+        path = path + pathParts[i]
+        i = i + 1
+    }
+
+    // 分离 host 和 port：hostPort.split(":") -> ["host", "port"] 或 ["host"]
+    string[] hostParts = hostPort.split(":")
+    string host = hostParts[0]
+    string portStr = "80"
+    if hostParts.len() > 1 {
+        portStr = hostParts[1]
+    }
+
+    result[0] = host
+    result[1] = portStr
+    result[2] = path
+    return result
+}
+
+// 执行 HTTP 请求，返回 [statusCode, body]。
+// statusCode 为十进制字符串，body 为响应体。
+string[] doRequest(string method, string url, string contentType, string body) {
+    string[] parts = parseUrl(url)
+    string host = parts[0]
+    int port = strconv.parseInt(parts[1], 10)
+    string path = parts[2]
+
+    // 建立 TCP 连接
+    int sock = socket.connect(host, port, 10000)
+    if sock < 0 {
+        string[] err = []
+        err.resize(2)
+        err[0] = "-1"
+        err[1] = ""
+        return err
+    }
+
+    // 构建 HTTP 请求行和头部
+    string request = method + " " + path + " HTTP/1.1\r\n"
+    request = request + "Host: " + host + "\r\n"
+    request = request + "Connection: close\r\n"
+    if contentType != "" {
+        request = request + "Content-Type: " + contentType + "\r\n"
+    }
+    if body != "" {
+        request = request + "Content-Length: " + strconv.itoa(body.len()) + "\r\n"
+    }
+    request = request + "\r\n"
+    if body != "" {
+        request = request + body
+    }
+
+    // 发送请求
+    socket.send(sock, request)
+
+    // 接收响应（按 Connection: close，直到连接关闭）
+    string response = ""
+    string chunk = ""
+    int n = 0
+    while true {
+        n = socket.recv(sock, &chunk, 4096, 10000)
+        if n <= 0 {
+            break
+        }
+        response = response + chunk
+    }
+    socket.close(sock)
+
+    // 解析响应：分离头部和体（按 "\r\n\r\n" 分割）
+    string[] respParts = response.split("\r\n\r\n")
+
+    // 状态行是头部的第一行
+    string statusLine = ""
+    if respParts.len() > 0 {
+        string[] headerLines = respParts[0].split("\r\n")
+        if headerLines.len() > 0 {
+            statusLine = headerLines[0]
+        }
+    }
+
+    // 响应体
+    string respBody = ""
+    if respParts.len() > 1 {
+        respBody = respParts[1]
+    }
+
+    // 解析状态码：状态行形如 "HTTP/1.1 200 OK"
+    string[] statusParts = statusLine.split(" ")
+    string statusCodeStr = "0"
+    if statusParts.len() > 1 {
+        statusCodeStr = statusParts[1]
+    }
+    int statusCode = strconv.parseInt(statusCodeStr, 10)
+
+    string[] result = []
+    result.resize(2)
+    result[0] = strconv.itoa(statusCode)
+    result[1] = respBody
+    return result
 }
 
 // ---------- 模块级函数（camelCase 命名） ----------
@@ -28,9 +144,8 @@ extern "C" {
  * 输出参数：string - HTTP 响应体；请求失败时返回空字符串
  */
 public string get(string url) {
-    unsafe {
-        return ax_http_get(url)
-    }
+    string[] result = doRequest("GET", url, "", "")
+    return result[1]
 }
 
 /**
@@ -42,9 +157,8 @@ public string get(string url) {
  * 输出参数：string - HTTP 响应体；请求失败时返回空字符串
  */
 public string post(string url, string contentType, string body) {
-    unsafe {
-        return ax_http_post(url, contentType, body)
-    }
+    string[] result = doRequest("POST", url, contentType, body)
+    return result[1]
 }
 
 /**
@@ -54,9 +168,8 @@ public string post(string url, string contentType, string body) {
  * 输出参数：int - HTTP 状态码（如 200、404、500）；请求失败时返回 -1
  */
 public int getStatus(string url) {
-    unsafe {
-        return ax_http_get_status(url)
-    }
+    string[] result = doRequest("GET", url, "", "")
+    return strconv.parseInt(result[0], 10)
 }
 
 /**
@@ -68,7 +181,6 @@ public int getStatus(string url) {
  * 输出参数：int - HTTP 状态码（如 200、201、400 等）；请求失败时返回 -1
  */
 public int postStatus(string url, string contentType, string body) {
-    unsafe {
-        return ax_http_post_status(url, contentType, body)
-    }
+    string[] result = doRequest("POST", url, contentType, body)
+    return strconv.parseInt(result[0], 10)
 }

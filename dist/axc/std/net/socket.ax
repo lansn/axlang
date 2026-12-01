@@ -1,0 +1,76 @@
+// axc/std/net/socket.ax —— axlang 标准库 net.socket 模块（ax 语法源码）
+//
+// 对标 Go net。本模块为 axrt C Socket 原语的 ax 层薄包装，
+// 使用 extern "C" 声明 + unsafe 块调用 C 原语，是 net/http 纯 ax 实现的底层依赖。
+//
+// Socket 句柄在 ax 层映射为 int（底层 fd / SOCKET，int64_t）。
+//
+// 导出函数命名采用 camelCase 风格，如 connect / send / recv / close。
+// ax 代码中通过 std.net.socket.connect(...) 调用模块级函数。
+//
+// 错误码约定（与 axrt_net.c 一致）：
+//   connect：成功返回 socket 句柄（>=0），失败返回 -1
+//   send：    成功返回已发送字节数，失败返回 -1
+//   recv：    成功返回已接收字节数 (>0)，连接关闭返回 0，失败返回 -1
+//   close：   成功返回 0，失败返回 1
+//
+// recv 通过 ax_alloc 分配接收缓冲区，结果写入 out_buf；
+// 调用方使用完毕后，ax 字符串内存由 ax 运行时管理。
+
+extern "C" {
+    /* axrt net 原语（axc/rt/net/axrt_net.c） */
+    int  ax_net_socket_connect(string host, int port, int timeout_ms);
+    int  ax_net_socket_send(int sock, string data);
+    int  ax_net_socket_recv(int sock, string* out_buf, int max_len, int timeout_ms);
+    int  ax_net_socket_close(int sock);
+}
+
+// ---------- 模块级函数（camelCase 命名） ----------
+
+/**
+ * 函数名：connect
+ * 功能：建立 TCP 连接到指定主机和端口
+ * 输入参数：host (string) - 目标主机名或 IP；port (int) - 目标端口；timeout_ms (int) - 连接超时（毫秒，<=0 表示阻塞）
+ * 输出参数：int - 成功返回 socket 句柄（>=0），失败返回 -1
+ */
+public int connect(string host, int port, int timeout_ms) {
+    unsafe {
+        return ax_net_socket_connect(host, port, timeout_ms)
+    }
+}
+
+/**
+ * 函数名：send
+ * 功能：通过 socket 发送数据
+ * 输入参数：sock (int) - socket 句柄；data (string) - 要发送的数据
+ * 输出参数：int - 成功返回已发送字节数，失败返回 -1
+ */
+public int send(int sock, string data) {
+    unsafe {
+        return ax_net_socket_send(sock, data)
+    }
+}
+
+/**
+ * 函数名：recv
+ * 功能：从 socket 接收数据，结果写入 out_buf
+ * 输入参数：sock (int) - socket 句柄；out_buf (ref string) - 接收缓冲区（输出参数）；max_len (int) - 最大接收字节数；timeout_ms (int) - 接收超时（毫秒）
+ * 输出参数：int - 成功返回已接收字节数 (>0)，连接关闭返回 0，失败返回 -1
+ */
+public int recv(int sock, ref string out_buf, int max_len, int timeout_ms) {
+    unsafe {
+        return ax_net_socket_recv(sock, &out_buf, max_len, timeout_ms)
+    }
+}
+
+/**
+ * 函数名：close
+ * 功能：关闭 socket 连接
+ * 输入参数：sock (int) - socket 句柄
+ * 输出参数：int - 0 表示成功，非 0 表示失败
+ */
+public int close(int sock) {
+    unsafe {
+        return ax_net_socket_close(sock)
+    }
+}

@@ -125,40 +125,6 @@ pub fn module_sig(mod_: &str, name: &str) -> Option<(Vec<Option<(Ty, Option<Stri
         ("sha1", "sum") => (vec![Some((t_array(t_int(), None), None))], t_array(t_int(), None)),
         /* ---------------- crypto/sha256 模块（对标 Go crypto/sha256） ---------------- */
         ("sha256", "sum") => (vec![Some((t_array(t_int(), None), None))], t_array(t_int(), None)),
-        /* ---------------- net/http 模块（对标 Go net/http） ---------------- */
-        ("http", "get") => (vec![Some((t_string(), None))], t_string()),
-        ("http", "post") => (
-            vec![
-                Some((t_string(), None)),
-                Some((t_string(), None)),
-                Some((t_string(), None)),
-            ],
-            t_string(),
-        ),
-        ("http", "getStatus") => (vec![Some((t_string(), None))], t_int()),
-        ("http", "postStatus") => (
-            vec![
-                Some((t_string(), None)),
-                Some((t_string(), None)),
-                Some((t_string(), None)),
-            ],
-            t_int(),
-        ),
-        /* ---------------- flag 模块（对标 Go flag） ---------------- */
-        ("flag", "defineBool") => (vec![Some((t_string(), None)), Some((t_int(), None)), Some((t_string(), None))], t_int()),
-        ("flag", "defineInt") => (vec![Some((t_string(), None)), Some((t_int(), None)), Some((t_string(), None))], t_int()),
-        ("flag", "defineString") => (
-            vec![Some((t_string(), None)), Some((t_string(), None)), Some((t_string(), None))],
-            t_int(),
-        ),
-        ("flag", "parse") => (vec![], t_int()),
-        ("flag", "getBool") => (vec![Some((t_string(), None))], t_bool()),
-        ("flag", "getInt") => (vec![Some((t_string(), None))], t_int()),
-        ("flag", "getString") => (vec![Some((t_string(), None))], t_string()),
-        ("flag", "nFlag") => (vec![], t_int()),
-        ("flag", "arg") => (vec![Some((t_int(), None))], t_string()),
-        ("flag", "nArg") => (vec![], t_int()),
-        ("flag", "args") => (vec![], t_array(t_string(), None)),
         /* ---------------- env 模块（对标 Go os 环境变量增值功能） ---------------- */
         ("env", "expand") => (vec![Some((t_string(), None))], t_string()),
         ("env", "clearenv") => (vec![], t_int()),
@@ -368,6 +334,18 @@ impl<'a> Sema<'a> {
                         t_int()
                     }
                 }
+            }
+            /// 模块级全局变量引用：读取全局变量的值
+            Expr::GlobalRef { name } => {
+                if let Some(v) = self.globals.get(name) {
+                    v.borrow_mut().is_used = true;
+                    let vi = v.borrow().clone();
+                    let ty = self.narrowed_ty_vi(&vi);
+                    self.sl(e.id).res = Some(Res::Global(name.clone()));
+                    return ty;
+                }
+                self.err("E3003", &e.tok, "N-7", "未定义的全局变量 `{0}`", &[&name]);
+                t_object()
             }
             Expr::Binary { .. } => {
                 let (op, lhs, rhs) = match &e.k {

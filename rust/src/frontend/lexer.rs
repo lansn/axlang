@@ -23,6 +23,7 @@ pub const KEYWORDS: &[&str] = &[
     "final",
     "ref",
     "is",
+    "global",
     "true", "false", "null",
 ];
 
@@ -30,7 +31,7 @@ pub const KEYWORDS: &[&str] = &[
 pub const RESERVED_TYPES: &[&str] = &[
     "bool", "byte", "int", "int64", "int8", "int16", "int32", "uint",     "uint8", "uint16",
     "uint32", "uint64", "float", "float64", "float32", "decimal", "string", "object", "void", "result",
-    "error", "func", "map", "Self", "range", "Rounding", "Arena", "ArenaRef",
+    "error", "func", "map", "Self", "range", "Rounding", "Arena", "ArenaRef", "Socket",
 ];
 
 /// 长运算符必须在前（最大匹配）。

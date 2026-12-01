@@ -383,6 +383,10 @@ impl<'a> Parser<'a> {
         if self.at("var") {
             return Ok(vec![self.parse_module_var(vis)?]);
         }
+        // 模块级可变全局变量声明：global [ty] name [= init]
+        if self.at("global") {
+            return Ok(vec![self.parse_global_decl()?]);
+        }
         // 显式类型但无 var 关键字：int count = 0 / Mutex mu / public int count = 0
         if self.tok(0).is("IDENT") && self.tok(1).is("IDENT") {
             let third = self.tok(2).kind.clone();
@@ -624,6 +628,36 @@ impl<'a> Parser<'a> {
         Ok(self.nn(
             t,
             Item::VarDecl { vis, ty, name: name.text().to_string(), init },
+        ))
+    }
+
+    /// 模块级可变全局变量声明：`global [ty] name [= init]`
+    /// `global` 已被词法器识别为关键字，此处已消耗 `global` token。
+    fn parse_global_decl(&mut self) -> PResult<N<Item>> {
+        let t = self.advance(); // 消耗 'global'
+        let mut ty: Option<TPtr> = None;
+        // 投机解析类型前缀：`global int count = 0`
+        let m = self.mark();
+        match self.parse_type() {
+            Ok(cand) => {
+                if self.at("IDENT") {
+                    ty = Some(cand);
+                } else {
+                    self.reset(m);
+                }
+            }
+            Err(_) => self.reset(m),
+        }
+        let name = self.expect_ident("变量名")?;
+        let init = if self.accept("=").is_some() {
+            self.nl();
+            Some(self.parse_expr()?)
+        } else {
+            None
+        };
+        Ok(self.nn(
+            t,
+            Item::VarDecl { vis: None, ty, name: name.text().to_string(), init },
         ))
     }
 
@@ -1498,6 +1532,18 @@ impl<'a> Parser<'a> {
                 label = Some(self.advance().text().to_string());
             }
             return Ok(Some(self.nn(t, Stmt::Continue { label })));
+        }
+        // 全局变量赋值：`global name = expr`
+        if k == "global" {
+            self.advance();
+            let name_tok = self.expect_ident("全局变量名")?;
+            self.expect("=", None)?;
+            self.nl();
+            let value = self.parse_expr()?;
+            return Ok(Some(self.nn(
+                t,
+                Stmt::GlobalAssign { name: name_tok.text().to_string(), value },
+            )));
         }
         if k == "var" {
             self.advance();

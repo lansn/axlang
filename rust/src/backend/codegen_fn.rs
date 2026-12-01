@@ -462,6 +462,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             Stmt::Break { .. } => self.break_stmt(s, true),
             Stmt::Continue { .. } => self.break_stmt(s, false),
             Stmt::Const { .. } => self.var_decl(s),
+            Stmt::GlobalAssign { name, value } => {
+                let v = self.gen(value, None, false, false);
+                self.emit(format!("{}__{} = {};", self.cg.module_prefix, san(name), v));
+            }
         }
     }
 

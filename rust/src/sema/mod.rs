@@ -1824,6 +1824,7 @@ impl<'a> Sema<'a> {
                         "Once" => return t_named(DefId::Name("Once"), Vec::new()),
                         "time" => return t_named(DefId::Name("time"), Vec::new()),
                         "thread" => return t_named(DefId::Name("thread"), Vec::new()),
+                        "Socket" => return t_int_b(64, true),
                         "queue" => {
                             if args.len() != 1 {
                                 self.err("E4035", &ast.tok, "G-1", "`queue` 需要 1 个类型实参（如 `queue<int>`）", &[]);

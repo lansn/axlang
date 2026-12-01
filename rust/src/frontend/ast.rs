@@ -240,6 +240,8 @@ pub enum Stmt {
     Unsafe {
         body: Block,
     },
+    /// 模块级全局变量赋值：`global_name = expr`
+    GlobalAssign { name: String, value: EPtr },
 }
 
 /// IfNode 语句与表达式两用（if 作表达式是语言特性）。
@@ -369,6 +371,8 @@ pub enum Expr {
     AddrOf { operand: EPtr },
     /// 解引用 `*p`
     Deref { operand: EPtr },
+    /// 模块级全局变量引用：读取全局变量的值
+    GlobalRef { name: String },
     Unary { op: String, operand: EPtr },
     Binary { op: String, lhs: EPtr, rhs: EPtr },
     Ternary { cond: EPtr, then_: EPtr, els: EPtr },
@@ -740,6 +744,11 @@ fn dump_stmt(s: &Stmt, tok: &Tok, ind: usize, out: &mut Vec<String>) {
             w(out, ind, "UNSAFE".to_string());
             dump_block(body, ind + 1, out);
         }
+        Stmt::GlobalAssign { name, value } => w(
+            out,
+            ind,
+            format!("GLOBAL_ASSIGN {} = {}", name, ex(value)),
+        ),
     }
     let _ = tok;
 }
@@ -946,6 +955,7 @@ pub fn ex(e: &EPtr) -> String {
         Expr::Index { recv, index } => format!("{}[{}]", ex(recv), ex(index)),
         Expr::AddrOf { operand } => format!("&{}", ex(operand)),
         Expr::Deref { operand } => format!("*{}", ex(operand)),
+        Expr::GlobalRef { name } => format!("GLOBAL({})", name),
         Expr::Unary { op, operand } => format!("({}{})", op, ex(operand)),
         Expr::Binary { op, lhs, rhs } => format!("({} {} {})", ex(lhs), op, ex(rhs)),
         Expr::Ternary { cond, then_, els } => {

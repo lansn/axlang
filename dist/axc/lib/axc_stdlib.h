@@ -148,18 +148,6 @@ ax_arr ax_sha256_sum_string(ax_str s);
 ax_arr ax_sha256_sum_file(ax_str path);
 
 /* ================================================================
- * flag 模块（对标 Go flag）
- * ================================================================ */
-
-int ax_std_flag_define_bool(ax_str name, int64_t def_val, ax_str usage);
-int ax_std_flag_define_int(ax_str name, int64_t def_val, ax_str usage);
-int ax_std_flag_define_string(ax_str name, ax_str def_val, ax_str usage);
-int ax_std_flag_bool(ax_str name);
-int64_t ax_std_flag_int(ax_str name);
-ax_str ax_std_flag_string(ax_str name);
-ax_str ax_std_flag_arg(int64_t i);
-
-/* ================================================================
  * env 模块（对标 Go os 环境变量增值功能）
  * ================================================================ */
 
@@ -375,13 +363,8 @@ ax_arr ax_std_iter_mapIter(ax_arr it, int f);
 ax_arr ax_std_iter_filter(ax_arr it, int f);
 
 /* ================================================================
- * net/http 模块（对标 Go net/http，标准 C11 Socket 实现）
- * ax_http_* 函数由 axrt 运行时 Socket 原语实现
+ * net/socket 模块（对标 Go net）
+ * ax_net_socket_* 原语由 axrt 运行时实现，在 std.net.socket 的 extern "C" 块中声明
  * ================================================================ */
-
-ax_str ax_http_get(ax_str url);
-ax_str ax_http_post(ax_str url, ax_str content_type, ax_str body);
-int ax_http_get_status(ax_str url);
-int ax_http_post_status(ax_str url, ax_str content_type, ax_str body);
 
 #endif /* AXC_STDLIB_H */

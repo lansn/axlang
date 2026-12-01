@@ -3067,8 +3067,8 @@
       "category": "net",
       "sourceFile": "axc/std/net/http.ax",
       "status": "implemented",
-      "progress": 80,
-      "impl": "c_wrapper",
+      "progress": 100,
+      "impl": "pure_ax",
       "reference": [
         "go:net/http",
         "RFC 7230",

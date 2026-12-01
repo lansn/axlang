@@ -379,6 +379,7 @@ impl<'a> Sema<'a> {
                 }
             }
             Stmt::Const { .. } => self.check_local_const(s),
+            Stmt::GlobalAssign { name, value } => self.check_global_assign(s, name, value),
         }
         self.scan_stmt_uses();
     }
@@ -1557,5 +1558,41 @@ impl<'a> Sema<'a> {
                 .map_or(false, |d| d.kind == "class"),
             _ => false,
         }
+    }
+
+    /// 检查 `global name = expr`：name 必须是已声明的模块级全局变量，
+    /// 右值类型需与全局变量类型匹配（walk coerce）；写入标记为 Live。
+    fn check_global_assign(&mut self, s: &ast::SPtr, name: &str, value: &ast::EPtr) {
+        let Some(v) = self.globals.get(name) else {
+            self.err("E3003", &s.tok, "N-7", "未定义的全局变量 `{0}`", &[&name]);
+            return;
+        };
+        let vi = v.borrow().clone();
+        let dst_ty = vi.ty.clone();
+        // 全局变量不可为 const（声明时 is_const 永远为 false，这里再兜底）
+        if vi.is_const {
+            self.err("E3005", &s.tok, "文稿 3.3", "不能给 const `{0}` 赋值", &[&name]);
+            return;
+        }
+        // 检查右值类型
+        let rhs_ty = self.check_expr(value, Some(&dst_ty));
+        if !matches!(&*rhs_ty, TyS::Never | TyS::Void | TyS::Range) {
+            self.coerce(value, &dst_ty, "全局变量赋值");
+        }
+        if self.moves(&dst_ty) {
+            self.take(value);
+        }
+        // 写入即复活，状态回 Live
+        let Some(v2) = self.globals.get(name) else { return };
+        v2.borrow_mut().state = VarState::Live;
+        v2.borrow_mut().is_used = true;
+        self.reset_narrow(name);
+        self.sl(s.id).ty = Some(dst_ty);
+        // 写入是独占使用（O-7）
+        self.stmt_uses.push(crate::sema::StmtUse {
+            place: name.to_string(),
+            kind: crate::sema::UseKind::Write,
+            tok: s.tok.clone(),
+        });
     }
 }

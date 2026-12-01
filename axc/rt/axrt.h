@@ -874,50 +874,6 @@ int64_t ax_std_rand_int(int64_t n);
 /* 将加密安全随机字节读入缓冲区 buf，返回实际读取的字节数 */
 int     ax_std_rand_read(ax_arr buf);
 
-/* ---------------- flag 模块（对标 Go flag，标准 C11 实现） ---------------- */
-/* 标志类型 */
-#define AX_FLAG_BOOL    1
-#define AX_FLAG_INT     2
-#define AX_FLAG_STRING  3
-#define AX_FLAG_MAX     64
-
-/* 标志定义描述符（内部使用，ax 层不直接访问） */
-typedef struct {
-    int     kind;       /* AX_FLAG_BOOL / AX_FLAG_INT / AX_FLAG_STRING */
-    ax_str  name;
-    ax_str  usage;
-    int64_t def_int;
-    ax_str  def_str;
-    int     def_bool;
-    int64_t val_int;
-    ax_str  val_str;
-    int     val_bool;
-    int     is_set;     /* 是否已由命令行设置 */
-} ax_flag_def;
-
-/* 注册 bool 标志：0=成功，非 0=失败（如重复注册或超出上限） */
-int     ax_std_flag_define_bool(ax_str name, int64_t def_val, ax_str usage);
-/* 注册 int 标志：0=成功，非 0=失败 */
-int     ax_std_flag_define_int(ax_str name, int64_t def_val, ax_str usage);
-/* 注册 string 标志：0=成功，非 0=失败 */
-int     ax_std_flag_define_string(ax_str name, ax_str def_val, ax_str usage);
-/* 解析命令行参数（从 ax_os_args() 获取）：0=成功，非 0=失败（如未知标志） */
-int     ax_flag_parse(void);
-/* 获取 bool 标志的当前值，未找到返回 0 */
-int     ax_std_flag_bool(ax_str name);
-/* 获取 int 标志的当前值，未找到返回 0 */
-int64_t ax_std_flag_int(ax_str name);
-/* 获取 string 标志的当前值，未找到返回空字符串 */
-ax_str  ax_std_flag_string(ax_str name);
-/* 返回已通过命令行设置的标志数量 */
-int     ax_flag_n_flag(void);
-/* 返回第 i 个非标志位置参数，索引越界返回空字符串 */
-ax_str  ax_std_flag_arg(int64_t i);
-/* 返回非标志位置参数的数量 */
-int64_t ax_flag_n_arg(void);
-/* 返回所有非标志位置参数（ax_arr，元素为 ax_str） */
-ax_arr  ax_flag_args(void);
-
 /* ---------------- env 模块（对标 Go os 环境变量增值功能，标准 C11 实现） ---------------- */
 /* 展开字符串中的环境变量引用（$VAR 或 ${VAR}，对标 Go os.ExpandEnv，
  * 未设置的变量展开为空字符串） */
@@ -939,15 +895,16 @@ int     ax_os_exec_command(ax_str name, ax_arr args);
 int     ax_os_exec_run(int cmd);
 ax_str  ax_os_exec_output(int cmd);
 
-/* ---------------- net/http 模块（对标 Go net/http，标准 C11 Socket 实现） ----------------
- * ax_http_get / ax_http_post：发送 HTTP 请求，返回响应体字符串（ax_str）；
- * ax_http_get_status / ax_http_post_status：返回 HTTP 状态码（int），失败返回 -1。
- * URL 格式支持 http://host[:port]/path，底层使用标准 C Socket API（POSIX / Winsock2）。
+
+/* ---------------- net/socket 模块（对标 Go net，标准 C11 Socket 实现） ----------------
+ * Socket 类型在 ax 层映射为 int64_t（底层 fd / SOCKET）。
+ * connect/send/recv 失败返回 -1；recv 连接关闭返回 0；close 成功返回 0 失败返回 1。
+ * ax_net_socket_recv 通过 ax_alloc 分配接收缓冲区，调用者用 ax_free 释放。
  */
-ax_str  ax_http_get(ax_str url);
-ax_str  ax_http_post(ax_str url, ax_str content_type, ax_str body);
-int     ax_http_get_status(ax_str url);
-int     ax_http_post_status(ax_str url, ax_str content_type, ax_str body);
+int64_t ax_net_socket_connect(ax_str host, int64_t port, int64_t timeout_ms);
+int64_t ax_net_socket_send(int64_t sock, ax_str data);
+int64_t ax_net_socket_recv(int64_t sock, ax_str* out_buf, int64_t max_len, int64_t timeout_ms);
+int64_t ax_net_socket_close(int64_t sock);
 
 #ifdef __cplusplus
 }

@@ -281,6 +281,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             Expr::ArrayLit { .. } => self.array_lit(e),
             Expr::BraceLit { .. } => self.brace_lit(e),
             Expr::Unary { .. } | Expr::AddrOf { .. } | Expr::Deref { .. } => self.unary(e),
+            Expr::GlobalRef { name } => {
+                // 模块级全局变量引用：生成 C 层全局名 {module_prefix}__{name}
+                format!("{}__{}", self.cg.module_prefix, san(name))
+            }
             Expr::Binary { .. } => self.binary(e),
             Expr::Ternary { cond, then_, els } => {
                 // 两分支不在这里转 want：转换统一由 gen 的出口做一次，
@@ -2075,10 +2079,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         // 如 big__std_strconv__parseInt 而非 ax_parse_int_base）。
         const BUILTIN_C_MODULES: &[&str] = &[
             "mutex", "rwmutex", "waitgroup", "once",
-            "fmt", "log", "io", "time", "string", "flag", "env",
+            "fmt", "log", "io", "time", "string", "env",
             "os.exec", "os.user", "strconv", "filepath", "maps",
             "unique", "base64", "hex", "xml",
-            "md5", "sha1", "sha256", "http", "sync",
+            "md5", "sha1", "sha256", "sync",
         ];
         let is_builtin_c_module = BUILTIN_C_MODULES.contains(&module.as_str());
 
@@ -2563,21 +2567,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 };
                 format!("ax_err_as({}, {})", a[0], tgt)
             }
-            /* ---------------- flag 模块（对标 Go flag） ---------------- */
-            ("flag", "defineBool") => format!("ax_std_flag_define_bool({}, {}, {})", a[0], a[1], a[2]),
-            ("flag", "defineInt") => format!("ax_std_flag_define_int({}, {}, {})", a[0], a[1], a[2]),
-            ("flag", "defineString") => format!("ax_std_flag_define_string({}, {}, {})", a[0], a[1], a[2]),
-            ("flag", "parse") => {
-                self.emit("ax_flag_parse();".to_string());
-                "0".to_string()
-            }
-            ("flag", "getBool") => format!("ax_std_flag_bool({})", a[0]),
-            ("flag", "getInt") => format!("ax_std_flag_int({})", a[0]),
-            ("flag", "getString") => format!("ax_std_flag_string({})", a[0]),
-            ("flag", "nFlag") => "ax_flag_n_flag()".to_string(),
-            ("flag", "arg") => format!("ax_std_flag_arg({})", a[0]),
-            ("flag", "nArg") => "ax_flag_n_arg()".to_string(),
-            ("flag", "args") => "ax_flag_args()".to_string(),
             /* ---------------- env 模块（对标 Go os 环境变量增值功能） ---------------- */
             ("env", "expand") => format!("ax_std_env_expand({})", a[0]),
             ("env", "clearenv") => {
@@ -2836,11 +2825,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             ("sha1", "sum") => format!("ax_sha1_sum({})", a[0]),
             /* ---------------- crypto/sha256 模块（对标 Go crypto/sha256） ---------------- */
             ("sha256", "sum") => format!("ax_sha256_sum({})", a[0]),
-            /* ---------------- net/http 模块（对标 Go net/http） ---------------- */
-            ("http", "get") => format!("ax_http_get({})", a[0]),
-            ("http", "post") => format!("ax_http_post({}, {}, {})", a[0], a[1], a[2]),
-            ("http", "getStatus") => format!("ax_http_get_status({})", a[0]),
-            ("http", "postStatus") => format!("ax_http_post_status({}, {}, {})", a[0], a[1], a[2]),
             /* ---------------- sync 模块（对标 Go sync） ---------------- */
             // 所有 sync 函数返回 void，以 self.emit 作为语句生成，表达式值返回 "0"。
             // 第一个实参均为 ref 句柄，已在上面的实参循环中生成 &x 取地址。

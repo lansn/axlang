@@ -61,6 +61,7 @@ pub fn kind_name(e: &ast::Expr) -> &'static str {
         ast::Expr::Match(_) => "MatchExpr",
         ast::Expr::AnonFunc { .. } => "AnonFunc",
         ast::Expr::IsType { .. } => "IsType",
+        ast::Expr::GlobalRef { .. } => "GlobalRef",
     }
 }
 
