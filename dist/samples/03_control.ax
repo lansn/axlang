@@ -4,9 +4,9 @@ import std.strconv
 
 int main() {
     int score = 85
-    if (score >= 90) {
+    if score >= 90 {
         io.writeLine("grade: A")
-    } else if (score >= 80) {
+    } else if score >= 80 {
         io.writeLine("grade: B")
     } else {
         io.writeLine("grade: C")
@@ -20,7 +20,7 @@ int main() {
     io.writeLine(strconv.itoa(sum))
 
     int count = 0
-    while (count < 3) {
+    while count < 3 {
         io.writeLine("count=")
         io.writeLine(strconv.itoa(count))
         count = count + 1

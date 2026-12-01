@@ -19,9 +19,9 @@
  */
 public int valid(string s) {
     int i = 0
-    while (i < s.len()) {
+    while i < s.len() {
         int cp = s.codepointAt(i) ?? 0
-        if (cp == 0xFFFD) {
+        if cp == 0xFFFD {
             return 0
         }
         i = i + 1
@@ -56,7 +56,7 @@ public int decodeRune(string s, int start) {
  * 输出参数：int - 1 表示有效，0 表示无效
  */
 public int runeStart(string s, int i) {
-    if (i < 0 || i >= s.len()) {
+    if i < 0 || i >= s.len() {
         return 0
     }
     return 1
@@ -85,16 +85,16 @@ public string encodeRune(int rune) {
  * 输出参数：int - 编码字节长度（1-4），无效码点返回 -1
  */
 public int runeLen(int rune) {
-    if (rune < 0 || rune > 0x10FFFF || (rune >= 0xD800 && rune <= 0xDFFF)) {
+    if rune < 0 || rune > 0x10FFFF || (rune >= 0xD800 && rune <= 0xDFFF) {
         return -1
     }
-    if (rune < 0x80) {
+    if rune < 0x80 {
         return 1
     }
-    if (rune < 0x800) {
+    if rune < 0x800 {
         return 2
     }
-    if (rune < 0x10000) {
+    if rune < 0x10000 {
         return 3
     }
     return 4
@@ -107,7 +107,7 @@ public int runeLen(int rune) {
  * 输出参数：int - 1 表示是数字，0 表示不是
  */
 public int isDigit(int c) {
-    if (c >= 48 && c <= 57) {
+    if c >= 48 && c <= 57 {
         return 1
     }
     return 0
@@ -120,7 +120,7 @@ public int isDigit(int c) {
  * 输出参数：int - 1 表示是字母，0 表示不是
  */
 public int isAlpha(int c) {
-    if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122)) {
+    if c >= 65 && c <= 90 || (c >= 97 && c <= 122) {
         return 1
     }
     return 0
@@ -133,7 +133,7 @@ public int isAlpha(int c) {
  * 输出参数：int - 1 表示是空白，0 表示不是
  */
 public int isSpace(int c) {
-    if (c == 9 || c == 10 || c == 11 || c == 12 || c == 13 || c == 32) {
+    if c == 9 || c == 10 || c == 11 || c == 12 || c == 13 || c == 32 {
         return 1
     }
     return 0
@@ -146,7 +146,7 @@ public int isSpace(int c) {
  * 输出参数：int - 1 表示是小写，0 表示不是
  */
 public int isLower(int c) {
-    if (c >= 97 && c <= 122) {
+    if c >= 97 && c <= 122 {
         return 1
     }
     return 0
@@ -159,7 +159,7 @@ public int isLower(int c) {
  * 输出参数：int - 1 表示是大写，0 表示不是
  */
 public int isUpper(int c) {
-    if (c >= 65 && c <= 90) {
+    if c >= 65 && c <= 90 {
         return 1
     }
     return 0
@@ -172,7 +172,7 @@ public int isUpper(int c) {
  * 输出参数：int - 1 表示是字母或数字，0 表示不是
  */
 public int isAlnum(int c) {
-    if (isAlpha(c) == 1 || isDigit(c) == 1) {
+    if isAlpha(c) == 1 || isDigit(c) == 1 {
         return 1
     }
     return 0
@@ -185,7 +185,7 @@ public int isAlnum(int c) {
  * 输出参数：int - 转换后的字符码点
  */
 public int toUpper(int c) {
-    if (isLower(c) == 1) {
+    if isLower(c) == 1 {
         return c - 32
     }
     return c
@@ -198,7 +198,7 @@ public int toUpper(int c) {
  * 输出参数：int - 转换后的字符码点
  */
 public int toLower(int c) {
-    if (isUpper(c) == 1) {
+    if isUpper(c) == 1 {
         return c + 32
     }
     return c

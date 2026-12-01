@@ -9,7 +9,7 @@ public int divide(int a, int b) {
 int main() {
     try {
         int b = 0
-        if (b == 0) {
+        if b == 0 {
             throw error.Invalid("cannot divide by zero")
         }
         int r = divide(10, b)

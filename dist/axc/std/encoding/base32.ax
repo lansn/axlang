@@ -25,10 +25,10 @@ public string encode(int[] input) {
     int buffer = 0
     int bitsInBuffer = 0
     int i = 0
-    while (i < input.len()) {
+    while i < input.len() {
         buffer = (buffer << 8) | (input[i] & 0xFF)
         bitsInBuffer = bitsInBuffer + 8
-        while (bitsInBuffer >= 5) {
+        while bitsInBuffer >= 5 {
             bitsInBuffer = bitsInBuffer - 5
             int index = (buffer >> bitsInBuffer) & 31
             buffer = buffer & ((1 << bitsInBuffer) - 1)
@@ -36,14 +36,14 @@ public string encode(int[] input) {
         }
         i = i + 1
     }
-    if (bitsInBuffer > 0) {
+    if bitsInBuffer > 0 {
         int index = (buffer << (5 - bitsInBuffer)) & 31
         result = result + (base32Alphabet.at(index) ?? "")
     }
     // 补齐填充字符，使总长度为 8 的倍数
     int padding = (8 - (result.len() % 8)) % 8
     int p = 0
-    while (p < padding) {
+    while p < padding {
         result = result + "="
         p = p + 1
     }
@@ -62,19 +62,19 @@ public int[] decode(string input) {
     int bitsInBuffer = 0
     // 去掉尾部填充字符 '='
     int paddedLen = input.len()
-    while (paddedLen > 0 && (input.at(paddedLen - 1) ?? "") == "=") {
+    while paddedLen > 0 && (input.at(paddedLen - 1) ?? "") == "=" {
         paddedLen = paddedLen - 1
     }
     int i = 0
-    while (i < paddedLen) {
+    while i < paddedLen {
         string ch = input.at(i) ?? ""
         int index = base32Alphabet.indexOf(ch)
-        if (index < 0) {
+        if index < 0 {
             index = 0
         }
         buffer = (buffer << 5) | index
         bitsInBuffer = bitsInBuffer + 5
-        while (bitsInBuffer >= 8) {
+        while bitsInBuffer >= 8 {
             bitsInBuffer = bitsInBuffer - 8
             int byteVal = (buffer >> bitsInBuffer) & 0xFF
             buffer = buffer & ((1 << bitsInBuffer) - 1)

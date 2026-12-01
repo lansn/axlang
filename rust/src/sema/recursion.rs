@@ -4,7 +4,7 @@
 //! Scheme A 检测形如：
 //! ```ax
 //! int fact(int n) {
-//!     if (n <= 1) return 1
+//!     if n <= 1 { return 1 }
 //!     return n * fact(n - 1)
 //! }
 //!```
@@ -13,7 +13,7 @@
 //! Scheme B 检测形如：
 //! ```ax
 //! int fib(int n) {
-//!     if (n <= 1) return n
+//!     if n <= 1 { return n }
 //!     return fib(n - 1) + fib(n - 2)
 //! }
 //!```
@@ -344,11 +344,11 @@ impl<'a> Sema<'a> {
     /// 适用模式：
     /// ```ax
     /// int fib(int n) {
-    ///     if (n <= 1) return n
+    ///     if n <= 1 { return n }
     ///     return fib(n - 1) + fib(n - 2)
     /// }
     /// ```
-    /// 即：基准情况 `if (cond) return base;` + 递归情况 `return expr;`，
+    /// 即：基准情况 `if cond { return base; }` + 递归情况 `return expr;`，
     /// 其中 expr 包含 ≥2 个对当前函数的直接递归调用。
     ///
     /// 当前仅支持二元表达式中左右操作数均为递归调用的模式（如 `fib(n-1) + fib(n-2)`）。
@@ -897,7 +897,7 @@ impl<'a> Sema<'a> {
         }
     }
 
-    /// 从函数体中提取基准情况条件和基准表达式：要求 `if (cond) return base;`。
+    /// 从函数体中提取基准情况条件和基准表达式：要求 `if cond { return base; }`。
     fn extract_base_cond_expr(&self, block: &ast::Block) -> Option<(u32, u32)> {
         for sp in &block.stmts {
             if let ast::Stmt::If(n) = &sp.k {

@@ -17,9 +17,9 @@
  */
 public int seq(func(int)int f) {
     int i = 0
-    while (true) {
+    while true {
         int v = f(i)
-        if (v == 0) {
+        if v == 0 {
             break
         }
         i = i + 1
@@ -37,12 +37,12 @@ public int seq(func(int)int f) {
 public int[] rangeSeq(int start, int end) {
     int[] result = []
     int n = end - start
-    if (n < 0) {
+    if n < 0 {
         n = 0
     }
     result.resize(n)
     int i = 0
-    while (i < n) {
+    while i < n {
         result[i] = start + i
         i = i + 1
     }
@@ -60,7 +60,7 @@ public int[] mapIter(int[] it, func(int)int f) {
     int[] result = []
     int i = 0
     int n = it.len()
-    while (i < n) {
+    while i < n {
         result.push(f(it[i]))
         i = i + 1
     }
@@ -78,9 +78,9 @@ public int[] filter(int[] it, func(int)int f) {
     int[] result = []
     int i = 0
     int n = it.len()
-    while (i < n) {
+    while i < n {
         int v = it[i]
-        if (f(v) != 0) {
+        if f(v) != 0 {
             result.push(v)
         }
         i = i + 1
