@@ -2024,6 +2024,7 @@
       "sourceFile": "axc/std/csv.ax",
       "status": "implemented",
       "progress": 100,
+      "impl": "pure_ax",
       "reference": [
         "go:encoding/csv"
       ],
@@ -2876,6 +2877,188 @@
           "desc": "获取本地化格式信息",
           "status": "implemented",
           "ref": "libc:localeconv"
+        }
+      ]
+    },
+    {
+      "id": "std.slices",
+      "category": "data",
+      "sourceFile": "axc/std/slices.ax",
+      "status": "implemented",
+      "progress": 100,
+      "impl": "pure_ax",
+      "reference": [
+        "go:slices"
+      ],
+      "description": "数组/切片操作（查找、反转、克隆、填充、插入、删除范围、最值、求和），纯 ax 实现",
+      "functions": [
+        {
+          "name": "containsInt",
+          "sig": "containsInt(s: int[], x: int) -> int",
+          "desc": "判断 int[] 是否包含指定值",
+          "status": "implemented",
+          "ref": "go:slices.Contains"
+        },
+        {
+          "name": "containsString",
+          "sig": "containsString(s: string[], x: string) -> int",
+          "desc": "判断 string[] 是否包含指定值",
+          "status": "implemented",
+          "ref": "go:slices.Contains"
+        },
+        {
+          "name": "indexInt",
+          "sig": "indexInt(s: int[], x: int) -> int",
+          "desc": "在 int[] 中查找指定值的下标",
+          "status": "implemented",
+          "ref": "go:slices.Index"
+        },
+        {
+          "name": "indexString",
+          "sig": "indexString(s: string[], x: string) -> int",
+          "desc": "在 string[] 中查找指定值的下标",
+          "status": "implemented",
+          "ref": "go:slices.Index"
+        },
+        {
+          "name": "reverse",
+          "sig": "reverse(s: ref int[]) -> void",
+          "desc": "原地反转 int[] 数组",
+          "status": "implemented",
+          "ref": "go:slices.Reverse"
+        },
+        {
+          "name": "reverseStr",
+          "sig": "reverseStr(s: ref string[]) -> void",
+          "desc": "原地反转 string[] 数组",
+          "status": "implemented",
+          "ref": "go:slices.Reverse"
+        },
+        {
+          "name": "cloneInt",
+          "sig": "cloneInt(s: int[]) -> int[]",
+          "desc": "返回 int[] 的独立副本",
+          "status": "implemented",
+          "ref": "go:slices.Clone"
+        },
+        {
+          "name": "cloneStr",
+          "sig": "cloneStr(s: string[]) -> string[]",
+          "desc": "返回 string[] 的独立副本",
+          "status": "implemented",
+          "ref": "go:slices.Clone"
+        },
+        {
+          "name": "fillInt",
+          "sig": "fillInt(s: ref int[], v: int) -> void",
+          "desc": "将 int[] 的所有元素设为指定值",
+          "status": "implemented",
+          "ref": "go:slices"
+        },
+        {
+          "name": "fillStr",
+          "sig": "fillStr(s: ref string[], v: string) -> void",
+          "desc": "将 string[] 的所有元素设为指定值",
+          "status": "implemented",
+          "ref": "go:slices"
+        },
+        {
+          "name": "insertInt",
+          "sig": "insertInt(s: ref int[], i: int, v: int) -> void",
+          "desc": "在 int[] 指定索引处插入元素",
+          "status": "implemented",
+          "ref": "go:slices.Insert"
+        },
+        {
+          "name": "insertStr",
+          "sig": "insertStr(s: ref string[], i: int, v: string) -> void",
+          "desc": "在 string[] 指定索引处插入元素",
+          "status": "implemented",
+          "ref": "go:slices.Insert"
+        },
+        {
+          "name": "deleteRangeInt",
+          "sig": "deleteRangeInt(s: ref int[], i: int, j: int) -> void",
+          "desc": "删除 int[] 中索引 [i, j) 范围的元素",
+          "status": "implemented",
+          "ref": "go:slices.Delete"
+        },
+        {
+          "name": "deleteRangeStr",
+          "sig": "deleteRangeStr(s: ref string[], i: int, j: int) -> void",
+          "desc": "删除 string[] 中索引 [i, j) 范围的元素",
+          "status": "implemented",
+          "ref": "go:slices.Delete"
+        },
+        {
+          "name": "minInt",
+          "sig": "minInt(s: int[]) -> int",
+          "desc": "返回 int[] 中的最小值，空数组返回 0",
+          "status": "implemented",
+          "ref": "go:slices.Min"
+        },
+        {
+          "name": "maxInt",
+          "sig": "maxInt(s: int[]) -> int",
+          "desc": "返回 int[] 中的最大值，空数组返回 0",
+          "status": "implemented",
+          "ref": "go:slices.Max"
+        },
+        {
+          "name": "sumInt",
+          "sig": "sumInt(s: int[]) -> int",
+          "desc": "返回 int[] 的所有元素之和",
+          "status": "implemented",
+          "ref": "go:slices"
+        },
+        {
+          "name": "minFloat",
+          "sig": "minFloat(s: float[]) -> float",
+          "desc": "返回 float[] 中的最小值，空数组返回 0",
+          "status": "implemented",
+          "ref": "go:slices.Min"
+        },
+        {
+          "name": "maxFloat",
+          "sig": "maxFloat(s: float[]) -> float",
+          "desc": "返回 float[] 中的最大值，空数组返回 0",
+          "status": "implemented",
+          "ref": "go:slices.Max"
+        },
+        {
+          "name": "sumFloat",
+          "sig": "sumFloat(s: float[]) -> float",
+          "desc": "返回 float[] 的所有元素之和",
+          "status": "implemented",
+          "ref": "go:slices"
+        }
+      ]
+    },
+    {
+      "id": "std.csv",
+      "category": "data",
+      "sourceFile": "axc/std/csv.ax",
+      "status": "implemented",
+      "progress": 100,
+      "impl": "pure_ax",
+      "reference": [
+        "go:encoding/csv"
+      ],
+      "description": "CSV 读写，依赖 std.file.readAll/writeLine 和 string.split/join，纯 ax 实现",
+      "functions": [
+        {
+          "name": "readAll",
+          "sig": "readAll(r: File) -> string[][]",
+          "desc": "读取 CSV 文件的全部记录",
+          "status": "implemented",
+          "ref": "go:encoding/csv.Reader.ReadAll"
+        },
+        {
+          "name": "write",
+          "sig": "write(w: File, record: string[]) -> int",
+          "desc": "将一条记录写入 CSV 文件",
+          "status": "implemented",
+          "ref": "go:encoding/csv.Writer.Write"
         }
       ]
     },

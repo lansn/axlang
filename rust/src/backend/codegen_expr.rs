@@ -1525,7 +1525,14 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 let ret_c = self.cg.ct(&ret_ty);
                 let param_cs: Vec<String> = params
                     .iter()
-                    .map(|(_, pt, _)| self.cg.ct(pt))
+                    .map(|(_, pt, is_ref)| {
+                        let base = self.cg.ct(pt);
+                        if is_ref.is_some() {
+                            format!("{}*", base)
+                        } else {
+                            base
+                        }
+                    })
                     .collect();
                 self.cg.fn_decls.push(format!(
                     "extern {} {}({});",
@@ -2070,7 +2077,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             "mutex", "rwmutex", "waitgroup", "once",
             "fmt", "log", "io", "time", "string", "flag", "env",
             "os.exec", "os.user", "strconv", "filepath", "maps",
-            "unique", "slices", "base64", "hex", "xml",
+            "unique", "base64", "hex", "xml",
             "md5", "sha1", "sha256", "http", "sync",
         ];
         let is_builtin_c_module = BUILTIN_C_MODULES.contains(&module.as_str());
@@ -2112,7 +2119,14 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     let ret_c = self.cg.ct(&ret_ty);
                     let param_cs: Vec<String> = params
                         .iter()
-                        .map(|(_, pt, _)| self.cg.ct(pt))
+                        .map(|(_, pt, is_ref)| {
+                            let base = self.cg.ct(pt);
+                            if is_ref.is_some() {
+                                format!("{}*", base)
+                            } else {
+                                base
+                            }
+                        })
                         .collect();
                     self.cg.fn_decls.push(format!(
                         "extern {} {}({});",
