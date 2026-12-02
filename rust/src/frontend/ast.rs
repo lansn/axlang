@@ -396,19 +396,6 @@ pub enum Expr {
         /// 接口名（用于 impl）
         interface: Option<Vec<String>>,
     },
-    /// `asm volatile!("..." : outputs : inputs : clobbers)`：内联汇编。
-    /// `asm_str` 是字符串字面量的汇编模板；`outputs`/`inputs`/`clobbers` 为源文本片段（parser 保留原文，codegen 直接拼入 C）。
-    InlineAsm {
-        asm_str: String,
-        volatile: bool,
-        outputs: Vec<String>,
-        inputs: Vec<String>,
-        clobbers: Vec<String>,
-    },
-    /// `alignof(T)`：编译期类型对齐大小，返回 int（C11 `_Alignof(T)`）。
-    AlignOf { ty: TPtr },
-    /// `offsetof(T, field)`：结构体字段偏移，返回 int（C11 `offsetof(T, field)`）。
-    OffsetOf { ty: TPtr, field: String },
 }
 
 // ---------------------------------------------------------------- 类型
@@ -991,17 +978,5 @@ pub fn ex(e: &EPtr) -> String {
         Expr::Match(n) => format!("MATCH({}){{...}}", ex(&n.scrutinee)),
         Expr::AnonFunc { params, .. } => format!("ANON{}", dump_params(params)),
         Expr::IsType { kind, .. } => format!("is({})", kind),
-        Expr::InlineAsm { asm_str, volatile, outputs, inputs, clobbers } => {
-            let vol = if *volatile { "volatile " } else { "" };
-            format!(
-                "ASM {vol}\"{}\" : {} : {} : {}",
-                asm_str,
-                outputs.join(","),
-                inputs.join(","),
-                clobbers.join(",")
-            )
-        }
-        Expr::AlignOf { ty } => format!("alignof({})", ex_ty(ty)),
-        Expr::OffsetOf { ty, field } => format!("offsetof({}, {})", ex_ty(ty), field),
     }
 }

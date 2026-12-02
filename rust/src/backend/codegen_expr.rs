@@ -384,24 +384,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     "false".to_string()
                 }
             }
-            Expr::InlineAsm { asm_str, volatile, outputs, inputs, clobbers } => {
-                // P0 内联汇编：生成 __asm__ [volatile]("template" : outputs : inputs : clobbers)
-                let vol = if *volatile { "volatile " } else { "" };
-                let outs = if outputs.is_empty() { String::new() } else { format!(" : {}", outputs.join(",")) };
-                let ins = if inputs.is_empty() { String::new() } else { format!(" : {}", inputs.join(",")) };
-                let clobs = if clobbers.is_empty() { String::new() } else { format!(" : {}", clobbers.join(",")) };
-                format!("__asm__ {}\"{}\"{};", vol, asm_str, format!("{}{}{}", outs, ins, clobs))
-            }
-            Expr::AlignOf { ty } => {
-                // P0 alignof(T) → C11 _Alignof(T)
-                let tc = self.cg.ct(&ty.k);
-                format!("_Alignof({})", tc)
-            }
-            Expr::OffsetOf { ty, field } => {
-                // P0 offsetof(T, field) → C11 offsetof(T, field)
-                let tc = self.cg.ct(&ty.k);
-                format!("offsetof({}, {})", tc, field)
-            }
         }
     }
 
