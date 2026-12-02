@@ -278,10 +278,25 @@ void ax_free(void* p) {
 #ifdef AX_TRACK_MEM
 static ax_alloc_record ax_alloc_table[AX_MAX_ALLOC_RECORDS];
 static int ax_alloc_count = 0;
+/* 追踪表本身必须线程安全：多线程并发 ax_alloc/ax_free 时若无锁，
+   alloc_count++ 会丢失更新、表项写入会互相覆盖，导致泄漏统计失真。
+   调试设施，仅 AX_TRACK_MEM 下存在；生产构建无锁、零开销。
+   锁只包住表操作（临界区极小），malloc/free 在锁外执行。
+   Windows 用 SRWLOCK（可静态初始化、无需构造）；POSIX 用静态 mutex。*/
+#ifdef _WIN32
+static SRWLOCK ax_alloc_lock = SRWLOCK_INIT;
+#define AX_TRACK_LOCK()   AcquireSRWLockExclusive(&ax_alloc_lock)
+#define AX_TRACK_UNLOCK() ReleaseSRWLockExclusive(&ax_alloc_lock)
+#else
+static pthread_mutex_t ax_alloc_lock = PTHREAD_MUTEX_INITIALIZER;
+#define AX_TRACK_LOCK()   pthread_mutex_lock(&ax_alloc_lock)
+#define AX_TRACK_UNLOCK() pthread_mutex_unlock(&ax_alloc_lock)
+#endif
 
 void* ax_alloc_tracked(int64_t size, const char* file, int line) {
     void* p = malloc(size <= 0 ? 1 : (size_t)size);
     if (!p) ax_oom();
+    AX_TRACK_LOCK();
     if (ax_alloc_count < AX_MAX_ALLOC_RECORDS) {
         ax_alloc_table[ax_alloc_count].ptr = p;
         ax_alloc_table[ax_alloc_count].size = size;
@@ -289,12 +304,14 @@ void* ax_alloc_tracked(int64_t size, const char* file, int line) {
         ax_alloc_table[ax_alloc_count].line = line;
         ax_alloc_count++;
     }
+    AX_TRACK_UNLOCK();
     return p;
 }
 
 void* ax_calloc_tracked(int64_t n, int64_t size, const char* file, int line) {
     void* p = calloc(n <= 0 ? 1 : (size_t)n, size <= 0 ? 1 : (size_t)size);
     if (!p) ax_oom();
+    AX_TRACK_LOCK();
     if (ax_alloc_count < AX_MAX_ALLOC_RECORDS) {
         ax_alloc_table[ax_alloc_count].ptr = p;
         ax_alloc_table[ax_alloc_count].size = n * size;
@@ -302,11 +319,13 @@ void* ax_calloc_tracked(int64_t n, int64_t size, const char* file, int line) {
         ax_alloc_table[ax_alloc_count].line = line;
         ax_alloc_count++;
     }
+    AX_TRACK_UNLOCK();
     return p;
 }
 
 void ax_free_tracked(void* p) {
     if (!p) return;
+    AX_TRACK_LOCK();
     for (int i = 0; i < ax_alloc_count; i++) {
         if (ax_alloc_table[i].ptr == p) {
             ax_alloc_table[i] = ax_alloc_table[ax_alloc_count - 1];
@@ -314,25 +333,36 @@ void ax_free_tracked(void* p) {
             break;
         }
     }
+    AX_TRACK_UNLOCK();
     free(p);
 }
 #endif /* AX_TRACK_MEM */
 
 void ax_rt_dump_leaks(void) {
 #ifdef AX_TRACK_MEM
-    if (ax_alloc_count == 0) {
+    /* 持锁做快照，再在锁外做 IO：既避免与并发 alloc/free 竞态，
+       也不在临界区内调用 fprintf（可能加锁/分配，导致递归或死锁）。*/
+    /* 静态快照：避免在小栈线程上分配 4096*32B≈128KB 栈帧。dump 通常单线程调用。 */
+    static ax_alloc_record snap[AX_MAX_ALLOC_RECORDS];
+    int n;
+    AX_TRACK_LOCK();
+    n = ax_alloc_count;
+    for (int i = 0; i < n; i++) snap[i] = ax_alloc_table[i];
+    AX_TRACK_UNLOCK();
+
+    if (n == 0) {
         fprintf(stderr, "axlang: memory leak check: no leaks detected\n");
         return;
     }
-    fprintf(stderr, "axlang: memory leak check: %d leaked allocation(s)\n", ax_alloc_count);
+    fprintf(stderr, "axlang: memory leak check: %d leaked allocation(s)\n", n);
     int64_t total = 0;
-    for (int i = 0; i < ax_alloc_count; i++) {
-        total += ax_alloc_table[i].size;
+    for (int i = 0; i < n; i++) {
+        total += snap[i].size;
         fprintf(stderr, "  leaked %lld bytes at %s:%d (ptr=%p)\n",
-                (long long)ax_alloc_table[i].size,
-                ax_alloc_table[i].file ? ax_alloc_table[i].file : "<unknown>",
-                ax_alloc_table[i].line,
-                ax_alloc_table[i].ptr);
+                (long long)snap[i].size,
+                snap[i].file ? snap[i].file : "<unknown>",
+                snap[i].line,
+                snap[i].ptr);
     }
     fprintf(stderr, "axlang: total leaked: %lld bytes\n", (long long)total);
 #else

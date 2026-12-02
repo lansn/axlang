@@ -11,6 +11,7 @@
 
 ### 版本升级：0.0.29 → 0.0.30
 
+- **修复分配追踪表线程不安全（AX_TRACK_MEM 调试构建）**：`ax_alloc_table`/`ax_alloc_count` 原本无锁，多进程并发 `ax_alloc/ax_free` 时 `count++` 丢失更新、表项互相覆盖，泄漏统计失真（复现：8 线程各分配 60 次理论 480 条，实测抖动 478/479）。修复：追踪表操作加平台锁（Windows SRWLOCK 静态初始化 / POSIX `PTHREAD_MUTEX_INITIALIZER`），临界区只包表操作、malloc/free 在锁外；`ax_rt_dump_leaks` 持锁快照到静态数组后在锁外做 IO，避免临界区内 fprintf 死锁。修复后 5 次连跑稳定报 480。生产构建未定义 AX_TRACK_MEM，无锁、零开销。验证探针固化为 `tools/thread_leak_probe.c`（含 thread join 无泄漏断言：200 次 create/join 后计数不增加）
 - **修复用户模块跨 TU 符号命名不一致（Mod-Basic 链接失败）**：`import utils` 等用户本地模块的函数定义以入口文件 stem 为前缀（`main__utils__sayHello`），调用点却按模块 canon 命名（`utils__sayHello`），链接期报 undefined reference。修复：`fn_name_idx` 对非入口模块函数改用 `{canon 末段}__{bare}` 命名（与 `module_call` 跨模块调用一致）；`module_call` 的 extern 前置声明只为预编译 stdlib 函数生成（用户模块函数定义随入口 TU 生成，extern 声明会与 static 定义冲突）。修复后 Mod-Basic 通过，回归 187/203（+1）
 - **rtc 缓存目录自动创建（与 lib 对齐）**：`rt_obj_dir()` 重命名为 `rtc_obj_dir()`（与 `axc/rtc/` 目录名统一），并改为与 `lib_obj_dir()` 一致的回退语义——候选目录都不存在时返回首个候选，由调用方 `rt_obj_files` `create_dir_all`。消除此前的不对称：lib 目录缺失会自动创建，rtc 目录缺失则导致 `librtcompile` 静默跳过运行时预编译。正常编译路径（`axc run/build`）补上目录存在性检查，rtc/lib 缺失时仍给出清晰报错而非空链接失败。验证：无 obj/ 的干净发行包上 `librtcompile` 自动建目录并预编译 88/88 成功；`dist/obj/{linux,macos}` 的 `dummy.txt` 占位保留作双保险
 
