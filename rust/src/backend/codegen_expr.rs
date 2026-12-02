@@ -2110,27 +2110,36 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     } else {
                         self.cg.fn_name_idx(f)
                     };
-                    // 为跨模块调用生成 extern 前置声明（stdlib 函数由预编译 .o 提供，
-                    // 但用户程序的 C 代码需看到声明，否则 gcc 会隐式声明为 int 返回）
-                    let ret_ty = self.ty_or_int(e.id);
-                    let ret_c = self.cg.ct(&ret_ty);
-                    let param_cs: Vec<String> = params
-                        .iter()
-                        .map(|(_, pt, is_ref)| {
-                            let base = self.cg.ct(pt);
-                            if is_ref.is_some() {
-                                format!("{}*", base)
-                            } else {
-                                base
-                            }
-                        })
-                        .collect();
-                    self.cg.fn_decls.push(format!(
-                        "extern {} {}({});",
-                        ret_c,
-                        nm,
-                        param_cs.join(", ")
-                    ));
+                    // extern 前置声明只为「定义不在本 TU」的预编译 stdlib 函数生成；
+                    // 用户模块（import 的本地 .ax）函数会随入口 TU 一起生成定义
+                    //（fn_name_idx 同名），若再声明 extern（external linkage）
+                    // 会与后随的 static 定义冲突（C11 6.2.2p4：同标识符内外链接性混用）。
+                    let fmod = self.cg.s.funcs[f].module.clone();
+                    let is_stdlib_def = !fmod.is_empty()
+                        && crate::sema::STDLIB_MODULES.iter().any(|m| {
+                            *m == fmod.as_str() || m.ends_with(&format!(".{}", fmod))
+                        });
+                    if is_stdlib_def {
+                        let ret_ty = self.ty_or_int(e.id);
+                        let ret_c = self.cg.ct(&ret_ty);
+                        let param_cs: Vec<String> = params
+                            .iter()
+                            .map(|(_, pt, is_ref)| {
+                                let base = self.cg.ct(pt);
+                                if is_ref.is_some() {
+                                    format!("{}*", base)
+                                } else {
+                                    base
+                                }
+                            })
+                            .collect();
+                        self.cg.fn_decls.push(format!(
+                            "extern {} {}({});",
+                            ret_c,
+                            nm,
+                            param_cs.join(", ")
+                        ));
+                    }
                     let mut a: Vec<String> = Vec::new();
                     for (i, x) in args.iter().enumerate() {
                         let v = match params.get(i) {

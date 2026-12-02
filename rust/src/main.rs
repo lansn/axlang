@@ -48,13 +48,11 @@ fn main() {
     //   `axc --debug <子命令> ...` —— 全局开关，可放任意位置；
     //   `axc debug <子命令/文件> ...` —— 前置写法，剥掉 "debug" 后按原样分发。
     // "debug" 不是任何真实子命令，前置语义无冲突。
-    let mut debug = false;
-    let argv: Vec<String> = if argv.first().map(|s| s.as_str()) == Some("debug") {
-        debug = true;
-        argv[1..].to_vec()
+    let (debug, argv): (bool, Vec<String>) = if argv.first().map(|s| s.as_str()) == Some("debug") {
+        (true, argv[1..].to_vec())
     } else {
-        debug = argv.iter().any(|a| a == "--debug");
-        argv.into_iter().filter(|a| a != "--debug").collect()
+        let d = argv.iter().any(|a| a == "--debug");
+        (d, argv.into_iter().filter(|a| a != "--debug").collect())
     };
     diag::set_debug(debug);
     std::process::exit(cli::run(&argv));

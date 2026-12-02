@@ -11,6 +11,7 @@
 
 ### 版本升级：0.0.29 → 0.0.30
 
+- **修复用户模块跨 TU 符号命名不一致（Mod-Basic 链接失败）**：`import utils` 等用户本地模块的函数定义以入口文件 stem 为前缀（`main__utils__sayHello`），调用点却按模块 canon 命名（`utils__sayHello`），链接期报 undefined reference。修复：`fn_name_idx` 对非入口模块函数改用 `{canon 末段}__{bare}` 命名（与 `module_call` 跨模块调用一致）；`module_call` 的 extern 前置声明只为预编译 stdlib 函数生成（用户模块函数定义随入口 TU 生成，extern 声明会与 static 定义冲突）。修复后 Mod-Basic 通过，回归 187/203（+1）
 - **rtc 缓存目录自动创建（与 lib 对齐）**：`rt_obj_dir()` 重命名为 `rtc_obj_dir()`（与 `axc/rtc/` 目录名统一），并改为与 `lib_obj_dir()` 一致的回退语义——候选目录都不存在时返回首个候选，由调用方 `rt_obj_files` `create_dir_all`。消除此前的不对称：lib 目录缺失会自动创建，rtc 目录缺失则导致 `librtcompile` 静默跳过运行时预编译。正常编译路径（`axc run/build`）补上目录存在性检查，rtc/lib 缺失时仍给出清晰报错而非空链接失败。验证：无 obj/ 的干净发行包上 `librtcompile` 自动建目录并预编译 88/88 成功；`dist/obj/{linux,macos}` 的 `dummy.txt` 占位保留作双保险
 
 - **构建布局统一**：平台二进制统一输出到 `dist/` 顶层（`axc.exe` / `axc-linux` / `axc-macos`），`dist/axc/` 只保留支持文件（`std/` 源码、`rtc/`、`lib/`、`obj/`）；删除与 `dist/axc.exe` 内容相同的冗余拷贝 `dist/axc/axc.exe`（`build.cmd` / `build.sh` 已修正输出目标）

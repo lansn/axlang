@@ -966,10 +966,21 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                 )
             }
             None => {
-                // reg_name 已按 cur_mod_prefix 加了前缀（如 `inventory__greet`）；
-                // 入口文件符号为裸名（如 `main`），需加 module_prefix 前缀避免与 C wrapper 冲突。
-                let base = format!("{}__{}", self.module_prefix, san(&f.name));
-                format!("{}{}", base, inst_suffix)
+                if f.module.is_empty() {
+                    // 入口文件函数：f.name 为裸名（如 `main`），
+                    // 加 module_prefix（入口文件 stem）前缀避免与 C wrapper 冲突。
+                    format!("{}__{}{}", self.module_prefix, san(&f.name), inst_suffix)
+                } else {
+                    // extras（用户 import 的本地模块，如 `import utils`）：
+                    // f.name 已是 reg_name 输出（如 "utils__sayHello"，含 canon 前缀）。
+                    // C 名须与 module_call 的跨模块调用命名一致：
+                    //   {canon 末段}__{bare}（如 "utils__sayHello"），
+                    // 否则定义与调用符号不一致，链接期报 undefined reference。
+                    let canon = f.module.strip_prefix("std.").unwrap_or(&f.module);
+                    let c_mod_prefix = canon.split('.').last().unwrap_or(canon);
+                    let bare = f.name.split("__").last().unwrap_or(&f.name);
+                    format!("{}__{}{}", c_mod_prefix, bare, inst_suffix)
+                }
             }
         };
         // 导出函数加 ax_export_ 前缀，便于 cc_compile 扫描并生成链接器导出列表
