@@ -45,6 +45,7 @@ static void jb_push(jbuf* b, uint8_t c) {
         b->cap = b->cap ? b->cap * 2 : 64;
         uint8_t* np = (uint8_t*)ax_alloc((int64_t)b->cap);
         memcpy(np, b->p, (size_t)b->n);
+        if (b->p) ax_free(b->p);
         b->p = np;
     }
     b->p[b->n++] = c;
@@ -73,7 +74,12 @@ static ax_str jstring(jparse* j) {
     jbuf b = {0};
     while (j->i < j->n) {
         unsigned char c = (unsigned char)j->p[j->i];
-        if (c == '"') { j->i++; return ax_str_from_bytes(b.p, b.n); }
+        if (c == '"') {
+            j->i++;
+            ax_str out = ax_str_from_bytes(b.p, b.n);
+            if (b.p) ax_free(b.p);
+            return out;
+        }
         if (c == '\\') {
             j->i++;
             if (j->i >= j->n) { jfail(j, "unterminated escape"); break; }
@@ -90,13 +96,13 @@ static ax_str jstring(jparse* j) {
             case 'u': {
                 uint32_t cp = 0;
                 for (int k = 0; k < 4; k++) {
-                    if (j->i >= j->n) { jfail(j, "bad \\u escape"); return ax_str_empty(); }
+                    if (j->i >= j->n) { jfail(j, "bad \\u escape"); if (b.p) ax_free(b.p); return ax_str_empty(); }
                     char h = j->p[j->i++];
                     cp <<= 4;
                     if (h >= '0' && h <= '9') cp |= (uint32_t)(h - '0');
                     else if (h >= 'a' && h <= 'f') cp |= (uint32_t)(h - 'a' + 10);
                     else if (h >= 'A' && h <= 'F') cp |= (uint32_t)(h - 'A' + 10);
-                    else { jfail(j, "bad \\u escape"); return ax_str_empty(); }
+                    else { jfail(j, "bad \\u escape"); if (b.p) ax_free(b.p); return ax_str_empty(); }
                 }
                 if (cp >= 0xD800 && cp <= 0xDBFF && j->i + 1 < j->n
                     && j->p[j->i] == '\\' && j->p[j->i+1] == 'u') {
@@ -118,7 +124,7 @@ static ax_str jstring(jparse* j) {
                 jb_utf8(&b, cp);
                 break;
             }
-            default: jfail(j, "unknown escape"); return ax_str_empty();
+            default: jfail(j, "unknown escape"); if (b.p) ax_free(b.p); return ax_str_empty();
             }
             continue;
         }
@@ -126,6 +132,7 @@ static ax_str jstring(jparse* j) {
         j->i++;
     }
     jfail(j, "unterminated string");
+    if (b.p) ax_free(b.p);
     return ax_str_empty();
 }
 
@@ -295,7 +302,7 @@ static void jstr_escape(const ax_str s, ax_sb* out) {
                 b[4] = hex[(c >> 4) & 0xF]; b[5] = hex[c & 0xF]; b[6] = 0;
                 ax_sb_push_cstr(out, b);
             } else {
-                ax_sb_push(out, ax_str_from_bytes(s.p + i, 1));
+                ax_sb_push_byte(out, s.p[i]);
             }
         }
     }
@@ -363,8 +370,8 @@ ax_str ax_json_stringify(ax_box* v) {
 /* 写出当前层级的前缀+缩进 */
 static void jpush_indent(ax_sb* out, ax_str prefix, ax_str indent,
                          int64_t level) {
-    ax_sb_push(out, ax_str_from_bytes(prefix.p, prefix.len));
-    for (int64_t i = 0; i < level; i++) ax_sb_push(out, ax_str_from_bytes(indent.p, indent.len));
+    ax_sb_push(out, prefix);
+    for (int64_t i = 0; i < level; i++) ax_sb_push(out, indent);
 }
 
 

@@ -439,6 +439,7 @@ void ax_arr_push(ax_arr* a, const void* v, int64_t esz) {
         int64_t cap = a->cap ? a->cap * 2 : 4;
         void* nd = ax_alloc(cap * esz);
         if (a->len > 0) memcpy(nd, a->data, (size_t)(a->len * esz));
+        if (a->data) ax_free(a->data);
         a->data = nd;
         a->cap = cap;
     }
@@ -561,6 +562,7 @@ void ax_map_init(ax_map* m, int khash, int64_t ksz, int64_t vsz) {
 }
 
 static void map_rehash(ax_map* m, int64_t newcap) {
+    if (m->idx) ax_free(m->idx);
     m->idx = (int32_t*)ax_calloc(newcap, (int64_t)sizeof(int32_t));
     m->idxcap = newcap;
     for (int64_t i = 0; i < m->len; i++) {
@@ -593,6 +595,7 @@ static void map_grow(ax_map* m) {
     int64_t cap = m->cap ? m->cap * 2 : 8;
     ax_mentry* ne = (ax_mentry*)ax_alloc(cap * (int64_t)sizeof(ax_mentry));
     if (m->len) memcpy(ne, m->entries, (size_t)m->len * sizeof(ax_mentry));
+    if (m->entries) ax_free(m->entries);
     m->entries = ne;
     m->cap = cap;
 }
@@ -942,6 +945,7 @@ void ax_arr_insert(ax_arr* a, int64_t i, const void* v, int64_t esz, const char*
         int64_t cap = a->cap ? a->cap * 2 : 4;
         void* nd = ax_alloc(cap * esz);
         if (a->len > 0) memcpy(nd, a->data, (size_t)(a->len * esz));
+        if (a->data) ax_free(a->data);
         a->data = nd;
         a->cap = cap;
     }
@@ -971,6 +975,7 @@ void ax_arr_resize(ax_arr* a, int64_t n, int64_t esz) {
         while (cap < n) cap *= 2;
         void* nd = ax_alloc(cap * esz);
         if (a->len > 0 && a->data != NULL) memcpy(nd, a->data, (size_t)(a->len * esz));
+        if (a->data) ax_free(a->data);
         a->data = nd;
         a->cap = cap;
     }
@@ -990,6 +995,7 @@ void ax_arr_merge(ax_arr* a, const ax_arr* b, int64_t esz) {
         while (cap < need) cap *= 2;
         void* nd = ax_alloc(cap * esz);
         if (a->len > 0 && a->data != NULL) memcpy(nd, a->data, (size_t)(a->len * esz));
+        if (a->data) ax_free(a->data);
         a->data = nd;
         a->cap = cap;
     }

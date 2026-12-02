@@ -319,6 +319,7 @@ ax_str* ax_str_split(ax_str s, ax_str sep, int64_t* n) {
                 cap *= 2;
                 ax_str* nout = (ax_str*)ax_alloc((int64_t)sizeof(ax_str) * cap);
                 memcpy(nout, out, (size_t)cnt * sizeof(ax_str));
+                ax_free(out);
                 out = nout;
             }
             out[cnt++] = ax_str_from_bytes(s.p + start, i - start);
@@ -355,6 +356,7 @@ ax_str* ax_str_split_n(ax_str s, ax_str sep, int64_t n, int64_t* out_n) {
                 cap *= 2;
                 ax_str* nout = (ax_str*)ax_alloc((int64_t)sizeof(ax_str) * cap);
                 memcpy(nout, out, (size_t)cnt * sizeof(ax_str));
+                ax_free(out);
                 out = nout;
             }
             out[cnt++] = ax_str_from_bytes(s.p + start, i - start);
@@ -384,6 +386,7 @@ ax_str* ax_str_split_after(ax_str s, ax_str sep, int64_t* n) {
                 cap *= 2;
                 ax_str* nout = (ax_str*)ax_alloc((int64_t)sizeof(ax_str) * cap);
                 memcpy(nout, out, (size_t)cnt * sizeof(ax_str));
+                ax_free(out);
                 out = nout;
             }
             out[cnt++] = ax_str_from_bytes(s.p + start, i + sep.len - start);
@@ -398,6 +401,7 @@ ax_str* ax_str_split_after(ax_str s, ax_str sep, int64_t* n) {
             cap = cnt + 1;
             ax_str* nout = (ax_str*)ax_alloc((int64_t)sizeof(ax_str) * cap);
             memcpy(nout, out, (size_t)cnt * sizeof(ax_str));
+            ax_free(out);
             out = nout;
         }
         out[cnt++] = ax_str_from_bytes(s.p + start, s.len - start);
@@ -506,14 +510,18 @@ static uint8_t u8_to_ascii_lower(uint8_t c) { return u8_is_ascii_upper(c) ? (uin
 ax_str ax_str_to_upper(ax_str s) {
     uint8_t* buf = (uint8_t*)ax_alloc(s.len <= 0 ? 1 : s.len);
     for (int64_t i = 0; i < s.len; i++) buf[i] = u8_to_ascii_upper(s.p[i]);
-    return ax_str_from_bytes(buf, s.len);
+    ax_str r = ax_str_from_bytes(buf, s.len);
+    ax_free(buf);
+    return r;
 }
 
 
 ax_str ax_str_to_lower(ax_str s) {
     uint8_t* buf = (uint8_t*)ax_alloc(s.len <= 0 ? 1 : s.len);
     for (int64_t i = 0; i < s.len; i++) buf[i] = u8_to_ascii_lower(s.p[i]);
-    return ax_str_from_bytes(buf, s.len);
+    ax_str r = ax_str_from_bytes(buf, s.len);
+    ax_free(buf);
+    return r;
 }
 
 /* string.ToUpperRune：对单个码点做大小写转换（对标 Go strings.ToUpperRune / C toupper，
@@ -552,7 +560,9 @@ ax_str ax_str_title(ax_str s) {
             new_word = 0;
         }
     }
-    return ax_str_from_bytes(buf, pos);
+    ax_str r = ax_str_from_bytes(buf, pos);
+    ax_free(buf);
+    return r;
 }
 
 /* string.Map：对每个字符调用 mapping(int) -> int，结果拼接成新字符串。
@@ -576,7 +586,9 @@ ax_str ax_str_map(ax_str s, int64_t (*mapping)(int64_t)) {
         /* r <= 0：删除该字符 */
         i += k;
     }
-    return ax_str_from_bytes(buf, pos);
+    ax_str r = ax_str_from_bytes(buf, pos);
+    ax_free(buf);
+    return r;
 }
 
 /* string.EqualFold：忽略大小写的字符串相等比较，对标 Go strings.EqualFold。
@@ -713,7 +725,9 @@ ax_str ax_str_join(ax_str sep, ax_str* parts, int64_t n) {
             pos += sep.len;
         }
     }
-    return ax_str_from_bytes(buf, pos);
+    ax_str r = ax_str_from_bytes(buf, pos);
+    ax_free(buf);
+    return r;
 }
 
 /* ---------------- 替换所有出现 ---------------- */
@@ -753,7 +767,9 @@ ax_str ax_str_replace(ax_str s, ax_str old, ax_str new) {
     while (pos < s.len) {
         buf[out++] = s.p[pos++];
     }
-    return ax_str_from_bytes(buf, out);
+    ax_str r = ax_str_from_bytes(buf, out);
+    ax_free(buf);
+    return r;
 }
 
 /* ---------------- 重复 n 次 ---------------- */
@@ -768,7 +784,9 @@ ax_str ax_str_repeat(ax_str s, int64_t n) {
     for (int64_t i = 0; i < n; i++) {
         memcpy(buf + i * s.len, s.p, (size_t)s.len);
     }
-    return ax_str_from_bytes(buf, total);
+    ax_str r = ax_str_from_bytes(buf, total);
+    ax_free(buf);
+    return r;
 }
 
 
@@ -834,7 +852,10 @@ static void sb_reserve(ax_sb* b, int64_t need) {
     int64_t cap = b->cap ? b->cap : 32;
     while (cap < b->len + need) cap *= 2;
     uint8_t* nb = (uint8_t*)ax_alloc(cap);
-    if (b->buf) memcpy(nb, b->buf, (size_t)b->len);
+    if (b->buf) {
+        memcpy(nb, b->buf, (size_t)b->len);
+        ax_free(b->buf);
+    }
     b->buf = nb;
     b->cap = cap;
 }
@@ -847,15 +868,26 @@ void ax_sb_push(ax_sb* b, ax_str s) {
     b->len += s.len;
 }
 
-
-void ax_sb_push_cstr(ax_sb* b, const char* s) {
-    ax_sb_push(b, ax_str_from_cstr(s));
+void ax_sb_push_byte(ax_sb* b, uint8_t c) {
+    sb_reserve(b, 1);
+    b->buf[b->len++] = c;
 }
 
 
-void ax_sb_push_int(ax_sb* b, int64_t v) { ax_sb_push(b, ax_str_of_int(v)); }
-void ax_sb_push_uint(ax_sb* b, uint64_t v) { ax_sb_push(b, ax_str_of_uint(v)); }
-void ax_sb_push_f64(ax_sb* b, double v) { ax_sb_push(b, ax_str_of_f64(v)); }
+/* 内部辅助：push 一个临时串后释放其缓冲。ax_str_empty() 为静态指针，len==0 不释放。 */
+static void sb_push_owned(ax_sb* b, ax_str s) {
+    ax_sb_push(b, s);
+    if (s.len > 0) ax_free((void*)s.p);
+}
+
+void ax_sb_push_cstr(ax_sb* b, const char* s) {
+    sb_push_owned(b, ax_str_from_cstr(s));
+}
+
+
+void ax_sb_push_int(ax_sb* b, int64_t v) { sb_push_owned(b, ax_str_of_int(v)); }
+void ax_sb_push_uint(ax_sb* b, uint64_t v) { sb_push_owned(b, ax_str_of_uint(v)); }
+void ax_sb_push_f64(ax_sb* b, double v) { sb_push_owned(b, ax_str_of_f64(v)); }
 
 
 void ax_sb_push_f64_n(ax_sb* b, double v, int32_t digits) {
@@ -863,11 +895,11 @@ void ax_sb_push_f64_n(ax_sb* b, double v, int32_t digits) {
     snprintf(fmt, sizeof fmt, "%%.%df", (int)digits);
     char buf[256];
     int n = snprintf(buf, sizeof buf, fmt, v);
-    ax_sb_push(b, ax_str_from_bytes((const uint8_t*)buf, n));
+    sb_push_owned(b, ax_str_from_bytes((const uint8_t*)buf, n));
 }
 
 
-void ax_sb_push_dec(ax_sb* b, ax_dec v) { ax_sb_push(b, ax_dec_to_str(v)); }
+void ax_sb_push_dec(ax_sb* b, ax_dec v) { sb_push_owned(b, ax_dec_to_str(v)); }
 
 
 void ax_sb_push_dec_n(ax_sb* b, ax_dec v, int32_t digits) {
@@ -880,7 +912,7 @@ void ax_sb_push_dec_n(ax_sb* b, ax_dec v, int32_t digits) {
         if (s.p[i] == '.') { dot = i; break; }
     }
     int64_t frac = dot < 0 ? 0 : (s.len - dot - 1);
-    ax_sb_push(b, s);
+    sb_push_owned(b, s);
     if (digits > 0 && frac < digits) {
         if (dot < 0) ax_sb_push_cstr(b, ".");
         for (int32_t i = (int32_t)frac; i < digits; i++) ax_sb_push_cstr(b, "0");
@@ -890,6 +922,7 @@ void ax_sb_push_dec_n(ax_sb* b, ax_dec v, int32_t digits) {
 
 ax_str ax_sb_finish(ax_sb* b) {
     ax_str s = ax_str_from_bytes(b->buf ? b->buf : (const uint8_t*)"", b->len);
+    if (b->buf) ax_free(b->buf);
     b->buf = NULL;
     b->len = b->cap = 0;
     return s;
@@ -1033,7 +1066,9 @@ ax_str ax_str_quote(ax_str s) {
     }
     buf[pos++] = '"';
     buf[pos] = 0;
-    return ax_str_from_bytes(buf, pos);
+    ax_str r = ax_str_from_bytes(buf, pos);
+    ax_free(buf);
+    return r;
 }
 
 /* 十六进制字符转数值，失败返回 -1（前向声明，供 ax_unquote_escape 调用） */
@@ -1055,6 +1090,7 @@ ax_str ax_str_unquote(ax_str s) {
             uint8_t ch;
             if (ax_unquote_escape(&p, end, &ch) < 0) {
                 /* 转义序列非法，返回空串 */
+                ax_free(buf);
                 return ax_str_empty();
             }
             buf[pos++] = ch;
@@ -1063,7 +1099,9 @@ ax_str ax_str_unquote(ax_str s) {
             p++;
         }
     }
-    return ax_str_from_bytes(buf, pos);
+    ax_str r = ax_str_from_bytes(buf, pos);
+    ax_free(buf);
+    return r;
 }
 
 /* ---------------- 文件（Rt-13） ---------------- */

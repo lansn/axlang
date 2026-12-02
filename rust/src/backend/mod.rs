@@ -62,6 +62,9 @@ pub fn kind_name(e: &ast::Expr) -> &'static str {
         ast::Expr::AnonFunc { .. } => "AnonFunc",
         ast::Expr::IsType { .. } => "IsType",
         ast::Expr::GlobalRef { .. } => "GlobalRef",
+        ast::Expr::InlineAsm { .. } => "InlineAsm",
+        ast::Expr::AlignOf { .. } => "AlignOf",
+        ast::Expr::OffsetOf { .. } => "OffsetOf",
     }
 }
 

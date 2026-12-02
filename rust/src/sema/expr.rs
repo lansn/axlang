@@ -347,6 +347,18 @@ impl<'a> Sema<'a> {
                 self.err("E3003", &e.tok, "N-7", "未定义的全局变量 `{0}`", &[&name]);
                 t_object()
             }
+            Expr::InlineAsm { .. } => {
+                // 内联汇编表达式不产生值，类型为 void
+                t_void()
+            }
+            Expr::AlignOf { .. } => {
+                // alignof(T) 返回 int（C11 _Alignof 映射为 size_t，ax 层按 int 处理）
+                t_int()
+            }
+            Expr::OffsetOf { .. } => {
+                // offsetof(T, field) 返回 int（C11 offsetof 映射为 size_t，ax 层按 int 处理）
+                t_int()
+            }
             Expr::Binary { .. } => {
                 let (op, lhs, rhs) = match &e.k {
                     Expr::Binary { op, lhs, rhs } => (op.clone(), lhs, rhs),

@@ -165,10 +165,16 @@ ax_arr ax_regexp_split(ax_arr re, ax_str s) {
     parts[n].len = (int64_t)strlen(cur);
     n++;
 
+    /* parts[i].p 指向 buf 内部；buf 释放前必须为每个分片做独立拷贝，
+       否则返回的 ax_arr 中全是悬垂指针（use-after-free）。 */
+    ax_str* part_copy = (ax_str*)ax_alloc((size_t)n * sizeof(ax_str));
+    for (int i = 0; i < n; i++) {
+        part_copy[i] = parts[i].len > 0
+            ? ax_str_from_bytes(parts[i].p, parts[i].len)
+            : ax_str_empty();
+    }
     ax_free(buf);
 
-    ax_str* part_copy = (ax_str*)ax_alloc((size_t)n * sizeof(ax_str));
-    for (int i = 0; i < n; i++) part_copy[i] = parts[i];
     ax_arr r; r.len = n; r.cap = n; r.data = part_copy;
     return r;
 #else

@@ -390,9 +390,20 @@ pub fn lib_obj_files(
                 let stem = path.file_stem().unwrap().to_string_lossy().to_string();
                 let obj_path = obj_dir.join(format!("{}.o", stem));
 
-                // 标准库通过 `axc librtcompile` 命令显式编译，不再检查 hash 缓存。
-                // 若 .o 已存在则直接复用，否则重新编译。
-                let need_compile = !obj_path.exists();
+                // 标准库预编译采用内容 hash 缓存：源 .c 内容与 .hash 记录一致且 .o
+                // 存在时复用，否则重编译并更新 .hash。与用户项目文件同一套判据。
+                let hash_path = obj_dir.join(format!("{}.hash", stem));
+                let need_compile = match (
+                    obj_path.exists(),
+                    hash_path.exists(),
+                    file_content_hash(&path),
+                ) {
+                    (true, true, Some(current_hash)) => match read_cached_hash(&hash_path) {
+                        Some(cached_hash) => cached_hash != current_hash,
+                        None => true,
+                    },
+                    _ => true,
+                };
 
                 if need_compile {
                     if let Err(e) = fs::create_dir_all(obj_dir) {
@@ -422,7 +433,11 @@ pub fn lib_obj_files(
                         .arg(&obj_path);
                     let out = cmd.output();
                     match out {
-                        Ok(o) if o.status.success() => {}
+                        Ok(o) if o.status.success() => {
+                            if let Some(h) = file_content_hash(&path) {
+                                write_cached_hash(&hash_path, h);
+                            }
+                        }
                         Ok(o) => {
                             eprintln!("axc: 标准库 {} 预编译失败", path.display());
                             eprint!("{}", String::from_utf8_lossy(&o.stderr));
@@ -453,7 +468,7 @@ pub fn lib_obj_files(
 }
 
 /// 将 axrt_*.c 运行时源文件预编译为 .o 并缓存至 obj_dir，返回成功的 .o 路径列表和失败计数。
-/// 若缓存的 .o 已存在且比源 .c 新，则直接复用；否则调用 gcc -c 编译后缓存。
+/// 若缓存的 .o 对应的源文件内容未变（内容 hash 一致），则直接复用；否则调用 gcc -c 编译后缓存。
 /// 会递归进入子目录查找所有 axrt_*.c 文件。
 pub fn rt_obj_files(
     rt_dir: &std::path::Path,
@@ -489,9 +504,20 @@ fn rt_obj_files_recursive(
                     let stem = path.file_stem().unwrap().to_string_lossy().to_string();
                     let obj_path = obj_dir.join(format!("{}.o", stem));
 
-                    // 运行时通过 `axc librtcompile` 命令显式编译，不再检查 hash 缓存。
-                    // 若 .o 已存在则直接复用，否则重新编译。
-                    let need_compile = !obj_path.exists();
+                    // 运行时预编译采用内容 hash 缓存：源 .c 内容与 .hash 记录一致且
+                    // .o 存在时复用，否则重编译并更新 .hash。与用户项目文件同一套判据。
+                    let hash_path = obj_dir.join(format!("{}.hash", stem));
+                    let need_compile = match (
+                        obj_path.exists(),
+                        hash_path.exists(),
+                        file_content_hash(&path),
+                    ) {
+                        (true, true, Some(current_hash)) => match read_cached_hash(&hash_path) {
+                            Some(cached_hash) => cached_hash != current_hash,
+                            None => true,
+                        },
+                        _ => true,
+                    };
 
                     if need_compile {
                         if let Err(e) = fs::create_dir_all(obj_dir) {
@@ -519,7 +545,11 @@ fn rt_obj_files_recursive(
                             .arg(&obj_path);
                         let out = cmd.output();
                         match out {
-                            Ok(o) if o.status.success() => {}
+                            Ok(o) if o.status.success() => {
+                                if let Some(h) = file_content_hash(&path) {
+                                    write_cached_hash(&hash_path, h);
+                                }
+                            }
                             Ok(o) => {
                                 eprintln!("axc: 运行时 {} 预编译失败", path.display());
                                 eprint!("{}", String::from_utf8_lossy(&o.stderr));

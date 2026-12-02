@@ -11,6 +11,15 @@
 
 ### 版本升级：0.0.29 → 0.0.30
 
+- **全面稽核并修复运行时内部内存泄漏（非用户值生命周期）**：用 `tools/mem_audit_probe.c` 追踪探针量化，区分"运行时内部丢失指针"（真 bug）与"用户堆值生命周期"（无 GC 设计特性）。修复的真 bug：
+  - **字符串变换中间缓冲二次分配**（`axrt_str.c`）：`toUpper/toLower/title/map/join/replace/repeat/quote/unquote` 共 9 个函数先 `ax_alloc` 中间 buf，再 `ax_str_from_bytes(buf)` **二次分配+复制**，原 buf 指针永久丢失。改为构造返回值后 `ax_free(buf)`；`unquote` 的错误返回路径同样释放。`ax_str_split/split_n/split_after` 扩容旧数组 `out` 亦补释放
+  - **stringbuilder 内部缓冲**：`ax_sb_finish` 复制后释放原 `b->buf`；`sb_reserve` 扩容释放旧 buf；新增 `ax_sb_push_byte`；`ax_sb_push_cstr/int/uint/f64/f64_n/dec/dec_n` 的临时串经 `sb_push_owned` 用后释放
+  - **容器扩容旧缓冲丢失**（`axrt_core.c`）：`ax_arr_push/insert/resize/merge` 扩容时释放旧 `data`；`map_grow` 释放旧 `entries`；**`map_rehash` 每次 put 都重新 calloc idx 数组、旧的不释放**（循环内线性膨胀，最严重）——补 `ax_free(m->idx)`；`ax_arena_adopt`（`axrt_filepath.c`）扩容释放旧 `items`
+  - **文件句柄对象泄漏**（`axrt_file.c`）：`ax_file_close` 只 `fclose` 不释放 `ax_file` 对象体，补 `ax_free(f)`；`ax_read_file`/`ax_read_line` 读取缓冲 from_bytes 后释放；`ax_file_read_line` 的 CRLF 截断与单字符 push 改为零临时分配
+  - **regexp_split use-after-free**（`axrt_regexp.c`）：返回的分片指向已 `ax_free` 的 `buf`，改为逐片独立拷贝后再释放 buf
+  - **json/csv/db/compress 中间临时串**：`jstring` 的 `jbuf` 扩容与各返回路径释放；`jpush_indent` 直接 push 原串；`db.query` 的临时 key/val/parts 释放、分隔符改静态；`csv` 分隔符改静态；`gzip/zlib` 的 `out_str` 临时串释放
+  - 验证：`tools/mem_audit_probe.c` 14 个场景（字符串变换/容器/sb/map 键值）全部降至 0 泄漏；迭代次数与泄漏量严格线性（证明剩余为设计内用户值累积，非内部丢失）；全量回归 187/203，与修复前一致（3 个已知基线失败），零回归
+- **修复预编译缓存失效（改源码不生效）**：`rt_obj_files` / `lib_obj_files` 原先 `need_compile = !obj_path.exists()`——只要 `.o` 存在就跳过编译，导致修改 `axc/rtc` 或 `axc/lib` 源码后 `axc librtcompile` 仍复用旧 `.o`（改动静默不生效）。恢复为函数文档本已声明的**内容 hash 缓存**（与用户项目文件同一套判据 `file_content_hash`/`read_cached_hash`/`write_cached_hash`）：源 `.c` 内容与 `.o` 同名 `.hash` 记录一致且 `.o` 存在时复用，否则重编译并更新 `.hash`。既保证改源码必生效，又避免未变时重复编译。验证：首次全编译并生成 88 个 `.hash`；源码不变则复用（`.o` mtime 不变）；改源码则仅该文件重编译。`dist/obj/win/{rtc,lib}` 的 `.hash` 随 `.o` 一并入库，发行版预编译可秒级复用
 - **修复分配追踪表线程不安全（AX_TRACK_MEM 调试构建）**：`ax_alloc_table`/`ax_alloc_count` 原本无锁，多进程并发 `ax_alloc/ax_free` 时 `count++` 丢失更新、表项互相覆盖，泄漏统计失真（复现：8 线程各分配 60 次理论 480 条，实测抖动 478/479）。修复：追踪表操作加平台锁（Windows SRWLOCK 静态初始化 / POSIX `PTHREAD_MUTEX_INITIALIZER`），临界区只包表操作、malloc/free 在锁外；`ax_rt_dump_leaks` 持锁快照到静态数组后在锁外做 IO，避免临界区内 fprintf 死锁。修复后 5 次连跑稳定报 480。生产构建未定义 AX_TRACK_MEM，无锁、零开销。验证探针固化为 `tools/thread_leak_probe.c`（含 thread join 无泄漏断言：200 次 create/join 后计数不增加）
 - **修复用户模块跨 TU 符号命名不一致（Mod-Basic 链接失败）**：`import utils` 等用户本地模块的函数定义以入口文件 stem 为前缀（`main__utils__sayHello`），调用点却按模块 canon 命名（`utils__sayHello`），链接期报 undefined reference。修复：`fn_name_idx` 对非入口模块函数改用 `{canon 末段}__{bare}` 命名（与 `module_call` 跨模块调用一致）；`module_call` 的 extern 前置声明只为预编译 stdlib 函数生成（用户模块函数定义随入口 TU 生成，extern 声明会与 static 定义冲突）。修复后 Mod-Basic 通过，回归 187/203（+1）
 - **rtc 缓存目录自动创建（与 lib 对齐）**：`rt_obj_dir()` 重命名为 `rtc_obj_dir()`（与 `axc/rtc/` 目录名统一），并改为与 `lib_obj_dir()` 一致的回退语义——候选目录都不存在时返回首个候选，由调用方 `rt_obj_files` `create_dir_all`。消除此前的不对称：lib 目录缺失会自动创建，rtc 目录缺失则导致 `librtcompile` 静默跳过运行时预编译。正常编译路径（`axc run/build`）补上目录存在性检查，rtc/lib 缺失时仍给出清晰报错而非空链接失败。验证：无 obj/ 的干净发行包上 `librtcompile` 自动建目录并预编译 88/88 成功；`dist/obj/{linux,macos}` 的 `dummy.txt` 占位保留作双保险

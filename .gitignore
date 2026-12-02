@@ -45,6 +45,8 @@ nul
 # 源码树中的编译产物（axc/ 下不应出现 .o，.o 只随 dist/obj/ 分发）
 axc/**/*.o
 release/**/*.o
+# 项目根目录散落的临时编译产物（如手工编译验证 ./axrt_*.o）
+/*.o
 
 # Executables
 # 注意：`/release/bin/axc.exe` 是刻意跟踪的——分发用的编译器本体，

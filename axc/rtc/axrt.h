@@ -226,6 +226,7 @@ void    ax_write_stderr(ax_str s);
 typedef struct { uint8_t* buf; int64_t len, cap; } ax_sb;
 void   ax_sb_init(ax_sb* b);
 void   ax_sb_push(ax_sb* b, ax_str s);
+void   ax_sb_push_byte(ax_sb* b, uint8_t c);
 void   ax_sb_push_cstr(ax_sb* b, const char* s);
 void   ax_sb_push_int(ax_sb* b, int64_t v);
 void   ax_sb_push_uint(ax_sb* b, uint64_t v);

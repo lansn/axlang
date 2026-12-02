@@ -10,6 +10,15 @@
 /* db.query(sql, arg)：查询数据库，返回 Row 映射。
  * 夹具来自环境变量 AX_DB_FIXTURE，形如 "id=1001,name=柴犬粮,price=19.99,stock=10"；
  * 命中的行照原样返回，未命中返回空行（n=0）。 */
+/* 释放 ax_str_split 返回的临时 parts：数组 + 每个分片字符串（均为 split 内部分配）。 */
+static void ax_db_free_parts(ax_str* parts, int64_t n) {
+    if (!parts) return;
+    for (int64_t i = 0; i < n; i++) {
+        if (parts[i].len > 0) ax_free((void*)parts[i].p);
+    }
+    ax_free(parts);
+}
+
 ax_row ax_db_query(ax_str sql, ax_str arg) {
     (void)sql;
     ax_row r; r.kv = NULL; r.n = 0;
@@ -17,8 +26,9 @@ ax_row ax_db_query(ax_str sql, ax_str arg) {
     if (!fx) return r;
     ax_str s = ax_env_utf8("AX_DB_FIXTURE");
     int64_t n = 0;
-    ax_str* parts = ax_str_split(s, ax_str_from_cstr(","), &n);
-    if (n == 0) return r;
+    ax_str comma; comma.p = (const uint8_t*)","; comma.len = 1;
+    ax_str* parts = ax_str_split(s, comma, &n);
+    if (n == 0) { ax_db_free_parts(parts, n); return r; }
     /* id 必须匹配 arg；没有 id 字段时视为匹配 */
     int found_id = 0, matched = 0;
     for (int64_t i = 0; i < n; i++) {
@@ -28,12 +38,15 @@ ax_row ax_db_query(ax_str sql, ax_str arg) {
         if (eq < 0) continue;
         ax_str key = ax_str_from_bytes(p.p, eq);
         ax_str val = ax_str_from_bytes(p.p + eq + 1, p.len - eq - 1);
-        if (ax_str_eq(key, ax_str_from_cstr("id"))) {
+        ax_str idk; idk.p = (const uint8_t*)"id"; idk.len = 2;
+        if (ax_str_eq(key, idk)) {
             found_id = 1;
             if (ax_str_eq(val, arg)) matched = 1;
         }
+        if (key.len > 0) ax_free((void*)key.p);
+        if (val.len > 0) ax_free((void*)val.p);
     }
-    if (found_id && !matched) return r;
+    if (found_id && !matched) { ax_db_free_parts(parts, n); return r; }
     r.kv = (ax_str*)ax_alloc((int64_t)sizeof(ax_str) * 2 * n);
     r.n = n;
     for (int64_t i = 0; i < n; i++) {
@@ -44,6 +57,7 @@ ax_row ax_db_query(ax_str sql, ax_str arg) {
         r.kv[i*2] = ax_str_from_bytes(p.p, eq);
         r.kv[i*2+1] = ax_str_from_bytes(p.p + eq + 1, p.len - eq - 1);
     }
+    ax_db_free_parts(parts, n);
     return r;
 }
 

@@ -19,7 +19,8 @@ ax_arr ax_csv_read_all(ax_file* f) {
     ax_arr_init(&outer);
 
     int64_t nlines = 0;
-    ax_str* lines = ax_str_split(content, ax_str_from_cstr("\n"), &nlines);
+    ax_str nl; nl.p = (const uint8_t*)"\n"; nl.len = 1;
+    ax_str* lines = ax_str_split(content, nl, &nlines);
     for (int64_t i = 0; i < nlines; i++) {
         ax_str line = lines[i];
         /* 去掉行尾的 '\r'（Windows CRLF 兼容） */
@@ -30,7 +31,8 @@ ax_arr ax_csv_read_all(ax_file* f) {
         if (line.len == 0) continue;
 
         int64_t nfields = 0;
-        ax_str* fields = ax_str_split(line, ax_str_from_cstr(","), &nfields);
+        ax_str comma; comma.p = (const uint8_t*)","; comma.len = 1;
+        ax_str* fields = ax_str_split(line, comma, &nfields);
 
         ax_arr inner;
         ax_arr_init(&inner);
@@ -46,14 +48,15 @@ int64_t ax_csv_write(ax_file* f, ax_arr record) {
     if (!f || !f->fp) return -1;
     ax_sb b;
     ax_sb_init(&b);
+    ax_str comma; comma.p = (const uint8_t*)","; comma.len = 1;
     for (int64_t i = 0; i < record.len; i++) {
         if (i > 0) {
-            ax_sb_push(&b, ax_str_from_cstr(","));
+            ax_sb_push(&b, comma);
         }
         ax_str* field = (ax_str*)((uint8_t*)record.data + (size_t)i * sizeof(ax_str));
         ax_sb_push(&b, *field);
     }
-    ax_sb_push(&b, ax_str_from_cstr("\n"));
+    ax_sb_push_byte(&b, (uint8_t)'\n');
     ax_str out = ax_sb_finish(&b);
     return ax_file_write(f, out);
 }

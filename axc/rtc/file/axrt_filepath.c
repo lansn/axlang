@@ -572,6 +572,7 @@ void* ax_arena_adopt(ax_arena* ar, void* p) {
         if (ar->items && ar->n > 0) {
             memcpy(ni, ar->items, (size_t)ar->n * sizeof(void*));
         }
+        if (ar->items) ax_free(ar->items);
         ar->items = ni;
         ar->cap = nc;
     }

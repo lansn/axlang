@@ -12,13 +12,15 @@ int ax_read_line(ax_str* out) {
             cap *= 2;
             char* nb = (char*)ax_alloc((int64_t)cap);
             memcpy(nb, buf, len);
+            ax_free(buf);
             buf = nb;
         }
         buf[len++] = (char)ch;
     }
-    if (ch == EOF && len == 0) return 1;
+    if (ch == EOF && len == 0) { ax_free(buf); return 1; }
     if (len > 0 && buf[len-1] == '\r') len--;
     *out = ax_str_from_bytes((const uint8_t*)buf, (int64_t)len);
+    ax_free(buf);
     return 0;
 }
 
@@ -38,6 +40,7 @@ int ax_read_file(ax_str path, ax_str* out) {
     size_t rd = fread(buf, 1, (size_t)sz, fp);
     fclose(fp);
     *out = ax_str_from_bytes(buf, (int64_t)rd);
+    ax_free(buf);
     return 0;
 }
 
@@ -131,13 +134,16 @@ int ax_file_read_line(ax_file* f, ax_str* out) {
     while ((ch = fgetc(f->fp)) != EOF && ch != '\n') {
         any = 1;
         uint8_t c = (uint8_t)ch;
-        ax_sb_push(&b, ax_str_from_bytes(&c, 1));
+        /* 单字符：直接写 sb 缓冲，避免每字符一次 ax_str_from_bytes 临时分配 */
+        ax_sb_push_byte(&b, c);
     }
     if (ch == EOF && !any) return 1;
     *out = ax_sb_finish(&b);
     /* 去掉 CRLF 的 '\r'：与 ax_read_line 同语义（文稿 11.3） */
     if (out->len > 0 && out->p[out->len - 1] == '\r') {
-        *out = ax_str_from_bytes(out->p, out->len - 1);
+        ax_str trimmed = ax_str_from_bytes(out->p, out->len - 1);
+        ax_free((void*)out->p);
+        *out = trimmed;
     }
     return 0;
 }
@@ -159,9 +165,9 @@ int64_t ax_file_write_line(ax_file* f, ax_str s) {
 
 
 void ax_file_close(ax_file* f) {
-    if (f && f->fp) {
-        fclose(f->fp);
-        f->fp = NULL;
+    if (f) {
+        if (f->fp) { fclose(f->fp); f->fp = NULL; }
+        ax_free(f);
     }
 }
 

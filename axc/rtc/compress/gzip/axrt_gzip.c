@@ -82,6 +82,7 @@ int ax_gzip_compress_file(ax_str src, ax_str dst) {
     ax_str out_str = ax_str_from_bytes(dest, (int64_t)dest_len);
     int64_t written = ax_file_write(out, out_str);
     ax_file_close(out);
+    ax_free((void*)out_str.p);
     ax_free(dest);
 
     return written < 0 ? -1 : 0;
@@ -120,6 +121,7 @@ int ax_gzip_decompress_file(ax_str src, ax_str dst) {
     ax_str out_str = ax_str_from_bytes(dest, (int64_t)dest_len);
     int64_t written = ax_file_write(out, out_str);
     ax_file_close(out);
+    ax_free((void*)out_str.p);
     ax_free(dest);
 
     return written < 0 ? -1 : 0;
