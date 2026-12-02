@@ -9,6 +9,27 @@
 
 ## [0.0.30] — 2026-12
 
+### 新增：内建 `free(x)` 显式释放（O-21，补齐语言内存管理闭环）
+
+- **背景**：语言此前只有 `arena` 与 `regexp.free` 两条释放途径，普通 string/数组/map 无任何可调用的释放手段，长循环程序必然累积内存。新增内建函数 `free(x)`，与"无 GC、显式分配/释放、编译期所有权"的铁律一致——不引入 GC、引用计数或自动回收，`free` 仍是显式动作
+- **可释放类型**：`string`、`T[]` 数组、`map<K,V>`、`object`、class 实例。标量/struct/指针不可释放（`E7031`）；只接受变量名，字段/元素/表达式报 `E7032`
+- **编译期防二次释放**：`free` 将变量置为 Moved，二次 free 与任何后续使用报 `E7001`；循环体内的 free 由两遍检查捕获；重新赋值可复活。引用类型（数组/map/class/object）本就按 move 语义单主人传递，释放是可靠的
+- **string 释放的安全性——自有缓冲区登记表**（`axrt_str.c`）：`ax_str` 是值语义视图（字面量指向只读段、运行时串指向堆缓冲区、大量临时视图指向他人缓冲区中段），仅凭 `p` 无法判断能否释放。新增开放寻址哈希登记表（平台锁保护）：`ax_str_from_bytes` 及所有绕过它的堆串生产点（`ax_str_concat`、base64/base32 编码、`localeconv`、`socket_recv`）自动登记；`ax_str_free` 只释放在册块——字面量/视图退化为空操作，**绝不会 free 错内存、绝不会二次释放**；释放后把 `ax_str` 置空，同一缓冲区的其他悬垂视图再 free 时同样安全
+- **`ax_free` 统一注销**：任何释放路径（直接 `ax_free` / `ax_str_free` / arena）都先从登记表注销，不留悬空登记；`ax_arena_adopt` 收养的块同样注销，改由 arena 统一释放，`free` 对它退化为空操作。表为空时零开销
+- **代码生成**：按静态类型生成 `ax_drop_N(T* v)` 帮助函数（缓存去重）：string 走 `ax_str_free`；数组释放 `data` 且元素逐个递归（`string[]` 逐元素释放缓冲区、`T[][]` 递归）；map 先逐条释放 string 键值缓冲区再 `ax_map_free`；object 走 `ax_box_free`；class 实例释放整块。释放后指针/长度清零，重复调用退化为空操作
+- **运行时新增**：`ax_str_free` / `ax_str_owned_remember` / `ax_str_owned_forget`（登记表）、`ax_box_free`、`ax_map_free`
+- **顺带修复**：
+  - `ax_map_clear` 不释放每条键值副本（每次 clear 泄漏全部键值）
+  - `ax_map_remove` 不释放键值副本，且 memmove 后尾槽残留旧指针（重复释放隐患）
+  - `ax_sb_push_cstr` 对非堆指针调用 `ax_free`（上一轮泄漏修复引入）
+  - **每次 `println`/`fmt.printf`/`fmt.fprintf` 泄漏一份完整输出**（拼好的串写出后未释放）
+  - 嵌套容器插值（数组/map/元组）每打印一个泄漏一份临时串
+  - **打印调用返回的字符串临时**（`println(f(x))`、`println(s + "!")`）：入串后自动释放；变量/元素/字段视图不动（所有权归持有者）
+  - `ax_str_split/split_n/split_after` 尾段扩容路径漏释放旧数组
+  - `ax_str_empty` 返回的 `p` 是非 NULL 静态地址，释放守卫必须判 `len > 0` 而非 `p != NULL`（否则 `println()` 空参数把静态空串喂给 free 直接崩，exit 127）
+- **验证**：`tests/run/free_test.ax` 全场景（数组/嵌套数组/map/class/string/字面量/string[]/map 键值/拼接临时串/100 轮循环）在 `AX_TRACK_MEM` 下零泄漏；4 线程 × 20000 次并发 `ax_str_from_bytes`/`ax_str_free` 压力测试无死锁无崩溃；负用例 `tests/own/O-21-{double-free(E7001), free-element(E7032), free-scalar(E7031)}`；全量回归 191/207（新增 4 用例，仅剩 3 个已知基线失败）
+- **文档**：说明书新增 §10.2「显式释放 free(x）」；`docs/ERRORS.md` 收录 `E7031`/`E7032`
+
 ### 版本升级：0.0.29 → 0.0.30
 
 - **全面稽核并修复运行时内部内存泄漏（非用户值生命周期）**：用 `tools/mem_audit_probe.c` 追踪探针量化，区分"运行时内部丢失指针"（真 bug）与"用户堆值生命周期"（无 GC 设计特性）。修复的真 bug：

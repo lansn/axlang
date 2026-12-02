@@ -203,6 +203,11 @@ pub struct CodeGen<'s, 'a> {
     /// 函数体生成期间临时派生的文件级定义（如 `Sort(cmp)` 的 qsort 适配器），
     /// 拼接时排在 fns 之后（其引用的 axfn_/元素类型定义在 type_defs，先于此处）。
     pub extra_fns: Vec<String>,
+    /// `free(x)` 的类型专用释放函数：类型键（TyS 的 Debug 形式）→ C 函数名。
+    /// 同名函数只生成一次，供同一 TU 内多处 free 复用。
+    pub drop_names: HashMap<String, String>,
+    /// 释放函数体（定义），拼接时排在 fns 之后；原型已随 fn_decls 先出。
+    pub drop_fns: Vec<String>,
     pub tmp_n: u32,
     /// 泛型类型擦除映射：typedef id → 共享类名。仅对“所有字段均可擦除为引用类型”
     /// 的泛型实例化类生效（如 `Box<int>` → `Box_ref`），用于合并重复的 struct/方法/vtable。
@@ -244,6 +249,8 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             forward: Vec::new(),
             fn_decls: Vec::new(),
             extra_fns: Vec::new(),
+            drop_names: HashMap::new(),
+            drop_fns: Vec::new(),
             tmp_n: 0,
             erased_map: HashMap::new(),
             emitted_shared: HashSet::new(),
@@ -259,6 +266,96 @@ impl<'s, 'a> CodeGen<'s, 'a> {
         match defid {
             DefId::Id(i) => self.s.typedefs.get(*i as usize),
             DefId::Name(_) => None,
+        }
+    }
+
+    // ------------------------------------------------------------ 释放帮助函数
+
+    /// 该类型能否释放：string / 数组 / map / object / class 实例（与 sema
+    /// `freeable_ty` 一致）。string 由运行时登记表兜底，释放字面量/视图
+    /// 退化为空操作。
+    pub fn drop_supported(&self, ty: &Ty) -> bool {
+        match &**ty {
+            TyS::Str | TyS::Array(..) | TyS::Map(..) | TyS::Object => true,
+            TyS::Named(DefId::Id(id), _) => self
+                .s
+                .typedefs
+                .get(*id as usize)
+                .map_or(false, |d| d.kind == "class"),
+            _ => false,
+        }
+    }
+
+    /// 按类型生成（并缓存）释放函数，返回其 C 名；不可释放类型返回 None。
+    ///
+    /// 生成的函数签名统一为 `static void ax_drop_N(T* v)`，调用侧传 `&变量`：
+    /// string 走 `ax_str_free`（登记表判定，字面量/视图空操作），数组释放
+    /// `data`（元素若本身可释放则逐个递归），map 先深释放 string 键值缓冲区
+    /// 再 `ax_map_free`，object 走 `ax_box_free`，class 实例释放整块。释放后
+    /// 把指针/长度清零——重复调用退化为对 NULL 的空操作。
+    pub fn drop_helper(&mut self, ty: &Ty) -> Option<String> {
+        if !self.drop_supported(ty) {
+            return None;
+        }
+        let key = format!("{:?}", &**ty);
+        if let Some(n) = self.drop_names.get(&key) {
+            return Some(n.clone());
+        }
+        let name = format!("ax_drop_{}", self.drop_names.len() + 1);
+        // 先登记名字再生成函数体：数组元素类型可能是自身（如 array<array<T>>），
+        // 递归调用要靠这条占位拿到同一个函数名，否则会无限展开。
+        self.drop_names.insert(key, name.clone());
+        let ct = self.ct(ty);
+        self.fn_decls
+            .push(format!("static void {}({}* v);", name, ct));
+        let body = self.drop_body(ty);
+        self.drop_fns
+            .push(format!("static void {}({}* v) {{\n{}}}", name, ct, body));
+        Some(name)
+    }
+
+    fn drop_body(&mut self, ty: &Ty) -> String {
+        match &**ty {
+            // string：交运行时登记表判定——在册堆缓冲区释放，字面量/视图空操作
+            TyS::Str => "  ax_str_free(v);\n".to_string(),
+            TyS::Array(elem, _) => {
+                let mut s = String::new();
+                if let Some(h) = self.drop_helper(elem) {
+                    let ect = self.ct(elem);
+                    s.push_str(&format!(
+                        "  if (v->data) {{ {0}* e = ({0}*)v->data; for (int64_t i = 0; i < v->len; i++) {1}(&e[i]); }}\n",
+                        ect, h
+                    ));
+                }
+                s.push_str("  ax_free(v->data); v->data = NULL; v->len = 0; v->cap = 0;\n");
+                s
+            }
+            TyS::Map(kt, vt) => {
+                // 键/值副本由 ax_map_free 释放；若键/值是 string，其字节缓冲区
+                // 另经由登记表释放（字面量键自动空操作）。登记表使重复键缓冲区、
+                // 二次 free 都安全。
+                let mut s = String::new();
+                if let Some(hk) = self.drop_helper(kt) {
+                    let kct = self.ct(kt);
+                    s.push_str(&format!(
+                        "  for (int64_t i = 0; i < v->len; i++) {0}(({1}*)v->entries[i].k);\n",
+                        hk, kct
+                    ));
+                }
+                if let Some(hv) = self.drop_helper(vt) {
+                    let vct = self.ct(vt);
+                    s.push_str(&format!(
+                        "  for (int64_t i = 0; i < v->len; i++) {0}(({1}*)v->entries[i].v);\n",
+                        hv, vct
+                    ));
+                }
+                s.push_str("  ax_map_free(v);\n");
+                s
+            }
+            TyS::Object => "  if (*v) { ax_box_free(*v); *v = NULL; }\n".to_string(),
+            // class 实例：单块 calloc 出来的对象，字段内的引用型堆块不递归释放
+            // （字段可能被外部变量别名持有，递归会二次释放）。
+            _ => "  if (*v) { ax_free(*v); *v = NULL; }\n".to_string(),
         }
     }
 
@@ -934,6 +1031,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
         body.push(String::new());
         body.extend(fns);
         body.extend(self.extra_fns.iter().cloned());
+        body.extend(self.drop_fns.iter().cloned());
         body.push(String::new());
         // 共享库模式不生成 main 包装器
         if self.kind != "shared" {

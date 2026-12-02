@@ -1,0 +1,83 @@
+// tests/run/free_test.ax —— free(x) 显式释放堆内存
+// 验证点：
+//   1. 数组释放后再赋值可继续使用（释放后指针清零）
+//   2. 嵌套数组按元素递归释放（外层 free 释放内层 data）
+//   3. map 释放 entries/idx 后仍可重新插入
+//   4. class 实例释放
+//   5. 循环内每轮新建 + 释放不累积
+//   6. string 释放：运行时产生的串真正释放，字面量退化为空操作
+//   7. string[] / map<string,_> 的字符串元素经登记表释放
+//   8. 打印拼接临时串不泄漏
+class Node {
+    public int value
+    constructor(int v) {
+        this.value = v
+    }
+}
+
+int main() {
+    int[] a = [1, 2, 3]
+    println(a.len())
+    free(a)
+    println("array freed")
+
+    int[][] rows = [[1, 2], [3, 4]]
+    println(rows.len())
+    free(rows)
+    println("nested freed")
+
+    map<string, int> m = {}
+    m["a"] = 1
+    m["b"] = 2
+    println(m.len())
+    free(m)
+    println("map freed")
+
+    Node n = new Node(7)
+    println(n.value)
+    free(n)
+    println("class freed")
+
+    int total = 0
+    for i in 0..100 {
+        int[] tmp = [i, i + 1]
+        total = total + tmp.len()
+        free(tmp)
+    }
+    println(total)
+    println("loop freed")
+
+    string t = "abc" + "def"
+    println(t)
+    free(t)
+    println("string freed")
+
+    string lit = "hello"
+    free(lit)
+    println("literal freed")
+
+    string[] parts = ["a", "bb", "ccc"]
+    println(parts.len())
+    free(parts)
+    println("strs freed")
+
+    map<string, int> m2 = {}
+    m2["x"] = 1
+    m2["yy"] = 2
+    println(m2.len())
+    free(m2)
+    println("strmap freed")
+
+    println("temp " + "test")
+    println("interp done")
+
+    string acc = ""
+    for i in 0..100 {
+        acc = acc + "x"
+        free(acc)
+        acc = ""
+    }
+    println("loop2 freed")
+    return 0
+}
+

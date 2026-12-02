@@ -1,5 +1,5 @@
 <!-- 本文件由 tools/gen_errdoc.py 生成，请勿手改；修改诊断文案后重新运行。 -->
-<!-- 生成时间：2026-11-30 13:48:04 -->
+<!-- 生成时间：2026-12-02 18:23:56 -->
 
 # axlang 错误码清单（多语言）
 
@@ -7,7 +7,7 @@
 `E4xxx` 类型与表达式 / `E5xxx` 转换与装箱 / `E6xxx` match 与错误传播 /
 `E7xxx` 所有权与借用。输出语言由 `--lang` / `AXC_LANG` / `axc.toml`（`lang = "zh"`）决定，默认英文。
 
-共 150 个码、365 条文案。
+共 152 个码、367 条文案。
 
 ## E1（词法）
 
@@ -285,7 +285,7 @@
 | `E4003` | float 字面量不能直接赋给 decimal（C-6）；金额请写 `19.99d`（T-9） | a float literal cannot be assigned directly to decimal (C-6); write money as `19.99d` |
 | `E4003` | {0} 与 {1} 之间没有隐式转换，请写 `{2}(x)`（T-8） | no implicit conversion between {0} and {1}; write `{2}(x)` |
 | `E4003` | 字面量 {0} 超出 {1} 的范围 [{2}, {3}]（T-9） | literal {0} is out of range for {1} [{2}, {3}] |
-| `E4003` | 整数字面量 {0} 超出 int 范围（T-9） | integer literal {0} is out of range for int |
+| `E4003` | 整数字面量 {0} 超出 int 范围 | integer literal {0} is out of range for int |
 | `E4003` | 整数类型不一致：{0} 与 {1}（T-8） | integer types are inconsistent: {0} and {1} |
 | `E4003` | 整数类型不一致：{0} 与 {1}（无隐式转换，请写 `{2}(x)`）（T-8） | integer types are inconsistent: {0} and {1} (no implicit conversion; write `{2}(x)`) |
 | `E4003` | 需要显式转换：写 `{0}({1})`（T-8） | an explicit conversion is required: write `{0}({1})` |
@@ -321,7 +321,7 @@
 | `E4009` | range 两端必须是 int（文稿 5.2） | both ends of a range must be int |
 | `E4009` | 常量除零（S-3） | division by zero in a constant expression |
 | `E4009` | 数组下标必须是 int，得到 {0}（文稿 3.3） | array index must be int, found {0} |
-| `E4009` | 无符号整数不能取负（文稿 11.1） | unsigned integers cannot be negated |
+| `E4009` | 无符号整数不能取负 | unsigned integers cannot be negated |
 | `E4009` | 未知运算符 `{0}`（文稿 11.1） | unknown operator `{0}` |
 | `E4009` | 移位只能用于整数（文稿 11.1） | shift can only be applied to integers |
 
@@ -541,6 +541,10 @@
 | `E7011` | 返回指向局部变量 `{0}` 的指针会悬垂（局部变量随函数结束而释放）（O-11） | returning pointer to local variable `{0}` would dangle |
 
 | `E7012` | 解引用操作数必须是指针类型，得到 {0}（O-9） | dereference operand must be a pointer type, found {0} |
+
+| `E7031` | `{0}` 不含可释放的堆内存（可释放：string、数组、map、object、class 实例）（O-21） | `{0}` holds no releasable heap memory (freeable: strings, arrays, maps, objects, class instances) |
+
+| `E7032` | `free` 只能作用于变量名（不能是表达式、字段或元素）（O-21） | `free` only accepts a variable name (not an expression, field, or element) |
 
 ## FILE_NOT_FOUND（CLI）
 

@@ -566,6 +566,9 @@ ax_arena* ax_arena_create(void) {
 }
 
 void* ax_arena_adopt(ax_arena* ar, void* p) {
+    /* 收养的块改由 arena 统一释放：从字符串自有缓冲区登记表注销，
+       使 free() 对它退化为空操作，避免 arena_free 与 free 双重释放。 */
+    ax_str_owned_forget(p);
     if (ar->n >= ar->cap) {
         int64_t nc = ar->cap == 0 ? 8 : ar->cap * 2;
         void** ni = (void**)ax_alloc(nc * (int64_t)sizeof(void*));

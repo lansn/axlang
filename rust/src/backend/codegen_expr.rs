@@ -532,9 +532,21 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 _ => self.emit(format!("ax_sb_push_int(&{}, {});", sb, val)),
             },
             None => match &**ty {
-                TyS::Str => self.emit(format!("ax_sb_push(&{}, {});", sb, val)),
+                TyS::Str => {
+                    if self.str_temp_owned(expr) {
+                        let t = self.tmpn();
+                        self.emit(format!("ax_str {} = {};", t, val));
+                        self.emit(format!("ax_sb_push(&{}, {});", sb, t));
+                        self.emit(format!("ax_str_free(&{});", t));
+                    } else {
+                        self.emit(format!("ax_sb_push(&{}, {});", sb, val));
+                    }
+                }
                 TyS::Decimal => {
-                    self.emit(format!("ax_sb_push(&{}, ax_dec_to_str({}));", sb, val))
+                    let t = self.tmpn();
+                    self.emit(format!("ax_str {} = ax_dec_to_str({});", t, val));
+                    self.emit(format!("ax_sb_push(&{}, {});", sb, t));
+                    self.emit(format!("ax_str_free(&{});", t));
                 }
                 TyS::Float | TyS::Float32 => self.emit(format!("ax_sb_push_f64(&{}, {});", sb, val)),
                 TyS::Bool => self.emit(format!("ax_sb_push(&{}, ax_str_of_bool({}));", sb, val)),
@@ -609,15 +621,45 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
 
     /// 将单个值表达式 `expr`（类型 `ty`）转为字符串，推入 `sb`。
     /// 仅覆盖标量；复合嵌套与 box 对象输出 `?`。
-    fn push_one_to_sb(&mut self, sb: &str, expr: &str, ty: &Ty) {
+    fn push_one_to_sb(&mut self, sb: &str, expr: &str, ty: &Ty, src: Option<&'a ast::EPtr>) {
         match &**ty {
             TyS::Int(..) => self.emit(format!("ax_sb_push_int(&{}, (int64_t)({}));", sb, expr)),
             TyS::Float => self.emit(format!("ax_sb_push_f64(&{}, {});", sb, expr)),
-            TyS::Decimal => self.emit(format!("ax_sb_push(&{}, ax_dec_to_str({}));", sb, expr)),
+            TyS::Decimal => {
+                // ax_dec_to_str 恒为堆临时，入串后立即释放
+                let t = self.tmpn();
+                self.emit(format!("ax_str {} = ax_dec_to_str({});", t, expr));
+                self.emit(format!("ax_sb_push(&{}, {});", sb, t));
+                self.emit(format!("ax_str_free(&{});", t));
+            }
             TyS::Bool => self.emit(format!("ax_sb_push(&{}, ax_str_of_bool({}));", sb, expr)),
-            TyS::Str => self.emit(format!("ax_sb_push(&{}, {});", sb, expr)),
+            TyS::Str => {
+                if src.map_or(false, |e| self.str_temp_owned(e)) {
+                    // 调用/拼接等表达式产生的堆临时：入串后立即释放；
+                    // 变量/元素/字段视图不动（所有权归其持有者）
+                    let t = self.tmpn();
+                    self.emit(format!("ax_str {} = {};", t, expr));
+                    self.emit(format!("ax_sb_push(&{}, {});", sb, t));
+                    self.emit(format!("ax_str_free(&{});", t));
+                } else {
+                    self.emit(format!("ax_sb_push(&{}, {});", sb, expr));
+                }
+            }
             TyS::Enum(_) => self.emit(format!("ax_sb_push(&{}, ax_str_from_cstr(\"?\"));", sb)),
             _ => self.emit(format!("ax_sb_push(&{}, ax_str_from_cstr(\"?\"));", sb)),
+        }
+    }
+
+    /// 该字符串表达式是否为"本次调用新产生的堆临时"（可安全入串后释放）。
+    /// 路径/索引/字段是别人的视图，不动；其余（调用、拼接、带插值字面量）
+    /// 恒为新分配。即便误判，ax_str_free 的登记表也会让释放退化为空操作。
+    fn str_temp_owned(&self, e: &ast::EPtr) -> bool {
+        match &e.k {
+            Expr::Path { .. } | Expr::Index { .. } | Expr::FieldAccess { .. } => false,
+            Expr::Binary { op, .. } => op == "+",
+            Expr::StrLit { parts } => parts.iter().any(|p| matches!(p, crate::frontend::ast::SPart::Interp { .. })),
+            Expr::Call { .. } | Expr::MethodCall { .. } | Expr::Try { .. } => true,
+            _ => false,
         }
     }
 
@@ -636,11 +678,21 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         self.ind += 1;
         self.emit(format!("if ({} > 0) ax_sb_push(&{}, {});", i, tmp, comma));
         let elem_expr = format!("(({}*){}.data)[{}]", etc, val, i);
-        self.push_one_to_sb(&tmp, &elem_expr, elem);
+        self.push_one_to_sb(&tmp, &elem_expr, elem, None);
         self.ind -= 1;
         self.emit("}".to_string());
         self.emit(format!("ax_sb_push(&{}, {});", tmp, rb));
-        self.emit(format!("ax_sb_push(&{}, ax_sb_finish(&{}));", sb, tmp));
+        self.emit_sb_absorb(&sb, &tmp);
+    }
+
+    /// 把嵌套容器拼好的临时串并入外层 StringBuilder，并入后立即释放临时副本。
+    /// `ax_sb_finish` 返回堆副本，若直接作为 `ax_sb_push` 的实参，每打印一个
+    /// 嵌套数组/map/元组就漏一份。
+    fn emit_sb_absorb(&mut self, sb: &str, tmp: &str) {
+        let f = self.tmpn();
+        self.emit(format!("ax_str {} = ax_sb_finish(&{});", f, tmp));
+        self.emit(format!("ax_sb_push(&{}, {});", sb, f));
+        self.emit(format!("ax_str_free(&{});", f));
     }
 
     /// map 默认显示：`{k0: v0, k1: v1, ...}`
@@ -659,15 +711,15 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         self.emit(format!("if ({} > 0) ax_sb_push(&{}, {});", i, tmp, comma));
         let ktc = self.cg.ct(kt);
         let key_expr = format!("(*({}*){}.entries[{}].k)", ktc, val, i);
-        self.push_one_to_sb(&tmp, &key_expr, kt);
+        self.push_one_to_sb(&tmp, &key_expr, kt, None);
         self.emit(format!("ax_sb_push(&{}, {});", tmp, colon));
         let vtc = self.cg.ct(vt);
         let val_expr = format!("(*({}*){}.entries[{}].v)", vtc, val, i);
-        self.push_one_to_sb(&tmp, &val_expr, vt);
+        self.push_one_to_sb(&tmp, &val_expr, vt, None);
         self.ind -= 1;
         self.emit("}".to_string());
         self.emit(format!("ax_sb_push(&{}, {});", tmp, rb));
-        self.emit(format!("ax_sb_push(&{}, ax_sb_finish(&{}));", sb, tmp));
+        self.emit_sb_absorb(&sb, &tmp);
     }
 
     /// 元组默认显示：`(e0, e1, ...)`
@@ -683,7 +735,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 self.emit(format!("ax_sb_push(&{}, {});", tmp, comma));
             }
             let field_expr = format!("{}.f{}", val, idx);
-            self.push_one_to_sb(&tmp, &field_expr, elem_ty);
+            self.push_one_to_sb(&tmp, &field_expr, elem_ty, None);
         }
         self.emit(format!("ax_sb_push(&{}, {});", tmp, rp));
         self.emit(format!("ax_sb_push(&{}, ax_sb_finish(&{}));", sb, tmp));
@@ -1361,6 +1413,18 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             let aty = self.ty_or_int(arg.id);
             let cty = self.cg.ct(&aty);
             return format!("((int64_t)sizeof({}))", cty);
+        }
+        if ck == "free" {
+            // free(x)：按静态类型调对应的释放函数，传变量地址（&v_x）。
+            // 释放后 helper 会把指针/长度清零，重复调用退化为空操作；
+            // 编译期则由 sema 把变量置为 Moved 拦截二次使用。
+            let arg = &args[0].k.expr;
+            let ty = self.ty_or_int(arg.id);
+            let lv = self.gen(arg, None, false, false);
+            return match self.cg.drop_helper(&ty) {
+                Some(h) => format!("{}(&({}))", h, lv),
+                None => "((void)0)".to_string(),
+            };
         }
         if ck == "rt_type_tag" {
             // rt_type_tag(v) -> int：实参先按 object 装箱（coerce_c -> box_()），
@@ -2883,7 +2947,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             } else {
                 let aty = self.ty_or_int(arg.k.expr.id);
                 let av = self.gen(&arg.k.expr, None, false, false);
-                self.push_one_to_sb(&sb, &av, &aty);
+                self.push_one_to_sb(&sb, &av, &aty, Some(&arg.k.expr));
             }
         }
         let t = self.tmpn();
@@ -2892,6 +2956,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         if newline {
             self.emit("ax_write_stdout(AX_S(\"\\n\"));".to_string());
         }
+        // 拼好的整串写出去后即无用：ax_sb_finish 返回的是堆副本，不释放则
+        // 每次 print 都漏一份完整输出（字符串字面量本身仍走 AX_S 只读段）。
+        self.emit(format!("ax_str_free(&{});", t));
     }
 
     /// `fmt.printf("%d 件\n", n)`（文稿 11.2）：格式串在 sema 已被编译期解析并核对
@@ -2949,6 +3016,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         let t = self.tmpn();
         self.emit(format!("ax_str {} = ax_sb_finish(&{});", t, sb));
         self.emit(format!("ax_write_stdout({});", t));
+        self.emit(format!("ax_str_free(&{});", t));
         "0".to_string()
     }
 
@@ -2972,7 +3040,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             } else {
                 let aty = self.ty_or_int(arg.k.expr.id);
                 let av = self.gen(&arg.k.expr, None, false, false);
-                self.push_one_to_sb(&sb, &av, &aty);
+                self.push_one_to_sb(&sb, &av, &aty, Some(&arg.k.expr));
             }
         }
         let t = self.tmpn();
@@ -3087,6 +3155,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         let t = self.tmpn();
         self.emit(format!("ax_str {} = ax_sb_finish(&{});", t, sb));
         self.emit(format!("ax_file_write({}, {});", wv, t));
+        self.emit(format!("ax_str_free(&{});", t));
         "0".to_string()
     }
 

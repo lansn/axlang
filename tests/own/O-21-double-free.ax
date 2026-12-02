@@ -1,0 +1,8 @@
+// EXPECT: E7001
+// free 之后变量被置为 Moved：二次 free 必须被拦截（编译期消除二次释放）
+int main() {
+    int[] a = [1, 2, 3]
+    free(a)
+    free(a)
+    return 0
+}

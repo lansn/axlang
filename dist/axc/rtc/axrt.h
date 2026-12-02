@@ -135,6 +135,16 @@ ax_str  ax_str_from_cstr(const char* s);
 ax_str  ax_env_utf8(const char* name);      /* 环境变量 → UTF-8（Windows 走宽字符） */
 void    ax_console_utf8(void);              /* main 入口调用：Windows 控制台切 UTF-8 */
 ax_str  ax_str_empty(void);
+/* ---- 字符串释放（自有缓冲区登记表，见 axrt_str.c） ----
+ * ax_str_free：释放 s 当前持有的堆缓冲区——仅当该缓冲区由运行时分配且在册；
+ * 字面量（AX_S）与指向他人缓冲区的视图不在册，调用为空操作，绝不会 free 错内存。
+ * 释放后把 s 置空，重复 free 与同一缓冲区的其他视图再 free 都是空操作。
+ * 注意契约：string 赋值是浅拷贝（视图共享），free 后同一缓冲区的其他引用不可再用。 */
+void    ax_str_free(ax_str* s);
+/* 登记表维护（一般由运行时自动调用；ax_arena_adopt 收养块时注销，
+ * 使该块改由 arena 统一释放，free() 对它退化为空操作） */
+void    ax_str_owned_remember(const void* p);
+void    ax_str_owned_forget(const void* p);
 int64_t ax_str_len_cp(ax_str s);
 int64_t ax_str_byte_len(ax_str s);
 ax_str  ax_str_concat(ax_str a, ax_str b);
@@ -326,6 +336,9 @@ int   ax_map_has(ax_map* m, const void* k);
 void  ax_map_put(ax_map* m, const void* k, const void* v);
 void  ax_map_remove(ax_map* m, const void* k);
 void  ax_map_clear(ax_map* m);
+/* 释放 map 全部内存：逐条释放键/值的副本，再释放 entries 与 idx，字段清零。
+   `free(m)` 的 C 层实现；释放后该 map 可重新 init 使用。 */
+void  ax_map_free(ax_map* m);
 void  ax_map_delete_func(ax_map* m, int (*f)(const void* k, void* ctx), void* ctx);
 /* 返回所有键的副本组成的 ax_arr（按插入顺序，元素大小为 m->ksz） */
 ax_arr ax_map_keys(ax_map* m);
@@ -363,6 +376,10 @@ typedef struct ax_box {
 #define AX_TAG_STRING 14
 
 ax_box* ax_box_new(uint32_t tag, const void* payload, int64_t size);
+/* 释放装箱对象本身与其 payload 副本。payload 内的引用型字段（数组 data /
+   map entries）不在此递归释放：装箱是浅拷贝，与原变量共用同一块缓冲区，
+   递归释放会造成二次释放。 */
+void    ax_box_free(ax_box* b);
 int64_t ax_unbox_int(ax_box* b, const char* f, int l, int c);
 double  ax_unbox_f64(ax_box* b, const char* f, int l, int c);
 ax_dec  ax_unbox_dec(ax_box* b, const char* f, int l, int c);
