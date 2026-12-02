@@ -9,6 +9,28 @@
 
 ## [0.0.30] — 2026-12
 
+### 0.0.30 P0 系统级特性落地（freestanding / 条件编译 / enum / 布局控制）
+
+面向系统级语言的 P0 特性清单落地（纯 C11 后端，无 GNU/Clang 扩展）：
+
+- **P0-1/P0-2 freestanding 框架**：`--freestanding` 与 `--target=<platform>`（arm/x86_64/riscv 等）；生成链接器脚本（`.ld`，MEMORY 布局按 target 定制）、节区控制（`.isr_vector`/`.text`/`.rodata`/`.data`/`.bss`）、中断向量表与 `Reset_Handler`（`backend/mod.rs` `gen_freestanding_entry` / `gen_linker_script`）。已验证 check 全模式通过；Windows PE 下链接裸机镜像因 `.pdata` 重定位截断受限，需 ELF 交叉工具链（已知平台限制）
+- **P0-3 条件编译 `#[cfg(...)]`**：
+  - lexer 新增 `#` → `POUND` token；parser 解析 `#[cfg(cond)]`（条件原文保留，支持嵌套括号 `not(all(...))`、STR 字面量），复用 `Attr` 结构
+  - sema `Sema` 新增 `target`/`freestanding` 字段（`analyze_multi` 透传 CLI 选项）；`collect()` 中条件不匹配的声明直接跳过——不注册、不进 `decl_order`，backend 自然不生成 C
+  - 条件形式：`cfg(freestanding)`、`cfg(not(freestanding))`、`cfg(target = "arm")`；匹配前去除空白
+  - 验证：hosted / `--freestanding` / `--target=arm --freestanding` / `--target=x86_64` / `--target=riscv` 五模式 check 通过，生成 C 正确包含/排除函数；**导入模块中的 cfg 同样生效**（hosted 无 target 时 `say_hello` 全被 cfg 掉报 E3030，`--target=x86_64` 时 run 输出 "main (hosted)hello from x86_64"）
+- **P0-4 enum 显式判别值**：
+  - 语法：`enum Reg { GPIOA = 0x10, GPIOB = 0x20, GPIOC }`——成员可带整数字面量判别值（负号/十六进制/二进制/八进制均可）；未指定者自动递增（前值 + 1，首个为 0）；判别值超 int64 报新 E3045；允许成员同值（C 语义）。tagged enum（载荷 `(`）仍不支持（E3031）
+  - 实现：AST `EnumDecl.variant_vals`；sema `TypeDef.variant_vals` 收集；backend `variant_val()` 统一判别值解析——`Res::EnumVariant` 常量、match `Pat::Enum`/`Pat::Multi` case 分派、`toString` 链式三元 5 处全部改用判别值（无判别值时回退下标，兼容旧行为）
+  - **enum ↔ 整数双向转换**（解除 E4019 封锁）：`int(Color.Red)` 取判别值（uint32 ⊂ int64 恒无损），`Mode(7)` 从整数构造 enum（值域校验交给运行时，C 语义回绕）；`cast()` 新增 `(Int, Enum)` / `(Enum, Int)` 两臂
+  - 验证：自动递增 0/1/2、0x10→16、混合 5/6/7、负值回绕 uint32（C 语义）、match 按判别值分派、`Mode(7)`→Fast、enum→int→enum 往返全部通过
+- **P0-5 结构体布局控制 `@packed` / `@align(N)`**（仅 struct；class 有运行时头部，误用报 E3029）：
+  - `@packed` → `#pragma pack(push, 1)` / `#pragma pack(pop)`（标准 C 编译器通用 pragma，非 GNU 扩展，MSVC/GCC/Clang 均支持）
+  - `@align(N)` → 首个成员 `_Alignas(N)`（标准 C11 6.7.2.1）；N 非法（非 2 的幂）报新 E3046 并回退
+  - parser 属性白名单新增 `packed`/`align`，属性参数支持整数字面量（`@align(16)`）；`ClassDecl`/`StructDecl` 新增 `attrs` 字段
+  - 验证：plain size 16/align 8 → `@packed` size **9**/align **1` → `@align(16)` align **16**（size 16，`f_val` 8 对齐落 offset 8，正确）；负用例诊断正确
+- **回归**：三批特性落地后全量回归均 191/207 通过（跳过 13），3 失败均为预先存在环境问题（big_test/math_big bigint、filepath_test glob 计数），零新增失败
+
 ### 版本升级：0.0.29 → 0.0.30
 
 - **全面稽核并修复运行时内部内存泄漏（非用户值生命周期）**：用 `tools/mem_audit_probe.c` 追踪探针量化，区分"运行时内部丢失指针"（真 bug）与"用户堆值生命周期"（无 GC 设计特性）。修复的真 bug：

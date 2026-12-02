@@ -75,12 +75,16 @@ pub enum Item {
         parent: Option<TPtr>,
         impls: Vec<TPtr>,
         members: Vec<N<Member>>,
+        /// 顶层 @attr（P0-5：仅占位透传；@packed/@align 仅 struct 支持）
+        attrs: Vec<Attr>,
     },
     StructDecl {
         vis: Option<String>,
         name: String,
         generics: Vec<TypeParam>,
         members: Vec<N<Member>>,
+        /// `@packed` / `@align(N)` 布局控制（P0-5，仅 struct）
+        attrs: Vec<Attr>,
     },
     InterfaceDecl {
         vis: Option<String>,
@@ -92,6 +96,8 @@ pub enum Item {
         vis: Option<String>,
         name: String,
         variants: Vec<String>,
+        /// 显式判别值（`Red = 1`）；None 表示自动（前值 + 1，首个为 0）
+        variant_vals: Vec<Option<i128>>,
     },
     TypeAlias {
         vis: Option<String>,
@@ -560,8 +566,16 @@ fn dump_item(it: &Item, tok: &Tok, ind: usize, out: &mut Vec<String>) {
                 );
             }
         }
-        Item::EnumDecl { name, variants, .. } => {
-            w(out, ind, format!("ENUM {} variants={}", name, variants.join(",")));
+        Item::EnumDecl { name, variants, variant_vals, .. } => {
+            let vals: Vec<String> = variants
+                .iter()
+                .zip(variant_vals)
+                .map(|(v, val)| match val {
+                    Some(x) => format!("{}={}", v, x),
+                    None => v.clone(),
+                })
+                .collect();
+            w(out, ind, format!("ENUM {} variants={}", name, vals.join(",")));
         }
         Item::TypeAlias { name, target, .. } => {
             w(out, ind, format!("TYPE {} = {}", name, ex_ty(target)));

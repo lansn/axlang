@@ -310,25 +310,85 @@ impl<'a> Parser<'a> {
         let mut attrs: Vec<Attr> = Vec::new();
         while self.at("ATTR") {
             let t = self.advance();
-            if t.text() != "os" && t.text() != "arch" && t.text() != "pure" && t.text() != "nothrow" && t.text() != "nogc" && t.text() != "deprecated" {
-                self.err("E3029", Some(&t), "L-23", "未知属性 `@{0}`（只支持 @os、@arch、@pure、@nothrow、@nogc、@deprecated）", &[&t.text()]);
+            if t.text() != "os" && t.text() != "arch" && t.text() != "pure" && t.text() != "nothrow" && t.text() != "nogc" && t.text() != "deprecated" && t.text() != "packed" && t.text() != "align" {
+                self.err("E3029", Some(&t), "L-23", "未知属性 `@{0}`（只支持 @os、@arch、@pure、@nothrow、@nogc、@deprecated、@packed、@align）", &[&t.text()]);
             }
             let mut args = Vec::new();
             if self.accept("(").is_some() {
                 self.nl();
                 if !self.at(")") {
-                    args.push(self.expect_ident("属性参数")?.text().to_string());
+                    // 属性参数允许标识符或整数字面量（如 @align(16)）
+                    if self.at("INT") {
+                        let t0 = self.advance();
+                        let txt = match &t0.val {
+                            TokVal::Int { raw, .. } => raw.clone(),
+                            _ => t0.text().to_string(),
+                        };
+                        args.push(txt);
+                    } else {
+                        args.push(self.expect_ident("属性参数")?.text().to_string());
+                    }
                     while self.accept(",").is_some() {
                         self.nl();
                         if self.at(")") {
                             break;
                         }
-                        args.push(self.expect_ident("属性参数")?.text().to_string());
+                        if self.at("INT") {
+                            let t0 = self.advance();
+                            let txt = match &t0.val {
+                                TokVal::Int { raw, .. } => raw.clone(),
+                                _ => t0.text().to_string(),
+                            };
+                            args.push(txt);
+                        } else {
+                            args.push(self.expect_ident("属性参数")?.text().to_string());
+                        }
                     }
                 }
                 self.expect(")", None)?;
             }
             attrs.push(Attr { tok: t.clone(), name: t.text().to_string(), args });
+            self.nl();
+        }
+        // #[cfg(...)] 条件编译属性：复用 Attr 结构，name="cfg"，args[0]=条件原文
+        while self.at("POUND") {
+            let pound_tok = self.advance();
+            self.expect("[", None)?;
+            let cfg_tok = self.expect_ident("cfg 属性名")?;
+            if cfg_tok.text() != "cfg" {
+                self.err("E3029", Some(&cfg_tok), "L-23", "未知属性 #[{0}]（只支持 #[cfg(...)]）", &[&cfg_tok.text()]);
+            }
+            let mut cond = String::new();
+            self.expect("(", None)?;
+            self.nl();
+            if !self.at(")") {
+                // 读取条件原文直到匹配的 ')'（支持嵌套括号，如 not(all(...))）
+                let mut depth: u32 = 1;
+                while depth > 0 && !self.at("EOF") {
+                    let t = self.advance();
+                    if t.is("(") { depth += 1; }
+                    else if t.is(")") { depth -= 1; }
+                    if depth > 0 {
+                        if !cond.is_empty() { cond.push(' '); }
+                        // STR 字面量：t.text() 返回空，需从 TokVal::Str 中取文本并加引号
+                        let s = if t.is("STR") {
+                            if let TokVal::Str(parts) = &t.val {
+                                if parts.len() == 1 {
+                                    if let StrPart::Text(txt) = &parts[0] {
+                                        format!("\"{}\"", txt)
+                                    } else { t.text().to_string() }
+                                } else { t.text().to_string() }
+                            } else { t.text().to_string() }
+                        } else {
+                            t.text().to_string()
+                        };
+                        cond.push_str(&s);
+                    }
+                    self.nl();
+                }
+            }
+            self.expect("]", None)?;
+            attrs.push(Attr { tok: pound_tok.clone(), name: "cfg".to_string(), args: vec![cond] });
             self.nl();
         }
         if self.at("import") {
@@ -362,10 +422,10 @@ impl<'a> Parser<'a> {
             return Ok(vec![self.parse_const(vis)?]);
         }
         if self.at("class") {
-            return Ok(vec![self.parse_class(vis, is_abstract, is_final)?]);
+            return Ok(vec![self.parse_class(vis, is_abstract, is_final, attrs)?]);
         }
         if self.at("struct") {
-            return Ok(vec![self.parse_struct(vis)?]);
+            return Ok(vec![self.parse_struct(vis, attrs)?]);
         }
         if self.at("interface") {
             return Ok(vec![self.parse_interface(vis)?]);
@@ -825,7 +885,7 @@ impl<'a> Parser<'a> {
         Ok(ps)
     }
 
-    fn parse_class(&mut self, vis: Option<String>, is_abstract: bool, is_final: bool) -> PResult<N<Item>> {
+    fn parse_class(&mut self, vis: Option<String>, is_abstract: bool, is_final: bool, attrs: Vec<Attr>) -> PResult<N<Item>> {
         let t = self.expect("class", None)?;
         let name = self.expect_ident("类名")?;
         let generics = self.parse_generics()?;
@@ -878,7 +938,7 @@ impl<'a> Parser<'a> {
         self.expect("}", None)?;
         Ok(self.nn(
             t,
-            Item::ClassDecl { vis, is_abstract, is_final, name: name.text().to_string(), generics, parent, impls, members },
+            Item::ClassDecl { vis, is_abstract, is_final, name: name.text().to_string(), generics, parent, impls, members, attrs },
         ))
     }
 
@@ -945,9 +1005,9 @@ impl<'a> Parser<'a> {
                 }
             };
             let it = if self.at("class") {
-                self.parse_class(sub_vis, false, false)?
+                self.parse_class(sub_vis, false, false, Vec::new())?
             } else if self.at("struct") {
-                self.parse_struct(sub_vis)?
+                self.parse_struct(sub_vis, Vec::new())?
             } else if self.at("interface") {
                 self.parse_interface(sub_vis)?
             } else if self.at("enum") {
@@ -1010,7 +1070,7 @@ impl<'a> Parser<'a> {
         )))
     }
 
-    fn parse_struct(&mut self, vis: Option<String>) -> PResult<N<Item>> {
+    fn parse_struct(&mut self, vis: Option<String>, attrs: Vec<Attr>) -> PResult<N<Item>> {
         let t = self.expect("struct", None)?;
         let name = self.expect_ident("struct 名")?;
         let generics = self.parse_generics()?;
@@ -1039,7 +1099,7 @@ impl<'a> Parser<'a> {
         self.expect("}", None)?;
         Ok(self.nn(
             t,
-            Item::StructDecl { vis, name: name.text().to_string(), generics, members },
+            Item::StructDecl { vis, name: name.text().to_string(), generics, members, attrs },
         ))
     }
 
@@ -1069,9 +1129,9 @@ impl<'a> Parser<'a> {
             || self.at("type")
         {
             let it = if self.at("class") {
-                self.parse_class(None, false, false)?
+                self.parse_class(None, false, false, Vec::new())?
             } else if self.at("struct") {
-                self.parse_struct(None)?
+                self.parse_struct(None, Vec::new())?
             } else if self.at("interface") {
                 self.parse_interface(None)?
             } else if self.at("enum") {
@@ -1184,24 +1244,35 @@ impl<'a> Parser<'a> {
         self.nl();
         self.expect("{", None)?;
         let mut variants = Vec::new();
+        let mut variant_vals: Vec<Option<i128>> = Vec::new();
         loop {
             self.nl();
             if self.at("}") {
                 break;
             }
             let v = self.expect_ident("枚举成员")?;
-            if self.at("=") || self.at("(") {
-                self.err("E3031", None, "文稿 6.4", "enum 成员不能带初值或载荷", &[]);
-                if self.accept("=").is_some() {
-                    self.parse_expr()?;
-                } else if self.accept("(").is_some() {
-                    while !self.at(")") && !self.at("EOF") {
-                        self.advance();
-                    }
-                    self.expect(")", None)?;
+            // 显式判别值：`Red = 1`、`FLAG = 0x10`、`NEG = -3`。P0 仅接受整数字面量
+            // （可带一元负号）；表达式、常量引用与载荷 `(` 仍不支持（E3031）。
+            let mut vval: Option<i128> = None;
+            if self.at("=") {
+                self.advance();
+                let neg = if self.at("-") { self.advance(); true } else { false };
+                let vt = self.expect("INT", Some("枚举判别值必须是整数字面量（如 `= 1`、`= 0x10`）"))?;
+                let value = match &vt.val {
+                    TokVal::Int { value, .. } => *value,
+                    _ => 0,
+                };
+                vval = Some(if neg { -value } else { value });
+            } else if self.at("(") {
+                self.err("E3031", None, "文稿 6.4", "enum 成员不能带载荷（tagged enum 暂不支持）", &[]);
+                self.accept("(");
+                while !self.at(")") && !self.at("EOF") {
+                    self.advance();
                 }
+                self.expect(")", None)?;
             }
             variants.push(v.text().to_string());
+            variant_vals.push(vval);
             self.nl();
             if self.accept(",").is_none() {
                 break;
@@ -1211,7 +1282,7 @@ impl<'a> Parser<'a> {
         self.expect("}", None)?;
         Ok(self.nn(
             t,
-            Item::EnumDecl { vis, name: name.text().to_string(), variants },
+            Item::EnumDecl { vis, name: name.text().to_string(), variants, variant_vals },
         ))
     }
 

@@ -447,6 +447,12 @@ pub struct TypeDef {
     pub impls: Vec<u32>,
     pub extends: Vec<u32>,
     pub variants: Vec<String>,
+    /// enum 判别值：显式值或自动递增（前值 + 1，首个为 0）。与 variants 按下标对齐。
+    pub variant_vals: Vec<i64>,
+    /// @packed：struct 打包布局（C 层 #pragma pack(push, 1)）
+    pub is_packed: bool,
+    /// @align(N)：struct 最小对齐（C 层成员 _Alignas(N)）
+    pub alignment: Option<u32>,
     pub alias_target: Option<Ty>,
     pub alias_node: Option<ast::TPtr>,
     pub nested: BTreeMap<String, u32>,
@@ -673,6 +679,10 @@ pub struct Sema<'a> {
     /// typedefs 平行的所属模块
     typedef_mod: Vec<Option<String>>,
     next_node_id: u32,
+    /// 目标平台（--target），用于 cfg(target = "...") 条件编译
+    pub target: Option<String>,
+    /// 是否 freestanding 模式（--freestanding），用于 cfg(freestanding) 条件编译
+    pub freestanding: bool,
 }
 
 /// 用户模块的导出符号（模块内 `public` 的顶层声明）。
@@ -710,7 +720,7 @@ pub fn dummy_tok() -> Tok {
 }
 
 impl<'a> Sema<'a> {
-    pub fn new(mod_: &'a ast::Module, d: &'a mut Diags, path: &str, require_main: bool, entry_canon: Option<String>) -> Self {
+    pub fn new(mod_: &'a ast::Module, d: &'a mut Diags, path: &str, require_main: bool, entry_canon: Option<String>, target: Option<String>, freestanding: bool) -> Self {
         let mut sema = Sema {
             mod_,
             d,
@@ -775,6 +785,8 @@ impl<'a> Sema<'a> {
             typedef_mod: Vec::new(),
             bare_type_ambig: HashSet::new(),
             next_node_id: 1_000_000_000,
+            target,
+            freestanding,
         };
         sema.seed_builtin_ifaces();
         // 内建句柄类型（对标 Go sync，P2）：零字段结构体，支持 `Mutex()` / `RWMutex()` /
@@ -798,6 +810,9 @@ impl<'a> Sema<'a> {
                 impls: Vec::new(),
                 extends: Vec::new(),
                 variants: Vec::new(),
+                variant_vals: Vec::new(),
+                is_packed: false,
+                alignment: None,
                 alias_target: None,
                 alias_node: None,
                 nested: BTreeMap::new(),
@@ -836,6 +851,9 @@ impl<'a> Sema<'a> {
                 impls: Vec::new(),
                 extends: Vec::new(),
                 variants: Vec::new(),
+                variant_vals: Vec::new(),
+                is_packed: false,
+                alignment: None,
                 alias_target: None,
                 alias_node: None,
                 nested: BTreeMap::new(),
@@ -1312,6 +1330,9 @@ impl<'a> Sema<'a> {
             impls: Vec::new(),
             extends: Vec::new(),
             variants: Vec::new(),
+                variant_vals: Vec::new(),
+                is_packed: false,
+                alignment: None,
             alias_target: None,
             alias_node: None,
             nested: BTreeMap::new(),
@@ -1383,6 +1404,46 @@ impl<'a> Sema<'a> {
 
     // ---------------------------------------------------------------- 收集
 
+    /// 从声明的 attrs 中提取 `#[cfg(condition)]` 的条件原文；没有则返回 None。
+    /// 目前只有 FuncDecl 带 attrs 字段，其他节点暂不支持 #[cfg]。
+    fn cfg_attr<'b>(&self, item: &'b ast::N<Item>) -> Option<&'b str> {
+        match &item.k {
+            ast::Item::FuncDecl { attrs, .. } => {
+                attrs.iter().find(|a| a.name == "cfg").map(|a| a.args[0].as_str())
+            }
+            _ => None,
+        }
+    }
+
+    /// 判断 cfg 条件是否匹配当前编译目标。
+    /// 支持：cfg(freestanding), cfg(target = "arm"), cfg(not(...))。
+    /// 条件原文形如 `freestanding`、`target = "arm"`、`not(freestanding)`（parser 会保留空格）。
+    fn cfg_matches(&self, cond: &str) -> bool {
+        // 去掉所有空格，规范化条件字符串
+        let cond: String = cond.chars().filter(|c| !c.is_whitespace()).collect();
+        let cond = cond.as_str();
+        if cond.is_empty() {
+            return true;
+        }
+        // not(...)
+        if let Some(inner) = cond.strip_prefix("not(").and_then(|s| s.strip_suffix(')')) {
+            return !self.cfg_matches(inner);
+        }
+        // bare flag: freestanding
+        if cond == "freestanding" {
+            return self.freestanding;
+        }
+        // key="value"：当前仅支持 target
+        if let Some((key, val)) = cond.split_once('=') {
+            let key = key;
+            let val = val.trim_matches('"');
+            if key == "target" {
+                return self.target.as_deref() == Some(val);
+            }
+        }
+        false
+    }
+
     fn collect(&mut self) {
         // 模块处理顺序：extras（拓扑序，被导入者在前）→ 入口文件。
         // extras 的顶层符号以 `canon__name` 注册进共享表并记入导出表；
@@ -1402,6 +1463,13 @@ impl<'a> Sema<'a> {
                 self.mod_paths.insert(p, fpath);
             }
             for item in &m.items {
+                // 条件编译：#[cfg(...)] 条件不匹配则跳过该声明（不注册、不进入 decl_order，
+                // 因此 backend 也不会为其生成 C 代码）。
+                if let Some(cond) = self.cfg_attr(item) {
+                    if !self.cfg_matches(cond) {
+                        continue;
+                    }
+                }
                 match &item.k {
                     Item::Import { path, alias, names } => {
                         let joined = path.join(".");
@@ -2317,17 +2385,86 @@ impl<'a> Sema<'a> {
             }
         }
         if kind == "enum" {
-            if let Item::EnumDecl { variants, .. } = &item.k {
+            if let Item::EnumDecl { variants, variant_vals, .. } = &item.k {
                 let mut sorted = variants.clone();
                 sorted.sort();
                 sorted.dedup();
                 if sorted.len() != variants.len() {
                     self.err("E3044", &item.tok, "文稿 6.4", "enum 成员名重复", &[]);
                 }
+                // 判别值：显式值优先，否则前值 + 1（首个为 0）；i64 溢出用饱和运算兜底
+                let mut vals: Vec<i64> = Vec::with_capacity(variants.len());
+                let mut prev: i64 = 0;
+                for (i, v) in variant_vals.iter().enumerate() {
+                    let val = match v {
+                        Some(x) => {
+                            if *x > i64::MAX as i128 || *x < i64::MIN as i128 {
+                                self.err(
+                                    "E3045",
+                                    &item.tok,
+                                    "文稿 6.4",
+                                    "enum 判别值超出 int64 范围",
+                                    &[],
+                                );
+                                0
+                            } else {
+                                *x as i64
+                            }
+                        }
+                        None => {
+                            if i == 0 {
+                                0
+                            } else {
+                                prev.saturating_add(1)
+                            }
+                        }
+                    };
+                    prev = val;
+                    vals.push(val);
+                }
                 self.typedefs[d as usize].variants = variants.clone();
+                self.typedefs[d as usize].variant_vals = vals;
             }
         }
         if kind == "class" || kind == "struct" {
+            // P0-5：@packed / @align 布局控制（仅 struct；class 有 box 头部，禁用）
+            let attrs: &[ast::Attr] = match &item.k {
+                Item::ClassDecl { attrs, .. } | Item::StructDecl { attrs, .. } => attrs,
+                _ => &[],
+            };
+            let packed = attrs.iter().find(|a| a.name == "packed").is_some();
+            let align = attrs
+                .iter()
+                .find(|a| a.name == "align")
+                .and_then(|a| a.args.first())
+                .and_then(|s| s.parse::<u32>().ok());
+            if kind == "class" && (packed || align.is_some()) {
+                self.err(
+                    "E3029",
+                    &item.tok,
+                    "文稿 6.5",
+                    "@packed/@align 仅 struct 支持（class 有运行时头部，不能改布局）",
+                    &[],
+                );
+            }
+            if let Some(al) = align {
+                if !al.is_power_of_two() {
+                    self.err(
+                        "E3046",
+                        &item.tok,
+                        "文稿 6.5",
+                        "@align 参数必须是 2 的幂（1、2、4、8、16…）",
+                        &[],
+                    );
+                    // 无效对齐回退为 None，避免生成非法 C
+                    self.typedefs[d as usize].alignment = None;
+                } else {
+                    self.typedefs[d as usize].alignment = Some(al);
+                }
+            } else {
+                self.typedefs[d as usize].alignment = None;
+            }
+            self.typedefs[d as usize].is_packed = packed && kind == "struct";
             if let Item::ClassDecl { members, .. } | Item::StructDecl { members, .. } = &item.k {
                 let mut idx = 0u32;
                 for m in members {
@@ -3461,7 +3598,7 @@ pub fn analyze<'a>(
     path: &str,
     require_main: bool,
 ) -> Sema<'a> {
-    analyze_multi(mod_, d, path, require_main, Vec::new(), HashMap::new(), "")
+    analyze_multi(mod_, d, path, require_main, Vec::new(), HashMap::new(), "", None, false)
 }
 
 /// 多模块入口：`extras` 为 cli loader 按拓扑序（被导入者在前）加载的用户模块，
@@ -3474,8 +3611,10 @@ pub fn analyze_multi<'a>(
     extras: Vec<ExtraMod<'a>>,
     path_canon: HashMap<String, String>,
     entry_canon: &str,
+    target: Option<String>,
+    freestanding: bool,
 ) -> Sema<'a> {
-    let mut s = Sema::new(mod_, d, path, require_main, Some(entry_canon.to_string()));
+    let mut s = Sema::new(mod_, d, path, require_main, Some(entry_canon.to_string()), target, freestanding);
     s.extras = extras;
     s.path_canon = path_canon;
     s.run();

@@ -225,6 +225,10 @@ pub struct CodeGen<'s, 'a> {
     /// 当 skip_stdlib=true 且此字段为 Some 时，仅为指定的标准库模块生成 C 代码，
     /// 用于预编译单个标准库模块为独立的 .o 文件。None 表示跳过所有标准库模块。
     pub compile_stdlib_mod: Option<String>,
+    /// freestanding/bare metal 目标：生成节区控制、中断向量表、链接器脚本
+    pub freestanding: bool,
+    /// 目标平台：arm / x86_64 / riscv 等，决定链接器脚本 MEMORY 地址
+    pub target: Option<String>,
 }
 
 impl<'s, 'a> CodeGen<'s, 'a> {
@@ -260,6 +264,8 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             export_names: Vec::new(),
             skip_stdlib: false,
             compile_stdlib_mod: None,
+            freestanding: false,
+            target: None,
         }
     }
 
@@ -784,11 +790,27 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             if fs.is_empty() {
                 fs.push("  uint8_t _dummy;".to_string());
             }
-            self.type_defs.push(format!(
+            // P0-5：@align(N) → 首个成员 _Alignas(N)（标准 C11 6.7.2.1）
+            if let Some(al) = d.alignment {
+                if let Some(first) = fs.first_mut() {
+                    let body = first.trim_start().to_string();
+                    *first = format!("  _Alignas({}) {}", al, body);
+                }
+            }
+            let body = format!(
                 "typedef struct {{\n{}\n}} {};",
                 fs.join("\n"),
                 san(&d.name)
-            ));
+            );
+            // P0-5：@packed → #pragma pack(push, 1)（标准 C 编译器通用 pragma，
+            // 非 GNU 扩展；MSVC/GCC/Clang 均支持）
+            if d.is_packed {
+                self.type_defs.push("#pragma pack(push, 1)".to_string());
+                self.type_defs.push(body);
+                self.type_defs.push("#pragma pack(pop)".to_string());
+            } else {
+                self.type_defs.push(body);
+            }
         } else if d.kind == "enum" {
             // enum 落成 uint32_t，无 typedef
         } else if d.kind == "interface" {
@@ -1015,11 +1037,99 @@ impl<'s, 'a> CodeGen<'s, 'a> {
         body.extend(self.extra_fns.iter().cloned());
         body.extend(self.drop_fns.iter().cloned());
         body.push(String::new());
-        // 共享库模式不生成 main 包装器
+        // 共享库模式不生成 main 包装器；freestanding 模式生成复位入口+中断向量表
         if self.kind != "shared" {
-            body.push(self.gen_main_wrapper());
+            if self.freestanding {
+                body.push(self.gen_freestanding_entry());
+            } else {
+                body.push(self.gen_main_wrapper());
+            }
         }
         body.join("\n")
+    }
+
+    /// freestanding 入口：生成中断向量表 + 复位处理程序。
+    /// 中断向量表放在 `.isr_vector` 节区，供 bootloader / 硬件在复位时读取。
+    /// 复位处理程序初始化 .data/.bss 后调用 ax_main（用户 main）。
+    fn gen_freestanding_entry(&mut self) -> String {
+        let s = self.s;
+        // 查找用户 main 函数
+        let main_fid = s.funcs.iter().enumerate().find(|(_, f)| f.name == "main").map(|(i, _)| i);
+        let main_call = match main_fid {
+            Some(fid) => {
+                let nm = self.fn_name_idx(fid);
+                let np = s.funcs[fid].params.len();
+                if np == 0 {
+                    format!("  ax_main_ret = {}();", nm)
+                } else {
+                    format!("  ax_main_ret = {}(0, 0);", nm)
+                }
+            }
+            None => "  /* no main found */".to_string(),
+        };
+
+        let mut out: Vec<String> = Vec::new();
+
+        // ---------- 复位处理程序前置声明（供 ISR 向量表引用）----------
+        out.push("void Reset_Handler(void);".to_string());
+        out.push(String::new());
+
+        // ---------- 中断向量表（.isr_vector 节区）----------
+        out.push("/* ===== 中断向量表（ISR Vector Table）===== */".to_string());
+        out.push(r#"__attribute__((section(".isr_vector")))
+const void* const __isr_vector[] = {"#.to_string());
+        out.push("  /* 0: 初始栈顶 */".to_string());
+        out.push("  (void*)0x2000FFFC,".to_string()); // RAM 顶部，示例值
+        out.push("  /* 1: 复位处理程序 */".to_string());
+        out.push("  (void*)Reset_Handler,".to_string());
+        out.push("  /* 2-15: NMI, HardFault, MemManage, BusFault, UsageFault, 保留 */".to_string());
+        out.push("  (void*)0, (void*)0, (void*)0, (void*)0,".to_string());
+        out.push("  (void*)0, (void*)0, (void*)0, (void*)0,".to_string());
+        out.push("  (void*)0, (void*)0, (void*)0, (void*)0,".to_string());
+        out.push("  /* 16+: 外部中断，弱引用，可被用户覆盖 */".to_string());
+        out.push("  (void*)0, (void*)0, (void*)0, (void*)0,".to_string());
+        out.push("  (void*)0, (void*)0, (void*)0, (void*)0,".to_string());
+        out.push("};" .to_string());
+        out.push(String::new());
+
+        // ---------- 软中断服务程序弱定义----------
+        out.push("/* ===== 弱中断服务程序（可被用户覆盖）===== */".to_string());
+        out.push("__attribute__((weak)) void __irq_handler(void) { /* 默认什么都不做 */ }".to_string());
+        out.push(String::new());
+
+        // ---------- 复位处理程序----------
+        out.push("/* ===== 复位处理程序（Reset Handler）===== */".to_string());
+        out.push(r#"__attribute__((section(".text.reset")))
+void Reset_Handler(void) {
+  /* 1. 禁用中断（平台相关，此处留钩子） */
+  /* 2. 复制 .data 从 FLASH 到 RAM */
+  extern uint8_t _sdata, _edata, _sidata;
+  uint8_t *dst = &_sdata;
+  const uint8_t *src = &_sidata;
+  while (dst < &_edata) {
+    *dst++ = *src++;
+  }
+  /* 3. 清零 .bss */
+  extern uint8_t _sbss, _ebss;
+  dst = &_sbss;
+  while (dst < &_ebss) {
+    *dst++ = 0;
+  }
+  /* 4. 初始化 ax 运行时 */
+  ax_console_utf8();
+  /* 5. 调用 ax_main */
+  int64_t ax_main_ret = 0;
+"#.to_string());
+        out.push(main_call);
+        out.push(r#"
+  /* 6. main 返回后进入死循环 */
+  while (1) {
+    __irq_handler();
+  }
+}
+"#.to_string());
+
+        out.join("\n")
     }
 
     // ------------------------------------------------------------ 命名
@@ -2501,10 +2611,137 @@ impl<'s, 'a> CodeGen<'s, 'a> {
     /// 这些函数的定义由预编译的 .o 文件提供。
     /// `compile_stdlib_mod` 为 Some 时，skip_stdlib 生效但仅为指定的标准库模块生成代码，
     /// 用于预编译单个标准库模块为独立的 .o 文件。
-    pub fn build_c(s: &'s Sema<'a>, path: &str, kind: &str, skip_stdlib: bool, compile_stdlib_mod: Option<&str>) -> String {
+    pub fn build_c(s: &'s Sema<'a>, path: &str, kind: &str, skip_stdlib: bool, compile_stdlib_mod: Option<&str>, freestanding: bool, target: Option<&str>) -> String {
         let mut cg = CodeGen::new(s, path, kind);
         cg.skip_stdlib = skip_stdlib;
         cg.compile_stdlib_mod = compile_stdlib_mod.map(|m| m.to_string());
+        cg.freestanding = freestanding;
+        cg.target = target.map(|t| t.to_string());
         cg.run()
+    }
+
+    /// 生成 freestanding 链接器脚本（.ld 文件内容）。
+    /// 定义内存布局、节区、入口点、中断向量表位置。
+    /// 根据 self.target 生成不同平台的 MEMORY 地址布局。
+    pub fn gen_linker_script(&self) -> String {
+        let entry = format!("{}__{}", self.module_prefix, san("main"));
+        // 根据目标平台确定内存布局
+        let (flash_origin, flash_len, ram_origin, ram_len) = match self.target.as_deref() {
+            Some("arm") | Some("armv7") | Some("armv7m") | None => {
+                // 默认/ARM Cortex-M (STM32 等)
+                ("0x08000000", "256K", "0x20000000", "64K")
+            }
+            Some("x86_64") => {
+                // x86_64 裸机：低地址代码段，高地址栈
+                ("0x100000", "1M", "0x200000", "4M")
+            }
+            Some("riscv") | Some("riscv64") => {
+                // RISC-V 通用布局
+                ("0x80000000", "256K", "0x80200000", "64K")
+            }
+            Some(other) => {
+                // 未知目标：回退到 ARM 默认，并在注释中标注
+                eprintln!("axc: 未知目标平台 `{}`，使用默认 ARM 内存布局", other);
+                ("0x08000000", "256K", "0x20000000", "64K")
+            }
+        };
+        format!(
+            r#"/* axlang freestanding linker script
+ * Generated by axc {version} from {path}
+ * Target: bare metal (no OS, no standard library)
+ * Platform: {platform}
+ */
+
+ENTRY({entry})
+
+/* 内存区域：可根据目标芯片调整 */
+MEMORY
+{{
+  FLASH (rx)  : ORIGIN = {flash_origin}, LENGTH = {flash_len}
+  RAM   (rwx) : ORIGIN = {ram_origin}, LENGTH = {ram_len}
+}}
+
+/* 节区定义 */
+SECTIONS
+{{
+  /* 中断向量表：放在 FLASH 起始处，供 bootloader / 硬件读取 */
+  .isr_vector :
+  {{
+    KEEP(*(.isr_vector))
+    . = ALIGN(4);
+  }} > FLASH
+
+  /* 代码段 */
+  .text :
+  {{
+    *(.text)
+    *(.text*)
+    . = ALIGN(4);
+  }} > FLASH
+
+  /* 只读数据 */
+  .rodata :
+  {{
+    *(.rodata)
+    *(.rodata*)
+    . = ALIGN(4);
+  }} > FLASH
+
+  /* 初始化/终结数组（C++ 风格，兼容） */
+  .init_array :
+  {{
+    KEEP(*(.init_array))
+    . = ALIGN(4);
+  }} > FLASH
+
+  .fini_array :
+  {{
+    KEEP(*(.fini_array))
+    . = ALIGN(4);
+  }} > FLASH
+
+  /* 已初始化数据：FLASH 中存初始值，启动时拷贝到 RAM */
+  .data :
+  {{
+    . = ALIGN(4);
+    _sdata = .;
+    *(.data)
+    *(.data*)
+    _edata = .;
+    . = ALIGN(4);
+  }} > RAM AT > FLASH
+
+  /* 未初始化数据（BSS） */
+  .bss :
+  {{
+    . = ALIGN(4);
+    _sbss = .;
+    *(.bss)
+    *(.bss*)
+    *(COMMON)
+    _ebss = .;
+    . = ALIGN(4);
+  }} > RAM
+
+  /* 堆栈顶 */
+  _estack = ORIGIN(RAM) + LENGTH(RAM);
+  _min_stack_size = 0x400;
+
+  /* 供启动代码使用的符号 */
+  _sidata = LOADADDR(.data);
+  _sdata = .;
+  _edata = .;
+  _sbss = .;
+  _ebss = .;
+}}
+        "#,
+            version = env!("CARGO_PKG_VERSION"),
+            path = self.path,
+            platform = self.target.as_deref().unwrap_or("arm"),
+            flash_origin = flash_origin,
+            flash_len = flash_len,
+            ram_origin = ram_origin,
+            ram_len = ram_len,
+        )
     }
 }

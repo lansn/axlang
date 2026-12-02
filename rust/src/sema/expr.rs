@@ -2661,6 +2661,9 @@ impl<'a> Sema<'a> {
             impls: Vec::new(),
             extends: Vec::new(),
             variants: Vec::new(),
+            variant_vals: Vec::new(),
+            is_packed: false,
+            alignment: None,
             alias_target: None,
             alias_node: None,
             nested: std::collections::BTreeMap::new(),
@@ -2986,7 +2989,8 @@ impl<'a> Sema<'a> {
             return dst.clone();
         }
         if matches!(&**at, TyS::Enum(..)) {
-            self.err("E4019", &e.tok, "C-17", "enum 不能转成整数", &[]);
+            // P0-4：enum → 整数转换（判别值即整数值）。conv/cast_to 已在
+            // numeric_conv 开头设为 cast，直接放行。
             return dst.clone();
         }
         if matches!(&**at, TyS::Float) && matches!(dst.as_ref(), TyS::Decimal) {
@@ -3107,7 +3111,17 @@ impl<'a> Sema<'a> {
             return self.construct(e, args, d, "constructor");
         }
         if kind == "enum" {
-            self.err("E4019", &e.tok, "C-17", "enum 不能从整数/其他类型转换", &[]);
+            // P0-4：整数 → enum 转换（`Color(5)`）；值域校验交给运行时/用户
+            if args.len() == 1 {
+                let at = self.check_expr(&args[0].k.expr, None);
+                if matches!(&*at, TyS::Int(..)) {
+                    let s = self.sl(e.id);
+                    s.conv = Some("cast");
+                    s.cast_to = Some(Rc::new(TyS::Enum(d)));
+                    return Rc::new(TyS::Enum(d));
+                }
+            }
+            self.err("E4019", &e.tok, "C-17", "enum 只能从整数转换（写 `{0}(整数)`）", &[&dname]);
             return Rc::new(TyS::Enum(d));
         }
         if kind == "interface" {

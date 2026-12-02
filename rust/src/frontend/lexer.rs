@@ -307,6 +307,12 @@ impl<'a> Lexer<'a> {
                 }
                 continue;
             }
+            if ch == '#' {
+                let i0 = self.i;
+                self.emit("POUND", TokVal::Text("#".to_string()), i0, i0 + 1);
+                self.i += 1;
+                continue;
+            }
             // 运算符：最长匹配
             let mut matched: Option<&str> = None;
             for op in OPS {

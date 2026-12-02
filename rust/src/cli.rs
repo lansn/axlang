@@ -315,6 +315,10 @@ pub struct Opts {
     pub rtcompile: bool,
     /// `axc libcompile`：仅预编译标准库为 .o 缓存
     pub libcompile: bool,
+    /// freestanding/bare metal 目标：生成链接器脚本、节区控制、中断向量表
+    pub freestanding: bool,
+    /// 目标平台：arm / x86_64 / riscv 等，决定 freestanding 链接器脚本的 MEMORY 地址
+    pub target: Option<String>,
 }
 
 impl Default for Opts {
@@ -340,6 +344,8 @@ impl Default for Opts {
             librtcompile: false,
             rtcompile: false,
             libcompile: false,
+            freestanding: false,
+            target: None,
         }
     }
 }
@@ -571,6 +577,7 @@ pub fn parse_args(argv: &[String]) -> Opts {
             "librtcompile" => o.librtcompile = true,
             "rtcompile" => o.rtcompile = true,
             "libcompile" => o.libcompile = true,
+            "--freestanding" => o.freestanding = true,
             "-h" | "--help" => o.help = true,
             "-v" | "-V" | "--version" => o.version = true,
             "-I" | "--include" => {
@@ -604,6 +611,8 @@ pub fn parse_args(argv: &[String]) -> Opts {
                     o.lang = Some(v.to_string());
                 } else if let Some(v) = a.strip_prefix("--kind=") {
                     o.kind = v.to_string();
+                } else if let Some(v) = a.strip_prefix("--target=") {
+                    o.target = Some(v.to_string());
                 } else if a.starts_with('-') {
                     // 未知选项：忽略（历史宽松解析行为，测试钉死）
                 } else if a.starts_with('-') {
@@ -632,7 +641,8 @@ pub fn print_help() {
     println!("  librtcompile  预编译 axrt 运行时和标准库为 .o 缓存，");
     println!("            后续 axc run/build 将直接复用，无需重新编译库代码");
     println!("  rtcompile   仅预编译 axrt 运行时为 .o 缓存（不含标准库）");
-    println!("  libcompile  仅预编译标准库为 .o 缓存（不含运行时）");
+    println!("  libcompile  仅预编译标准库为 .o 缓存（不含运行时）
+  --freestanding  freestanding/bare metal 目标：生成链接器脚本、节区控制、中断向量表");
     println!();
     println!("选项:");
     println!("  -I <dir>            追加模块搜索根（可多次；入口文件目录优先）");
@@ -647,6 +657,7 @@ pub fn print_help() {
     println!("  --lang=en|zh        诊断文案语言（默认 en；也可用 AXC_LANG 环境变量或 axc.toml）");
     println!("  -k | --keep         保留构建目录（排查生成代码用）");
     println!("  --kind=exe|shared|static   产物类型：exe（默认可执行文件）、shared（动态链接库 .dll/.so/.dylib）、static（静态链接库 .a/.lib）");
+    println!("  --target=<platform>        目标平台：arm / x86_64 / riscv 等，决定 freestanding 链接器脚本的 MEMORY 地址");
     println!("  -v, -V, --version   打印版本号后退出");
 }
 
@@ -966,7 +977,7 @@ pub fn run(argv: &[String]) -> i32 {
             return 1;
         }
 
-        let s = sema::analyze_multi(&mod_, &mut d, path, need_main, extras, path_canon, "");
+        let s = sema::analyze_multi(&mod_, &mut d, path, need_main, extras, path_canon, "", opts.target.clone(), opts.freestanding);
 
         // --dump=hir：对每个文件输出 HIR
         if opts.dump.as_deref() == Some("hir") {
@@ -996,7 +1007,7 @@ pub fn run(argv: &[String]) -> i32 {
         report(&*s.d, &opts.diag); // 只剩 warning
 
         // 生成该文件的 C 源码（skip_stdlib=true，标准库 .o 由预编译缓存提供）
-        let csrc = backend::CodeGen::build_c(&s, path, &opts.kind, true, None);
+        let csrc = backend::CodeGen::build_c(&s, path, &opts.kind, true, None, opts.freestanding, opts.target.as_deref());
         srcs.push((csrc, path.clone()));
     }
 

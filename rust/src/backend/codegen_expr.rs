@@ -10,6 +10,17 @@ use crate::types::*;
 
 use super::codegen_fn::{BinInfo, FnGen};
 
+/// enum 变体 → 判别值的 C 常量（显式判别值优先，回退到下标；P0-4）。
+fn variant_val(td: Option<&crate::sema::TypeDef>, var: &str) -> u32 {
+    let idx = td
+        .and_then(|t| t.variants.iter().position(|v| v == var))
+        .unwrap_or(0);
+    match td.and_then(|t| t.variant_vals.get(idx)) {
+        Some(v) => *v as u32,
+        None => idx as u32,
+    }
+}
+
 impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
     // ---------- 统一出口 ----------
 
@@ -485,14 +496,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 return format!("{}__{}", self.cg.module_prefix, san(&name));
             }
             Some(crate::sema::Res::EnumVariant(d, var)) => {
-                let idx = self
-                    .cg
-                    .s
-                    .typedefs
-                    .get(d as usize)
-                    .and_then(|td| td.variants.iter().position(|v| v == &var))
-                    .unwrap_or(0);
-                return format!("{}u", idx);
+                return format!(
+                    "{}u",
+                    variant_val(self.cg.s.typedefs.get(d as usize), &var)
+                );
             }
             Some(crate::sema::Res::Rounding(name)) => {
                 return match name.as_str() {
@@ -764,10 +771,16 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         };
         let mut parts = Vec::new();
         for (i, v) in d.variants.iter().enumerate() {
+            // P0-4：显式判别值优先，回退到下标（与 variant_val 保持一致）
+            let cval = d
+                .variant_vals
+                .get(i)
+                .copied()
+                .unwrap_or(i as i64) as u32;
             parts.push(format!(
                 "({} == {} ? ax_str_from_cstr({}) : ",
                 val,
-                i,
+                cval,
                 cstr(v)
             ));
         }
@@ -1752,6 +1765,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             (TyS::Float, _) => format!("((double)({}))", v),
             (TyS::Decimal, TyS::Decimal) => v,
             (TyS::Decimal, TyS::Int(..)) => format!("ax_dec_from_i64((int64_t)({}))", v),
+            // P0-4：enum ↔ 整数转换。enum 在 C 层是 uint32_t；
+            // → int 恒无损（uint32 ⊂ int64），int → enum 允许回绕（C 语义）
+            (TyS::Int(..), TyS::Enum(_)) => format!("((int64_t)({}))", v),
+            (TyS::Enum(_), TyS::Int(..)) => format!("((uint32_t)({}))", v),
             _ => v,
         }
     }
@@ -4068,14 +4085,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 };
             }
             Some(crate::sema::Res::EnumVariant(d, var)) => {
-                let idx = self
-                    .cg
-                    .s
-                    .typedefs
-                    .get(d as usize)
-                    .and_then(|td| td.variants.iter().position(|v| v == &var))
-                    .unwrap_or(0);
-                return format!("{}u", idx);
+                return format!(
+                    "{}u",
+                    variant_val(self.cg.s.typedefs.get(d as usize), &var)
+                );
             }
             // 函数引用（文稿 4.1）：`Type.static_method` / `mod.func` 不加括号
             Some(crate::sema::Res::Func(fid)) => {
@@ -4625,11 +4638,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 let p = &arm.pat;
                 match &p.k {
                     Pat::Enum { variant, .. } => {
-                        let idx = d
-                            .as_ref()
-                            .and_then(|td| td.variants.iter().position(|v| v == variant))
-                            .unwrap_or(0);
-                        self.emit(format!("case {}: {{", idx));
+                        self.emit(format!(
+                            "case {}: {{",
+                            variant_val(d.as_ref(), variant)
+                        ));
                     }
                     Pat::Multi { pats } => {
                         let enum_pats: Vec<&ast::N<ast::Pat>> = pats
@@ -4639,11 +4651,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         if !enum_pats.is_empty() {
                             for sp in &enum_pats {
                                 if let ast::Pat::Enum { variant, .. } = &sp.k {
-                                    let idx = d
-                                        .as_ref()
-                                        .and_then(|td| td.variants.iter().position(|v| v == variant))
-                                        .unwrap_or(0);
-                                    self.emit(format!("case {}: ", idx));
+                                    self.emit(format!(
+                                        "case {}: ",
+                                        variant_val(d.as_ref(), variant)
+                                    ));
                                 }
                             }
                             self.emit("{".to_string());
