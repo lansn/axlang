@@ -92,7 +92,7 @@ python samples/run_all.py     # 一次跑完，打印每个程序的输出
 ## 结构
 
 ```
-axc/rt/axrt.{h,c}           运行时：字符串、decimal、数组、map（插入序）、Row/db 夹具、
+axc/rtc/axrt.{h,c}           运行时：字符串、decimal、数组、map（插入序）、Row/db 夹具、
                             控制台 UTF-8（ax_console_utf8，仅交互式终端切换代码页）
 rust/src/main.rs            入口 + crate 级导览（管线、模块职责、退出码契约）
 rust/src/cli.rs             子命令、C 编译、执行、退出码、运行时目录探测
@@ -116,7 +116,7 @@ tests/{lex,parse,sema,own,run,mod}（mod 为多文件模块用例：`tests/mod/<
 
 每个源文件头部的 `//!` 注释写明职责、输入输出与关键不变量，是深入了解的第一入口。
 
-运行时 `axc/rt/` 与实现语言无关：生成代码 `#include "axrt.h"`，`build` 时会把它拷进临时目录一起编译。
+运行时 `axc/rtc/` 与实现语言无关：生成代码 `#include "axrt.h"`，`build` 时会把它拷进临时目录一起编译。
 
 ## §14 内存管理 / 无运行时 GC（No Runtime GC）
 
@@ -176,7 +176,7 @@ axlang 标准库以 ax 语法编写源码，位于 `axc/std/`（随编译器发�
 发行包布局（`dist/`）：
 - `axc.exe` — 编译器可执行文件（位于 `dist/` 根目录）
 - `gcc/bin/` — 平台随发的 gcc（Windows 为 `gcc.exe`），axc 优先在此查找，未找到再回落到 `$PATH`
-- `axc/rt/` — C 运行时源码（axrt.h、axrt_core.c、axrt_str.c、axrt_file.c、axrt_json.c、axrt_os.c、axrt_sync.c、axrt_atomic.c、axrt_time.c、axrt_strconv.c、axrt_csv.c、axrt_decimal.c、axrt_filepath.c、axrt_rand.c、axrt_sort.c 等）
+- `axc/rtc/` — C 运行时源码（axrt.h、axrt_core.c、axrt_str.c、axrt_file.c、axrt_json.c、axrt_os.c、axrt_sync.c、axrt_atomic.c、axrt_time.c、axrt_strconv.c、axrt_csv.c、axrt_decimal.c、axrt_filepath.c、axrt_rand.c、axrt_sort.c 等）
 - `axc/stdlib/` — 标准库 C 声明头文件 `axc_stdlib.h`
 - `axc/stdlib/obj/` — 标准库 `.o` 目标文件缓存（用户编译时复用）
 - `axc/std/` — 标准库 ax 源码文件（io.ax、json.ax、os.ax、strconv.ax、math.ax、errors.ax、string.ax、file.ax、sync.ax、atomic.ax）
@@ -196,7 +196,7 @@ io、math、json、file、os、strconv、string、sync、atomic、errors、decim
 - `atomic.addInt`、`atomic.loadInt`、`atomic.storeInt`、`atomic.compareAndSwapInt`
 - `errors.newError`、`errors.errorIs`、`errors.errorAs`
 
-所有 ax 源码通过 `extern "C"` 声明底层 `ax_*` C 原语，由 `unsafe {}` 块调用，底层依赖 `axc/rt/axrt.h/axrt_*.c` 提供的 C 运行时原语。
+所有 ax 源码通过 `extern "C"` 声明底层 `ax_*` C 原语，由 `unsafe {}` 块调用，底层依赖 `axc/rtc/axrt.h/axrt_*.c` 提供的 C 运行时原语。
 
 ## 注意
 

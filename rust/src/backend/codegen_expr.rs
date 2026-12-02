@@ -165,9 +165,23 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         {
             self.suppress_implicit = true;
             let v = self._gen(e, None, false, false);
+            let slot = self.cg.slot(&e.id).cloned().unwrap_or_default();
+            // coerce 会把槽的 ty 改成目标类型；原始 result<T> 存在 implicit_try_res，
+            // 用它声明 C 变量，避免把 axres_res_* 误声明成内层类型（如 ax_str）。
+            let res_ty = slot
+                .implicit_try_res
+                .clone()
+                .unwrap_or_else(|| t_result(self.ty_or_int(e.id)));
+            let inner = match &*res_ty {
+                TyS::Result(i) => i.clone(),
+                _ => self.ty_or_int(e.id),
+            };
+            // Void/Never 内层类型：Result 无实际值，直接返回生成的值，无需包装为 result 结构体
+            let is_void = matches!(&*inner, TyS::Void | TyS::Never);
             self.suppress_implicit = false;
-            let inner = self.ty_or_int(e.id);
-            let res_ty = t_result(inner);
+            if is_void {
+                return v;
+            }
             let rv = self.declare(&res_ty, &v);
             self.emit_try_branch(&rv, &res_ty);
             return format!("{}.u.ok", rv);
@@ -1196,16 +1210,18 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             self.emit(format!("ax_write_stderr({}.u.err.msg);", rv));
             self.emit("ax_write_stderr(AX_S(\"\\n\"));".to_string());
             self.emit("return 1;".to_string());
-        } else {
-            let ret = if matches!(&*self.f.ret, TyS::Result(_)) {
-                self.f.ret.clone()
-            } else {
-                res_ty.clone()
-            };
-            let retc = self.cg.ct(&ret);
+        } else if matches!(&*self.f.ret, TyS::Result(_)) {
+            let retc = self.cg.ct(&self.f.ret);
             self.emit(format!(
                 "return ({}){{ .tag = {}, .u.err = {}.u.err }};",
                 retc, AX_FAIL, rv
+            ));
+        } else {
+            // 函数返回类型不是 Result，无法返回结构体错误；ax_trap 为 _Noreturn，
+            // 不要额外生成与返回类型冲突的 `return 0;`。
+            self.emit(format!(
+                "ax_trap(1, {}, 0, 0, \"%s\", (const char*){}.u.err.msg.p);",
+                cstr(&self.cg.path), rv
             ));
         }
         self.ind -= 1;
@@ -1519,32 +1535,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             let params = f.params.clone();
             let f_varargs = f.varargs;
             let fixed_param_count = params.len();
-            // 为 extern "C" 函数生成前置声明，避免 gcc 隐式函数声明（如 int 返回）
-            //   - axrt 函数（is_extern_c_lib == false，名以 ax_ 开头）：已在 axrt.h/axc_stdlib.h 中声明，
-            //     重复声明且类型一致时无害，推入 fn_decls 确保可见性。
-            //   - C 库函数（is_extern_c_lib == true，如 puts）：已在 C 标准头文件（通过 axrt.h 引入）中声明，
-            //     ax 类型映射（如 int→int64_t）与 C 头文件可能冲突，故不推入，避免 gcc 重定义错误。
-            if f.is_extern && !is_extern_c_lib {
-                let ret_ty = f.ret.clone();
-                let ret_c = self.cg.ct(&ret_ty);
-                let param_cs: Vec<String> = params
-                    .iter()
-                    .map(|(_, pt, is_ref)| {
-                        let base = self.cg.ct(pt);
-                        if is_ref.is_some() {
-                            format!("{}*", base)
-                        } else {
-                            base
-                        }
-                    })
-                    .collect();
-                self.cg.fn_decls.push(format!(
-                    "extern {} {}({});",
-                    ret_c,
-                    nm,
-                    param_cs.join(", ")
-                ));
-            }
+            // axrt 函数的 extern 声明由 axrt.h 提供（已通过 #include 引入），
+            // 无需在生成代码中重复声明，避免与 axrt.h 中的类型不一致（如 int vs int64_t、缺少 volatile）。
+            // C 库函数（如 puts）已在标准头文件中声明，同样无需重复声明。
             let mut out = Vec::new();
             for (i, arg) in args.iter().enumerate() {
                 // 可变参数位置（含 varargs 形参本身及超出实参）：不做类型期望，直接传递
@@ -2559,7 +2552,24 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             ("errors", "is") => format!("ax_err_is({}, {})", a[0], a[1]),
             // errors.As(err, target) -> bool：对标 Go errors.As，将 err 复制到 target（target 必须是 error 左值）
             ("errors", "as") => {
-                let tgt = if Self::is_lvalue(&args[1].k.expr) {
+                // target 必须是 error 左值。若它是 `ref error` 参数（VarInfo.borrow
+                // 非空，C 侧已是 ax_err*）或调用方显式写了 `&x`，直接传指针，
+                // 否则会生成 ax_err** 造成 incompatible pointer type。
+                let already_ptr = match &args[1].k.expr.k {
+                    ast::Expr::Path { .. } => self
+                        .cg
+                        .slot(&args[1].k.expr.id)
+                        .and_then(|s| match &s.res {
+                            Some(crate::sema::Res::Local(vi)) => Some(vi.borrow().borrow.is_some()),
+                            _ => None,
+                        })
+                        .unwrap_or(false),
+                    ast::Expr::AddrOf { .. } => true,
+                    _ => false,
+                };
+                let tgt = if already_ptr {
+                    a[1].clone()
+                } else if Self::is_lvalue(&args[1].k.expr) {
                     format!("&{}", a[1])
                 } else {
                     let tmp = self.declare(&t_error(), &a[1]);
@@ -3968,7 +3978,14 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         };
         let v = self.gen(&args[0].k.expr, None, false, false);
         let n = self.tmpn();
-        let ety = self.ty_or_int(e.id);
+        // fromCodepoint 的语义返回类型恒为 result<string>。try 块内 coerce 会把
+        // 槽的 ty 覆盖成目标类型 string，不能用它声明 C 变量，否则会把
+        // axres_res_string 误声明成 ax_str（.tag/.u 访问直接编译失败）。
+        let ety = self
+            .cg
+            .slot(&e.id)
+            .and_then(|s| s.implicit_try_res.clone())
+            .unwrap_or_else(|| t_result(t_string()));
         let tc = self.cg.ct(&ety);
         self.emit(format!("{} {};", tc, n));
         self.emit(format!(

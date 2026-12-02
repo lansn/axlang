@@ -28,17 +28,19 @@ nul
 # dist/axc/ 预编译产物（可重新生成，不应入库）
 # 保留：dist/axc/std/ 下的 .ax 源码（跨平台预编译输入，必须随发行版分发）
 # 保留：dist/axc/lib/axc_stdlib.h（桥梁头文件，源码）
-# 保留：dist/axc/rt/axrt.h、axrt_internal.h（运行时头文件，源码）
-/dist/axc/lib/src/        # precompile_lib() 生成的中间 .c 文件
-/dist/axc/lib/obj/        # 预编译后的 .o 文件
-/dist/axc/rt/obj/         # 运行时预编译后的 .o 文件
-/dist/axc/**/*.o          # 所有 .o 目标文件均为产物
+# 保留：dist/axc/rtc/axrt.h、axrt_internal.h（运行时头文件，源码）
+# precompile_lib() 生成的中间 .c 文件（可重新生成），git 不支持行内尾注，注释必须独立成行
+/dist/axc/lib/gen/
+# 注意：dist/obj/<平台>/lib/ 和 dist/obj/<平台>/rtc/ 下的 .o 文件须被 git 跟踪，随发行版分发
 
 # 测试临时目录（根目录）
 /.build/
 
 # 测试编译缓存（tests/run/cache/ 下的 .o/.hash 不应入库）
 /tests/run/cache/
+/tests/run/obj/
+/tests/mod/*/obj/
+/tests/cache/
 
 # Executables
 # 注意：`/release/bin/axc.exe` 是刻意跟踪的——分发用的编译器本体，

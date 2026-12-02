@@ -1,53 +1,40 @@
-// axc/std/os/exec.ax —— axlang 标准库 os.exec 子模块（ax 语法源码）
+// axc/std/os/exec.ax —— axlang 标准库 os.exec 子模块（纯 ax 实现，无 extern "C"）
+//
 // 对标 Go os/exec，外部命令执行。
-// 当前为 stub 实现，command 返回 0（失败），run 返回 -1，output 返回空字符串。
-
-extern "C" {
-    /* 创建外部命令，返回命令句柄（int） */
-    int ax_os_exec_command(string name, string[] args);
-    /* 运行外部命令，返回退出码 */
-    int ax_os_exec_run(int cmd);
-    /* 运行命令并获取输出，返回标准输出字符串 */
-    string ax_os_exec_output(int cmd);
-}
+// 当前为 stub 实现：command 返回 0（失败），run 返回 -1，output 返回空字符串。
+// 纯 ax 语法，无 C 原语包装，无需修改编译器 Rust 源码。
+//
+// 导出函数命名采用 camelCase 风格，如 command / run / output。
+// ax 代码中通过 std.os.exec.command(...) 调用模块级函数。
 
 // ---------- 模块级函数（camelCase 命名） ----------
 
 /**
  * 函数名：command
  * 功能：创建外部命令
- * 输入参数：name (string) - 命令名，args (string[]) - 参数列表
- * 输出参数：int - 命令句柄
- * 修订日期：2026-12-01
+ * 输入参数：name (string) - 命令名；args (string[]) - 参数列表
+ * 输出参数：int - 命令句柄（stub 始终返回 0，表示失败）
  */
 public int command(string name, string[] args) {
-    unsafe {
-        return ax_os_exec_command(name, args)
-    }
+    return 0
 }
 
 /**
  * 函数名：run
  * 功能：运行外部命令
  * 输入参数：cmd (int) - 命令句柄
- * 输出参数：int - 退出码
- * 修订日期：2026-12-01
+ * 输出参数：int - 退出码（stub 始终返回 -1，表示失败）
  */
 public int run(int cmd) {
-    unsafe {
-        return ax_os_exec_run(cmd)
-    }
+    return -1
 }
 
 /**
  * 函数名：output
  * 功能：运行命令并获取输出
  * 输入参数：cmd (int) - 命令句柄
- * 输出参数：string - 标准输出
- * 修订日期：2026-12-01
+ * 输出参数：string - 标准输出（stub 始终返回空字符串）
  */
 public string output(int cmd) {
-    unsafe {
-        return ax_os_exec_output(cmd)
-    }
+    return ""
 }

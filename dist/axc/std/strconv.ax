@@ -1,29 +1,17 @@
-// axc/std/strconv.ax —— axlang 标准库 strconv 模块（ax 语法源码）
-// 与用户库一样，由 ax 编译器直接解析，生成对应的 C 源码供 gcc 编译。
+// axc/std/strconv.ax —— axlang 标准库 strconv 模块（大部分纯 ax 实现）
 //
-// 对标 Go strconv。ax 层仅包装 axrt C 原语，
-// 通过 extern "C" 声明 + unsafe 块调用，不引入 ax 编译器内建能力。
+// 对标 Go strconv。绝大多数函数纯 ax 实现，仅 formatFloat 保留 extern "C"
+// 调用 axrt C 原语（浮点转字符串算法较复杂，后续可考虑纯 ax 重写）。
 //
 // 导出函数命名采用 camelCase 风格，如 itoa / parseInt。
 // ax 代码中通过 std.strconv.itoa(...) 调用模块级函数。
-//
-// 注：atoi / parse_float 需要输出指针参数（ax_parse_i64 / ax_parse_f64 的 *out 形态），
-// 当前 ax 源码层先不独立包装，可继续沿用内建模块或后续补齐。
 
+// formatFloat 仍需 C 原语（浮点数转字符串）
 extern "C" {
-    string ax_str_of_int(int v);
-    string ax_str_of_uint(int v);
-    string ax_str_of_bool(bool v);
     string ax_str_of_f64(float v);
-    int ax_parse_bool(string s);
-    int ax_parse_int_base(string s, int base);
-    string ax_str_of_int_base(int v, int base);
-    int ax_parse_uint_base(string s, int base);
-    string ax_str_of_uint_base(int v, int base);
-    int ax_str_can_backquote(string s);
-    string ax_str_quote(string s);
-    string ax_str_unquote(string s);
 }
+
+import std.unicode.utf8
 
 // ---------- 模块级函数（camelCase 命名） ----------
 
@@ -32,12 +20,9 @@ extern "C" {
  * 功能：把 int 转成十进制字符串（integer to ASCII，如 42 → "42"）
  * 输入参数：v (int) - 要转换的整数
  * 输出参数：string - 十进制字符串表示
- * 修订日期：2026-11-27
  */
 public string itoa(int v) {
-    unsafe {
-        return ax_str_of_int(v)
-    }
+    return formatInt(v, 10)
 }
 
 /**
@@ -45,12 +30,22 @@ public string itoa(int v) {
  * 功能：将整数 v 转换为指定进制的字符串表示（无符号）
  * 输入参数：v (int) - 要转换的整数；base (int) - 进制基数
  * 输出参数：string - 指定进制的字符串表示
- * 修订日期：2026-11-27
  */
 public string formatUint(int v, int base) {
-    unsafe {
-        return ax_str_of_uint_base(v, base)
+    if base < 2 || base > 36 { return "" }
+    if v == 0 { return "0" }
+    string digits = "0123456789abcdefghijklmnopqrstuvwxyz"
+    bool neg = v < 0
+    int val = v
+    if neg { val = -val }
+    string result = ""
+    while val > 0 {
+        int d = val % base
+        result = (digits.at(d) ?? "") + result
+        val = val / base
     }
+    if neg { result = "-" + result }
+    return result
 }
 
 /**
@@ -58,12 +53,22 @@ public string formatUint(int v, int base) {
  * 功能：将整数 v 转换为指定进制的字符串表示（有符号）
  * 输入参数：v (int) - 要转换的整数；base (int) - 进制基数
  * 输出参数：string - 指定进制的字符串表示
- * 修订日期：2026-11-27
  */
 public string formatInt(int v, int base) {
-    unsafe {
-        return ax_str_of_int_base(v, base)
+    if base < 2 || base > 36 { return "" }
+    if v == 0 { return "0" }
+    string digits = "0123456789abcdefghijklmnopqrstuvwxyz"
+    bool neg = v < 0
+    int val = v
+    if neg { val = -val }
+    string result = ""
+    while val > 0 {
+        int d = val % base
+        result = (digits.at(d) ?? "") + result
+        val = val / base
     }
+    if neg { result = "-" + result }
+    return result
 }
 
 /**
@@ -71,12 +76,10 @@ public string formatInt(int v, int base) {
  * 功能：将布尔值 v 转换为字符串 "true" 或 "false"
  * 输入参数：v (bool) - 要转换的布尔值
  * 输出参数：string - "true" 或 "false"
- * 修订日期：2026-11-27
  */
 public string formatBool(bool v) {
-    unsafe {
-        return ax_str_of_bool(v)
-    }
+    if v { return "true" }
+    return "false"
 }
 
 /**
@@ -84,7 +87,6 @@ public string formatBool(bool v) {
  * 功能：将浮点数 v 转换为字符串表示
  * 输入参数：v (float) - 要转换的浮点数
  * 输出参数：string - 浮点数的字符串表示
- * 修订日期：2026-11-27
  */
 public string formatFloat(float v) {
     unsafe {
@@ -97,12 +99,11 @@ public string formatFloat(float v) {
  * 功能：将字符串 s 解析为布尔值
  * 输入参数：s (string) - 待解析的字符串
  * 输出参数：int - 1 表示 true，0 表示 false，-1 表示非法
- * 修订日期：2026-11-27
  */
 public int parseBool(string s) {
-    unsafe {
-        return ax_parse_bool(s)
-    }
+    if s == "true" || s == "1" { return 1 }
+    if s == "false" || s == "0" { return 0 }
+    return -1
 }
 
 /**
@@ -110,12 +111,31 @@ public int parseBool(string s) {
  * 功能：将字符串 s 按指定进制解析为整数
  * 输入参数：s (string) - 待解析的字符串；base (int) - 进制基数
  * 输出参数：int - 解析后的整数值
- * 修订日期：2026-11-27
  */
 public int parseInt(string s, int base) {
-    unsafe {
-        return ax_parse_int_base(s, base)
+    if base < 2 || base > 36 { return 0 }
+    int n = s.len()
+    int i = 0
+    bool neg = false
+    int val = 0
+    if n > 0 && (s.at(i) ?? "") == "-" {
+        neg = true
+        i = i + 1
     }
+    while i < n {
+        string ch = s.at(i) ?? ""
+        int cp = int(ch.codepointAt(0) ?? 0)
+        int d = 0
+        if cp >= 48 && cp <= 57 { d = cp - 48 }           // 0-9
+        else if cp >= 97 && cp <= 122 { d = cp - 97 + 10 } // a-z
+        else if cp >= 65 && cp <= 90 { d = cp - 65 + 10 }  // A-Z
+        else { break }
+        if d >= base { break }
+        val = val * base + d
+        i = i + 1
+    }
+    if neg { val = -val }
+    return val
 }
 
 /**
@@ -123,12 +143,25 @@ public int parseInt(string s, int base) {
  * 功能：将字符串 s 按指定进制解析为无符号整数
  * 输入参数：s (string) - 待解析的字符串；base (int) - 进制基数
  * 输出参数：int - 解析后的无符号整数值
- * 修订日期：2026-11-27
  */
 public int parseUint(string s, int base) {
-    unsafe {
-        return ax_parse_uint_base(s, base)
+    if base < 2 || base > 36 { return 0 }
+    int n = s.len()
+    int i = 0
+    int val = 0
+    while i < n {
+        string ch = s.at(i) ?? ""
+        int cp = int(ch.codepointAt(0) ?? 0)
+        int d = 0
+        if cp >= 48 && cp <= 57 { d = cp - 48 }
+        else if cp >= 97 && cp <= 122 { d = cp - 97 + 10 }
+        else if cp >= 65 && cp <= 90 { d = cp - 65 + 10 }
+        else { break }
+        if d >= base { break }
+        val = val * base + d
+        i = i + 1
     }
+    return val
 }
 
 /**
@@ -136,12 +169,19 @@ public int parseUint(string s, int base) {
  * 功能：判断字符串 s 是否可以用反引号直接表示（不含特殊字符）
  * 输入参数：s (string) - 待判断的字符串
  * 输出参数：int - 1 表示可以，0 表示不可以
- * 修订日期：2026-11-27
  */
 public int canBackquote(string s) {
-    unsafe {
-        return ax_str_can_backquote(s)
+    int n = s.len()
+    int i = 0
+    while i < n {
+        string ch = s.at(i) ?? ""
+        int cp = int(ch.codepointAt(0) ?? 0)
+        if cp == 0x60 || cp == 0x0A || cp == 0x0D {  // backquote, LF, CR
+            return 0
+        }
+        i = i + 1
     }
+    return 1
 }
 
 /**
@@ -149,12 +189,39 @@ public int canBackquote(string s) {
  * 功能：将字符串 s 加上 Go 风格的双引号和转义
  * 输入参数：s (string) - 要加引号的字符串
  * 输出参数：string - 加引号后的字符串
- * 修订日期：2026-11-27
  */
 public string quote(string s) {
-    unsafe {
-        return ax_str_quote(s)
+    string result = "\""
+    int n = s.len()
+    int i = 0
+    while i < n {
+        string ch = s.at(i) ?? ""
+        int cp = int(ch.codepointAt(0) ?? 0)
+        if cp == 0x22 {           // "
+            result = result + "\\\""
+        } else if cp == 0x5C {    // \
+            result = result + "\\\\"
+        } else if cp == 0x0A {    // \n
+            result = result + "\\n"
+        } else if cp == 0x0D {    // \r
+            result = result + "\\r"
+        } else if cp == 0x09 {    // \t
+            result = result + "\\t"
+        } else if cp < 0x20 || cp == 0x7F {
+            // 不可打印字符，用十六进制转义 \xNN
+            result = result + "\\x"
+            int hi = (cp >> 4) & 0x0F
+            int lo = cp & 0x0F
+            string hexChars = "0123456789abcdef"
+            result = result + (hexChars.at(hi) ?? "")
+            result = result + (hexChars.at(lo) ?? "")
+        } else {
+            result = result + ch
+        }
+        i = i + 1
     }
+    result = result + "\""
+    return result
 }
 
 /**
@@ -162,10 +229,54 @@ public string quote(string s) {
  * 功能：去除字符串 s 的 Go 风格双引号和转义
  * 输入参数：s (string) - 要去引号的字符串
  * 输出参数：string - 去引号后的字符串
- * 修订日期：2026-11-27
  */
 public string unquote(string s) {
-    unsafe {
-        return ax_str_unquote(s)
+    int n = s.len()
+    if n < 2 { return s }
+    // 检查首尾是否为双引号
+    string first = s.at(0) ?? ""
+    string last = s.at(n - 1) ?? ""
+    if first != "\"" || last != "\"" { return s }
+    string result = ""
+    int i = 1
+    while i < n - 1 {
+        string ch = s.at(i) ?? ""
+        int cp = int(ch.codepointAt(0) ?? 0)
+        if cp == 0x5C && i + 1 < n - 1 {  // \
+            i = i + 1
+            string esc = s.at(i) ?? ""
+            int ecp = int(esc.codepointAt(0) ?? 0)
+            if ecp == 0x22 { result = result + "\"" }
+            else if ecp == 0x5C { result = result + "\\" }
+            else if ecp == 0x6E { result = result + "\n" }  // n
+            else if ecp == 0x72 { result = result + "\r" }  // r
+            else if ecp == 0x74 { result = result + "\t" }  // t
+            else if ecp == 0x78 {  // xNN
+                if i + 3 < n - 1 {
+                    string h1 = s.at(i + 1) ?? ""
+                    string h2 = s.at(i + 2) ?? ""
+                    int d1 = hexVal(h1)
+                    int d2 = hexVal(h2)
+                    result = result + std.unicode.utf8.encodeRune(d1 * 16 + d2)
+                    i = i + 2
+                } else {
+                    result = result + esc
+                }
+            } else {
+                result = result + esc
+            }
+        } else {
+            result = result + ch
+        }
+        i = i + 1
     }
+    return result
+}
+
+int hexVal(string c) {
+    int cp = int(c.codepointAt(0) ?? 0)
+    if cp >= 48 && cp <= 57 { return cp - 48 }
+    if cp >= 97 && cp <= 102 { return cp - 97 + 10 }
+    if cp >= 65 && cp <= 70 { return cp - 65 + 10 }
+    return 0
 }

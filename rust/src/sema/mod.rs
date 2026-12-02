@@ -55,7 +55,7 @@ pub const INTERNAL_BUILTINS: [&str; 8] = [
 /// 不引入 ax 编译器内建能力。codegen 将模块方法调用映射为 ax_std_* 标准库 C 接口调用。
 /// 模块名统一以 `std.` 前缀开头，如 `std.string`、`std.file`、`std.sync`、`std.atomic`，
 /// 与用户库 import/use 方式一致。每个模块对应 axc/std/ 下的同名 .ax 文件。
-pub const STDLIB_MODULES: [&str; 48] = ["std.string", "std.file", "std.sync", "std.atomic", "std.io", "std.json", "std.os", "std.strconv", "std.math", "std.errors", "std.flag", "std.env", "std.time", "std.rand", "std.bytes", "std.bufio", "std.csv", "std.filepath", "std.slices", "std.base64", "std.hex", "std.crypto.sha1", "std.crypto.sha256", "std.hash", "std.log", "std.unicode.utf8", "std.unicode.utf16", "std.signal", "std.regexp", "std.compress.gzip", "std.compress.zlib", "std.compress.bzip2", "std.compress.flate", "std.compress.zip", "std.compress.tar", "std.crypto.md5", "std.crypto.aes", "std.crypto.hmac", "std.math.cmp", "std.encoding.base32", "std.path", "std.locale", "std.encoding.xml", "std.math.big", "os.exec", "os.user", "std.iter", "std.net.http"];
+pub const STDLIB_MODULES: [&str; 49] = ["std.string", "std.file", "std.sync", "std.atomic", "std.io", "std.json", "std.os", "std.strconv", "std.math", "std.errors", "std.flag", "std.env", "std.time", "std.rand", "std.bytes", "std.bufio", "std.csv", "std.filepath", "std.slices", "std.base64", "std.hex", "std.crypto.sha1", "std.crypto.sha256", "std.hash", "std.log", "std.unicode.utf8", "std.unicode.utf16", "std.signal", "std.regexp", "std.compress.gzip", "std.compress.zlib", "std.compress.bzip2", "std.compress.flate", "std.compress.zip", "std.compress.tar", "std.crypto.md5", "std.crypto.aes", "std.crypto.hmac", "std.math.cmp", "std.encoding.base32", "std.path", "std.locale", "std.encoding.xml", "std.math.big", "os.exec", "os.user", "std.iter", "std.net.http", "std.net.socket"];
 
 /// 兼容别名列表（现已清空）。编译器处于剧烈变动阶段，不保留单段兼容名：
 /// 用户必须统一使用 `std.*` 多段名导入标准库模块（如 `import std.file` 而非 `import file`）。
@@ -518,6 +518,10 @@ pub struct Slot {
     /// 在 `try` 块内，本节点的 `result<T>` 被隐式展开为 `T`（等价于自动加了 `try`）。
     /// codegen 见到此标记时按"失败跳 catch"生成。
     pub implicit_try: bool,
+    /// 隐式展开前节点的原始 `result<T>` 类型。`coerce` 会把 `ty` 改成目标类型，
+    /// 但 codegen 生成原值（如 `string.fromCodepoint`）时仍需此类型声明 C 变量，
+    /// 否则会把 `axres_res_string` 误声明成 `ax_str`。
+    pub implicit_try_res: Option<Ty>,
     /// `Print(x)` / `Println(x)` 的实参不是字符串但可直接插值：codegen 按
     /// `"{x}"` 的方式拼串输出（等价于隐式插值，不新增格式化能力）。
     pub interp_arg: bool,
@@ -654,6 +658,10 @@ pub struct Sema<'a> {
     /// 当前正在检查的模块：None = 入口文件，Some = 用户模块前缀。
     /// 决定裸名解析的限定名与模块级符号的注册名。
     cur_mod_prefix: Option<String>,
+    /// 入口模块的规范前缀（precompile_lib 传入模块 canon；cli 用户入口传入 None）。
+    /// 当 cur_mod_prefix 为 None（入口文件）时，作为 module_exports / mod_syms 的注册 key 兜底，
+    /// 确保入口模块的 public 符号也能被跨模块引用（如 std.net.socket → http.ax 的 E3030）。
+    entry_canon: Option<String>,
     /// 当前模块的文件路径（诊断归属；FuncInfo.module 现存储 cur_mod_prefix 规范名）
     cur_mod_path: String,
     /// 当前模块生效的导入视图
@@ -702,7 +710,7 @@ pub fn dummy_tok() -> Tok {
 }
 
 impl<'a> Sema<'a> {
-    pub fn new(mod_: &'a ast::Module, d: &'a mut Diags, path: &str, require_main: bool) -> Self {
+    pub fn new(mod_: &'a ast::Module, d: &'a mut Diags, path: &str, require_main: bool, entry_canon: Option<String>) -> Self {
         let mut sema = Sema {
             mod_,
             d,
@@ -759,6 +767,7 @@ impl<'a> Sema<'a> {
             view_src: HashMap::new(),
             mod_paths: HashMap::new(),
             cur_mod_prefix: None,
+            entry_canon,
             cur_mod_path: String::new(),
             active_views: HashMap::new(),
             active_view_names: HashMap::new(),
@@ -911,15 +920,15 @@ impl<'a> Sema<'a> {
     /// 注意本函数只持有 `&self`，因此不在此处调用 `named_import_canon`（需 `&mut self` 并携带 `tok`
     /// 以报 `E3045`）；具名导入的兜底由各 `&mut self` 调用方在 `qual_lookup` 为 `None` 后补充（文稿 9.2，#15）。
     fn qual_lookup<'m, V>(&'m self, map: &'m HashMap<String, V>, name: &str) -> Option<&'m V> {
-        if let Some(v) = map.get(name) {
-            return Some(v);
-        }
+        // 当前模块的同名符号必须优先于裸名：analyze_multi 同时分析多个 std 模块时，
+        // 入口模块的函数以裸名注册（`std.string` 的 isAlpha 等），若先查裸名，
+        // 其他模块里调用自己的同名函数会误绑到入口模块的版本（参数类型不匹配）。
         if let Some(p) = &self.cur_mod_prefix {
             if let Some(v) = map.get(&format!("{}__{}", p, name)) {
                 return Some(v);
             }
         }
-        None
+        map.get(name)
     }
 
     /// 具名导入引入的名字 → 所属模块的 canon。
@@ -1050,6 +1059,12 @@ impl<'a> Sema<'a> {
                     .unwrap_or_default();
             }
         }
+    }
+
+    /// 导出用的 canon：优先 `cur_mod_prefix`（非入口模块），入口文件（None）时回退到 `entry_canon`。
+    /// 这确保入口模块的 public 符号也能写入 module_exports，供他模块 import 引用。
+    fn export_canon(&self) -> Option<String> {
+        self.cur_mod_prefix.clone().or_else(|| self.entry_canon.clone())
     }
 
     /// 模块视图解析：精确匹配优先，其次点号路径前缀（`import net.http` 时
@@ -1542,7 +1557,7 @@ impl<'a> Sema<'a> {
             d.generics = g;
         }
         self.types.insert(reg.clone(), id);
-        if let Some(canon) = self.cur_mod_prefix.clone() {
+        if let Some(canon) = self.export_canon() {
             self.mod_syms
                 .entry(canon.clone())
                 .or_default()
@@ -1655,7 +1670,7 @@ impl<'a> Sema<'a> {
         };
         self.funcs.push(f);
         self.func_by_name.insert(reg.clone(), self.funcs.len() - 1);
-        if let Some(canon) = self.cur_mod_prefix.clone() {
+        if let Some(canon) = self.export_canon() {
             self.mod_syms
                 .entry(canon.clone())
                 .or_default()
@@ -1714,7 +1729,7 @@ impl<'a> Sema<'a> {
         };
         self.funcs.push(f);
         self.func_by_name.insert(reg.clone(), self.funcs.len() - 1);
-        if let Some(canon) = self.cur_mod_prefix.clone() {
+        if let Some(canon) = self.export_canon() {
             self.mod_syms
                 .entry(canon.clone())
                 .or_default()
@@ -2554,7 +2569,7 @@ impl<'a> Sema<'a> {
             value: RefCell::new(None),
         });
         self.consts.insert(reg, cell);
-        if let Some(canon) = self.cur_mod_prefix.clone() {
+        if let Some(canon) = self.export_canon() {
             self.mod_syms
                 .entry(canon.clone())
                 .or_default()
@@ -2702,7 +2717,22 @@ impl<'a> Sema<'a> {
         self.cur_gdepth = fi_gdepth;
         // 实例函数的槽写入按实例号隔离（同一模板的多个实例互不覆盖）
         let saved_inst = self.cur_inst;
-        self.cur_inst = self.inst_slot_of.get(&f).copied().unwrap_or(0);
+        let saved_try_depth = self.try_depth;
+        // 槽键 skey(id) = (cur_inst << 32) | id。若所有函数都取 0，
+        // 不同函数（以及 analyze_multi 中同批分析的 import 模块）里相同的 node id
+        // 会共享同一个 Slot，导致 implicit_try / 类型信息跨函数串味（典型症状：
+        // 普通加法被当成 result<T> 展开，生成 C 里出现 `axres_res_int x = ax_add_i64(...)`）。
+        // 因此为每个函数分配唯一槽键，并登记到 inst_slot_of——codegen 从同一张表取键。
+        let iid = match self.inst_slot_of.get(&f).copied() {
+            Some(i) => i,
+            None => {
+                let i = self.next_inst;
+                self.next_inst += 1;
+                self.inst_slot_of.insert(f, i);
+                i
+            }
+        };
+        self.cur_inst = iid;
         self.generic_env = generics
             .iter()
             .map(|(g, _)| (g.clone(), Rc::new(TyS::Param(g.clone())) as Ty))
@@ -2833,6 +2863,7 @@ impl<'a> Sema<'a> {
         self.generic_cons = saved_ctx.4;
         self.cur_inst = saved_inst;
         self.cur_gdepth = saved_gdepth;
+        self.try_depth = saved_try_depth;
     }
 
     /// 诊断里给人看的类型名：模块内的类型注册成 `模块__类名`（C 侧要唯一），
@@ -3430,7 +3461,7 @@ pub fn analyze<'a>(
     path: &str,
     require_main: bool,
 ) -> Sema<'a> {
-    analyze_multi(mod_, d, path, require_main, Vec::new(), HashMap::new())
+    analyze_multi(mod_, d, path, require_main, Vec::new(), HashMap::new(), "")
 }
 
 /// 多模块入口：`extras` 为 cli loader 按拓扑序（被导入者在前）加载的用户模块，
@@ -3442,8 +3473,9 @@ pub fn analyze_multi<'a>(
     require_main: bool,
     extras: Vec<ExtraMod<'a>>,
     path_canon: HashMap<String, String>,
+    entry_canon: &str,
 ) -> Sema<'a> {
-    let mut s = Sema::new(mod_, d, path, require_main);
+    let mut s = Sema::new(mod_, d, path, require_main, Some(entry_canon.to_string()));
     s.extras = extras;
     s.path_canon = path_canon;
     s.run();

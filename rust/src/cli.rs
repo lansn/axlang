@@ -723,21 +723,24 @@ fn run_env_cmd(opts: &Opts) -> i32 {
 fn run_librtcompile(opts: &Opts) -> i32 {
     let cc = &opts.cc;
     let mut total_objs = 0usize;
+    let mut total_fails = 0usize;
 
     // 1. 预编译 axrt 运行时（19 个 axrt_*.c 文件）
     if let (Some(rt), Some(odir)) = (
         crate::driver::compile::rt_dir(),
         crate::driver::compile::rt_obj_dir(),
     ) {
-        let objs = crate::driver::compile::rt_obj_files(&rt, &odir, cc);
-        total_objs += objs.len();
+        let result = crate::driver::compile::rt_obj_files(&rt, &odir, cc);
+        total_objs += result.objs.len();
+        total_fails += result.fail_count;
         println!(
-            "axc: 预编译 axrt 运行时 {} 个文件 -> {}",
-            objs.len(),
+            "axc: 预编译 axrt 运行时 {} 个成功，{} 个失败 -> {}",
+            result.objs.len(),
+            result.fail_count,
             odir.display()
         );
     } else {
-        eprintln!("axc: 找不到运行时目录 axc/rt（缺 axrt.h / axrt.c）");
+        eprintln!("axc: 找不到运行时目录 axc/rtc（缺 axrt.h / axrt.c）");
         return 1;
     }
 
@@ -748,25 +751,32 @@ fn run_librtcompile(opts: &Opts) -> i32 {
     ) {
         // 先确保标准库 .c 已预转译生成
         if !crate::driver::compile::lib_src_complete() {
-            crate::driver::compile::precompile_lib();
+            let (_, pre_fail_count) = crate::driver::compile::precompile_lib();
+            total_fails += pre_fail_count;
+            println!(
+                "axc: 标准库 .c 预转译失败 {} 个模块",
+                pre_fail_count
+            );
         }
         if let (Some(rt), Some(hdir)) = (
             crate::driver::compile::rt_dir(),
             crate::driver::compile::lib_header_dir(),
         ) {
-            let objs = crate::driver::compile::lib_obj_files(&sdir, &odir, cc, &rt, &hdir);
-            total_objs += objs.len();
+            let result = crate::driver::compile::lib_obj_files(&sdir, &odir, cc, &rt, &hdir);
+            total_objs += result.objs.len();
+            total_fails += result.fail_count;
             println!(
-                "axc: 预编译 lib 标准库 {} 个文件 -> {}",
-                objs.len(),
+                "axc: 预编译 lib 标准库 {} 个成功，{} 个失败 -> {}",
+                result.objs.len(),
+                result.fail_count,
                 odir.display()
             );
         }
     }
 
     println!(
-        "axc: 预编译完成，共 {} 个 .o 缓存已就绪，后续 axc run/build 将复用缓存",
-        total_objs
+        "axc: 预编译完成，成功 {} 个 .o，失败 {} 个，后续 axc run/build 将复用缓存",
+        total_objs, total_fails
     );
     0
 }
@@ -776,26 +786,29 @@ fn run_librtcompile(opts: &Opts) -> i32 {
 fn run_rtcompile(opts: &Opts) -> i32 {
     let cc = &opts.cc;
     let mut total_objs = 0usize;
+    let mut total_fails = 0usize;
 
     if let (Some(rt), Some(odir)) = (
         crate::driver::compile::rt_dir(),
         crate::driver::compile::rt_obj_dir(),
     ) {
-        let objs = crate::driver::compile::rt_obj_files(&rt, &odir, cc);
-        total_objs += objs.len();
+        let result = crate::driver::compile::rt_obj_files(&rt, &odir, cc);
+        total_objs += result.objs.len();
+        total_fails += result.fail_count;
         println!(
-            "axc: 预编译 axrt 运行时 {} 个文件 -> {}",
-            objs.len(),
+            "axc: 预编译 axrt 运行时 {} 个成功，{} 个失败 -> {}",
+            result.objs.len(),
+            result.fail_count,
             odir.display()
         );
     } else {
-        eprintln!("axc: 找不到运行时目录 axc/rt（缺 axrt.h / axrt.c）");
+        eprintln!("axc: 找不到运行时目录 axc/rtc（缺 axrt.h / axrt.c）");
         return 1;
     }
 
     println!(
-        "axc: 运行时预编译完成，共 {} 个 .o 缓存已就绪，后续 axc run/build 将复用缓存",
-        total_objs
+        "axc: 运行时预编译完成，成功 {} 个 .o，失败 {} 个，后续 axc run/build 将复用缓存",
+        total_objs, total_fails
     );
     0
 }
@@ -805,6 +818,7 @@ fn run_rtcompile(opts: &Opts) -> i32 {
 fn run_libcompile(opts: &Opts) -> i32 {
     let cc = &opts.cc;
     let mut total_objs = 0usize;
+    let mut total_fails = 0usize;
 
     if let (Some(sdir), Some(odir)) = (
         crate::driver::compile::lib_gen_dir(),
@@ -812,28 +826,35 @@ fn run_libcompile(opts: &Opts) -> i32 {
     ) {
         // 先确保标准库 .c 已预转译生成
         if !crate::driver::compile::lib_src_complete() {
-            crate::driver::compile::precompile_lib();
+            let (_, pre_fail_count) = crate::driver::compile::precompile_lib();
+            total_fails += pre_fail_count;
+            println!(
+                "axc: 标准库 .c 预转译失败 {} 个模块",
+                pre_fail_count
+            );
         }
         if let (Some(rt), Some(hdir)) = (
             crate::driver::compile::rt_dir(),
             crate::driver::compile::lib_header_dir(),
         ) {
-            let objs = crate::driver::compile::lib_obj_files(&sdir, &odir, cc, &rt, &hdir);
-            total_objs += objs.len();
+            let result = crate::driver::compile::lib_obj_files(&sdir, &odir, cc, &rt, &hdir);
+            total_objs += result.objs.len();
+            total_fails += result.fail_count;
             println!(
-                "axc: 预编译 lib 标准库 {} 个文件 -> {}",
-                objs.len(),
+                "axc: 预编译 lib 标准库 {} 个成功，{} 个失败 -> {}",
+                result.objs.len(),
+                result.fail_count,
                 odir.display()
             );
         }
     } else {
-        eprintln!("axc: 找不到标准库目录 axc/lib/ 或 axc/lib/src/");
+        eprintln!("axc: 找不到标准库目录 axc/lib/ 或 axc/lib/gen/");
         return 1;
     }
 
     println!(
-        "axc: 标准库预编译完成，共 {} 个 .o 缓存已就绪，后续 axc run/build 将复用缓存",
-        total_objs
+        "axc: 标准库预编译完成，成功 {} 个 .o，失败 {} 个，后续 axc run/build 将复用缓存",
+        total_objs, total_fails
     );
     0
 }
@@ -945,7 +966,7 @@ pub fn run(argv: &[String]) -> i32 {
             return 1;
         }
 
-        let s = sema::analyze_multi(&mod_, &mut d, path, need_main, extras, path_canon);
+        let s = sema::analyze_multi(&mod_, &mut d, path, need_main, extras, path_canon, "");
 
         // --dump=hir：对每个文件输出 HIR
         if opts.dump.as_deref() == Some("hir") {

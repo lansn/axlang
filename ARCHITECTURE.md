@@ -12,7 +12,7 @@ axlang 是一门静态类型编译型语言，编译器由 Rust 实现，单 exe
 axc (Rust) → C11 源码 → gcc → 可执行文件
 ```
 
-运行时库 `axc/rt/axrt.{h,c}` 提供字符串、十进制定点（decimal 128 位）、数组、map、控制台 UTF-8 等原语，生成代码 `#include "axrt.h"` 并链接它。
+运行时库 `axc/rtc/axrt.{h,c}` 提供字符串、十进制定点（decimal 128 位）、数组、map、控制台 UTF-8 等原语，生成代码 `#include "axrt.h"` 并链接它。
 
 ---
 
@@ -102,7 +102,7 @@ db, errors, fmt, log, maps, reflect, sort, unique
 
 标准库模块的实现方式遵循以下原则：
 
-1. **C 原语实现的位置**：C 原语包装型模块的 C 层实现位于 `axc/rt/` 目录（如 `axrt_hash.c`、`axrt_str.c`），是运行时 C 源码，预编译为 `.o` 缓存，**不在编译器 Rust 源码中**。编译器 Rust 源码只负责模块签名注册（`module_sig()`、`INTERNAL_BUILTINS`、`STDLIB_MODULES`）和 C 代码生成映射。
+1. **C 原语实现的位置**：C 原语包装型模块的 C 层实现位于 `axc/rtc/` 目录（如 `axrt_hash.c`、`axrt_str.c`），是运行时 C 源码，预编译为 `.o` 缓存，**不在编译器 Rust 源码中**。编译器 Rust 源码只负责模块签名注册（`module_sig()`、`INTERNAL_BUILTINS`、`STDLIB_MODULES`）和 C 代码生成映射。
 
 2. **是否设计为编译器内建**：只有**语言核心运行时功能**（无法用纯 ax 语法独立实现的，如 `result<T>`、`try/catch`、`throw`、`db.query`、`fmt.print`、`sort.ints`）才设计为编译器内建（`INTERNAL_BUILTINS`）。普通标准库功能一律作为 `STDLIB_MODULES` 模块，通过 `import std.xxx` 导入使用。
 
@@ -353,7 +353,7 @@ static int even(int n) {
 ```
 axc.exe              编译器可执行文件（dist/ 根目录）
 gcc/bin/             平台随发的 gcc（Windows 为 gcc.exe），axc 优先在此查找，未找到回落到 $PATH
-axc/rt/              C 运行时源码（axrt.h、axrt_core.c、axrt_str.c、axrt_file.c、axrt_json.c、axrt_os.c、axrt_sync.c、axrt_atomic.c、axrt_time.c、axrt_strconv.c、axrt_csv.c、axrt_decimal.c、axrt_filepath.c、axrt_rand.c、axrt_sort.c 等）
+axc/rtc/              C 运行时源码（axrt.h、axrt_core.c、axrt_str.c、axrt_file.c、axrt_json.c、axrt_os.c、axrt_sync.c、axrt_atomic.c、axrt_time.c、axrt_strconv.c、axrt_csv.c、axrt_decimal.c、axrt_filepath.c、axrt_rand.c、axrt_sort.c 等）
 axc/lib/             标准库 C 层桥梁
   axc_stdlib.h       ax 层与 rt 层唯一桥梁头文件（置于 lib/ 根目录，不得放入 src/）
   lib/src/           预转译 .c（由 lib_gen_dir() 返回，直接 join 文件名，禁止重复嵌套 "generated"）

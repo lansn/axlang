@@ -1,22 +1,11 @@
-// axc/std/bytes.ax —— axlang 标准库 bytes 模块（ax 语法源码）
-// 与用户库一样，由 ax 编译器直接解析，生成对应的 C 源码供 gcc 编译。
+// axc/std/bytes.ax —— axlang 标准库 bytes 模块（纯 ax 实现，无 extern "C"）
 //
-// 对标 Go bytes。ax 层仅包装 axrt C 原语，
-// 通过 extern "C" 声明 + unsafe 块调用，不引入 ax 编译器内建能力。
+// 对标 Go bytes。bytes 是 int8[]（uint8_t[] 数组），所有操作仅依赖
+// ax 层的数组方法（len/push/resize/直接索引）和元素比较，
+// 不依赖 axrt C 原语，无需在 module_sig()、codegen_expr.rs、compile.rs 中注册。
 //
-// 导出函数命名采用 camelCase 风格，如 contains / equal。
+// 导出函数命名采用 camelCase 风格，如 contains / equal / index。
 // ax 代码中通过 std.bytes.contains(...) 调用模块级函数。
-
-extern "C" {
-    bool ax_bytes_contains(bytes s, bytes sub);
-    bool ax_bytes_equal(bytes a, bytes b);
-    int ax_bytes_index(bytes s, bytes sub);
-    bytes[] ax_bytes_split(bytes s, bytes sep);
-    bytes ax_bytes_trim_space(bytes s);
-    bytes ax_bytes_to_upper(bytes s);
-    bytes ax_bytes_to_lower(bytes s);
-    bytes ax_bytes_repeat(bytes s, int count);
-}
 
 // ---------- 模块级函数（camelCase 命名） ----------
 
@@ -25,12 +14,25 @@ extern "C" {
  * 功能：判断字节序列 s 是否包含子序列 sub
  * 输入参数：s (bytes) - 字节序列；sub (bytes) - 子序列
  * 输出参数：bool - true 表示包含，false 表示不包含
- * 修订日期：2026-11-27
  */
 public bool contains(bytes s, bytes sub) {
-    unsafe {
-        return ax_bytes_contains(s, sub)
+    int n = s.len()
+    int m = sub.len()
+    if m == 0 { return true }
+    if n < m { return false }
+    int i = 0
+    while i <= n - m {
+        int j = 0
+        while j < m {
+            if s[i + j] != sub[j] {
+                break
+            }
+            j = j + 1
+        }
+        if j == m { return true }
+        i = i + 1
     }
+    return false
 }
 
 /**
@@ -38,12 +40,16 @@ public bool contains(bytes s, bytes sub) {
  * 功能：判断两个字节序列是否相等
  * 输入参数：a (bytes) - 第一个字节序列；b (bytes) - 第二个字节序列
  * 输出参数：bool - true 表示相等，false 表示不相等
- * 修订日期：2026-11-27
  */
 public bool equal(bytes a, bytes b) {
-    unsafe {
-        return ax_bytes_equal(a, b)
+    int n = a.len()
+    if n != b.len() { return false }
+    int i = 0
+    while i < n {
+        if a[i] != b[i] { return false }
+        i = i + 1
     }
+    return true
 }
 
 /**
@@ -51,12 +57,25 @@ public bool equal(bytes a, bytes b) {
  * 功能：返回子序列 sub 在 s 中首次出现的索引
  * 输入参数：s (bytes) - 字节序列；sub (bytes) - 子序列
  * 输出参数：int - 首次出现的索引，未找到返回 -1
- * 修订日期：2026-11-27
  */
 public int index(bytes s, bytes sub) {
-    unsafe {
-        return ax_bytes_index(s, sub)
+    int n = s.len()
+    int m = sub.len()
+    if m == 0 { return 0 }
+    if n < m { return -1 }
+    int i = 0
+    while i <= n - m {
+        int j = 0
+        while j < m {
+            if s[i + j] != sub[j] {
+                break
+            }
+            j = j + 1
+        }
+        if j == m { return i }
+        i = i + 1
     }
+    return -1
 }
 
 /**
@@ -64,12 +83,52 @@ public int index(bytes s, bytes sub) {
  * 功能：按分隔符 sep 分割字节序列 s
  * 输入参数：s (bytes) - 字节序列；sep (bytes) - 分隔符
  * 输出参数：bytes[] - 分割后的片段数组
- * 修订日期：2026-11-27
  */
 public bytes[] split(bytes s, bytes sep) {
-    unsafe {
-        return ax_bytes_split(s, sep)
+    bytes[] result = []
+    int n = s.len()
+    int m = sep.len()
+    int start = 0
+    int i = 0
+    while i < n {
+        int j = 0
+        int found = 1
+        while j < m {
+            if i + j >= n || s[i + j] != sep[j] {
+                found = 0
+                break
+            }
+            j = j + 1
+        }
+        if found == 1 {
+            int segLen = i - start
+            bytes segment = []
+            segment.resize(segLen)
+            int k = 0
+            while k < segLen {
+                segment[k] = s[start + k]
+                k = k + 1
+            }
+            result.push(segment)
+            i = i + m
+            start = i
+        } else {
+            i = i + 1
+        }
     }
+    // 追加最后一段 [start, n)
+    int segLen = n - start
+    if segLen > 0 || start == 0 {
+        bytes segment = []
+        segment.resize(segLen)
+        int k = 0
+        while k < segLen {
+            segment[k] = s[start + k]
+            k = k + 1
+        }
+        result.push(segment)
+    }
+    return result
 }
 
 /**
@@ -77,38 +136,82 @@ public bytes[] split(bytes s, bytes sep) {
  * 功能：去除字节序列 s 两端的空白字符
  * 输入参数：s (bytes) - 待处理的字节序列
  * 输出参数：bytes - 去除空白后的字节序列
- * 修订日期：2026-11-27
  */
 public bytes trimSpace(bytes s) {
-    unsafe {
-        return ax_bytes_trim_space(s)
+    int n = s.len()
+    int start = 0
+    int end = n
+    while start < n {
+        int b = int(s[start])
+        if b == 0x09 || b == 0x0A || b == 0x0B || b == 0x0C || b == 0x0D || b == 0x20 {
+            start = start + 1
+        } else {
+            break
+        }
     }
+    while end > start {
+        int b = int(s[end - 1])
+        if b == 0x09 || b == 0x0A || b == 0x0B || b == 0x0C || b == 0x0D || b == 0x20 {
+            end = end - 1
+        } else {
+            break
+        }
+    }
+    int segLen = end - start
+    bytes result = []
+    result.resize(segLen)
+    int i = 0
+    while i < segLen {
+        result[i] = s[start + i]
+        i = i + 1
+    }
+    return result
 }
 
 /**
  * 函数名：toUpper
- * 功能：将字节序列 s 转换为大写
+ * 功能：将字节序列 s 转换为大写（仅 ASCII a-z）
  * 输入参数：s (bytes) - 待转换的字节序列
  * 输出参数：bytes - 大写后的字节序列
- * 修订日期：2026-11-27
  */
 public bytes toUpper(bytes s) {
-    unsafe {
-        return ax_bytes_to_upper(s)
+    int n = s.len()
+    bytes result = []
+    result.resize(n)
+    int i = 0
+    while i < n {
+        int b = int(s[i])
+        if b >= 0x61 && b <= 0x7A {  // 'a'-'z'
+            result[i] = uint8(b - 0x20)
+        } else {
+            result[i] = uint8(b)
+        }
+        i = i + 1
     }
+    return result
 }
 
 /**
  * 函数名：toLower
- * 功能：将字节序列 s 转换为小写
+ * 功能：将字节序列 s 转换为小写（仅 ASCII A-Z）
  * 输入参数：s (bytes) - 待转换的字节序列
  * 输出参数：bytes - 小写后的字节序列
- * 修订日期：2026-11-27
  */
 public bytes toLower(bytes s) {
-    unsafe {
-        return ax_bytes_to_lower(s)
+    int n = s.len()
+    bytes result = []
+    result.resize(n)
+    int i = 0
+    while i < n {
+        int b = int(s[i])
+        if b >= 0x41 && b <= 0x5A {  // 'A'-'Z'
+            result[i] = uint8(b + 0x20)
+        } else {
+            result[i] = uint8(b)
+        }
+        i = i + 1
     }
+    return result
 }
 
 /**
@@ -116,10 +219,19 @@ public bytes toLower(bytes s) {
  * 功能：将字节序列 s 重复 count 次
  * 输入参数：s (bytes) - 字节序列；count (int) - 重复次数
  * 输出参数：bytes - 重复后的字节序列
- * 修订日期：2026-11-27
  */
 public bytes repeat(bytes s, int count) {
-    unsafe {
-        return ax_bytes_repeat(s, count)
+    int n = s.len()
+    bytes result = []
+    result.resize(n * count)
+    int i = 0
+    while i < count {
+        int j = 0
+        while j < n {
+            result[i * n + j] = s[j]
+            j = j + 1
+        }
+        i = i + 1
     }
+    return result
 }

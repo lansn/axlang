@@ -1,28 +1,40 @@
-// axc/std/unicode/utf16.ax —— axlang 标准库 unicode.utf16 子模块（ax 语法源码）
+// axc/std/unicode/utf16.ax —— axlang 标准库 unicode.utf16 子模块（纯 ax 实现，无 extern "C"）
+//
 // 对标 Go unicode/utf16，实现 UTF-16 编码与解码。
-// ax 层仅包装 axrt C 原语，通过 extern "C" 声明 + unsafe 块调用。
+// 纯 ax 实现：仅依赖 string.codepointAt()、string.fromCodepoint()、string.at()、
+// string.len()、int[] 数组、位运算。无需 C 原语包装，无需修改编译器 Rust 源码。
 //
 // 导出函数命名采用 camelCase 风格，如 encode / decode / runeCount。
 // ax 代码中通过 std.unicode.utf16.encode(...) 调用模块级函数。
 
-extern "C" {
-    /* UTF-16 编码与解码（Go unicode/utf16） */
-    int[] ax_utf16_encode(string s);
-    string ax_utf16_decode(int[] s);
-    int ax_utf16_rune_count(string s);
-}
+import std.unicode.utf8
+
+// ---------- 模块级函数（camelCase 命名） ----------
 
 /**
  * 函数名：encode
  * 功能：将字符串 s 编码为 UTF-16 码单元数组（int[]，每个元素为一个码单元）
  * 输入参数：s (string) - 待编码的字符串
  * 输出参数：int[] - UTF-16 码单元数组
- * 修订日期：2026-12-01
  */
 public int[] encode(string s) {
-    unsafe {
-        return ax_utf16_encode(s)
+    int[] result = []
+    int i = 0
+    while i < s.len() {
+        int cp = s.codepointAt(i) ?? 0
+        if cp <= 0xFFFF {
+            result.push(cp)
+        } else {
+            // 补充平面字符，拆分为代理对（surrogate pair）
+            int cpPrime = cp - 0x10000
+            int high = 0xD800 + (cpPrime >> 10)
+            int low = 0xDC00 + (cpPrime & 0x3FF)
+            result.push(high)
+            result.push(low)
+        }
+        i = i + 1
     }
+    return result
 }
 
 /**
@@ -30,12 +42,28 @@ public int[] encode(string s) {
  * 功能：将 UTF-16 码单元数组解码为字符串
  * 输入参数：s (int[]) - UTF-16 码单元数组
  * 输出参数：string - 解码后的字符串
- * 修订日期：2026-12-01
  */
 public string decode(int[] s) {
-    unsafe {
-        return ax_utf16_decode(s)
+    string result = ""
+    int i = 0
+    while i < s.len() {
+        int cu = s.at(i) ?? 0
+        if cu >= 0xD800 && cu <= 0xDBFF && i + 1 < s.len() {
+            int next = s.at(i + 1) ?? 0
+            if next >= 0xDC00 && next <= 0xDFFF {
+                // 代理对，合并为一个码点
+                int cp = 0x10000 + ((cu - 0xD800) << 10) + (next - 0xDC00)
+                string ch = std.unicode.utf8.encodeRune(cp)
+                result = result + ch
+                i = i + 2
+                continue
+            }
+        }
+        string ch = std.unicode.utf8.encodeRune(cu)
+        result = result + ch
+        i = i + 1
     }
+    return result
 }
 
 /**
@@ -43,10 +71,18 @@ public string decode(int[] s) {
  * 功能：返回字符串 s 编码为 UTF-16 后的码单元数量
  * 输入参数：s (string) - 待计算的字符串
  * 输出参数：int - UTF-16 码单元数量
- * 修订日期：2026-12-01
  */
 public int runeCount(string s) {
-    unsafe {
-        return ax_utf16_rune_count(s)
+    int count = 0
+    int i = 0
+    while i < s.len() {
+        int cp = s.codepointAt(i) ?? 0
+        if cp <= 0xFFFF {
+            count = count + 1
+        } else {
+            count = count + 2
+        }
+        i = i + 1
     }
+    return count
 }

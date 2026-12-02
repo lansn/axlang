@@ -24,6 +24,20 @@
   - 配套：11 个测试文件（8 个递归测试 + `control_no_paren`/`if_else_stmt`/`if_inline_else`）的无花括号分支已补 `{}` 适配；全量回归 176/200 通过、15 跳过、9 失败（均为预先存在的环境类失败，无新增失败）
   - 修复 `codegen_expr.rs:1525` 遗留类型错误 `&*f.ret` → `&f.ret`（uint64 改动引入，导致源码无法编译）
 
+### 0.0.30 补丁：修复 codegen 根因导致的标准库 .o 编译失败（Task #766）
+
+- **背景**：干净重建后 `axc librtcompile` 大量标准库 `.c` → `.o` 编译失败（缓存掩盖了历史问题）；根因在编译器 codegen/sema，而非标准库源码
+- **根因与修复**：
+  - `sema/mod.rs` `check_func`：给非实例函数分配的唯一 slot 键被下一行 `unwrap_or(0)` 立即覆盖且未登记 `inst_slot_of`，导致不同函数的相同 node id 共享 Slot，`implicit_try` / 类型信息跨函数串味（普通加法被误生成 `axres_res_int x = ax_add_i64(...)`）。改为按函数分配唯一实例号并登记，codegen 从同一表取键。
+  - `sema/mod.rs` `qual_lookup`：多模块联编时裸名优先命中入口模块的同名函数（`std.string.isAlpha` 被 `utf8.ax` 误调）。改为当前模块限定名优先、裸名兜底；顺带修复 `socket.ax` 被静默跳过的问题（51 个 lib 模块全部预转译）。
+  - `sema/mod.rs` Slot 新增 `implicit_try_res`：`coerce` 会把节点 `ty` 覆盖成目标类型，导致 `string.fromCodepoint` 把 `axres_res_string` 误声明为 `ax_str`（`.tag`/`.u` 编译失败）；codegen 改用保留的原始 result 类型。
+  - `backend/codegen_expr.rs` `errors.as`：`ref error` 参数 C 侧已是 `ax_err*`，不再重复取地址（消除 `ax_err**` 类型错误）；`ax_trap` 用 `"%s", msg.p` 传字符串，移除与返回类型冲突的 `return 0;`。
+  - `backend/codegen_fn.rs`：try 尾部未捕获错误路径对非 `result<T>` 返回函数不再生成 `return 1;`，改用 `_Noreturn ax_trap`。
+  - `backend/mod.rs` 互递归栈生成：生成环内其他函数表达式时切换 `cur_inst` 到对应函数，避免参数引用误生成 `f->v_n`（Frame 字段为 `p_n`）；6 个互递归测试恢复通过。
+  - `axc/rtc/core/axrt_core.c`：删除与 `axrt_os.c` 重复的 `ax_os_exec_*` 三个实现（203 行），消除干净重建后所有程序链接时的 multiple definition。
+  - 清理以上在途调试 `eprintln!`（DEBUG check_func / try_depth / coerce / codegen implicit_try）
+- **验证**：`dist/axc.exe librtcompile` → 37 个 axrt + 51 个 lib = **88 个 .o 全部成功，0 失败**；全量回归 **186/203 通过**（跳过 13，4 个失败均为预先存在环境问题）；`hash_test.out` 按纯 ax `std.hash` 重写后的正确值更新（adler32/crc32/fnv32 已与 zlib/FNV 标准核对）
+
 ### 0.0.30 文档补丁：条件括号规则表述与编译器对齐（E2016）
 
 - **背景**：编译器源码实际行为为 `if`/`while`/`match`/`switch` 条件**开头不得加括号**（`E2016`，parser.rs 四处），但说明书中曾表述为"条件括号 `()` 可省"，与实现矛盾。本次按编译器源码统一文档表述。
@@ -41,14 +55,14 @@
 - **修复 `ref` 参数代码生成 Bug**（`rust/src/backend/codegen_expr.rs`）：`xml.unmarshal(s, v)` 的 `ref object` 形参之前生成 `&&v_v`（GNU 标签地址运算符），导致 C 编译失败 `label 'v_v' used but not defined`。已移除 `module_call()` 中多余的 `&`，改为生成正确的 `&v_v`（变量地址）。
 - **修复 `int[]`/`map` 隐式装箱 segfault Bug**：
   - `rust/src/backend/mod.rs` `tag_of()` 为数组返回元素类型特定标签（`int[]`→20、`uint64[]`→21、`float[]`→22、`bool[]`→23、`string[]`→24），为 `map<K,V>` 返回 30，供 C 层 `xml_marshal_box` 识别元素/值类型。
-  - `axc/rt/core/axrt_core.c` `xml_marshal_box()` 增加对数组原始元素类型（非 boxed object）的支持：按 `b->tag` 对应的 C 类型（`int64_t`/`uint64_t`/`double`/`int8_t`/`ax_str`）和正确元素步长读取；map 值按 `int64_t` 读取（`map<string,int>` 场景）。
+  - `axc/rtc/core/axrt_core.c` `xml_marshal_box()` 增加对数组原始元素类型（非 boxed object）的支持：按 `b->tag` 对应的 C 类型（`int64_t`/`uint64_t`/`double`/`int8_t`/`ax_str`）和正确元素步长读取；map 值按 `int64_t` 读取（`map<string,int>` 场景）。
   - 修复 `bool[]` 步长为 1 字节（`int8_t`）、`string[]` 步长为 16 字节（`ax_str`）。
-- **XML unmarshal 嵌套元素支持**（`axc/rt/core/axrt_core.c`）：`xparse_element()` 新增 `ax_str* out_tag` 参数输出元素标签名；`xparse_object()` 中子元素现用子标签名作为 key 存入 map，不再报错 `nested elements not yet supported`。`xml.unmarshal` 对 `<root><name>hello</name><age>42</age></root>` 等一层级嵌套 XML 返回 0 成功，子元素值存入 `{"name": {"content": "hello"}, "age": {"content": "42"}}` 结构。
+- **XML unmarshal 嵌套元素支持**（`axc/rtc/core/axrt_core.c`）：`xparse_element()` 新增 `ax_str* out_tag` 参数输出元素标签名；`xparse_object()` 中子元素现用子标签名作为 key 存入 map，不再报错 `nested elements not yet supported`。`xml.unmarshal` 对 `<root><name>hello</name><age>42</age></root>` 等一层级嵌套 XML 返回 0 成功，子元素值存入 `{"name": {"content": "hello"}, "age": {"content": "42"}}` 结构。
 - **测试同步**：
   - `tests/run/encoding_xml.ax/.out`：扩展为完整测试（标量 marshal、int[]/string[]/bool[] 数组 marshal、map<string,int> map marshal、unmarshal 返回 0）。
   - `tests/run/xml_test.out`：更新为当前 .ax 实际输出（unmarshal 返回 0）。
   - 移除所有 `eprintln!` 调试代码。
-- **C 运行时重新编译**：`axrt_core.o` 重新编译并复制到 `dist/axc/rt/obj/`，`axc.exe` 重新编译并复制到 `dist/`，验证 `dist/` 可独立运行。
+- **C 运行时重新编译**：`axrt_core.o` 重新编译并复制到 `dist/axc/rtc/obj/`，`axc.exe` 重新编译并复制到 `dist/`，验证 `dist/` 可独立运行。
 - **全量回归**：172/196 通过，14 跳过，10 失败（均为预先存在环境问题：big_test 精度、exec_test Windows ECHO、filepath glob 计数、iter_test、math_big 除法、os_user/user_test 用户名、thread_stress、Mod-Basic 链接、xml_test.out 预期未同步、PID/时间戳），0 与本次修改相关的失败。
 
 ## [0.0.29] — 2026-11

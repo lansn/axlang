@@ -13,6 +13,17 @@ use std::fs;
 use std::hash::{Hash, Hasher};
 use std::io::Read;
 use std::path::PathBuf;
+
+/// 返回当前平台标识：win / linux / macos
+/// 用于确定 dist/obj/<platform>/lib/ 和 dist/obj/<platform>/rtc/ 下的 .o 文件路径。
+fn obj_platform() -> String {
+    match std::env::consts::OS {
+        "windows" => "win".to_string(),
+        "linux" => "linux".to_string(),
+        "macos" => "macos".to_string(),
+        _ => "win".to_string(),
+    }
+}
 use std::process::Command;
 
 use crate::backend::CodeGen;
@@ -97,8 +108,8 @@ axc 语言需要系统 C 编译器来生成最终可执行文件，但未能找�
 /// 运行时目录（axrt.h / axrt_*.c）：优先按工作目录找，再沿可执行文件位置上溯。
 pub fn rt_dir() -> Option<PathBuf> {
     let mut cands = vec![
-        PathBuf::from("axc/rt"),
-        PathBuf::from("rt"),
+        PathBuf::from("axc/rtc"),
+        PathBuf::from("rtc"),
     ];
     if let Ok(exe) = std::env::current_exe() {
         let mut cur = exe.parent().map(|d| d.to_path_buf());
@@ -107,8 +118,8 @@ pub fn rt_dir() -> Option<PathBuf> {
                 Some(q) => q,
                 None => break,
             };
-            cands.push(q.join("axc/rt"));
-            cands.push(q.join("rt"));
+            cands.push(q.join("axc/rtc"));
+            cands.push(q.join("rtc"));
             cur = q.parent().map(|x| x.to_path_buf());
         }
     }
@@ -145,68 +156,78 @@ fn rt_c_files_recursive(dir: &std::path::Path, files: &mut Vec<PathBuf>) {
 }
 
 /// ============================================================================
-/// axc/lib/ 标准库目录结构写入规则（铁律，不可违反）
+/// dist/axc/ 目录布局（铁律，不可违反）
 ///
-/// 目录布局（固定，三级分离，互不嵌套）：
+/// “必须随发行版分发”与“自动生成的纯产物”严格分开：
 ///
-///   axc/lib/
-///   ├── axc_stdlib.h          # 标准库 C 接口头文件（唯一头文件，放在 lib/ 根目录）
-///   ├── src/                  # 标准库预转译生成的 .c 文件（扁平化命名，如 unicode_utf8.c）
-///   │   ├── string.c
-///   │   ├── math.c
+///   dist/axc/
+///   ├── std/                  # ax 标准库源码 (.ax) —— 必须分发（跨平台预编译输入）
+///   ├── rtc/                  # axrt 运行时 C 源码 (.c/.h) —— 必须分发
+///   │   ├── axrt.h
+///   │   ├── axrt_internal.h
+///   │   ├── atomic/axrt_atomic.c
 ///   │   └── ...
-///   └── obj/                  # 预编译后的 .o 缓存 + .hash 文件（内容哈希失效）
-///       ├── string.o
-///       ├── string.o.hash
-///       ├── math.o
-///       └── ...
+///   │   └── rtc_obj/          # 预编译 axrt .o 文件 —— 必须分发（链接时必须用到）
+///   ├── lib/                  # 标准库桥梁与预编译
+///   │   ├── axc_stdlib.h      # 桥梁头文件 —— 必须分发
+///   │   ├── obj/              # 预编译标准库 .o 文件 —— 必须分发（链接时必须用到）
+///   │   │   ├── string.o
+///   │   │   └── ...
+///   │   └── gen/              # precompile_lib() 生成的中间 .c 文件 —— 可重新生成（纯产物）
+///   │       ├── string.c
+///   │       └── ...
+///
+/// .o 文件不得放在 build/（暗示可删除），因为 axc 链接用户程序时必须复用
+/// 预编译的标准库 .o 和运行时 .o，必须随发行版分发。
 ///
 /// 路径获取函数（唯一入口，互斥，不得并存）：
-///   - lib_gen_dir()   -> axc/lib/src/     （写入 .c 预转译源码）
-///   - lib_header_dir() -> axc/lib/        （写入 axc_stdlib.h 头文件）
+///   - rt_dir()        -> axc/rtc/         （运行时 C 源码目录，含 axrt.h / axrt.c）
+///   - rt_obj_dir()    -> axc/rtc/rtc_obj/ （运行时预编译 .o 缓存目录）
+///   - lib_gen_dir()   -> axc/lib/gen/     （写入 .c 预转译源码，纯产物）
+///   - lib_header_dir()-> axc/lib/         （写入 axc_stdlib.h 头文件）
 ///   - lib_obj_dir()   -> axc/lib/obj/     （写入 .o / .hash 缓存）
+///   - find_std_src_dir()-> axc/std/       （标准库 .ax 源码查找目录）
 ///
 /// 写入铁律（防止重复嵌套，如历史出现的 generated/generated/）：
 ///   1. .c 文件只写入 lib_gen_dir() 返回的目录，直接 `.join(c_file_name)`，
 ///      不得对该目录再执行 `.join("generated")` 或任何二次子目录拼接。
 ///   2. .h 头文件只写入 lib_header_dir() 返回的 axc/lib/ 根目录，
-///      不得放入 src/ 子目录。
-///   3. .o / .hash 缓存只写入 lib_obj_dir() 返回的目录，
+///      不得放入 gen/ 子目录。
+///   3. .o / .hash 缓存只写入 lib_obj_dir() 或 rt_obj_dir() 返回的目录，
 ///      不得重复嵌套。
-///   4. precompile_lib() 是向 src/ 写入 .c 文件的唯一入口，必须使用
+///   4. precompile_lib() 是向 gen/ 写入 .c 文件的唯一入口，必须使用
 ///      lib_gen_dir() 返回的目录作为基准，禁止硬编码 "generated" 片段。
 /// ============================================================================
 
-/// 标准库预转译输出目录（axc/lib/src）：存放 *.ax 预转译后的 *.c 文件。
-/// 始终返回 axc/lib/src/，不再回退到 axc/lib/ 占位符目录。
-/// 若 src/ 尚不存在，返回该路径供调用方（precompile_lib）create_dir_all 并写入真实 .c 文件。
+/// 标准库预转译输出目录（axc/lib/gen）：存放 *.ax 预转译后的 *.c 文件。
+/// 由 precompile_lib() 生成，属于可重新生成的纯产物，不必随发行版分发。
+/// 始终返回 axc/lib/gen/，不再回退到 axc/lib/ 占位符目录。
+/// 若 gen/ 尚不存在，返回该路径供调用方（precompile_lib）create_dir_all 并写入真实 .c 文件。
 pub fn lib_gen_dir() -> Option<PathBuf> {
-    let mut cands = vec![PathBuf::from("axc/lib/src")];
     if let Ok(exe) = std::env::current_exe() {
         let mut cur = exe.parent().map(|d| d.to_path_buf());
+        let mut first_candidate: Option<PathBuf> = None;
         for _ in 0..5 {
             let q = match cur {
                 Some(q) => q,
                 None => break,
             };
-            cands.push(q.join("axc/lib/src"));
+            let c = q.join("axc/lib/gen");
+            if first_candidate.is_none() {
+                first_candidate = Some(c.clone());
+            }
+            if c.exists() {
+                return Some(c);
+            }
             cur = q.parent().map(|x| x.to_path_buf());
         }
+        return first_candidate;
     }
-    for c in &cands {
-        if c.exists() {
-            return Some(c.clone());
-        }
-    }
-    // 尚未生成：返回首选的 src/ 路径，由 precompile_lib() 创建目录并写入真实 .c
-    cands.first().cloned()
+    None
 }
 
 /// 标准库头文件目录（axc/lib/）：存放 axc_stdlib.h，与生成的 .c 文件分离。
 pub fn lib_header_dir() -> Option<PathBuf> {
-    let mut cands = vec![
-        PathBuf::from("axc/lib"),
-    ];
     if let Ok(exe) = std::env::current_exe() {
         let mut cur = exe.parent().map(|d| d.to_path_buf());
         for _ in 0..5 {
@@ -214,13 +235,11 @@ pub fn lib_header_dir() -> Option<PathBuf> {
                 Some(q) => q,
                 None => break,
             };
-            cands.push(q.join("axc/lib"));
+            let c = q.join("axc/lib");
+            if c.join("axc_stdlib.h").exists() {
+                return Some(c);
+            }
             cur = q.parent().map(|x| x.to_path_buf());
-        }
-    }
-    for c in cands {
-        if c.join("axc_stdlib.h").exists() {
-            return Some(c);
         }
     }
     None
@@ -241,14 +260,15 @@ pub fn lib_c_files(lib_dir: &std::path::Path) -> Vec<PathBuf> {
     files
 }
 
-/// 标准库 .o 目标文件缓存目录（dist/axc/lib/obj）：存放预编译后的 *.o 文件，
+/// 标准库 .o 目标文件缓存目录（dist/obj/<platform>/lib/）：存放预编译后的 *.o 文件，
 /// 用户编译时复用缓存，避免每次重新编译标准库 .c 源码。
-/// 查找顺序：1. AXC_OBJ_DIR 环境变量指定的目录下的 lib/obj；
-///           2. axc.exe 所在位置上溯的已存在目录，不自动创建，不回退到 CWD/项目目录。
+/// 查找顺序：1. AXC_OBJ_DIR 环境变量指定的目录下的 obj/<platform>/lib/；
+///           2. axc.exe 所在位置上溯的首个候选目录（不自动创建，由调用方 create_dir_all）。
 pub fn lib_obj_dir() -> Option<PathBuf> {
+    let platform = obj_platform();
     // 优先使用环境变量显式指定的缓存目录
     if let Ok(obj_root) = std::env::var("AXC_OBJ_DIR") {
-        let p = PathBuf::from(&obj_root).join("lib/obj");
+        let p = PathBuf::from(&obj_root).join("obj").join(&platform).join("lib");
         if p.exists() {
             return Some(p);
         }
@@ -261,27 +281,30 @@ pub fn lib_obj_dir() -> Option<PathBuf> {
                 Some(q) => q,
                 None => break,
             };
-            cands.push(q.join("axc/lib/obj"));
-            cands.push(q.join("lib/obj"));
+            cands.push(q.join("obj").join(&platform).join("lib"));
+            cands.push(q.join("axc").join("obj").join(&platform).join("lib"));
             cur = q.parent().map(|x| x.to_path_buf());
         }
     }
+    // 返回首个存在的候选目录；若都不存在则返回第一个候选，
+    // 由调用方（lib_obj_files）create_dir_all。
     for c in &cands {
         if c.exists() {
             return Some(c.clone());
         }
     }
-    None
+    cands.into_iter().next()
 }
 
-/// axrt 运行时 .o 目标文件缓存目录（dist/axc/rt/obj）：存放预编译后的 *.o 文件，
+/// axrt 运行时 .o 目标文件缓存目录（dist/obj/<platform>/rtc/）：存放预编译后的 *.o 文件，
 /// 用户编译时复用缓存，避免每次重新编译 axrt 运行时 C 源码。
-/// 查找顺序：1. AXC_OBJ_DIR 环境变量指定的目录下的 rt/obj；
+/// 查找顺序：1. AXC_OBJ_DIR 环境变量指定的目录下的 obj/<platform>/rtc/；
 ///           2. axc.exe 所在位置上溯的已存在目录，不自动创建，不回退到 CWD/项目目录。
 pub fn rt_obj_dir() -> Option<PathBuf> {
+    let platform = obj_platform();
     // 优先使用环境变量显式指定的缓存目录
     if let Ok(obj_root) = std::env::var("AXC_OBJ_DIR") {
-        let p = PathBuf::from(&obj_root).join("rt/obj");
+        let p = PathBuf::from(&obj_root).join("obj").join(&platform).join("rtc");
         if p.exists() {
             return Some(p);
         }
@@ -294,8 +317,8 @@ pub fn rt_obj_dir() -> Option<PathBuf> {
                 Some(q) => q,
                 None => break,
             };
-            cands.push(q.join("axc/rt/obj"));
-            cands.push(q.join("rt/obj"));
+            cands.push(q.join("obj").join(&platform).join("rtc"));
+            cands.push(q.join("axc").join("obj").join(&platform).join("rtc"));
             cur = q.parent().map(|x| x.to_path_buf());
         }
     }
@@ -308,10 +331,10 @@ pub fn rt_obj_dir() -> Option<PathBuf> {
 }
 
 /// 用户项目文件 .o 目标文件缓存目录：存放用户源文件编译后的 *.o 文件及其 .hash 缓存。
-/// 缓存位于用户项目目录下的 `cache/` 子目录，不再写入编译器安装目录（dist/axc/），
+/// 缓存位于用户项目目录下的 `obj/` 子目录，不再写入编译器安装目录（dist/axc/），
 /// 避免扰乱发行包结构。
 pub fn user_obj_dir(project_dir: &std::path::Path) -> PathBuf {
-    project_dir.join("cache")
+    project_dir.join("obj")
 }
 
 /// 计算文件内容的 64 位哈希值，用于缓存失效判断。
@@ -341,7 +364,13 @@ fn write_cached_hash(hash_path: &std::path::Path, hash: u64) {
     let _ = fs::write(hash_path, hash.to_string());
 }
 
-/// 将标准库 .c 文件预编译为 .o 并缓存至 obj_dir，返回可用于链接的 .o 文件路径列表。
+/// 标准库/运行时 .o 预编译结果：成功的 .o 路径列表 + 失败计数。
+pub struct CompileResult {
+    pub objs: Vec<PathBuf>,
+    pub fail_count: usize,
+}
+
+/// 将标准库 .c 文件预编译为 .o 并缓存至 obj_dir，返回成功的 .o 路径列表和失败计数。
 /// 若缓存的 .o 对应的源文件内容未变，则直接复用；否则调用 gcc -c 编译后缓存。
 pub fn lib_obj_files(
     lib_dir: &std::path::Path,
@@ -349,8 +378,9 @@ pub fn lib_obj_files(
     cc: &str,
     rt_include: &std::path::Path,
     header_include: &std::path::Path,
-) -> Vec<PathBuf> {
+) -> CompileResult {
     let mut result = Vec::new();
+    let mut fail_count = 0usize;
     if let Ok(entries) = fs::read_dir(lib_dir) {
         for entry in entries.flatten() {
             let path = entry.path();
@@ -369,6 +399,7 @@ pub fn lib_obj_files(
                             obj_dir.display(),
                             e
                         );
+                        fail_count += 1;
                         continue;
                     }
                     let mut cmd = std::process::Command::new(cc);
@@ -393,10 +424,12 @@ pub fn lib_obj_files(
                         Ok(o) => {
                             eprintln!("axc: 标准库 {} 预编译失败", path.display());
                             eprint!("{}", String::from_utf8_lossy(&o.stderr));
+                            fail_count += 1;
                             continue;
                         }
                         Err(e) => {
                             eprintln!("axc: 无法调用 C 编译器 {}：{}", cc, e);
+                            fail_count += 1;
                             continue;
                         }
                     }
@@ -404,26 +437,35 @@ pub fn lib_obj_files(
 
                 if obj_path.exists() {
                     result.push(obj_path);
+                } else {
+                    fail_count += 1;
                 }
             }
         }
     }
     result.sort();
-    result
+    CompileResult {
+        objs: result,
+        fail_count,
+    }
 }
 
-/// 将 axrt_*.c 运行时源文件预编译为 .o 并缓存至 obj_dir，返回可用于链接的 .o 文件路径列表。
+/// 将 axrt_*.c 运行时源文件预编译为 .o 并缓存至 obj_dir，返回成功的 .o 路径列表和失败计数。
 /// 若缓存的 .o 已存在且比源 .c 新，则直接复用；否则调用 gcc -c 编译后缓存。
 /// 会递归进入子目录查找所有 axrt_*.c 文件。
 pub fn rt_obj_files(
     rt_dir: &std::path::Path,
     obj_dir: &std::path::Path,
     cc: &str,
-) -> Vec<PathBuf> {
+) -> CompileResult {
     let mut result = Vec::new();
-    rt_obj_files_recursive(rt_dir, obj_dir, cc, rt_dir, &mut result);
+    let mut fail_count = 0usize;
+    rt_obj_files_recursive(rt_dir, obj_dir, cc, rt_dir, &mut result, &mut fail_count);
     result.sort();
-    result
+    CompileResult {
+        objs: result,
+        fail_count,
+    }
 }
 
 /// 递归收集并预编译 axrt_*.c 文件。
@@ -433,12 +475,13 @@ fn rt_obj_files_recursive(
     cc: &str,
     rt_include: &std::path::Path,
     result: &mut Vec<PathBuf>,
+    fail_count: &mut usize,
 ) {
     if let Ok(entries) = fs::read_dir(dir) {
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {
-                rt_obj_files_recursive(&path, obj_dir, cc, rt_include, result);
+                rt_obj_files_recursive(&path, obj_dir, cc, rt_include, result, fail_count);
             } else if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
                 if name.starts_with("axrt_") && name.ends_with(".c") {
                     let stem = path.file_stem().unwrap().to_string_lossy().to_string();
@@ -455,6 +498,7 @@ fn rt_obj_files_recursive(
                                 obj_dir.display(),
                                 e
                             );
+                            *fail_count += 1;
                             continue;
                         }
                         let mut cmd = std::process::Command::new(cc);
@@ -477,10 +521,12 @@ fn rt_obj_files_recursive(
                             Ok(o) => {
                                 eprintln!("axc: 运行时 {} 预编译失败", path.display());
                                 eprint!("{}", String::from_utf8_lossy(&o.stderr));
+                                *fail_count += 1;
                                 continue;
                             }
                             Err(e) => {
                                 eprintln!("axc: 无法调用 C 编译器 {}：{}", cc, e);
+                                *fail_count += 1;
                                 continue;
                             }
                         }
@@ -488,6 +534,8 @@ fn rt_obj_files_recursive(
 
                     if obj_path.exists() {
                         result.push(obj_path);
+                    } else {
+                        *fail_count += 1;
                     }
                 }
             }
@@ -530,10 +578,6 @@ pub fn lib_src_complete() -> bool {
 
 /// 查找 axc/std/ 标准库源码目录
 fn find_std_src_dir() -> Option<PathBuf> {
-    let mut cands = vec![
-        PathBuf::from("axc/std"),
-        PathBuf::from("std"),
-    ];
     if let Ok(exe) = std::env::current_exe() {
         let mut cur = exe.parent().map(|d| d.to_path_buf());
         for _ in 0..5 {
@@ -541,14 +585,11 @@ fn find_std_src_dir() -> Option<PathBuf> {
                 Some(q) => q,
                 None => break,
             };
-            cands.push(q.join("axc/std"));
-            cands.push(q.join("std"));
+            let c1 = q.join("axc/std");
+            if c1.join("string.ax").exists() {
+                return Some(c1);
+            }
             cur = q.parent().map(|x| x.to_path_buf());
-        }
-    }
-    for c in cands {
-        if c.join("string.ax").exists() {
-            return Some(c);
         }
     }
     None
@@ -586,16 +627,18 @@ fn mod_name_to_c_file(mod_name: &str) -> String {
 }
 
 /// 预编译标准库：为 axc/std/ 下的每个 .ax 模块生成独立的 .c 文件，
-/// 写入 dist/axc/lib/src/，供后续编译为 .o 缓存。
+/// 写入 dist/axc/lib/gen/，供后续编译为 .o 缓存。
 /// 支持子目录（如 axc/std/unicode/utf8.ax -> std.unicode.utf8 -> unicode_utf8.c）。
 /// 支持 stdlib 模块间互相导入（如 std.math.big 导入 std.strconv）。
-/// 返回生成的 .c 文件路径列表。
-pub fn precompile_lib() -> Vec<PathBuf> {
+/// 返回 (生成的 .c 文件路径列表, 失败计数)。
+pub fn precompile_lib() -> (Vec<PathBuf>, usize) {
+    let mut fail_count = 0usize;
+
     let std_src_dir = match find_std_src_dir() {
         Some(d) => d,
         None => {
             eprintln!("axc: 找不到标准库源码目录 axc/std/");
-            return Vec::new();
+            return (Vec::new(), 1);
         }
     };
 
@@ -603,13 +646,13 @@ pub fn precompile_lib() -> Vec<PathBuf> {
         Some(d) => d,
         None => {
             eprintln!("axc: 找不到标准库目录 axc/lib/");
-            return Vec::new();
+            return (Vec::new(), 1);
         }
     };
     let gen_dir = lib_dir;
     if fs::create_dir_all(&gen_dir).is_err() {
         eprintln!("axc: 无法创建标准库生成目录 {}", gen_dir.display());
-        return Vec::new();
+        return (Vec::new(), 1);
     }
 
     let mut ax_files: Vec<PathBuf> = Vec::new();
@@ -637,6 +680,7 @@ pub fn precompile_lib() -> Vec<PathBuf> {
             Ok(s) => s,
             Err(e) => {
                 eprintln!("axc: 无法读取标准库 {}：{}", mod_name, e);
+                fail_count += 1;
                 continue;
             }
         };
@@ -650,6 +694,7 @@ pub fn precompile_lib() -> Vec<PathBuf> {
         if d.has_error() {
             eprintln!("axc: 标准库 {} 词法/语法错误，跳过预编译", mod_name);
             eprintln!("{}", d.format_text());
+            fail_count += 1;
             continue;
         }
 
@@ -658,6 +703,7 @@ pub fn precompile_lib() -> Vec<PathBuf> {
         if d.has_error() {
             eprintln!("axc: 标准库 {} 解析错误，跳过预编译", mod_name);
             eprintln!("{}", d.format_text());
+            fail_count += 1;
             continue;
         }
 
@@ -709,11 +755,14 @@ pub fn precompile_lib() -> Vec<PathBuf> {
             false, // require_main
             extras,
             path_canon.clone(),
+            mod_name, // entry_canon：入口模块的 canon，确保 public 符号注册到 module_exports
         );
 
         if (*s.d).has_error() {
+            eprintln!("axc: [DEBUG] mod_name={} ax_path={:?}", mod_name, ax_path);
             eprintln!("axc: 标准库 {} 语义错误，跳过预编译", mod_name);
             eprintln!("{}", (*s.d).format_text());
+            fail_count += 1;
             continue;
         }
 
@@ -750,11 +799,12 @@ pub fn precompile_lib() -> Vec<PathBuf> {
             }
             Err(e) => {
                 eprintln!("axc: 无法写入标准库 C 文件 {}：{}", c_path.display(), e);
+                fail_count += 1;
             }
         }
     }
 
-    generated
+    (generated, fail_count)
 }
 
 
@@ -770,7 +820,7 @@ pub fn compile_multi_c_files(
     let rt = match rt_dir() {
         Some(r) => r,
         None => {
-            eprintln!("axc: 找不到运行时目录 axc/rt（缺 axrt.h / axrt.c）");
+            eprintln!("axc: 找不到运行时目录 axc/rtc（缺 axrt.h / axrt.c）");
             return None;
         }
     };
@@ -794,7 +844,7 @@ pub fn compile_multi_c_files(
     let rt_odir = match rt_obj_dir() {
         Some(d) => d,
         None => {
-            eprintln!("axc: 找不到 axrt 运行时 .o 缓存目录（dist/axc/rt/obj），请确保发行包完整或设置 AXC_OBJ_DIR");
+            eprintln!("axc: 找不到 axrt 运行时 .o 缓存目录（dist/obj/{}/rtc），请确保发行包完整或设置 AXC_OBJ_DIR", obj_platform());
             return None;
         }
     };
@@ -862,7 +912,7 @@ pub fn compile_multi_c_files(
     let lib_odir = match lib_obj_dir() {
         Some(d) => d,
         None => {
-            eprintln!("axc: 找不到标准库 .o 缓存目录（dist/axc/lib/obj），请确保发行包完整或设置 AXC_OBJ_DIR");
+            eprintln!("axc: 找不到标准库 .o 缓存目录（dist/obj/{}/lib），请确保发行包完整或设置 AXC_OBJ_DIR", obj_platform());
             return None;
         }
     };
@@ -884,7 +934,7 @@ pub fn compile_multi_c_files(
     }
     lib_objs.sort();
 
-    // 确定用户项目目录：取第一个源文件的父目录作为项目根，缓存写入其下的 cache/ 子目录
+    // 确定用户项目目录：取第一个源文件的父目录作为项目根，缓存写入其下的 obj/ 子目录
     // 规范为绝对路径，避免 gcc 在 workdir 中运行时相对路径解析错误
     let project_dir = std::path::Path::new(&srcs[0].1)
         .parent()
@@ -1112,7 +1162,7 @@ pub fn compile_multi_c_files(
 }
 
 /// 将单个用户 C 源文件编译为 {stem}.o，带 hash 缓存。
-/// 缓存目录：`<project_dir>/cache/`，不再写入编译器安装目录。
+/// 缓存目录：`<project_dir>/obj/`，不再写入编译器安装目录。
 fn compile_user_file_to_obj(
     cpath: &std::path::Path,
     stem: &str,

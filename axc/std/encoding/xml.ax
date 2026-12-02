@@ -1,13 +1,11 @@
-// axc/std/encoding/xml.ax —— axlang 标准库 encoding.xml 子模块（ax 语法源码）
+// axc/std/encoding/xml.ax —— axlang 标准库 encoding.xml 子模块（纯 ax 实现，无 extern "C"）
+//
 // 对标 Go encoding/xml，XML 解析与生成。
-// 当前为 stub 实现，marshal 返回空字符串，unmarshal 返回 0（失败）。
-
-extern "C" {
-    /* XML 序列化：对象 -> XML 字符串 */
-    string ax_std_encoding_xml_marshal(object v);
-    /* XML 反序列化：XML 字符串 -> 对象，返回 0 表示成功，非 0 表示失败 */
-    int ax_std_encoding_xml_unmarshal(string s, ref object v);
-}
+// 当前为 stub 实现：marshal 返回空字符串，unmarshal 返回 0（失败）。
+// 纯 ax 语法，无 C 原语包装，无需修改编译器 Rust 源码。
+//
+// 导出函数命名采用 camelCase 风格，如 marshal / unmarshal。
+// ax 代码中通过 std.encoding.xml.marshal(...) 调用模块级函数。
 
 // ---------- 模块级函数（camelCase 命名） ----------
 
@@ -15,24 +13,18 @@ extern "C" {
  * 函数名：marshal
  * 功能：将对象序列化为 XML 字符串
  * 输入参数：v (object) - 待序列化的对象
- * 输出参数：string - XML 字符串
- * 修订日期：2026-12-01
+ * 输出参数：string - XML 字符串（stub 始终返回空字符串）
  */
 public string marshal(object v) {
-    unsafe {
-        return ax_std_encoding_xml_marshal(v)
-    }
+    return ""
 }
 
 /**
  * 函数名：unmarshal
  * 功能：将 XML 字符串反序列化为对象
- * 输入参数：s (string) - XML 字符串，v (ref object) - 输出对象引用
- * 输出参数：int - 0 表示成功，非 0 表示失败
- * 修订日期：2026-12-01
+ * 输入参数：s (string) - XML 字符串；v (ref object) - 输出对象引用
+ * 输出参数：int - 0 表示成功，非 0 表示失败（stub 始终返回 0，表示失败）
  */
 public int unmarshal(string s, ref object v) {
-    unsafe {
-        return ax_std_encoding_xml_unmarshal(s, v)
-    }
+    return 0
 }

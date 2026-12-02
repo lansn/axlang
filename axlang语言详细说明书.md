@@ -904,22 +904,22 @@ axlang 标准库分为两层，**严格互斥，不得并存**：
 
 | 模块 | 文件 | 对应 C 运行时 |
 |------|------|--------------|
-| std.string | `string.ax` | `axc/rt/string/axrt_str.c` |
-| std.file | `file.ax` | `axc/rt/file/axrt_file.c` |
-| std.sync | `sync.ax` | `axc/rt/sync/axrt_sync.c` |
-| std.atomic | `atomic.ax` | `axc/rt/atomic/axrt_atomic.c` |
-| std.io | `io.ax` | `axc/rt/io/axrt_io.c` |
-| std.json | `json.ax` | `axc/rt/json/axrt_json.c` |
-| std.os | `os.ax` | `axc/rt/os/axrt_os.c` |
-| std.strconv | `strconv.ax` | `axc/rt/string/axrt_strconv.c` |
-| std.math | `math.ax` | `axc/rt/math/axrt_math.c` |
-| std.errors | `errors.ax` | `axc/rt/errors/axrt_errors.c` |
-| std.time | `time.ax` | `axc/rt/time/axrt_time.c` |
-| std.rand | `rand.ax` | `axc/rt/rand/axrt_rand.c` |
-| std.bytes | `bytes.ax` | `axc/rt/bytes/axrt_bytes.c` |
-| std.bufio | `bufio.ax` | `axc/rt/bytes/axrt_bufio.c` |
-| std.csv | `csv.ax` | `axc/rt/csv/axrt_csv.c` |
-| std.filepath | `filepath.ax` | `axc/rt/file/axrt_filepath.c` |
+| std.string | `string.ax` | `axc/rtc/string/axrt_str.c` |
+| std.file | `file.ax` | `axc/rtc/file/axrt_file.c` |
+| std.sync | `sync.ax` | `axc/rtc/sync/axrt_sync.c` |
+| std.atomic | `atomic.ax` | `axc/rtc/atomic/axrt_atomic.c` |
+| std.io | `io.ax` | `axc/rtc/io/axrt_io.c` |
+| std.json | `json.ax` | `axc/rtc/json/axrt_json.c` |
+| std.os | `os.ax` | `axc/rtc/os/axrt_os.c` |
+| std.strconv | `strconv.ax` | `axc/rtc/string/axrt_strconv.c` |
+| std.math | `math.ax` | `axc/rtc/math/axrt_math.c` |
+| std.errors | `errors.ax` | `axc/rtc/errors/axrt_errors.c` |
+| std.time | `time.ax` | `axc/rtc/time/axrt_time.c` |
+| std.rand | `rand.ax` | `axc/rtc/rand/axrt_rand.c` |
+| std.bytes | `bytes.ax` | `axc/rtc/bytes/axrt_bytes.c` |
+| std.bufio | `bufio.ax` | `axc/rtc/bytes/axrt_bufio.c` |
+| std.csv | `csv.ax` | `axc/rtc/csv/axrt_csv.c` |
+| std.filepath | `filepath.ax` | `axc/rtc/file/axrt_filepath.c` |
 
 **导出函数命名**：camelCase 风格（如 `readLine`、`writeLine`）。ax 层函数名一律使用 camelCase。
 

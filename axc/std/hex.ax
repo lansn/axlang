@@ -1,43 +1,45 @@
-// axc/std/hex.ax —— axlang 标准库 hex 模块（ax 语法源码）
-// 与用户库一样，由 ax 编译器直接解析，生成对应的 C 源码供 gcc 编译。
+// axc/std/hex.ax —— axlang 标准库 hex 模块（纯 ax 实现，无 extern "C"）
 //
-// 对标 Go encoding/hex（小写十六进制）。ax 层仅包装 axrt C 原语，
-// 通过 extern "C" 声明 + unsafe 块调用，不引入 ax 编译器内建能力。
-//
-// 导出函数命名采用 camelCase 风格，如 encode / decode。
-// ax 代码中通过 std.hex.encode(...) 调用模块级函数。
-//
-// int[] 在 ax 层用于表示字节数组，C 层对应 ax_arr（元素为 uint8_t）。
+// 对标 Go encoding/hex（小写十六进制）。
+// 纯 ax 实现，模仿 base32.ax 模式。
 
-extern "C" {
-    string ax_hex_encode(int[] input);
-    int[] ax_hex_decode(string input);
-}
+const string hexChars = "0123456789abcdef"
 
-// ---------- 模块级函数（camelCase 命名） ----------
-
-/**
- * 函数名：encode
- * 功能：对字节数组进行十六进制编码（小写）
- * 输入参数：input (int[]) - 待编码的字节数组（每个元素 0-255）
- * 输出参数：string - 十六进制编码后的字符串（小写）
- * 修订日期：2026-11-28
- */
 public string encode(int[] input) {
-    unsafe {
-        return ax_hex_encode(input)
+    string result = ""
+    int i = 0
+    while i < input.len() {
+        int b = input[i] & 0xFF
+        int hi = (b >> 4) & 0x0F
+        int lo = b & 0x0F
+        result = result + (hexChars.at(hi) ?? "")
+        result = result + (hexChars.at(lo) ?? "")
+        i = i + 1
     }
+    return result
 }
 
-/**
- * 函数名：decode
- * 功能：对十六进制字符串进行解码，返回原始字节数组
- * 输入参数：input (string) - 十六进制编码的字符串
- * 输出参数：int[] - 解码后的字节数组，解码失败返回空数组
- * 修订日期：2026-11-28
- */
 public int[] decode(string input) {
-    unsafe {
-        return ax_hex_decode(input)
+    int[] result = []
+    int i = 0
+    while i + 1 < input.len() {
+        string c1 = input.at(i) ?? ""
+        string c2 = input.at(i + 1) ?? ""
+        int v1 = hexVal(c1)
+        int v2 = hexVal(c2)
+        if v1 < 0 || v2 < 0 {
+            break
+        }
+        result.push((v1 << 4) | v2)
+        i = i + 2
     }
+    return result
+}
+
+int hexVal(string c) {
+    int cp = c.codepointAt(0) ?? 0
+    if cp >= 48 && cp <= 57 { return cp - 48 }
+    if cp >= 97 && cp <= 102 { return cp - 97 + 10 }
+    if cp >= 65 && cp <= 70 { return cp - 65 + 10 }
+    return -1
 }

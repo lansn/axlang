@@ -1405,9 +1405,12 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 self.emit(format!("r_.tag = {}; r_.u.err = {};", AX_FAIL, ev));
                 self.emit("return r_;".to_string());
             } else {
-                self.emit(format!("ax_write_stderr({}.msg);", ev));
-                self.emit("ax_write_stderr(AX_S(\"\\n\"));".to_string());
-                self.emit("return 1;".to_string());
+                // 返回类型不是 result<T>，不能包装错误为返回值；也不能 `return 1`
+                // （返回类型可能是 ax_str 等结构体）。ax_trap 是 _Noreturn，直接中止。
+                self.emit(format!(
+                    "ax_trap(1, {}, 0, 0, \"%s\", (const char*){}.msg.p);",
+                    cstr(&self.cg.path), ev
+                ));
             }
         }
     }

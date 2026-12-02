@@ -57,6 +57,18 @@ rustup target add x86_64-apple-darwin       >/dev/null 2>&1 || true
 DIST_BIN_DIR="$(cd "$(dirname "$0")/.." && pwd)/dist/axc"
 mkdir -p "$DIST_BIN_DIR"
 
+# 同步标准库 ax 源码到 dist/axc/std/，确保跨平台预编译能使用
+# ax 源码是预编译的输入，必须随发行版一起分发
+SRC_STD_DIR="$(cd "$(dirname "$0")/.." && pwd)/../axc/std"
+DIST_STD_DIR="$DIST_BIN_DIR/std"
+if [ -d "$SRC_STD_DIR" ]; then
+    mkdir -p "$DIST_STD_DIR"
+    cp -r "$SRC_STD_DIR/." "$DIST_STD_DIR/"
+    echo "已同步标准库 ax 源码到: $DIST_STD_DIR"
+else
+    echo "警告: 找不到标准库源码目录 $SRC_STD_DIR，跨平台预编译将受影响" >&2
+fi
+
 # ===== 1. Windows 版（宿主平台） =====
 echo ""
 echo "=== 构建 Windows 版 axc ==="

@@ -1,6 +1,6 @@
 {
   "version": "0.0.30",
-  "lastUpdated": "2026-11-29",
+  "lastUpdated": "2026-12-04",
   "description": "axlang 标准库计划表，参考 GNU C Library (libc.pdf) 和 Go 标准库 (libgo.pdf)，用于管控计划及进度",
   "namingConvention": "camelCase（所有标准库函数必须使用 camelCase，严禁 snake_case/PascalCase）",
   "cStandard": "C11（所有生成的 C 代码必须使用标准 C11，不得使用 GNU/Clang 扩展）",
@@ -123,6 +123,8 @@
       "sourceFile": "axc/std/string.ax",
       "status": "implemented",
       "progress": 100,
+      "impl": "c_wrapper",
+      "note": "编译器内建模块（INTERNAL_BUILTIN），需 C 字符串函数（strcmp/strstr/strlen 等），无法纯 ax 实现",
       "reference": [
         "libc:string.h",
         "go:strings"
@@ -320,6 +322,8 @@
       "sourceFile": "axc/std/io.ax",
       "status": "implemented",
       "progress": 100,
+      "impl": "c_wrapper",
+      "note": "需 C 原语：ax_read_line/ax_read_file/ax_write_stdout（文件 I/O），无法纯 ax 实现",
       "reference": [
         "libc:stdio.h",
         "go:io",
@@ -363,6 +367,8 @@
       "sourceFile": "axc/std/file.ax",
       "status": "implemented",
       "progress": 100,
+      "impl": "c_wrapper",
+      "note": "需 C 原语：文件打开/创建/读写/删除、目录操作、stat/chmod/utime 等 OS 原语，无法纯 ax 实现",
       "reference": [
         "libc:fcntl.h",
         "libc:sys/stat.h",
@@ -512,6 +518,8 @@
       "sourceFile": "axc/std/os.ax",
       "status": "implemented",
       "progress": 100,
+      "impl": "c_wrapper",
+      "note": "需 C 原语：环境变量、进程、用户、主机名、信号等 OS 原语，无法纯 ax 实现",
       "reference": [
         "libc:unistd.h",
         "go:os"
@@ -666,6 +674,8 @@
       "sourceFile": "axc/std/math.ax",
       "status": "implemented",
       "progress": 100,
+      "impl": "c_wrapper",
+      "note": "需 C 原语：libc math.h（sin/cos/tan/exp/log 等三角对数函数），无法纯 ax 实现；abs/max/min/sign 等简单函数可后续拆分为纯 ax",
       "reference": [
         "libc:math.h",
         "go:math"
@@ -1033,6 +1043,8 @@
       "sourceFile": "axc/std/log.ax",
       "status": "implemented",
       "progress": 100,
+      "impl": "c_wrapper",
+      "note": "需 C 原语：stderr 输出、exit(1)、abort()、文件重定向（setOutput），无法纯 ax 实现",
       "reference": [
         "go:log"
       ],
@@ -1229,6 +1241,7 @@
       "sourceFile": "axc/std/unicode/utf16.ax",
       "status": "implemented",
       "progress": 100,
+      "impl": "pure_ax",
       "reference": [
         "go:unicode/utf16"
       ],
@@ -1263,6 +1276,8 @@
       "sourceFile": "axc/std/signal.ax",
       "status": "implemented",
       "progress": 100,
+      "impl": "c_wrapper",
+      "note": "需 C 原语：libc signal.h（signal/ignore/reset/raise/kill/sigprocmask），无法纯 ax 实现",
       "reference": [
         "libc:signal.h",
         "go:os/signal"
@@ -1319,6 +1334,8 @@
       "sourceFile": "axc/std/regexp.ax",
       "status": "implemented",
       "progress": 100,
+      "impl": "c_wrapper",
+      "note": "需 C 原语：libc regex.h（regcomp/regexec/regfree），无法纯 ax 实现",
       "reference": [
         "libc:regex.h",
         "go:regexp"
@@ -1382,6 +1399,8 @@
       "sourceFile": "axc/std/compress/gzip.ax",
       "status": "implemented",
       "progress": 80,
+      "impl": "c_wrapper",
+      "note": "需 C 原语：zlib 压缩/解压（RFC 1952），无法纯 ax 实现",
       "reference": [
         "go:compress/gzip",
         "RFC 1952"
@@ -1424,6 +1443,8 @@
       "sourceFile": "axc/std/compress/zlib.ax",
       "status": "implemented",
       "progress": 80,
+      "impl": "c_wrapper",
+      "note": "需 C 原语：zlib 压缩/解压（RFC 1950），无法纯 ax 实现",
       "reference": [
         "go:compress/zlib",
         "RFC 1950"
@@ -1473,6 +1494,8 @@
       "sourceFile": "axc/std/crypto/aes.ax",
       "status": "implemented",
       "progress": 70,
+      "impl": "c_wrapper",
+      "note": "需 C 原语：OpenSSL AES 加密/解密，无法纯 ax 实现",
       "reference": [
         "go:crypto/aes",
         "FIPS 197"
@@ -1522,6 +1545,8 @@
       "sourceFile": "axc/std/crypto/hmac.ax",
       "status": "implemented",
       "progress": 80,
+      "impl": "c_wrapper",
+      "note": "需 C 原语：OpenSSL HMAC 消息认证码，无法纯 ax 实现",
       "reference": [
         "go:crypto/hmac",
         "FIPS 198-1"
@@ -1595,11 +1620,149 @@
       ]
     },
     {
+      "id": "std.env",
+      "category": "os",
+      "sourceFile": "axc/std/env.ax",
+      "status": "implemented",
+      "progress": 100,
+      "impl": "c_wrapper",
+      "note": "需 C 原语：环境变量展开/清除/存在性判断/全部枚举，依赖 axrt C 原语",
+      "reference": [
+        "libc:stdlib.h",
+        "go:os"
+      ],
+      "description": "环境变量增值操作（expand/clearenv/exists/all）",
+      "functions": [
+        {
+          "name": "expand",
+          "sig": "expand(s: string) -> string",
+          "desc": "展开环境变量",
+          "status": "implemented",
+          "ref": "axrt:ax_env_expand"
+        },
+        {
+          "name": "clearenv",
+          "sig": "clearenv() -> int",
+          "desc": "清除所有环境变量",
+          "status": "implemented",
+          "ref": "axrt:ax_env_clearenv"
+        },
+        {
+          "name": "exists",
+          "sig": "exists(key: string) -> int",
+          "desc": "判断环境变量是否存在",
+          "status": "implemented",
+          "ref": "axrt:ax_env_exists"
+        },
+        {
+          "name": "all",
+          "sig": "all() -> string[]",
+          "desc": "获取所有环境变量 KEY=VALUE",
+          "status": "implemented",
+          "ref": "axrt:ax_env_all"
+        }
+      ]
+    },
+    {
+      "id": "std.flag",
+      "category": "data",
+      "sourceFile": "axc/std/flag.ax",
+      "status": "implemented",
+      "progress": 100,
+      "impl": "pure_ax",
+      "reference": [
+        "go:flag"
+      ],
+      "description": "命令行标志解析（纯 ax 实现，无 extern \"C\"，无 unsafe）",
+      "note": "命令行参数通过 import std.os 获取（std.os.args() 返回 argv[1..]）",
+      "functions": [
+        {
+          "name": "defineBool",
+          "sig": "defineBool(name: string, default: int, usage: string) -> int",
+          "desc": "注册布尔标志",
+          "status": "implemented",
+          "ref": "go:flag.Bool"
+        },
+        {
+          "name": "defineInt",
+          "sig": "defineInt(name: string, default: int, usage: string) -> int",
+          "desc": "注册整数标志",
+          "status": "implemented",
+          "ref": "go:flag.Int"
+        },
+        {
+          "name": "defineString",
+          "sig": "defineString(name: string, default: string, usage: string) -> int",
+          "desc": "注册字符串标志",
+          "status": "implemented",
+          "ref": "go:flag.String"
+        },
+        {
+          "name": "parse",
+          "sig": "parse() -> int",
+          "desc": "解析命令行标志",
+          "status": "implemented",
+          "ref": "go:flag.Parse"
+        },
+        {
+          "name": "getBool",
+          "sig": "getBool(name: string) -> int",
+          "desc": "获取布尔标志值",
+          "status": "implemented",
+          "ref": "go:flag"
+        },
+        {
+          "name": "getInt",
+          "sig": "getInt(name: string) -> int",
+          "desc": "获取整数标志值",
+          "status": "implemented",
+          "ref": "go:flag"
+        },
+        {
+          "name": "getString",
+          "sig": "getString(name: string) -> string",
+          "desc": "获取字符串标志值",
+          "status": "implemented",
+          "ref": "go:flag"
+        },
+        {
+          "name": "nFlag",
+          "sig": "nFlag() -> int",
+          "desc": "已注册标志数量",
+          "status": "implemented",
+          "ref": "go:flag.NFlag"
+        },
+        {
+          "name": "arg",
+          "sig": "arg(i: int) -> string",
+          "desc": "第 i 个非标志参数",
+          "status": "implemented",
+          "ref": "go:flag.Arg"
+        },
+        {
+          "name": "nArg",
+          "sig": "nArg() -> int",
+          "desc": "非标志参数数量",
+          "status": "implemented",
+          "ref": "go:flag.NArg"
+        },
+        {
+          "name": "args",
+          "sig": "args() -> string[]",
+          "desc": "所有非标志参数",
+          "status": "implemented",
+          "ref": "go:flag.Args"
+        }
+      ]
+    },
+    {
       "id": "std.sync",
       "category": "sync",
       "sourceFile": "axc/std/sync.ax",
       "status": "implemented",
       "progress": 100,
+      "impl": "c_wrapper",
+      "note": "需 C 原语：互斥锁/读写锁/等待组/Once 等线程同步原语，无法纯 ax 实现",
       "reference": [
         "go:sync"
       ],
@@ -1683,6 +1846,8 @@
       "sourceFile": "axc/std/time.ax",
       "status": "implemented",
       "progress": 100,
+      "impl": "c_wrapper",
+      "note": "需 C 原语：时间戳/休眠/日期格式化（time/usleep 等），无法纯 ax 实现",
       "reference": [
         "libc:time.h",
         "go:time"
@@ -1795,10 +1960,12 @@
       "sourceFile": "axc/std/strconv.ax",
       "status": "implemented",
       "progress": 100,
+      "impl": "pure_ax",
       "reference": [
         "libc:stdlib.h",
         "go:strconv"
       ],
+      "note": "大部分函数纯 ax 实现，仅 formatFloat 保留 extern C 调用 ax_str_of_f64",
       "description": "字符串与数值转换",
       "functions": [
         {
@@ -1886,6 +2053,8 @@
       "sourceFile": "axc/std/rand.ax",
       "status": "implemented",
       "progress": 100,
+      "impl": "c_wrapper",
+      "note": "需 C 原语：rand/srand（随机数生成），无法纯 ax 实现",
       "reference": [
         "libc:stdlib.h",
         "go:math/rand"
@@ -1921,9 +2090,11 @@
       "sourceFile": "axc/std/bytes.ax",
       "status": "implemented",
       "progress": 100,
+      "impl": "pure_ax",
       "reference": [
         "go:bytes"
       ],
+      "note": "纯 ax 实现，所有操作依赖 ax 数组方法（len/push/resize/直接索引）和元素比较，无 extern \"C\"，无需编译器改动",
       "description": "字节数组操作",
       "functions": [
         {
@@ -1990,6 +2161,8 @@
       "sourceFile": "axc/std/bufio.ax",
       "status": "implemented",
       "progress": 100,
+      "impl": "c_wrapper",
+      "note": "需 C 原语：带缓冲文件读写（ax_file_buf_reader/writer/scanner），依赖 std.file 的 C 原语，无法纯 ax 实现",
       "reference": [
         "go:bufio"
       ],
@@ -2056,6 +2229,7 @@
         "go:path/filepath"
       ],
       "description": "路径操作",
+      "note": "join/dir/base/ext/clean/isAbs/split 为纯 ax 实现；rel/abs/evalSymlinks/glob/walk 保留 extern C（需 OS 原语），模块整体仍为 c_wrapper",
       "functions": [
         {
           "name": "rel",
@@ -2149,6 +2323,8 @@
       "sourceFile": "axc/std/atomic.ax",
       "status": "implemented",
       "progress": 100,
+      "impl": "c_wrapper",
+      "note": "需 C 原语：CPU 原子操作（加载/存储/比较交换），无法纯 ax 实现",
       "reference": [
         "go:sync/atomic"
       ],
@@ -2190,6 +2366,8 @@
       "sourceFile": "axc/std/json.ax",
       "status": "implemented",
       "progress": 90,
+      "impl": "c_wrapper",
+      "note": "需 C 原语：object 类型运行时分发（ax_json_stringify/marshal_indent/valid/parse_result），无法纯 ax 实现",
       "reference": [
         "libc:string.h",
         "go:encoding/json"
@@ -2232,6 +2410,8 @@
       "sourceFile": "axc/std/compress/bzip2.ax",
       "status": "implemented",
       "progress": 100,
+      "impl": "c_wrapper",
+      "note": "需 C 原语：bzip2 压缩/解压，无法纯 ax 实现",
       "reference": [
         "go:compress/bzip2"
       ],
@@ -2259,6 +2439,8 @@
       "sourceFile": "axc/std/compress/flate.ax",
       "status": "implemented",
       "progress": 100,
+      "impl": "c_wrapper",
+      "note": "需 C 原语：DEFLATE 压缩/解压（RFC 1951），无法纯 ax 实现",
       "reference": [
         "go:compress/flate",
         "RFC 1951"
@@ -2287,6 +2469,8 @@
       "sourceFile": "axc/std/compress/zip.ax",
       "status": "implemented",
       "progress": 100,
+      "impl": "c_wrapper",
+      "note": "需 C 原语：ZIP 归档读写（go:archive/zip），无法纯 ax 实现",
       "reference": [
         "go:archive/zip"
       ],
@@ -2321,6 +2505,8 @@
       "sourceFile": "axc/std/compress/tar.ax",
       "status": "implemented",
       "progress": 100,
+      "impl": "c_wrapper",
+      "note": "需 C 原语：TAR 归档读写（go:archive/tar），无法纯 ax 实现",
       "reference": [
         "go:archive/tar"
       ],
@@ -2348,6 +2534,8 @@
       "sourceFile": "axc/std/crypto/md5.ax",
       "status": "implemented",
       "progress": 100,
+      "impl": "c_wrapper",
+      "note": "需 C 原语：MD5 哈希算法（RFC 1321），无法纯 ax 实现",
       "reference": [
         "go:crypto/md5",
         "RFC 1321"
@@ -2383,6 +2571,8 @@
       "sourceFile": "axc/std/crypto/sha1.ax",
       "status": "implemented",
       "progress": 100,
+      "impl": "c_wrapper",
+      "note": "需 C 原语：SHA-1 哈希算法（RFC 3174），无法纯 ax 实现",
       "reference": [
         "go:crypto/sha1",
         "RFC 3174"
@@ -2418,6 +2608,8 @@
       "sourceFile": "axc/std/crypto/sha256.ax",
       "status": "implemented",
       "progress": 100,
+      "impl": "c_wrapper",
+      "note": "需 C 原语：SHA-256 哈希算法（FIPS 180-4），无法纯 ax 实现",
       "reference": [
         "go:crypto/sha256",
         "FIPS 180-4"
@@ -2453,6 +2645,8 @@
       "sourceFile": "axc/std/crypto/sha512.ax",
       "status": "implemented",
       "progress": 100,
+      "impl": "c_wrapper",
+      "note": "需 C 原语：SHA-512 哈希算法（FIPS 180-4），无法纯 ax 实现",
       "reference": [
         "go:crypto/sha512",
         "FIPS 180-4"
@@ -2488,6 +2682,8 @@
       "sourceFile": "axc/std/crypto/rand.ax",
       "status": "implemented",
       "progress": 100,
+      "impl": "c_wrapper",
+      "note": "需 C 原语：加密安全随机数（OS/C crypto RNG），无法纯 ax 实现",
       "reference": [
         "go:crypto/rand"
       ],
@@ -2548,9 +2744,10 @@
     {
       "id": "std.encoding.base64",
       "category": "encoding",
-      "sourceFile": "axc/std/encoding/base64.ax",
+      "sourceFile": "axc/std/base64.ax",
       "status": "implemented",
       "progress": 100,
+      "impl": "pure_ax",
       "reference": [
         "go:encoding/base64",
         "RFC 4648"
@@ -2576,9 +2773,10 @@
     {
       "id": "std.encoding.hex",
       "category": "encoding",
-      "sourceFile": "axc/std/encoding/hex.ax",
+      "sourceFile": "axc/std/hex.ax",
       "status": "implemented",
       "progress": 100,
+      "impl": "pure_ax",
       "reference": [
         "go:encoding/hex"
       ],
@@ -2607,6 +2805,7 @@
       "status": "implemented",
       "progress": 100,
       "impl": "pure_ax",
+      "note": "纯 ax 实现，当前为 stub（marshal 返回空字符串，unmarshal 返回 0），无 extern \"C\"，无需编译器改动",
       "reference": [
         "go:encoding/xml"
       ],
@@ -2669,6 +2868,8 @@
       "sourceFile": "axc/std/math/cmp.ax",
       "status": "implemented",
       "progress": 100,
+      "impl": "c_wrapper",
+      "note": "需 C 原语：object 类型运行时分发（ax_std_math_cmp_compare/less），无法纯 ax 实现",
       "reference": [
         "go:cmp"
       ],
@@ -2697,6 +2898,7 @@
       "status": "implemented",
       "progress": 100,
       "impl": "pure_ax",
+      "note": "纯 ax 实现，当前为 stub（command 返回 0，run 返回 -1，output 返回空字符串），无 extern \"C\"，无需编译器改动",
       "reference": [
         "libc:unistd.h",
         "go:os/exec"
@@ -2733,6 +2935,7 @@
       "status": "implemented",
       "progress": 100,
       "impl": "pure_ax",
+      "note": "纯 ax 实现，当前为 stub（current 返回空字符串，lookup 返回空字符串），无 extern \"C\"，无需编译器改动",
       "reference": [
         "libc:pwd.h",
         "go:os/user"
@@ -2761,10 +2964,11 @@
       "sourceFile": "axc/std/path.ax",
       "status": "implemented",
       "progress": 100,
-      "impl": "c_wrapper",
+      "impl": "pure_ax",
       "reference": [
         "go:path"
       ],
+      "note": "纯 ax 实现，join/dir/base/ext/clean/isAbs 均依赖字符串 split/len/+ 和 std.string 函数，无 extern \"C\"，无需编译器改动",
       "description": "路径操作（斜杠分隔）",
       "functions": [
         {
@@ -2859,6 +3063,8 @@
       "sourceFile": "axc/std/locale.ax",
       "status": "implemented",
       "progress": 100,
+      "impl": "c_wrapper",
+      "note": "需 C 原语：libc locale.h（setlocale/localeconv），无法纯 ax 实现",
       "reference": [
         "libc:locale.h"
       ],
@@ -3035,30 +3241,47 @@
       ]
     },
     {
-      "id": "std.csv",
-      "category": "data",
-      "sourceFile": "axc/std/csv.ax",
+      "id": "std.net.socket",
+      "category": "net",
+      "sourceFile": "axc/std/net/socket.ax",
       "status": "implemented",
       "progress": 100,
-      "impl": "pure_ax",
+      "impl": "c_wrapper",
+      "note": "需 C Socket 原语：TCP 连接/发送/接收/关闭，Windows 使用 Winsock2，Unix 使用 POSIX Socket；是 net.http 纯 ax 实现的底层依赖",
       "reference": [
-        "go:encoding/csv"
+        "go:net",
+        "Winsock2",
+        "POSIX Socket"
       ],
-      "description": "CSV 读写，依赖 std.file.readAll/writeLine 和 string.split/join，纯 ax 实现",
+      "description": "TCP Socket 客户端（connect/send/recv/close），外部 C 原语包装层",
       "functions": [
         {
-          "name": "readAll",
-          "sig": "readAll(r: File) -> string[][]",
-          "desc": "读取 CSV 文件的全部记录",
+          "name": "connect",
+          "sig": "connect(host: string, port: int, timeout_ms: int) -> int",
+          "desc": "建立 TCP 连接到指定主机和端口",
           "status": "implemented",
-          "ref": "go:encoding/csv.Reader.ReadAll"
+          "ref": "axrt:ax_net_socket_connect"
         },
         {
-          "name": "write",
-          "sig": "write(w: File, record: string[]) -> int",
-          "desc": "将一条记录写入 CSV 文件",
+          "name": "send",
+          "sig": "send(sock: int, data: string) -> int",
+          "desc": "通过 socket 发送数据",
           "status": "implemented",
-          "ref": "go:encoding/csv.Writer.Write"
+          "ref": "axrt:ax_net_socket_send"
+        },
+        {
+          "name": "recv",
+          "sig": "recv(sock: int, out_buf: ref string, max_len: int, timeout_ms: int) -> int",
+          "desc": "从 socket 接收数据，结果写入 out_buf",
+          "status": "implemented",
+          "ref": "axrt:ax_net_socket_recv"
+        },
+        {
+          "name": "close",
+          "sig": "close(sock: int) -> int",
+          "desc": "关闭 socket 连接",
+          "status": "implemented",
+          "ref": "axrt:ax_net_socket_close"
         }
       ]
     },
@@ -3109,11 +3332,11 @@
     }
   ],
   "summary": {
-    "totalModules": 48,
-    "implementedModules": 46,
-    "plannedModules": 1,
-    "totalFunctions": 307,
-    "implementedFunctions": 303,
+    "totalModules": 50,
+    "implementedModules": 48,
+    "plannedModules": 2,
+    "totalFunctions": 333,
+    "implementedFunctions": 329,
     "plannedFunctions": 4
   }
 }

@@ -91,7 +91,7 @@ See `samples/README.md` for details.
 ## Structure
 
 ```
-axc/rt/axrt.{h,c}           Runtime: strings, decimal, arrays, map (insertion order), Row/db fixtures,
+axc/rtc/axrt.{h,c}           Runtime: strings, decimal, arrays, map (insertion order), Row/db fixtures,
                             console UTF-8 (ax_console_utf8, interactive terminal code page switch only)
 rust/src/main.rs            Entry + crate-level overview (pipeline, module responsibilities, exit code contract)
 rust/src/cli.rs             Subcommands, C compilation, execution, exit codes, runtime directory detection
@@ -115,7 +115,7 @@ tests/{lex,parse,sema,own,run,mod} (mod is multi-file module test cases: `tests/
 
 The `//!` comments at the head of each source file describe responsibilities, inputs/outputs, and key invariants — they are the first entry point for deep understanding.
 
-The runtime `axc/rt/` is implementation-language agnostic: generated code `#include "axrt.h"`, and `build` copies it into a temp directory to compile together.
+The runtime `axc/rtc/` is implementation-language agnostic: generated code `#include "axrt.h"`, and `build` copies it into a temp directory to compile together.
 
 ## §14 内存管理 / 无运行时 GC（No Runtime GC）
 
@@ -175,7 +175,7 @@ axlang 标准库以 ax 语法编写源码，位于 `axc/std/`（随编译器发�
 发行包布局（`dist/`）：
 - `axc.exe` — 编译器可执行文件（位于 `dist/` 根目录）
 - `gcc/bin/` — 平台随发的 gcc（Windows 为 `gcc.exe`），axc 优先在此查找，未找到再回落到 `$PATH`
-- `axc/rt/` — C 运行时源码（axrt.h、axrt_core.c、axrt_str.c、axrt_file.c、axrt_json.c、axrt_os.c、axrt_sync.c、axrt_atomic.c、axrt_time.c、axrt_strconv.c、axrt_csv.c、axrt_decimal.c、axrt_filepath.c、axrt_rand.c、axrt_sort.c 等）
+- `axc/rtc/` — C 运行时源码（axrt.h、axrt_core.c、axrt_str.c、axrt_file.c、axrt_json.c、axrt_os.c、axrt_sync.c、axrt_atomic.c、axrt_time.c、axrt_strconv.c、axrt_csv.c、axrt_decimal.c、axrt_filepath.c、axrt_rand.c、axrt_sort.c 等）
 - `axc/stdlib/` — 标准库 C 声明头文件 `axc_stdlib.h`
 - `axc/stdlib/obj/` — 标准库 `.o` 目标文件缓存（用户编译时复用）
 - `axc/std/` — 标准库 ax 源码文件（io.ax、json.ax、os.ax、strconv.ax、math.ax、errors.ax、string.ax、file.ax、sync.ax、atomic.ax）
@@ -195,7 +195,7 @@ io、math、json、file、os、strconv、string、sync、atomic、errors、decim
 - `atomic.addInt`、`atomic.loadInt`、`atomic.storeInt`、`atomic.compareAndSwapInt`
 - `errors.newError`、`errors.errorIs`、`errors.errorAs`
 
-所有 ax 源码通过 `extern "C"` 声明底层 `ax_*` C 原语，由 `unsafe {}` 块调用，底层依赖 `axc/rt/axrt.h/axrt_*.c` 提供的 C 运行时原语。
+所有 ax 源码通过 `extern "C"` 声明底层 `ax_*` C 原语，由 `unsafe {}` 块调用，底层依赖 `axc/rtc/axrt.h/axrt_*.c` 提供的 C 运行时原语。
 
 ## Notes
 

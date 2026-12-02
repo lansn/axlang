@@ -6,7 +6,7 @@
  *   ax_str   ax_export_shared_test__greet(ax_str name)
  *
  * 编译（MinGW gcc）：
- *   dist/gcc/bin/gcc.exe dll_static_call_test.c shared_test.lib -o dll_static_call_test.exe -I dist/axc/rt -I dist/axc/stdlib
+ *   dist/gcc/bin/gcc.exe dll_static_call_test.c shared_test.lib -o dll_static_call_test.exe -I dist/axc/rtc -I dist/axc/stdlib
  *
  * 运行：
  *   ./dll_static_call_test.exe

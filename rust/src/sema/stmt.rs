@@ -1309,12 +1309,13 @@ impl<'a> Sema<'a> {
         if self.try_depth > 0 {
             if let TyS::Result(inner) = &*src {
                 let inner = inner.clone();
-                if !matches!(&*inner, TyS::Void) {
+                if !matches!(&*inner, TyS::Void | TyS::Never) {
                     let r2 = assignable(&inner, dst, self, true);
                     if !matches!(r2, AssignResult::No(_)) {
                         let s = self.sl(node.id);
                         s.ty = Some(dst.clone());
                         s.implicit_try = true;
+                        s.implicit_try_res = Some(src.clone());
                         if let AssignResult::Conv(kind) = r2 {
                             s.conv = Some(kind);
                             s.conv_to = Some(dst.clone());

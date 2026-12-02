@@ -5,13 +5,13 @@
 //!   * 所有实例方法经 vtable 调用；vtable 条目首参 `void*`，避免函数指针类型不兼容。
 //!   * 求值顺序：每个子表达式在生成时立即落临时变量，语句顺序即求值顺序。
 //!   * 生成的 C 为纯 ASCII（非 ASCII 字符串字面量经 `cstr()` 转义为 `\xHH`），
-//!     运行时按 UTF-8 输出，Windows 控制台代码页由 `axc/rt/axrt.c` 的
+//!     运行时按 UTF-8 输出，Windows 控制台代码页由 `axc/rtc/axrt.c` 的
 //!     `ax_console_utf8()` 处理（仅交互式终端，见 README「Windows 中文显示」）。
 //!
 //! 分工：本文件是 `CodeGen` 主类（程序级结构、main 包装、运行时拼接）；
 //! 语句级生成（含 try/catch/defer 展开）在 `codegen_fn.rs`，
 //! 表达式级生成与 match 语句在 `codegen_expr.rs`。
-//! 运行时库在仓库 `axc/rt/axrt.{h,c}`，生成代码 `#include "axrt.h"` 并链接它。
+//! 运行时库在仓库 `axc/rtc/axrt.{h,c}`，生成代码 `#include "axrt.h"` 并链接它。
 
 mod codegen_expr;
 mod codegen_fn;
@@ -528,6 +528,11 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             TyS::Result(inner) => {
                 self.need(inner);
                 let name = format!("axres_{}", self.cn(ty));
+                // 当 inner 为 Void 或 Never 时，Result 无实际值，直接 typedef 为 void，避免生成非法的 `void ok` 字段
+                if matches!(&**inner, TyS::Void | TyS::Never) {
+                    self.type_defs.push(format!("typedef void {};", name));
+                    return;
+                }
                 let row = matches!(&**inner, TyS::Named(DefId::Name("Row"), args) if args.is_empty());
                 if row {
                     // 运行时已定义同形结构（axrt.h 的 ax_res_row）
@@ -1740,9 +1745,13 @@ impl<'s, 'a> CodeGen<'s, 'a> {
         let mut base_expr_cs: Vec<String> = Vec::new();
         let mut all_rec_arg_cs: Vec<Vec<Vec<String>>> = Vec::new();
 
+        let saved_cur_inst = self.cur_inst;
         for env_idx in 0..env_count {
             let env_fid = mrt.func_ids[env_idx];
             let env_f = &s.funcs[env_fid];
+            // 槽键按函数隔离后，生成环内其他函数的表达式必须切到该函数的实例号，
+            // 否则 slot(id) 查不到 Res::Local，参数会被误生成 v_n（Frame 字段实际是 p_n）。
+            self.cur_inst = s.inst_slot_of.get(&env_fid).copied().unwrap_or(0);
 
             let bc = {
                 let mut fg = crate::backend::codegen_fn::FnGen::new(
@@ -1776,6 +1785,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             }
             all_rec_arg_cs.push(func_rec_args);
         }
+        self.cur_inst = saved_cur_inst;
 
         // ---------- 函数签名（保持原签名，外部调用无感知） ----------
         let static_kw = if f.is_export || self.compile_stdlib_mod.is_some() {

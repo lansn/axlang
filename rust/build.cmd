@@ -39,6 +39,20 @@ rustup target add x86_64-apple-darwin       > "%TEMP%\axc_rustup_darwin.log" 2>&
 rem 确保 dist 目录存在
 if not exist "..\dist" mkdir "..\dist"
 set "DIST_DIR=%~dp0..\dist"
+set "DIST_BIN_DIR=%DIST_DIR%\axc"
+if not exist "%DIST_BIN_DIR%" mkdir "%DIST_BIN_DIR%"
+
+rem 同步标准库 ax 源码到 dist/axc/std/，确保跨平台预编译能使用
+rem ax 源码是预编译的输入，必须随发行版一起分发
+set "SRC_STD_DIR=%~dp0..\..\axc\std"
+set "DIST_STD_DIR=%DIST_BIN_DIR%\std"
+if exist "%SRC_STD_DIR%" (
+    if not exist "%DIST_STD_DIR%" mkdir "%DIST_STD_DIR%"
+    xcopy /E /I /Y "%SRC_STD_DIR%\*" "%DIST_STD_DIR%\*"
+    echo 已同步标准库 ax 源码到: %DIST_STD_DIR%
+) else (
+    echo 警告: 找不到标准库源码目录 %SRC_STD_DIR%，跨平台预编译将受影响
+)
 
 rem ===== 1. Windows 版（宿主平台） =====
 echo.
@@ -48,8 +62,8 @@ if %errorlevel% neq 0 (
     echo Windows 版构建失败
     exit /b 1
 )
-copy /y "target\release\axc.exe" "%DIST_DIR%\axc.exe" > "%TEMP%\axc_copy_win.log"
-echo 已输出: %DIST_DIR%\axc.exe
+copy /y "target\release\axc.exe" "%DIST_BIN_DIR%\axc.exe" > "%TEMP%\axc_copy_win.log"
+echo 已输出: %DIST_BIN_DIR%\axc.exe
 
 rem ===== 2. Linux 版（musl 静态链接） =====
 echo.
