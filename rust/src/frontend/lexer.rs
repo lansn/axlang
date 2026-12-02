@@ -18,6 +18,7 @@ pub const KEYWORDS: &[&str] = &[
     "try", "catch", "finally", "throw", "defer", "import", "public", "protected", "private",
     "static", "new", "as", "break", "continue", "constructor",
     "extern", "unsafe",
+    "asm", "volatile", "alignof", "offsetof",
     "abstract",
     "export",
     "final",

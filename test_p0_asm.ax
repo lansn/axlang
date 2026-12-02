@@ -1,0 +1,6 @@
+import std.io;
+
+int main() {
+    asm volatile "nop";
+    return 0;
+}

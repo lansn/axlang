@@ -881,7 +881,9 @@ static void sb_push_owned(ax_sb* b, ax_str s) {
 }
 
 void ax_sb_push_cstr(ax_sb* b, const char* s) {
-    sb_push_owned(b, ax_str_from_cstr(s));
+    /* 注意：s 是调用方的 C 字符串（字面量或栈缓冲区），不是本函数分配的内存，
+       不能走 sb_push_owned——那会 free 一块从未 malloc 的指针。 */
+    ax_sb_push(b, ax_str_from_cstr(s));
 }
 
 

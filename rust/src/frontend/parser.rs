@@ -2357,6 +2357,18 @@ impl<'a> Parser<'a> {
             let operand = self.parse_unary()?;
             return self.ne(t.clone(), Expr::Deref { operand });
         }
+        if t.is("asm") {
+            // P0 内联汇编：asm [volatile]("template" : outputs : inputs : clobbers)
+            return self.parse_asm(t);
+        }
+        if t.is("alignof") {
+            // P0 alignof(T)
+            return self.parse_alignof(t);
+        }
+        if t.is("offsetof") {
+            // P0 offsetof(T, field)
+            return self.parse_offsetof(t);
+        }
         if t.is("++") || t.is("--") {
             self.err("E2010", Some(&t), "文稿 11.1", "不支持前缀 `{0}`，请写成语句 `x {1}`", &[&t.kind, &t.kind]);
             self.advance();
@@ -2364,6 +2376,92 @@ impl<'a> Parser<'a> {
             return self.ne(t.clone(), Expr::Unary { op: t.kind.clone(), operand });
         }
         self.parse_postfix()
+    }
+
+    // ---------------- P0：内联汇编 / alignof / offsetof ----------------
+
+    /// `asm [volatile]("template" : outputs : inputs : clobbers)`
+    fn parse_asm(&mut self, asm_tok: Tok) -> PResult<EPtr> {
+        self.advance(); // consume `asm`
+        let mut volatile = false;
+        if self.at("volatile") {
+            volatile = true;
+            self.advance();
+        }
+        let asm_str = if self.at("STR") {
+            let t = self.advance();
+            match &t.val {
+                crate::frontend::lexer::TokVal::Str(parts) => {
+                    if parts.len() == 1 {
+                        match &parts[0] {
+                            StrPart::Text(txt) => txt.clone(),
+                            _ => String::new(),
+                        }
+                    } else {
+                        String::new()
+                    }
+                }
+                _ => String::new(),
+            }
+        } else {
+            let t = self.tok(0).clone();
+            return self.fail("E2001", &t, "G-2", "期望汇编模板字符串", &[]);
+        };
+        let mut outputs: Vec<String> = Vec::new();
+        let mut inputs: Vec<String> = Vec::new();
+        let mut clobbers: Vec<String> = Vec::new();
+        if self.at(":") {
+            self.advance();
+            outputs = self.parse_asm_operand_list()?;
+        }
+        if self.at(":") {
+            self.advance();
+            inputs = self.parse_asm_operand_list()?;
+        }
+        if self.at(":") {
+            self.advance();
+            clobbers = self.parse_asm_operand_list()?;
+        }
+        self.ne(asm_tok, Expr::InlineAsm { asm_str, volatile, outputs, inputs, clobbers })
+    }
+
+    /// `alignof(T)`
+    fn parse_alignof(&mut self, alignof_tok: Tok) -> PResult<EPtr> {
+        self.advance(); // consume `alignof`
+        self.expect("(", None)?;
+        let ty = self.parse_type()?;
+        self.expect(")", None)?;
+        self.ne(alignof_tok, Expr::AlignOf { ty })
+    }
+
+    /// `offsetof(T, field)`
+    fn parse_offsetof(&mut self, offsetof_tok: Tok) -> PResult<EPtr> {
+        self.advance(); // consume `offsetof`
+        self.expect("(", None)?;
+        let ty = self.parse_type()?;
+        self.expect(",", None)?;
+        let field_tok = self.expect_ident("字段名")?;
+        let field = field_tok.text().to_string();
+        self.expect(")", None)?;
+        self.ne(offsetof_tok, Expr::OffsetOf { ty, field })
+    }
+
+    /// 解析汇编操作数列表（逗号分隔的标识符）
+    fn parse_asm_operand_list(&mut self) -> PResult<Vec<String>> {
+        let mut list = Vec::new();
+        loop {
+            self.nl();
+            if self.at(":") || self.at(")") || self.at("EOF") {
+                break;
+            }
+            let t = self.expect_ident("汇编操作数")?;
+            list.push(t.text().to_string());
+            self.nl();
+            if self.accept(",").is_none() {
+                break;
+            }
+        }
+        Ok(list)
     }
 
     fn parse_postfix(&mut self) -> PResult<EPtr> {

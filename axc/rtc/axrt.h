@@ -326,6 +326,9 @@ int   ax_map_has(ax_map* m, const void* k);
 void  ax_map_put(ax_map* m, const void* k, const void* v);
 void  ax_map_remove(ax_map* m, const void* k);
 void  ax_map_clear(ax_map* m);
+/* 释放 map 全部内存：逐条释放键/值的副本，再释放 entries 与 idx，字段清零。
+   `free(m)` 的 C 层实现；释放后该 map 可重新 init 使用。 */
+void  ax_map_free(ax_map* m);
 void  ax_map_delete_func(ax_map* m, int (*f)(const void* k, void* ctx), void* ctx);
 /* 返回所有键的副本组成的 ax_arr（按插入顺序，元素大小为 m->ksz） */
 ax_arr ax_map_keys(ax_map* m);
@@ -363,6 +366,10 @@ typedef struct ax_box {
 #define AX_TAG_STRING 14
 
 ax_box* ax_box_new(uint32_t tag, const void* payload, int64_t size);
+/* 释放装箱对象本身与其 payload 副本。payload 内的引用型字段（数组 data /
+   map entries）不在此递归释放：装箱是浅拷贝，与原变量共用同一块缓冲区，
+   递归释放会造成二次释放。 */
+void    ax_box_free(ax_box* b);
 int64_t ax_unbox_int(ax_box* b, const char* f, int l, int c);
 double  ax_unbox_f64(ax_box* b, const char* f, int l, int c);
 ax_dec  ax_unbox_dec(ax_box* b, const char* f, int l, int c);

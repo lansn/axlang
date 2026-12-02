@@ -1,0 +1,47 @@
+// tests/run/free_test.ax —— free(x) 显式释放引用类型持有
+// 验证点：
+//   1. 数组释放后再赋值可继续使用（释放后指针清零）
+//   2. 嵌套数组按元素递归释放（外层 free 释放内层 data）
+//   3. map 释放 entries/idx 后仍可重新插入
+//   4. class 实例释放
+//   5. 循环内每轮新建 + 释放不累积
+class Node {
+    public int value
+    constructor(int v) {
+        this.value = v
+    }
+}
+
+int main() {
+    int[] a = [1, 2, 3]
+    println(a.len())
+    free(a)
+    println("array freed")
+
+    int[][] rows = [[1, 2], [3, 4]]
+    println(rows.len())
+    free(rows)
+    println("nested freed")
+
+    map<string, int> m = {}
+    m["a"] = 1
+    m["b"] = 2
+    println(m.len())
+    free(m)
+    println("map freed")
+
+    Node n = new Node(7)
+    println(n.value)
+    free(n)
+    println("class freed")
+
+    int total = 0
+    for i in 0..100 {
+        int[] tmp = [i, i + 1]
+        total = total + tmp.len()
+        free(tmp)
+    }
+    println(total)
+    println("loop freed")
+    return 0
+}

@@ -658,8 +658,29 @@ void ax_map_remove(ax_map* m, const void* k) {
 
 
 void ax_map_clear(ax_map* m) {
+    /* 条目里的 key/value 是 put 时逐条 ax_alloc 出来的独立副本，
+       清空必须释放，否则每次 clear 都把已有键值漏掉。 */
+    for (int64_t i = 0; i < m->len; i++) {
+        ax_free(m->entries[i].k);
+        ax_free(m->entries[i].v);
+    }
     m->len = 0;
     if (m->idxcap) memset(m->idx, 0, (size_t)m->idxcap * sizeof(int32_t));
+}
+
+void ax_map_free(ax_map* m) {
+    if (!m) return;
+    for (int64_t i = 0; i < m->len; i++) {
+        ax_free(m->entries[i].k);
+        ax_free(m->entries[i].v);
+    }
+    ax_free(m->entries);
+    ax_free(m->idx);
+    m->entries = NULL;
+    m->idx = NULL;
+    m->len = 0;
+    m->cap = 0;
+    m->idxcap = 0;
 }
 
 
@@ -759,6 +780,13 @@ ax_box* ax_box_new(uint32_t tag, const void* payload, int64_t size) {
     b->payload = ax_alloc(size);
     if (size > 0 && payload) memcpy(b->payload, payload, (size_t)size);
     return b;
+}
+
+void ax_box_free(ax_box* b) {
+    if (!b) return;
+    ax_free(b->payload);
+    b->payload = NULL;
+    ax_free(b);
 }
 
 static void box_check(ax_box* b, uint32_t want, const char* f, int l, int c) {

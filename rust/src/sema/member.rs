@@ -2655,6 +2655,16 @@ impl<'a> Sema<'a> {
                 // `is` 是编译期求值，结果已存入槽的 const_value
                 self.slot(&e.id).and_then(|s| s.const_value.clone())
             }
+            Expr::AlignOf { ty } => {
+                // P0 alignof(T)：编译期求类型对齐，返回 usize（int64_t）
+                ast_align_of(ty)
+            }
+            Expr::OffsetOf { ty, field } => {
+                // P0 offsetof(T, field)：编译期求字段偏移，返回 usize
+                // 需要结构体布局信息，暂不支持编译期折叠（可在常规表达式中使用）
+                let _ = (ty, field);
+                None
+            }
             Expr::Call { callee, args } => {
                 // `typeof(x)` 的结果在 check_call 时已作为常量存进槽（编译期字符串）
                 if let Some(slot) = self.slot(&e.id) {
@@ -2706,6 +2716,32 @@ impl<'a> Sema<'a> {
             }
             _ => None,
         }
+    }
+}
+
+/// P0：从 `ast::Ty` 计算类型对齐（字节），供 `alignof` 编译期常量折叠使用。
+/// 仅处理标量类型和指针；复合类型返回 None（需结构体布局信息，留给后续完善）。
+fn ast_align_of(ast_ty: &ast::TPtr) -> Option<ConstVal> {
+    match &ast_ty.k {
+        ast::Ty::Named { path, args } => {
+            if !args.is_empty() {
+                return None; // 泛型实例化类型，暂不支持
+            }
+            let name = path.last().map(|s| s.as_str()).unwrap_or("");
+            let align = match name {
+                "bool" | "int8" | "uint8" => 1,
+                "int16" | "uint16" => 2,
+                "int32" | "uint32" | "float" | "float32" => 4,
+                "int" | "int64" | "uint" | "uint64" | "float64" | "decimal" | "string" | "object" | "error" | "range" => 8,
+                "void" => 1,
+                _ => return None, // 用户定义的结构体/类，需布局信息
+            };
+            Some(ConstVal::Int(align as i64))
+        }
+        ast::Ty::Ptr { .. } => Some(ConstVal::Int(8)), // 指针对齐为 8（64 位平台）
+        ast::Ty::Array { .. } => None, // 数组对齐=元素对齐，需递归，暂不支持
+        ast::Ty::Nullable { .. } => None, // 可空类型对齐=内层对齐，暂不支持
+        ast::Ty::Func { .. } | ast::Ty::Tuple { .. } => None,
     }
 }
 

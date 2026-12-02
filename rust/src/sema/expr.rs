@@ -347,6 +347,18 @@ impl<'a> Sema<'a> {
                 self.err("E3003", &e.tok, "N-7", "未定义的全局变量 `{0}`", &[&name]);
                 t_object()
             }
+            Expr::InlineAsm { .. } => {
+                // P0 内联汇编：不返回值（void 表达式）
+                t_void()
+            }
+            Expr::AlignOf { .. } => {
+                // P0 alignof(T)：返回 usize（int64_t）
+                t_int()
+            }
+            Expr::OffsetOf { .. } => {
+                // P0 offsetof(T, field)：返回 usize（int64_t）
+                t_int()
+            }
             Expr::Binary { .. } => {
                 let (op, lhs, rhs) = match &e.k {
                     Expr::Binary { op, lhs, rhs } => (op.clone(), lhs, rhs),
@@ -1246,6 +1258,9 @@ impl<'a> Sema<'a> {
             if segs.len() == 1 && name == "sizeof" {
                 return self.call_sizeof(e, args);
             }
+            if segs.len() == 1 && name == "free" {
+                return self.call_free(e, args);
+            }
             if segs.len() == 1 && name == "rt_type_tag" {
                 return self.call_rt_type_tag(e, args);
             }
@@ -1651,6 +1666,78 @@ impl<'a> Sema<'a> {
         self.sl(arg.id).ty = Some(t);
         self.sl(e.id).ckind = Some("rt_type_tag");
         t_int()
+    }
+
+    /// `free(x)`：显式释放引用型变量持有的堆内存。
+    ///
+    /// 只接受「引用类型」——数组 / map / object / class 实例。这些类型在赋值与
+    /// 传参时按 move 处理（见 `moves` / `is_ref`），同一时刻只有一个主人，
+    /// 因此释放是可靠的。`string` 是值语义的只读视图（赋值即浅拷贝，多处别名
+    /// 同一块缓冲区），不在此列；标量、struct、指针没有独立堆块，也不在此列。
+    ///
+    /// 释放后变量置为 Moved：二次使用（含二次 free）报 E7001，从而在编译期
+    /// 消除二次释放；循环体内的 free 由两遍检查同样捕获。
+    fn call_free(&mut self, e: &ast::EPtr, args: &[ast::N<ast::Arg>]) -> Ty {
+        if args.len() != 1 {
+            self.err(
+                "E4031",
+                &e.tok,
+                "文稿 11.2",
+                "`free` 需要 1 个实参，得到 {1}",
+                &[&args.len()],
+            );
+            return t_void();
+        }
+        let arg = &args[0].k.expr;
+        let name = match &arg.k {
+            Expr::Path { segs, .. } if segs.len() == 1 => segs[0].clone(),
+            _ => {
+                self.err(
+                    "E7032",
+                    &arg.tok,
+                    "O-21",
+                    "`free` 只能作用于变量名（不能是表达式、字段或元素）",
+                    &[],
+                );
+                return t_void();
+            }
+        };
+        let errs_before = self.d.error_count;
+        let ty = self.check_expr(arg, None);
+        if self.d.error_count > errs_before {
+            return t_void();
+        }
+        if !self.freeable_ty(&ty) {
+            self.err(
+                "E7031",
+                &arg.tok,
+                "O-21",
+                "`{0}` 不含可释放的堆内存（可释放：数组、map、object、class 实例；string 是只读视图）",
+                &[&name],
+            );
+            return t_void();
+        }
+        self.sl(arg.id).ty = Some(ty);
+        // 所有权独占转移：释放后变量失效，二次使用由 E7001 拦截。
+        if let Some(v) = self.lookup_var(&name) {
+            v.borrow_mut().state = VarState::Moved;
+        } else if let Some(g) = self.globals.get(&name) {
+            g.borrow_mut().state = VarState::Moved;
+        }
+        self.sl(e.id).ckind = Some("free");
+        t_void()
+    }
+
+    /// 可释放类型判据：数组 / map / object / class 实例。
+    pub fn freeable_ty(&self, t: &Ty) -> bool {
+        match &**t {
+            TyS::Array(..) | TyS::Map(..) | TyS::Object => true,
+            TyS::Named(DefId::Id(id), _) => self
+                .typedefs
+                .get(*id as usize)
+                .map_or(false, |d| d.kind == "class"),
+            _ => false,
+        }
     }
 
     /// 从字符串字面量表达式中提取纯文本内容。仅支持单段且无插值的字面量，

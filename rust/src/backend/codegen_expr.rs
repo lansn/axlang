@@ -384,6 +384,24 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     "false".to_string()
                 }
             }
+            Expr::InlineAsm { asm_str, volatile, outputs, inputs, clobbers } => {
+                // P0 内联汇编：生成 __asm__ [volatile]("template" : outputs : inputs : clobbers)
+                let vol = if *volatile { "volatile " } else { "" };
+                let outs = if outputs.is_empty() { String::new() } else { format!(" : {}", outputs.join(",")) };
+                let ins = if inputs.is_empty() { String::new() } else { format!(" : {}", inputs.join(",")) };
+                let clobs = if clobbers.is_empty() { String::new() } else { format!(" : {}", clobbers.join(",")) };
+                format!("__asm__ {}\"{}\"{};", vol, asm_str, format!("{}{}{}", outs, ins, clobs))
+            }
+            Expr::AlignOf { ty } => {
+                // P0 alignof(T) → C11 _Alignof(T)
+                let tc = ast_ty_to_c(ty);
+                format!("_Alignof({})", tc)
+            }
+            Expr::OffsetOf { ty, field } => {
+                // P0 offsetof(T, field) → C11 offsetof(T, field)
+                let tc = ast_ty_to_c(ty);
+                format!("offsetof({}, {})", tc, field)
+            }
         }
     }
 
@@ -640,7 +658,17 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         self.ind -= 1;
         self.emit("}".to_string());
         self.emit(format!("ax_sb_push(&{}, {});", tmp, rb));
-        self.emit(format!("ax_sb_push(&{}, ax_sb_finish(&{}));", sb, tmp));
+        self.emit_sb_absorb(&sb, &tmp);
+    }
+
+    /// 把嵌套容器拼好的临时串并入外层 StringBuilder，并入后立即释放临时副本。
+    /// `ax_sb_finish` 返回堆副本，若直接作为 `ax_sb_push` 的实参，每打印一个
+    /// 嵌套数组/map/元组就漏一份。
+    fn emit_sb_absorb(&mut self, sb: &str, tmp: &str) {
+        let f = self.tmpn();
+        self.emit(format!("ax_str {} = ax_sb_finish(&{});", f, tmp));
+        self.emit(format!("ax_sb_push(&{}, {});", sb, f));
+        self.emit(format!("if ({}.len > 0) ax_free((void*){}.p);", f, f));
     }
 
     /// map 默认显示：`{k0: v0, k1: v1, ...}`
@@ -667,7 +695,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         self.ind -= 1;
         self.emit("}".to_string());
         self.emit(format!("ax_sb_push(&{}, {});", tmp, rb));
-        self.emit(format!("ax_sb_push(&{}, ax_sb_finish(&{}));", sb, tmp));
+        self.emit_sb_absorb(&sb, &tmp);
     }
 
     /// 元组默认显示：`(e0, e1, ...)`
@@ -1361,6 +1389,18 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             let aty = self.ty_or_int(arg.id);
             let cty = self.cg.ct(&aty);
             return format!("((int64_t)sizeof({}))", cty);
+        }
+        if ck == "free" {
+            // free(x)：按静态类型调对应的释放函数，传变量地址（&v_x）。
+            // 释放后 helper 会把指针/长度清零，重复调用退化为空操作；
+            // 编译期则由 sema 把变量置为 Moved 拦截二次使用。
+            let arg = &args[0].k.expr;
+            let ty = self.ty_or_int(arg.id);
+            let lv = self.gen(arg, None, false, false);
+            return match self.cg.drop_helper(&ty) {
+                Some(h) => format!("{}(&({}))", h, lv),
+                None => "((void)0)".to_string(),
+            };
         }
         if ck == "rt_type_tag" {
             // rt_type_tag(v) -> int：实参先按 object 装箱（coerce_c -> box_()），
@@ -2892,6 +2932,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         if newline {
             self.emit("ax_write_stdout(AX_S(\"\\n\"));".to_string());
         }
+        // 拼好的整串写出去后即无用：ax_sb_finish 返回的是堆副本，不释放则
+        // 每次 print 都漏一份完整输出（字符串字面量本身仍走 AX_S 只读段）。
+        self.emit(format!("if ({}.len > 0) ax_free((void*){}.p);", t, t));
     }
 
     /// `fmt.printf("%d 件\n", n)`（文稿 11.2）：格式串在 sema 已被编译期解析并核对
@@ -2949,6 +2992,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         let t = self.tmpn();
         self.emit(format!("ax_str {} = ax_sb_finish(&{});", t, sb));
         self.emit(format!("ax_write_stdout({});", t));
+        self.emit(format!("if ({}.len > 0) ax_free((void*){}.p);", t, t));
         "0".to_string()
     }
 
@@ -3087,6 +3131,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         let t = self.tmpn();
         self.emit(format!("ax_str {} = ax_sb_finish(&{});", t, sb));
         self.emit(format!("ax_file_write({}, {});", wv, t));
+        self.emit(format!("if ({}.len > 0) ax_free((void*){}.p);", t, t));
         "0".to_string()
     }
 
@@ -4837,5 +4882,53 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             }
             _ => String::new(),
         }
+    }
+}
+
+/// P0：将 `ast::Ty` (TPtr) 转换为 C 类型名字符串，供 `alignof` / `offsetof` 使用。
+/// 不依赖 `types::TyS`，避免在 codegen 阶段调用需要 `&mut Sema` 的 `resolve_type`。
+fn ast_ty_to_c(ast_ty: &ast::TPtr) -> String {
+    match &ast_ty.k {
+        ast::Ty::Named { path, args } => {
+            if !args.is_empty() {
+                // 泛型实例化类型：按基名映射（如 `Box<int>` → `void*`）
+                let base = path.last().map(|s| s.as_str()).unwrap_or("");
+                match base {
+                    "Box" => "void*".to_string(),
+                    "Pair" => "void*".to_string(),
+                    _ => format!("{}*", path.join("__")),
+                }
+            } else {
+                let name = path.last().map(|s| s.as_str()).unwrap_or("");
+                match name {
+                    "bool" => "bool".to_string(),
+                    "int" | "int64" => "int64_t".to_string(),
+                    "uint" | "uint64" => "uint64_t".to_string(),
+                    "int8" => "int8_t".to_string(),
+                    "int16" => "int16_t".to_string(),
+                    "int32" => "int32_t".to_string(),
+                    "uint8" => "uint8_t".to_string(),
+                    "uint16" => "uint16_t".to_string(),
+                    "uint32" => "uint32_t".to_string(),
+                    "float" | "float64" => "double".to_string(),
+                    "float32" => "float".to_string(),
+                    "decimal" => "ax_dec".to_string(),
+                    "string" => "ax_str".to_string(),
+                    "void" => "void".to_string(),
+                    "object" => "ax_box*".to_string(),
+                    "error" => "ax_err".to_string(),
+                    "range" => "int64_t".to_string(),
+                    _ => {
+                        // 普通结构体/类名：直接作为 C 类型名
+                        path.join("__")
+                    }
+                }
+            }
+        }
+        ast::Ty::Ptr { inner } => format!("{}*", ast_ty_to_c(inner)),
+        ast::Ty::Array { .. } => "ax_arr".to_string(),
+        ast::Ty::Nullable { inner } => format!("axopt_{}", ast_ty_to_c(inner)),
+        ast::Ty::Func { .. } => "void*".to_string(),
+        ast::Ty::Tuple { .. } => "void*".to_string(),
     }
 }

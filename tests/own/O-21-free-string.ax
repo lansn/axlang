@@ -1,0 +1,8 @@
+// EXPECT: E7031
+// string 是值语义的只读视图（赋值即浅拷贝，多处可能别名同一缓冲区），
+// 不能通过 free 释放——否则会二次释放别人的数据。
+int main() {
+    string s = "abc"
+    free(s)
+    return 0
+}
