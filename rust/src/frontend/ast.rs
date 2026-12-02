@@ -85,6 +85,8 @@ pub enum Item {
         members: Vec<N<Member>>,
         /// `@packed` / `@align(N)` 布局控制（P0-5，仅 struct）
         attrs: Vec<Attr>,
+        /// P0-7：true 表示这是 `union` 声明（成员共享同一存储），kind 仍为 "struct"
+        is_union: bool,
     },
     InterfaceDecl {
         vis: Option<String>,
@@ -118,6 +120,8 @@ pub enum Member {
         vis: Option<String>,
         ty: TPtr,
         name: String,
+        /// P0-8：位域宽度（`int x : 3`）；None 表示普通字段
+        bit_width: Option<u32>,
     },
     Ctor {
         name: String,
@@ -532,8 +536,9 @@ fn dump_item(it: &Item, tok: &Tok, ind: usize, out: &mut Vec<String>) {
                 dump_member(&m.k, ind + 1, out);
             }
         }
-        Item::StructDecl { name, members, .. } => {
-            w(out, ind, format!("STRUCT {}", name));
+        Item::StructDecl { name, members, is_union, .. } => {
+            let kw = if *is_union { "UNION" } else { "STRUCT" };
+            w(out, ind, format!("{} {}", kw, name));
             for m in members {
                 dump_member(&m.k, ind + 1, out);
             }
@@ -594,10 +599,16 @@ fn dump_item(it: &Item, tok: &Tok, ind: usize, out: &mut Vec<String>) {
 
 fn dump_member(m: &Member, ind: usize, out: &mut Vec<String>) {
     match m {
-        Member::Field { vis, ty, name } => w(
+        Member::Field { vis, ty, name, bit_width } => w(
             out,
             ind,
-            format!("FIELD {} vis={} ty={}", name, vis_s(vis), ex_ty(ty)),
+            format!(
+                "FIELD {} vis={} ty={}{}",
+                name,
+                vis_s(vis),
+                ex_ty(ty),
+                bit_width.map(|b| format!(" : {}", b)).unwrap_or_default()
+            ),
         ),
         Member::Ctor { name, params, body } => {
             w(out, ind, format!("CTOR {} params={}", name, dump_params(params)));

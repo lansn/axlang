@@ -776,6 +776,54 @@ impl<'a> Sema<'a> {
             self.err("E5002", &rhs.tok, "T-10", "`object` 不能直接参与运算；先落到具体类型的变量，或写 `int(o)`", &[]);
             return t_object();
         }
+        // P1-1：指针算术——p + n / n + p / p - n → 指针；p - q（同类型）→ int
+        if matches!(op, "+" | "-") {
+            let lp = matches!(&*lt, TyS::Ptr(..));
+            let rp = matches!(&*rt, TyS::Ptr(..));
+            if lp || rp {
+                if op == "+" {
+                    if lp && rp {
+                        self.err("E4001", &lhs.tok, "T-5", "指针不能与指针相加", &[]);
+                        return lt;
+                    }
+                    let (pt, it) = if lp { (&lt, &rt) } else { (&rt, &lt) };
+                    if !is_int(it) {
+                        self.err(
+                            "E4001",
+                            &lhs.tok,
+                            "T-5",
+                            "指针只能与整数做加减运算，得到 {0}",
+                            &[&self.ts(it)],
+                        );
+                    }
+                    return pt.clone();
+                }
+                // op == "-"
+                if lp && rp {
+                    if lt != rt {
+                        self.err(
+                            "E4001",
+                            &lhs.tok,
+                            "T-5",
+                            "指针相减两边类型必须一致：{0} vs {1}",
+                            &[&self.ts(&lt), &self.ts(&rt)],
+                        );
+                    }
+                    return t_int();
+                }
+                if lp && is_int(&rt) {
+                    return lt;
+                }
+                self.err(
+                    "E4001",
+                    &lhs.tok,
+                    "T-5",
+                    "指针只能与整数相减，或与同类型指针相减得到元素个数",
+                    &[],
+                );
+                return lt;
+            }
+        }
         if op == "==" || op == "!=" {
             if matches!(&*lt, TyS::Null) || matches!(&*rt, TyS::Null) {
                 let other = if matches!(&*lt, TyS::Null) { rt.clone() } else { lt.clone() };
@@ -1261,6 +1309,12 @@ impl<'a> Sema<'a> {
             if segs.len() == 1 && name == "free" {
                 return self.call_free(e, args);
             }
+            if segs.len() == 1 && name == "panic" {
+                return self.call_panic(e, args);
+            }
+            if segs.len() == 1 && name == "unreachable" {
+                return self.call_unreachable(e, args);
+            }
             if segs.len() == 1 && name == "rt_type_tag" {
                 return self.call_rt_type_tag(e, args);
             }
@@ -1725,6 +1779,51 @@ impl<'a> Sema<'a> {
             g.borrow_mut().state = VarState::Moved;
         }
         self.sl(e.id).ckind = Some("free");
+        t_void()
+    }
+
+    /// `panic(msg)`：运行时不可恢复错误（P1-2）。打印 trap 信息后以退出码 2 终止。
+    /// C 层调 ax_trap(R_PANIC, ...)（_Noreturn）。实参必须是 string。
+    fn call_panic(&mut self, e: &ast::EPtr, args: &[ast::N<ast::Arg>]) -> Ty {
+        if args.len() != 1 {
+            self.err(
+                "E4001",
+                &e.tok,
+                "文稿 14",
+                "`panic` 需要 1 个 string 实参，得到 {1} 个",
+                &[&"panic", &args.len().to_string()],
+            );
+            if !args.is_empty() {
+                self.check_expr(&args[0].k.expr, None);
+            }
+            return t_void();
+        }
+        let t = self.check_expr(&args[0].k.expr, Some(&t_string()));
+        if !matches!(&*t, TyS::Str) {
+            self.err(
+                "E4001",
+                &args[0].tok,
+                "文稿 14",
+                "`panic` 实参必须是 string，得到 {0}",
+                &[&self.ts(&t)],
+            );
+        }
+        self.sl(e.id).ckind = Some("panic");
+        t_void()
+    }
+
+    /// `unreachable()`：标记逻辑上不可达的分支；运行到达即 trap（P1-2）。
+    fn call_unreachable(&mut self, e: &ast::EPtr, args: &[ast::N<ast::Arg>]) -> Ty {
+        if !args.is_empty() {
+            self.err(
+                "E4001",
+                &e.tok,
+                "文稿 14",
+                "`unreachable` 不接受实参，得到 {1} 个",
+                &[&"unreachable", &args.len().to_string()],
+            );
+        }
+        self.sl(e.id).ckind = Some("unreachable");
         t_void()
     }
 
@@ -2664,6 +2763,8 @@ impl<'a> Sema<'a> {
             variant_vals: Vec::new(),
             is_packed: false,
             alignment: None,
+            is_union: false,
+            bit_widths: Vec::new(),
             alias_target: None,
             alias_node: None,
             nested: std::collections::BTreeMap::new(),

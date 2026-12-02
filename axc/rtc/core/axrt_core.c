@@ -220,6 +220,7 @@ static const char* trap_name(int code) {
     case R_SHIFT:    return "shift-out-of-range";
     case R_FLOAT:    return "float-not-finite";
     case R_CONVERT:  return "bad-conversion";
+    case R_PANIC:    return "panic";
     case R_OOM:      return "out-of-memory";
     default:         return "trap";
     }

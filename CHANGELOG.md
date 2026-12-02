@@ -31,6 +31,35 @@
   - 验证：plain size 16/align 8 → `@packed` size **9**/align **1` → `@align(16)` align **16**（size 16，`f_val` 8 对齐落 offset 8，正确）；负用例诊断正确
 - **回归**：三批特性落地后全量回归均 191/207 通过（跳过 13），3 失败均为预先存在环境问题（big_test/math_big bigint、filepath_test glob 计数），零新增失败
 
+### 0.0.30 P0/P1 系统级特性落地（union / 位域 / 中断属性 / panic / 指针算术）
+
+承接上批 P0 清单，落地剩余 P0 项（union、位域、`@interrupt`）与首批 P1 项（指针算术、panic/unreachable 运行时原语），纯 C11 后端、无 GNU/Clang 扩展：
+
+- **P0-7 联合体 `union`**：
+  - 语法：`union Pack { int i; uint32 u; }`，与 struct 同一套字段/可见性/嵌套解析；关键字 `union` 加入 KEYWORDS 与保留字检查表
+  - 实现：`TypeDef` 新增 `is_union` 标志，AST `StructDecl.is_union`；backend 按 `is_union` 生成 `typedef union {...}`，字段访问 C 语法与 struct 相同——约 20 处 `== "struct"` 判定点零改动（最小侵入设计）
+  - 验证：共享存储确认（`u.i = 42` 后 `u.u` 位模式、`u.u = 4000000000` 后 `u.i` 回读）
+- **P0-8 位域**：
+  - 语法：`struct Flags { uint8 a : 3; uint8 b : 5; }`，仅 struct 支持（class 报 E3051），宽度 ≥1（E3052）、须整数类型（E3053）
+  - 实现：`Member::Field` 新增 `bit_width: Option<u32>`，`TypeDef.bit_widths: Vec<Option<u32>>` 与 `fields` 平行数组按下标对齐，backend 生成 `Type f_name : N;`（严格 C11 6.7.2.1）
+  - 验证：3 位写入 5 回读 -3、5 位写入 17 回读 -15（C 有符号位域语义）；与 `@packed` 组合生效
+- **P0-9 中断属性 `@interrupt`**：
+  - 语法：`@interrupt fn uart_isr() {}`——签名强制 `void(void)`（参数非 0 或返回非 void 报 E3054）
+  - 实现：sema 新增辅助容器 `Sema.interrupt_funcs: Vec<usize>`（注册顺序=向量表槽位，从 16 起），避免 FuncInfo 加字段（省 11 处构造点修改）；backend `signature()` 对 ISR 追加 `__attribute__((section(".text.isr")))`（仅 freestanding 模式），hosted 下 check 通过但不生成节区属性
+  - `--freestanding` 输出增强：`gen_freestanding_entry` 自动生成 ISR 前置声明、向量表外部槽位 16 起填 `(void*)isr_name,`（最多 8 个，不足补 `(void*)0,`）
+  - 验证：三模式（hosted/freestanding check、emit C）通过；emit C 中可见 ISR 前置声明、`.text.isr` 节区属性、向量表槽位 16/17 正确填入
+- **P1-1 指针算术**：
+  - 语义：`p + n` / `n + p` → `Ptr`（C 缩放）、`p - n` → `Ptr`、`p - q`（同类型）→ `int` 元素差；`p + q` 非法（E4001）
+  - 实现：sema `check_binary` 开头新增指针算术类型规则块，codegen 走 C 原生缩放零额外生成
+  - 验证：`*(p+2)`=30、`p+3` 解引用=40、`p-1`=30、`p-q`=2 元素差
+- **P1-2 运行时原语 `panic(msg)` / `unreachable()`**：
+  - 语法：`panic("...")`（1 个 string 实参）、`unreachable()`（0 实参），均 `_Noreturn`
+  - 实现：仿照 `free`/`rt_type_tag` 内建 ckind 分发模式（sema `call_panic`/`call_unreachable` 设 `sl(e.id).ckind`，codegen 按 ck 分发）；C 层复用既有 `_Noreturn ax_trap` 基础设施，新增 `R_PANIC 108` 与 `trap_name` 分支
+  - 验证：panic 输出 `[R108] panic` + detail 文本 + 退出码 2；unreachable ok 路径正常返回
+- **错误码**：E3050（enum 判别值超 int64，修正上批误用的 E3045 冲突）、E3051/E3052/E3053（位域三诊断）、E3054（@interrupt 签名）
+- **axrt 变更同步**：`axrt.h` 新增 `R_PANIC 108`；`axrt_core.c` `trap_name()` 加 panic 分支；`axc librtcompile` 重编 88 个 `.o`（37 rtc + 51 lib）
+- **回归**：全量 191/207 通过（跳过 13），3 失败均为已知环境问题，**零新增回归**
+
 ### 版本升级：0.0.29 → 0.0.30
 
 - **全面稽核并修复运行时内部内存泄漏（非用户值生命周期）**：用 `tools/mem_audit_probe.c` 追踪探针量化，区分"运行时内部丢失指针"（真 bug）与"用户堆值生命周期"（无 GC 设计特性）。修复的真 bug：

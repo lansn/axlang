@@ -86,6 +86,7 @@ extern "C" {
 #define R_SHIFT   105
 #define R_FLOAT   106
 #define R_CONVERT 107
+#define R_PANIC   108
 #define R_OOM     100
 
 _Noreturn void ax_trap(int code, const char* file, int line, int col,

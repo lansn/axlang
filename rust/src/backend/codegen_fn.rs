@@ -278,12 +278,24 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         if ps.is_empty() {
             ps.push("void".to_string());
         }
-        let static_kw = if self.f.is_export || self.cg.compile_stdlib_mod.is_some() { "" } else { "static" };
+        // P0-9：@interrupt 中断服务程序——freestanding 模式下放 .text.isr 节区，
+        // 并去掉 static（中断向量表按外部符号引用）
+        let is_isr = self.cg.freestanding
+            && self
+                .cg
+                .s
+                .interrupt_funcs
+                .iter()
+                .any(|&i| self.cg.s.funcs[i].name == self.f.name);
+        let static_kw = if self.f.is_export || self.cg.compile_stdlib_mod.is_some() || is_isr { "" } else { "static" };
         let sig = if static_kw.is_empty() {
             format!("{} {}({}) {{", ret, self.cname, ps.join(", "))
         } else {
             format!("static {} {}({}) {{", ret, self.cname, ps.join(", "))
         };
+        if is_isr {
+            return format!("__attribute__((section(\".text.isr\"))) {}", sig);
+        }
         sig
     }
 

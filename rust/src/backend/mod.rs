@@ -785,7 +785,14 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             let mut fs: Vec<String> = d
                 .fields
                 .iter()
-                .map(|(fname, ft, _, _)| format!("  {} f_{};", self.ct(ft), san(fname)))
+                .enumerate()
+                .map(|(i, (fname, ft, _, _))| {
+                    // P0-8：位域成员生成 `Type name : N;`
+                    match d.bit_widths.get(i).copied().flatten() {
+                        Some(w) => format!("  {} f_{} : {};", self.ct(ft), san(fname), w),
+                        None => format!("  {} f_{};", self.ct(ft), san(fname)),
+                    }
+                })
                 .collect();
             if fs.is_empty() {
                 fs.push("  uint8_t _dummy;".to_string());
@@ -797,8 +804,12 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                     *first = format!("  _Alignas({}) {}", al, body);
                 }
             }
+            // P0-7：union 生成 typedef union（字段访问语法与 struct 相同，
+            // C 层成员共享同一存储）；struct 生成 typedef struct
+            let kw = if d.is_union { "union" } else { "struct" };
             let body = format!(
-                "typedef struct {{\n{}\n}} {};",
+                "typedef {} {{\n{}\n}} {};",
+                kw,
                 fs.join("\n"),
                 san(&d.name)
             );
@@ -1053,6 +1064,13 @@ impl<'s, 'a> CodeGen<'s, 'a> {
     /// 复位处理程序初始化 .data/.bss 后调用 ax_main（用户 main）。
     fn gen_freestanding_entry(&mut self) -> String {
         let s = self.s;
+        // P0-9：@interrupt ISR 列表（注册顺序 = 向量表槽位 16 起，最多 8 个）
+        let isrs: Vec<String> = s
+            .interrupt_funcs
+            .iter()
+            .take(8)
+            .map(|&i| self.fn_name_idx(i))
+            .collect();
         // 查找用户 main 函数
         let main_fid = s.funcs.iter().enumerate().find(|(_, f)| f.name == "main").map(|(i, _)| i);
         let main_call = match main_fid {
@@ -1072,6 +1090,10 @@ impl<'s, 'a> CodeGen<'s, 'a> {
 
         // ---------- 复位处理程序前置声明（供 ISR 向量表引用）----------
         out.push("void Reset_Handler(void);".to_string());
+        // P0-9：@interrupt ISR 前置声明（供向量表取地址；签名已校验为 void(void)）
+        for isr in &isrs {
+            out.push(format!("void {}(void);", isr));
+        }
         out.push(String::new());
 
         // ---------- 中断向量表（.isr_vector 节区）----------
@@ -1086,9 +1108,13 @@ const void* const __isr_vector[] = {"#.to_string());
         out.push("  (void*)0, (void*)0, (void*)0, (void*)0,".to_string());
         out.push("  (void*)0, (void*)0, (void*)0, (void*)0,".to_string());
         out.push("  (void*)0, (void*)0, (void*)0, (void*)0,".to_string());
-        out.push("  /* 16+: 外部中断，弱引用，可被用户覆盖 */".to_string());
-        out.push("  (void*)0, (void*)0, (void*)0, (void*)0,".to_string());
-        out.push("  (void*)0, (void*)0, (void*)0, (void*)0,".to_string());
+        out.push("  /* 16+: 外部中断，@interrupt 标记的 ISR 按注册顺序填入 */".to_string());
+        for isr in &isrs {
+            out.push(format!("  (void*){},", isr));
+        }
+        for _ in isrs.len()..8 {
+            out.push("  (void*)0,".to_string());
+        }
         out.push("};" .to_string());
         out.push(String::new());
 

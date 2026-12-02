@@ -453,6 +453,10 @@ pub struct TypeDef {
     pub is_packed: bool,
     /// @align(N)：struct 最小对齐（C 层成员 _Alignas(N)）
     pub alignment: Option<u32>,
+    /// P0-7：union 声明（C 层 typedef union；字段访问语法与 struct 相同）
+    pub is_union: bool,
+    /// P0-8：位域宽度，与 fields 按下标对齐（None 表示普通字段）
+    pub bit_widths: Vec<Option<u32>>,
     pub alias_target: Option<Ty>,
     pub alias_node: Option<ast::TPtr>,
     pub nested: BTreeMap<String, u32>,
@@ -683,6 +687,8 @@ pub struct Sema<'a> {
     pub target: Option<String>,
     /// 是否 freestanding 模式（--freestanding），用于 cfg(freestanding) 条件编译
     pub freestanding: bool,
+    /// P0-9：`@interrupt` 标记的函数下标（注册顺序即中断向量表槽位 16 起）
+    pub interrupt_funcs: Vec<usize>,
 }
 
 /// 用户模块的导出符号（模块内 `public` 的顶层声明）。
@@ -787,6 +793,7 @@ impl<'a> Sema<'a> {
             next_node_id: 1_000_000_000,
             target,
             freestanding,
+            interrupt_funcs: Vec::new(),
         };
         sema.seed_builtin_ifaces();
         // 内建句柄类型（对标 Go sync，P2）：零字段结构体，支持 `Mutex()` / `RWMutex()` /
@@ -813,6 +820,8 @@ impl<'a> Sema<'a> {
                 variant_vals: Vec::new(),
                 is_packed: false,
                 alignment: None,
+                is_union: false,
+                bit_widths: Vec::new(),
                 alias_target: None,
                 alias_node: None,
                 nested: BTreeMap::new(),
@@ -854,6 +863,8 @@ impl<'a> Sema<'a> {
                 variant_vals: Vec::new(),
                 is_packed: false,
                 alignment: None,
+                is_union: false,
+                bit_widths: Vec::new(),
                 alias_target: None,
                 alias_node: None,
                 nested: BTreeMap::new(),
@@ -1333,6 +1344,8 @@ impl<'a> Sema<'a> {
                 variant_vals: Vec::new(),
                 is_packed: false,
                 alignment: None,
+                is_union: false,
+                bit_widths: Vec::new(),
             alias_target: None,
             alias_node: None,
             nested: BTreeMap::new(),
@@ -1703,6 +1716,35 @@ impl<'a> Sema<'a> {
         let is_nothrow = attrs.iter().any(|a| a.name == "nothrow");
         let is_nogc = attrs.iter().any(|a| a.name == "nogc");
         let is_deprecated = attrs.iter().any(|a| a.name == "deprecated");
+        // P0-9：@interrupt 中断服务程序——签名必须是 void(void)
+        let is_interrupt = attrs.iter().any(|a| a.name == "interrupt");
+        if is_interrupt {
+            let (np, is_void_ret) = match &item.k {
+                Item::FuncDecl { params, ret, .. } => (
+                    params.len(),
+                    matches!(&ret.k, crate::frontend::ast::Ty::Named { path, args } if args.is_empty() && path.len() == 1 && path[0] == "void"),
+                ),
+                _ => (0, false),
+            };
+            if np != 0 {
+                self.err(
+                    "E3054",
+                    &item.tok,
+                    "文稿 14",
+                    "`@interrupt` 函数不能有参数（中断服务程序签名必须是 void(void)）",
+                    &[],
+                );
+            }
+            if !is_void_ret {
+                self.err(
+                    "E3054",
+                    &item.tok,
+                    "文稿 14",
+                    "`@interrupt` 函数返回类型必须是 void（中断服务程序签名必须是 void(void)）",
+                    &[],
+                );
+            }
+        }
         let f = FuncInfo {
             name: reg.clone(),
             tok: item.tok.clone(),
@@ -1737,6 +1779,10 @@ impl<'a> Sema<'a> {
             mutual_rec_transform: None,
         };
         self.funcs.push(f);
+        // P0-9：记录 @interrupt 函数下标（注册顺序 = 向量表槽位 16 起）
+        if is_interrupt {
+            self.interrupt_funcs.push(self.funcs.len() - 1);
+        }
         self.func_by_name.insert(reg.clone(), self.funcs.len() - 1);
         if let Some(canon) = self.export_canon() {
             self.mod_syms
@@ -2400,7 +2446,7 @@ impl<'a> Sema<'a> {
                         Some(x) => {
                             if *x > i64::MAX as i128 || *x < i64::MIN as i128 {
                                 self.err(
-                                    "E3045",
+                                    "E3050",
                                     &item.tok,
                                     "文稿 6.4",
                                     "enum 判别值超出 int64 范围",
@@ -2465,12 +2511,26 @@ impl<'a> Sema<'a> {
                 self.typedefs[d as usize].alignment = None;
             }
             self.typedefs[d as usize].is_packed = packed && kind == "struct";
+            // P0-7：union 声明（Item::StructDecl is_union=true）
+            self.typedefs[d as usize].is_union = matches!(&item.k, Item::StructDecl { is_union: true, .. });
             if let Item::ClassDecl { members, .. } | Item::StructDecl { members, .. } = &item.k {
                 let mut idx = 0u32;
                 for m in members {
                     match &m.k {
-                        ast::Member::Field { vis, ty, name } => {
+                        ast::Member::Field { vis, ty, name, bit_width } => {
                             let ft = self.resolve_type(ty);
+                            // P0-8：位域校验——class 字段禁止；宽度 ≥ 1；仅整数类型
+                            if let Some(w) = bit_width {
+                                if kind == "class" {
+                                    self.err("E3051", &m.tok, "文稿 6.5", "class 字段不能声明位域（class 有运行时头部）；位域仅 struct/union 支持", &[]);
+                                }
+                                if *w == 0 {
+                                    self.err("E3052", &m.tok, "文稿 6.5", "位域宽度必须 ≥ 1，得到 {0}", &[&w.to_string()]);
+                                }
+                                if !is_int(&ft) {
+                                    self.err("E3053", &m.tok, "文稿 6.5", "位域字段必须是整数类型，`{0}` 是 {1}", &[&name, &self.ts(&ft)]);
+                                }
+                            }
                             let dup = self.typedefs[d as usize]
                                 .fields
                                 .iter()
@@ -2484,6 +2544,7 @@ impl<'a> Sema<'a> {
                                 vis.clone(),
                                 idx,
                             ));
+                            self.typedefs[d as usize].bit_widths.push(*bit_width);
                             self.sl(m.id).field_idx = idx;
                             idx += 1;
                             if kind == "struct" && self.contains_class(&ft) {

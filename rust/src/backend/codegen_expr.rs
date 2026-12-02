@@ -1415,6 +1415,19 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 None => "((void)0)".to_string(),
             };
         }
+        if ck == "panic" {
+            // panic(msg)：ax_trap(R_PANIC, ...) 为 _Noreturn，打印 trap 信息后 exit(2)
+            let arg = &args[0].k.expr;
+            let v = self.gen(arg, Some(&t_string()), false, false);
+            return format!(
+                "ax_trap(R_PANIC, \"<ax>\", 0, 0, \"%s\", (const char*)({}).p)",
+                v
+            );
+        }
+        if ck == "unreachable" {
+            // unreachable()：逻辑不可达分支，运行到达即 trap
+            return "ax_trap(R_PANIC, \"<ax>\", 0, 0, \"unreachable reached\")".to_string();
+        }
         if ck == "rt_type_tag" {
             // rt_type_tag(v) -> int：实参先按 object 装箱（coerce_c -> box_()），
             // 然后生成 C 代码 ((ax_box*)<boxed>)->tag 读取运行时类型标签。

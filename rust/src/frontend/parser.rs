@@ -161,7 +161,7 @@ impl<'a> Parser<'a> {
             "var", "const", "class", "type", "if", "for", "while", "match", "return", "try",
             "throw", "defer", "import", "static", "public", "protected", "new", "as",
             "in", "else", "this", "parent", "true", "false", "null", "constructor",
-            "interface", "struct", "enum", "extend", "implement", "override",
+            "interface", "struct", "union", "enum", "extend", "implement", "override",
             "abstract", "final", "export",
             "break", "continue",
         ];
@@ -310,8 +310,8 @@ impl<'a> Parser<'a> {
         let mut attrs: Vec<Attr> = Vec::new();
         while self.at("ATTR") {
             let t = self.advance();
-            if t.text() != "os" && t.text() != "arch" && t.text() != "pure" && t.text() != "nothrow" && t.text() != "nogc" && t.text() != "deprecated" && t.text() != "packed" && t.text() != "align" {
-                self.err("E3029", Some(&t), "L-23", "未知属性 `@{0}`（只支持 @os、@arch、@pure、@nothrow、@nogc、@deprecated、@packed、@align）", &[&t.text()]);
+            if t.text() != "os" && t.text() != "arch" && t.text() != "pure" && t.text() != "nothrow" && t.text() != "nogc" && t.text() != "deprecated" && t.text() != "packed" && t.text() != "align" && t.text() != "interrupt" {
+                self.err("E3029", Some(&t), "L-23", "未知属性 `@{0}`（只支持 @os、@arch、@pure、@nothrow、@nogc、@deprecated、@packed、@align、@interrupt）", &[&t.text()]);
             }
             let mut args = Vec::new();
             if self.accept("(").is_some() {
@@ -424,8 +424,9 @@ impl<'a> Parser<'a> {
         if self.at("class") {
             return Ok(vec![self.parse_class(vis, is_abstract, is_final, attrs)?]);
         }
-        if self.at("struct") {
-            return Ok(vec![self.parse_struct(vis, attrs)?]);
+        if self.at("struct") || self.at("union") {
+            let is_union = self.at("union");
+            return Ok(vec![self.parse_struct(vis, attrs, is_union)?]);
         }
         if self.at("interface") {
             return Ok(vec![self.parse_interface(vis)?]);
@@ -988,6 +989,7 @@ impl<'a> Parser<'a> {
         }
         if self.at("class")
             || self.at("struct")
+            || self.at("union")
             || self.at("interface")
             || self.at("enum")
             || self.at("type")
@@ -1007,7 +1009,9 @@ impl<'a> Parser<'a> {
             let it = if self.at("class") {
                 self.parse_class(sub_vis, false, false, Vec::new())?
             } else if self.at("struct") {
-                self.parse_struct(sub_vis, Vec::new())?
+                self.parse_struct(sub_vis, Vec::new(), false)?
+            } else if self.at("union") {
+                self.parse_struct(sub_vis, Vec::new(), true)?
             } else if self.at("interface") {
                 self.parse_interface(sub_vis)?
             } else if self.at("enum") {
@@ -1066,12 +1070,16 @@ impl<'a> Parser<'a> {
         self.expect_term();
         Ok(Some(self.nn(
             name.clone(),
-            Member::Field { vis, ty, name: name.text().to_string() },
+            Member::Field { vis, ty, name: name.text().to_string(), bit_width: None },
         )))
     }
 
-    fn parse_struct(&mut self, vis: Option<String>, attrs: Vec<Attr>) -> PResult<N<Item>> {
-        let t = self.expect("struct", None)?;
+    fn parse_struct(&mut self, vis: Option<String>, attrs: Vec<Attr>, is_union: bool) -> PResult<N<Item>> {
+        let t = if is_union {
+            self.expect("union", None)?
+        } else {
+            self.expect("struct", None)?
+        };
         let name = self.expect_ident("struct 名")?;
         let generics = self.parse_generics()?;
         self.nl();
@@ -1099,7 +1107,7 @@ impl<'a> Parser<'a> {
         self.expect("}", None)?;
         Ok(self.nn(
             t,
-            Item::StructDecl { vis, name: name.text().to_string(), generics, members, attrs },
+            Item::StructDecl { vis, name: name.text().to_string(), generics, members, attrs, is_union },
         ))
     }
 
@@ -1124,6 +1132,7 @@ impl<'a> Parser<'a> {
         }
         if self.at("class")
             || self.at("struct")
+            || self.at("union")
             || self.at("interface")
             || self.at("enum")
             || self.at("type")
@@ -1131,7 +1140,9 @@ impl<'a> Parser<'a> {
             let it = if self.at("class") {
                 self.parse_class(None, false, false, Vec::new())?
             } else if self.at("struct") {
-                self.parse_struct(None, Vec::new())?
+                self.parse_struct(None, Vec::new(), false)?
+            } else if self.at("union") {
+                self.parse_struct(None, Vec::new(), true)?
             } else if self.at("interface") {
                 self.parse_interface(None)?
             } else if self.at("enum") {
@@ -1167,10 +1178,22 @@ impl<'a> Parser<'a> {
             self.nl();
             self.parse_expr()?;
         }
+        // P0-8：位域宽度（仅 struct/union 成员：`int x : 3`）
+        let mut bit_width: Option<u32> = None;
+        if self.at(":") {
+            self.advance();
+            self.nl();
+            let bt = self.expect("INT", None)?;
+            let raw = match &bt.val {
+                TokVal::Int { raw, .. } => raw.clone(),
+                _ => bt.text().to_string(),
+            };
+            bit_width = Some(raw.parse::<u32>().unwrap_or(0));
+        }
         self.expect_term();
         Ok(Some(self.nn(
             nm.clone(),
-            Member::Field { vis: None, ty, name: nm.text().to_string() },
+            Member::Field { vis: None, ty, name: nm.text().to_string(), bit_width },
         )))
     }
 
