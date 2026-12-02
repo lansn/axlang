@@ -11,6 +11,8 @@
 
 ### 版本升级：0.0.29 → 0.0.30
 
+- **rtc 缓存目录自动创建（与 lib 对齐）**：`rt_obj_dir()` 重命名为 `rtc_obj_dir()`（与 `axc/rtc/` 目录名统一），并改为与 `lib_obj_dir()` 一致的回退语义——候选目录都不存在时返回首个候选，由调用方 `rt_obj_files` `create_dir_all`。消除此前的不对称：lib 目录缺失会自动创建，rtc 目录缺失则导致 `librtcompile` 静默跳过运行时预编译。正常编译路径（`axc run/build`）补上目录存在性检查，rtc/lib 缺失时仍给出清晰报错而非空链接失败。验证：无 obj/ 的干净发行包上 `librtcompile` 自动建目录并预编译 88/88 成功；`dist/obj/{linux,macos}` 的 `dummy.txt` 占位保留作双保险
+
 - **构建布局统一**：平台二进制统一输出到 `dist/` 顶层（`axc.exe` / `axc-linux` / `axc-macos`），`dist/axc/` 只保留支持文件（`std/` 源码、`rtc/`、`lib/`、`obj/`）；删除与 `dist/axc.exe` 内容相同的冗余拷贝 `dist/axc/axc.exe`（`build.cmd` / `build.sh` 已修正输出目标）
 - **新增全局调试开关 `--debug`**：编译器源码中的遗留调试输出（`sema/recursion.rs` 互递归分析 6 处、`driver/compile.rs` 标准库预编译 1 处）改为走 `axc_debug!` 宏，默认零输出；支持三种写法——`axc --debug <子命令>`（可放任意位置）、`axc debug <子命令/文件>`（前置写法）、环境变量 `AXC_DEBUG=1`，开启时才显示到 stderr，不影响正常用户的编译输出
 - **版本号升级**：`rust/Cargo.toml` `version = "0.0.30"`；`stdlib-plan.json` `version = "0.0.30"`；`axc -V/--version` 将显示 0.0.30

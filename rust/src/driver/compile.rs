@@ -182,7 +182,7 @@ fn rt_c_files_recursive(dir: &std::path::Path, files: &mut Vec<PathBuf>) {
 ///
 /// 路径获取函数（唯一入口，互斥，不得并存）：
 ///   - rt_dir()        -> axc/rtc/         （运行时 C 源码目录，含 axrt.h / axrt.c）
-///   - rt_obj_dir()    -> axc/rtc/rtc_obj/ （运行时预编译 .o 缓存目录）
+///   - rtc_obj_dir()   -> dist/obj/<平台>/rtc/ （运行时预编译 .o 缓存目录）
 ///   - lib_gen_dir()   -> axc/lib/gen/     （写入 .c 预转译源码，纯产物）
 ///   - lib_header_dir()-> axc/lib/         （写入 axc_stdlib.h 头文件）
 ///   - lib_obj_dir()   -> axc/lib/obj/     （写入 .o / .hash 缓存）
@@ -193,7 +193,7 @@ fn rt_c_files_recursive(dir: &std::path::Path, files: &mut Vec<PathBuf>) {
 ///      不得对该目录再执行 `.join("generated")` 或任何二次子目录拼接。
 ///   2. .h 头文件只写入 lib_header_dir() 返回的 axc/lib/ 根目录，
 ///      不得放入 gen/ 子目录。
-///   3. .o / .hash 缓存只写入 lib_obj_dir() 或 rt_obj_dir() 返回的目录，
+///   3. .o / .hash 缓存只写入 lib_obj_dir() 或 rtc_obj_dir() 返回的目录，
 ///      不得重复嵌套。
 ///   4. precompile_lib() 是向 gen/ 写入 .c 文件的唯一入口，必须使用
 ///      lib_gen_dir() 返回的目录作为基准，禁止硬编码 "generated" 片段。
@@ -299,8 +299,10 @@ pub fn lib_obj_dir() -> Option<PathBuf> {
 /// axrt 运行时 .o 目标文件缓存目录（dist/obj/<platform>/rtc/）：存放预编译后的 *.o 文件，
 /// 用户编译时复用缓存，避免每次重新编译 axrt 运行时 C 源码。
 /// 查找顺序：1. AXC_OBJ_DIR 环境变量指定的目录下的 obj/<platform>/rtc/；
-///           2. axc.exe 所在位置上溯的已存在目录，不自动创建，不回退到 CWD/项目目录。
-pub fn rt_obj_dir() -> Option<PathBuf> {
+///           2. axc.exe 所在位置上溯的已存在目录。
+/// 与 lib_obj_dir() 保持一致：若候选都不存在则返回第一个候选，
+/// 由调用方（rt_obj_files）create_dir_all，避免发行包缺目录导致预编译被静默跳过。
+pub fn rtc_obj_dir() -> Option<PathBuf> {
     let platform = obj_platform();
     // 优先使用环境变量显式指定的缓存目录
     if let Ok(obj_root) = std::env::var("AXC_OBJ_DIR") {
@@ -327,7 +329,7 @@ pub fn rt_obj_dir() -> Option<PathBuf> {
             return Some(c.clone());
         }
     }
-    None
+    cands.into_iter().next()
 }
 
 /// 用户项目文件 .o 目标文件缓存目录：存放用户源文件编译后的 *.o 文件及其 .hash 缓存。
@@ -841,9 +843,9 @@ pub fn compile_multi_c_files(
 
     // axrt 运行时 .o：直接复用预编译缓存，不 hash 检查、不重新编译
     let mut rt_objs: Vec<PathBuf> = Vec::new();
-    let rt_odir = match rt_obj_dir() {
-        Some(d) => d,
-        None => {
+    let rt_odir = match rtc_obj_dir() {
+        Some(d) if d.exists() => d,
+        _ => {
             eprintln!("axc: 找不到 axrt 运行时 .o 缓存目录（dist/obj/{}/rtc），请确保发行包完整或设置 AXC_OBJ_DIR", obj_platform());
             return None;
         }
@@ -910,8 +912,8 @@ pub fn compile_multi_c_files(
     // 标准库 .o：仅复制被用户代码实际引用的模块（按需链接）
     let mut lib_objs: Vec<PathBuf> = Vec::new();
     let lib_odir = match lib_obj_dir() {
-        Some(d) => d,
-        None => {
+        Some(d) if d.exists() => d,
+        _ => {
             eprintln!("axc: 找不到标准库 .o 缓存目录（dist/obj/{}/lib），请确保发行包完整或设置 AXC_OBJ_DIR", obj_platform());
             return None;
         }

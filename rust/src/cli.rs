@@ -728,7 +728,7 @@ fn run_librtcompile(opts: &Opts) -> i32 {
     // 1. 预编译 axrt 运行时（19 个 axrt_*.c 文件）
     if let (Some(rt), Some(odir)) = (
         crate::driver::compile::rt_dir(),
-        crate::driver::compile::rt_obj_dir(),
+        crate::driver::compile::rtc_obj_dir(),
     ) {
         let result = crate::driver::compile::rt_obj_files(&rt, &odir, cc);
         total_objs += result.objs.len();
@@ -790,7 +790,7 @@ fn run_rtcompile(opts: &Opts) -> i32 {
 
     if let (Some(rt), Some(odir)) = (
         crate::driver::compile::rt_dir(),
-        crate::driver::compile::rt_obj_dir(),
+        crate::driver::compile::rtc_obj_dir(),
     ) {
         let result = crate::driver::compile::rt_obj_files(&rt, &odir, cc);
         total_objs += result.objs.len();
