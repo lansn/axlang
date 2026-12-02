@@ -44,9 +44,18 @@ mod types;
 
 fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
-    // `--debug` 是全局调试开关：剥掉后再分发给子命令，避免子命令把它当文件名。
-    let debug = argv.iter().any(|a| a == "--debug");
-    let argv: Vec<String> = argv.into_iter().filter(|a| a != "--debug").collect();
+    // 两种调试开关写法：
+    //   `axc --debug <子命令> ...` —— 全局开关，可放任意位置；
+    //   `axc debug <子命令/文件> ...` —— 前置写法，剥掉 "debug" 后按原样分发。
+    // "debug" 不是任何真实子命令，前置语义无冲突。
+    let mut debug = false;
+    let argv: Vec<String> = if argv.first().map(|s| s.as_str()) == Some("debug") {
+        debug = true;
+        argv[1..].to_vec()
+    } else {
+        debug = argv.iter().any(|a| a == "--debug");
+        argv.into_iter().filter(|a| a != "--debug").collect()
+    };
     diag::set_debug(debug);
     std::process::exit(cli::run(&argv));
 }
