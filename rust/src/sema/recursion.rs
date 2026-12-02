@@ -610,13 +610,13 @@ impl<'a> Sema<'a> {
                 None => continue,
             };
             let called = self.collect_callee_fids(body);
-            eprintln!("[DEBUG mutual] fid={} name={} called={:?}", fid, fi.name, called);
+            crate::axc_debug!("[DEBUG mutual] fid={} name={} called={:?}", fid, fi.name, called);
             for &target in &called {
                 if let Some(&ti) = fid_to_idx.get(&target) {
                     // 只加入互递归候选环中的函数（排除自身，自身由 Scheme B 单函数多递归处理）
                     if ti != i {
                         adj[i].push(ti);
-                        eprintln!("[DEBUG mutual]   edge {} -> {} (idx {} -> {})", fid, target, i, ti);
+                        crate::axc_debug!("[DEBUG mutual]   edge {} -> {} (idx {} -> {})", fid, target, i, ti);
                     }
                 }
             }
@@ -676,8 +676,8 @@ impl<'a> Sema<'a> {
         }
 
         // 调试：打印 SCC 检测结果
-        eprintln!("[DEBUG mutual] sccs: {:?}", sccs);
-        eprintln!("[DEBUG mutual] func_fids: {:?}", func_fids);
+        crate::axc_debug!("[DEBUG mutual] sccs: {:?}", sccs);
+        crate::axc_debug!("[DEBUG mutual] func_fids: {:?}", func_fids);
 
         // 对每个大小 ≥ 2 的 SCC，尝试构建互递归 transform
         for comp in &sccs {
@@ -760,12 +760,12 @@ impl<'a> Sema<'a> {
                 tmp_count,
             };
 
-            eprintln!("[DEBUG mutual] created mrt for comp={:?}, func_ids={:?}", comp, comp_fids);
+            crate::axc_debug!("[DEBUG mutual] created mrt for comp={:?}, func_ids={:?}", comp, comp_fids);
 
             // 存入环内每个函数的 mutual_rec_transform
             for &fid in &comp_fids {
                 self.funcs[fid].mutual_rec_transform = Some(mrt.clone());
-                eprintln!("[DEBUG mutual] set mutual_rec_transform for fid={}", fid);
+                crate::axc_debug!("[DEBUG mutual] set mutual_rec_transform for fid={}", fid);
             }
         }
     }

@@ -7,6 +7,39 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
+// ---------------------------------------------------------------------------
+// 调试输出开关（内部开发用，不影响正常用户输出）
+//
+// 开启方式：`axc --debug <子命令>` 或环境变量 `AXC_DEBUG=1`。
+// 编译器源码里的调试输出一律走 [`axc_debug`] 宏，平时零输出。
+// ---------------------------------------------------------------------------
+
+/// `--debug` 置位标记（进程内，Relaxed 即可：只影响 stderr 输出）。
+static DEBUG: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// 由 main 在解析 argv 后调用：命令行带 `--debug` 时置位。
+pub fn set_debug(on: bool) {
+    DEBUG.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// 调试输出是否开启（`--debug` 或 `AXC_DEBUG=1`）。
+pub fn debug_enabled() -> bool {
+    DEBUG.load(std::sync::atomic::Ordering::Relaxed)
+        || std::env::var("AXC_DEBUG")
+            .map(|v| !v.is_empty() && v != "0")
+            .unwrap_or(false)
+}
+
+/// 调试日志宏：仅在 debug 开关开启时输出到 stderr，平时不产生任何输出。
+#[macro_export]
+macro_rules! axc_debug {
+    ($($arg:tt)*) => {
+        if $crate::diag::debug_enabled() {
+            eprintln!($($arg)*);
+        }
+    };
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Severity {
     Error,

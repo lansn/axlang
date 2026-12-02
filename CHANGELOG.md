@@ -11,6 +11,8 @@
 
 ### 版本升级：0.0.29 → 0.0.30
 
+- **构建布局统一**：平台二进制统一输出到 `dist/` 顶层（`axc.exe` / `axc-linux` / `axc-macos`），`dist/axc/` 只保留支持文件（`std/` 源码、`rtc/`、`lib/`、`obj/`）；删除与 `dist/axc.exe` 内容相同的冗余拷贝 `dist/axc/axc.exe`（`build.cmd` / `build.sh` 已修正输出目标）
+- **新增全局调试开关 `--debug`**：编译器源码中的遗留调试输出（`sema/recursion.rs` 互递归分析 6 处、`driver/compile.rs` 标准库预编译 1 处）改为走 `axc_debug!` 宏，默认零输出；`axc --debug <子命令>` 或环境变量 `AXC_DEBUG=1` 时才显示到 stderr，不影响正常用户的编译输出
 - **版本号升级**：`rust/Cargo.toml` `version = "0.0.30"`；`stdlib-plan.json` `version = "0.0.30"`；`axc -V/--version` 将显示 0.0.30
 - **修复 math_big 分发不一致**：`dist/axc/lib/src/math_big.c` 缺失而 `dist/axc/lib/obj/math_big.o` 存在，已从 `axc/lib/src/math_big.c` 复制，确保 dist 端 .c 和 .o 一一对应，可独立运行
 - **标准库纯 ax 实现原则落地**：明确“纯 ax 实现型 vs C 原语包装型”两种模式

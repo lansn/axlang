@@ -44,5 +44,9 @@ mod types;
 
 fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
+    // `--debug` 是全局调试开关：剥掉后再分发给子命令，避免子命令把它当文件名。
+    let debug = argv.iter().any(|a| a == "--debug");
+    let argv: Vec<String> = argv.into_iter().filter(|a| a != "--debug").collect();
+    diag::set_debug(debug);
     std::process::exit(cli::run(&argv));
 }

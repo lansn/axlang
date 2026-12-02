@@ -759,7 +759,7 @@ pub fn precompile_lib() -> (Vec<PathBuf>, usize) {
         );
 
         if (*s.d).has_error() {
-            eprintln!("axc: [DEBUG] mod_name={} ax_path={:?}", mod_name, ax_path);
+            crate::axc_debug!("axc: [DEBUG] mod_name={} ax_path={:?}", mod_name, ax_path);
             eprintln!("axc: 标准库 {} 语义错误，跳过预编译", mod_name);
             eprintln!("{}", (*s.d).format_text());
             fail_count += 1;
