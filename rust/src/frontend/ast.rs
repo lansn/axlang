@@ -41,11 +41,13 @@ pub enum Item {
     },
     /// 模块级全局变量声明：`[public] [var] [ty] name [= init]`
     /// 无初始化表达式时依赖 C 静态存储期零初始化。
+    /// attrs：顶层属性（如 @mmio(addr) 内存映射 IO 寄存器声明，P1-4）。
     VarDecl {
         vis: Option<String>,
         ty: Option<TPtr>,
         name: String,
         init: Option<EPtr>,
+        attrs: Vec<Attr>,
     },
     FuncDecl {
         vis: Option<String>,
@@ -357,6 +359,15 @@ pub enum SPart {
     Interp { expr: EPtr, fmt: Option<u32> },
 }
 
+/// 内联汇编操作数（P1-5）：`"约束"(表达式)` 或旧形式裸标识符
+#[derive(Clone, Debug)]
+pub struct AsmOperand {
+    /// 约束串（如 "=r"、"r"）；None 表示旧形式裸标识符
+    pub constraint: Option<String>,
+    /// 操作数表达式（旧形式为单段 Path 标识符）
+    pub expr: EPtr,
+}
+
 #[derive(Clone, Debug)]
 pub enum Expr {
     IntLit { value: i128, raw: String },
@@ -406,12 +417,15 @@ pub enum Expr {
         /// 接口名（用于 impl）
         interface: Option<Vec<String>>,
     },
-    /// 内联汇编 `asm [volatile]("template" : outputs : inputs : clobbers)`
+    /// 内联汇编 `asm [volatile] "模板" : 输出操作数 : 输入操作数 : clobber`
+    /// 操作数两种形式（P1-5）：
+    ///   新形式：`"约束"(表达式)`，constraint 为 Some
+    ///   旧形式：裸标识符，constraint 为 None（输出推断 "=r"，输入推断 "r"）
     InlineAsm {
         asm_str: String,
         volatile: bool,
-        outputs: Vec<String>,
-        inputs: Vec<String>,
+        outputs: Vec<AsmOperand>,
+        inputs: Vec<AsmOperand>,
         clobbers: Vec<String>,
     },
     /// `alignof(T)`：编译期求类型对齐，返回 usize（C11 `_Alignof(T)`）
@@ -1017,12 +1031,21 @@ pub fn ex(e: &EPtr) -> String {
         Expr::IsType { kind, .. } => format!("is({})", kind),
         Expr::InlineAsm { asm_str, volatile, outputs, inputs, clobbers } => {
             let vol = if *volatile { "volatile " } else { "" };
+            let fmt_ops = |ops: &[AsmOperand]| {
+                ops.iter()
+                    .map(|o| match &o.constraint {
+                        Some(c) => format!("\"{}\"({})", c, ex(&o.expr)),
+                        None => ex(&o.expr),
+                    })
+                    .collect::<Vec<_>>()
+                    .join(",")
+            };
             format!(
                 "asm {}@\"{}\" : {} : {} : {}",
                 vol,
                 asm_str,
-                outputs.join(","),
-                inputs.join(","),
+                fmt_ops(outputs),
+                fmt_ops(inputs),
                 clobbers.join(",")
             )
         }

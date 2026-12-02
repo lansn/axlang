@@ -1,0 +1,13 @@
+import std.io
+import std.strconv
+
+enum Color { Red, Green, Blue, }
+
+int main() {
+    Color c = Color.Green
+    io.writeLine("c as int:")
+    io.writeLine(c as int)
+    string s = strconv.formatInt(c as int)
+    io.writeLine(s)
+    return 0
+}

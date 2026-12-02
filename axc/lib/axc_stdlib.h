@@ -25,6 +25,10 @@ void ax_std_waitgroup_add(void* wg, int64_t delta);
 void ax_std_waitgroup_done(void* wg);
 void ax_std_waitgroup_wait(void* wg);
 void ax_std_once_do(void* o);
+void ax_std_semaphore_init(void* s, int64_t initial_count);
+void ax_std_semaphore_acquire(void* s);
+int ax_std_semaphore_try_acquire(void* s);
+void ax_std_semaphore_release(void* s);
 
 /* ================================================================
  * atomic 模块（对标 Go sync/atomic）

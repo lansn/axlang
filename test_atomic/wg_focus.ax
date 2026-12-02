@@ -1,0 +1,17 @@
+import std.io
+import std.sync
+
+WaitGroup wg
+
+public void done_once(object ctx) {
+    std.sync.waitgroupDone(&wg)
+}
+
+int main() {
+    std.sync.waitgroupAdd(&wg, 2)
+    var t0 = thread(done_once, 0)
+    var t1 = thread(done_once, 0)
+    std.sync.waitgroupWait(&wg)
+    io.writeLine("waited ok")
+    return 0
+}

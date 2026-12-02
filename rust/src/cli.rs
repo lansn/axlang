@@ -319,6 +319,8 @@ pub struct Opts {
     pub freestanding: bool,
     /// 目标平台：arm / x86_64 / riscv 等，决定 freestanding 链接器脚本的 MEMORY 地址
     pub target: Option<String>,
+    /// `--debug-info`：用户代码以 `-g` 编译并在链接时保留 DWARF 调试信息（P1-6）
+    pub debug_info: bool,
 }
 
 impl Default for Opts {
@@ -346,6 +348,7 @@ impl Default for Opts {
             libcompile: false,
             freestanding: false,
             target: None,
+            debug_info: false,
         }
     }
 }
@@ -595,6 +598,7 @@ pub fn parse_args(argv: &[String]) -> Opts {
             "--emit=c" | "-c" => o.emit_c = true,
             "-Werror" => o.werror = true,
             "-k" | "--keep" => o.keep = true,
+            "--debug-info" => o.debug_info = true,
             "--" => after_dashdash = true,
             _ => {
                 if let Some(v) = a.strip_prefix("--diag=") {
@@ -656,6 +660,7 @@ pub fn print_help() {
     println!("  --set=KEY=VALUE     axc env 子命令：持久化设置编译器路径（如 --set AX_CC=D:/mingw/bin/gcc.exe）");
     println!("  --lang=en|zh        诊断文案语言（默认 en；也可用 AXC_LANG 环境变量或 axc.toml）");
     println!("  -k | --keep         保留构建目录（排查生成代码用）");
+    println!("  --debug-info        用户代码加 -g 编译并保留 DWARF 调试信息（配合 gdb/lldb 使用）");
     println!("  --kind=exe|shared|static   产物类型：exe（默认可执行文件）、shared（动态链接库 .dll/.so/.dylib）、static（静态链接库 .a/.lib）");
     println!("  --target=<platform>        目标平台：arm / x86_64 / riscv 等，决定 freestanding 链接器脚本的 MEMORY 地址");
     println!("  -v, -V, --version   打印版本号后退出");

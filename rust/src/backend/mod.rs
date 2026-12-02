@@ -514,6 +514,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                     DefId::Name("RWMutex") => return "ax_rwmutex".to_string(),
                     DefId::Name("WaitGroup") => return "ax_waitgroup".to_string(),
                     DefId::Name("Once") => return "ax_once".to_string(),
+                    DefId::Name("Semaphore") => return "ax_semaphore".to_string(),
                     _ => {}
                 }
                 match self.def_of(nm) {
@@ -526,6 +527,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                             "RWMutex" => return "ax_rwmutex".to_string(),
                             "WaitGroup" => return "ax_waitgroup".to_string(),
                             "Once" => return "ax_once".to_string(),
+                            "Semaphore" => return "ax_semaphore".to_string(),
                             _ => {}
                         }
                         if d.kind == "class" {
@@ -1250,12 +1252,12 @@ void Reset_Handler(void) {
         let mut out = Vec::new();
         let s = self.s;
         // 收集全局变量名及其所属模块（decl_mod：None=入口文件，Some=导入模块）
-        let global_mods: Vec<(&String, Option<&String>)> = s
+        let global_mods: Vec<(&String, Option<&String>, Option<&Vec<crate::frontend::ast::Attr>>)> = s
             .decl_order
             .iter()
             .zip(s.decl_mod.iter())
             .filter_map(|(item, modc)| match &item.k {
-                ast::Item::VarDecl { name, .. } => Some((name, modc.as_ref())),
+                ast::Item::VarDecl { name, attrs, .. } => Some((name, modc.as_ref(), Some(attrs))),
                 _ => None,
             })
             .collect();
@@ -1264,13 +1266,13 @@ void Reset_Handler(void) {
         for n in names {
             let global_mod = global_mods
                 .iter()
-                .find(|(name, _)| name.as_str() == n.as_str())
-                .map(|(_, modc)| modc.map(|m| m.as_str()));
+                .find(|(name, _, _)| name.as_str() == n.as_str())
+                .map(|(_, modc, attrs)| (modc.map(|m| m.as_str()), *attrs));
             // global_mod: Option<Option<&str>>。外层 Some 表示在 decl_order 中找到该变量；
             // 内层 None 表示入口文件（decl_mod=None），内层 Some 表示导入模块。
-            let should_skip = match global_mod {
+            let should_skip = match &global_mod {
                 None => true,           // 未在 decl_order 中找到，保守跳过
-                Some(mod_opt) => mod_opt.is_some(), // 入口文件(None)不跳过，导入模块(Some)跳过
+                Some((mod_opt, _)) => mod_opt.is_some(), // 入口文件(None)不跳过，导入模块(Some)跳过
             };
             if should_skip {
                 continue;
@@ -1279,6 +1281,31 @@ void Reset_Handler(void) {
             let ty = v.ty.clone();
             let name = n.clone();
             drop(v);
+            let cname = self.global_name(&name);
+            let ctype = self.ct(&ty);
+            // @mmio(addr) 内存映射 IO（P1-4）：不发 static 定义，改为文本宏——
+            // 宏展开为 volatile 指针解引用左值，所有引用点（cname）零改动即可读写寄存器。
+            // sema 已校验（E3055~E3057）：整数类型、单整数地址、无初始化。
+            let mmio_addr = global_mod.as_ref()
+                .and_then(|(_, attrs)| attrs.and_then(|as_| {
+                    as_.iter().find(|a| a.name == "mmio").map(|a| a.args.first().cloned())
+                }))
+                .flatten();
+            if let Some(addr_arg) = mmio_addr {
+                let addr_c = match crate::sema::parse_mmio_addr(&addr_arg) {
+                    Some(v) => {
+                        // 0x 十六进制原样保留；十进制加 u 后缀避免 int 有符号性干扰
+                        if addr_arg.trim().to_ascii_lowercase().starts_with("0x") {
+                            format!("{}u", addr_arg.trim())
+                        } else {
+                            format!("{}u", v)
+                        }
+                    }
+                    None => format!("{}u", addr_arg.trim()),
+                };
+                out.push(format!("#define {} (*(volatile {}*)({}))", cname, ctype, addr_c));
+                continue;
+            }
             // 查找初始化表达式
             let init_c = s
                 .decl_order
@@ -1291,8 +1318,6 @@ void Reset_Handler(void) {
                     }
                     _ => None,
                 });
-            let cname = self.global_name(&name);
-            let ctype = self.ct(&ty);
             match init_c {
                 Some(init) => out.push(format!("static {} {} = {};", ctype, cname, init)),
                 None => out.push(format!("static {} {};", ctype, cname)),

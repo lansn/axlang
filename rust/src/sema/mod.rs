@@ -71,6 +71,17 @@ pub fn is_builtin_type_name(name: &str) -> bool {
         )
 }
 
+/// 解析 @mmio 地址实参：支持 0x 十六进制与十进制字面量，返回数值（None 表示非法）。
+/// sema 校验（E3056）与 backend codegen 生成地址表达式共用。
+pub fn parse_mmio_addr(s: &str) -> Option<u64> {
+    let t = s.trim();
+    if let Some(hex) = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
+        u64::from_str_radix(hex, 16).ok()
+    } else {
+        t.parse::<u64>().ok()
+    }
+}
+
 // ---------------------------------------------------------------- 常量值
 
 /// 常量求值（eval_const）产出的动态值。
@@ -797,8 +808,8 @@ impl<'a> Sema<'a> {
         };
         sema.seed_builtin_ifaces();
         // 内建句柄类型（对标 Go sync，P2）：零字段结构体，支持 `Mutex()` / `RWMutex()` /
-        // `WaitGroup()` / `Once()` 零初始化构造，在表达式中作为类型名可被 lookup_type_name 解析。
-        for name in ["Mutex", "RWMutex", "WaitGroup", "Once"] {
+        // `WaitGroup()` / `Once()` / `Semaphore()` 零初始化构造，在表达式中作为类型名可被 lookup_type_name 解析。
+        for name in ["Mutex", "RWMutex", "WaitGroup", "Once", "Semaphore"] {
             let id = sema.typedefs.len() as u32;
             sema.next_type_id += 1;
             sema.typedefs.push(TypeDef {
@@ -1538,7 +1549,7 @@ impl<'a> Sema<'a> {
                         self.decl_order.push(item);
                         self.decl_mod.push(prefix.clone());
                     }
-                    Item::VarDecl { vis: _, ty, name, init } => {
+                    Item::VarDecl { vis: _, ty, name, init, attrs } => {
                         self.decl_order.push(item);
                         self.decl_mod.push(prefix.clone());
                         // 解析类型（无显式类型时推断为 object，后续由 check_expr 细化）
@@ -1546,6 +1557,30 @@ impl<'a> Sema<'a> {
                             Some(t) => self.resolve_type(t),
                             None => t_object(),
                         };
+                        // @mmio(addr) 内存映射 IO（P1-4）：寄存器声明约束校验。
+                        // E3055：类型必须是整数类型；E3056：必须且只能有 1 个整数地址实参；
+                        // E3057：不能有初始化表达式（寄存器地址编译期确定，无存储空间）。
+                        let is_mmio = attrs.iter().any(|a| a.name == "mmio");
+                        if is_mmio {
+                            let mmio_attr = attrs.iter().find(|a| a.name == "mmio").unwrap();
+                            if !matches!(&*resolved_ty, TyS::Int(..)) {
+                                self.err("E3055", &item.tok, "P1-4",
+                                    "`@mmio` 变量必须是整数类型（寄存器宽度），`{0}` 不是整数类型",
+                                    &[&self.ts(&resolved_ty)]);
+                            }
+                            if mmio_attr.args.len() != 1
+                                || !parse_mmio_addr(&mmio_attr.args[0]).is_some()
+                            {
+                                self.err("E3056", &item.tok, "P1-4",
+                                    "`@mmio` 需要 1 个整数地址实参（如 @mmio(0x40020000)）",
+                                    &[]);
+                            }
+                            if init.is_some() {
+                                self.err("E3057", &item.tok, "P1-4",
+                                    "`@mmio` 变量不能有初始化表达式（寄存器映射到固定地址，无静态存储）",
+                                    &[]);
+                            }
+                        }
                         // 若有初始化表达式，做类型检查（可能细化 resolved_ty）
                         let final_ty = if let Some(init_expr) = init {
                             let checked = self.check_expr(init_expr, Some(&resolved_ty));
@@ -1951,6 +1986,7 @@ impl<'a> Sema<'a> {
                         "RWMutex" => return t_named(DefId::Name("RWMutex"), Vec::new()),
                         "WaitGroup" => return t_named(DefId::Name("WaitGroup"), Vec::new()),
                         "Once" => return t_named(DefId::Name("Once"), Vec::new()),
+                        "Semaphore" => return t_named(DefId::Name("Semaphore"), Vec::new()),
                         "time" => return t_named(DefId::Name("time"), Vec::new()),
                         "thread" => return t_named(DefId::Name("thread"), Vec::new()),
                         "Socket" => return t_int_b(64, true),

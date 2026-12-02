@@ -1,0 +1,4 @@
+@packed
+class Bad {
+    int x
+}

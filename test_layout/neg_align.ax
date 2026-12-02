@@ -1,0 +1,5 @@
+@align(15)
+struct Bad2 {
+    byte tag
+    int val
+}

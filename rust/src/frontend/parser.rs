@@ -310,8 +310,8 @@ impl<'a> Parser<'a> {
         let mut attrs: Vec<Attr> = Vec::new();
         while self.at("ATTR") {
             let t = self.advance();
-            if t.text() != "os" && t.text() != "arch" && t.text() != "pure" && t.text() != "nothrow" && t.text() != "nogc" && t.text() != "deprecated" && t.text() != "packed" && t.text() != "align" && t.text() != "interrupt" {
-                self.err("E3029", Some(&t), "L-23", "未知属性 `@{0}`（只支持 @os、@arch、@pure、@nothrow、@nogc、@deprecated、@packed、@align、@interrupt）", &[&t.text()]);
+            if t.text() != "os" && t.text() != "arch" && t.text() != "pure" && t.text() != "nothrow" && t.text() != "nogc" && t.text() != "deprecated" && t.text() != "packed" && t.text() != "align" && t.text() != "interrupt" && t.text() != "mmio" {
+                self.err("E3029", Some(&t), "L-23", "未知属性 `@{0}`（只支持 @os、@arch、@pure、@nothrow、@nogc、@deprecated、@packed、@align、@interrupt、@mmio）", &[&t.text()]);
             }
             let mut args = Vec::new();
             if self.accept("(").is_some() {
@@ -442,7 +442,7 @@ impl<'a> Parser<'a> {
         }
         // 模块级全局变量声明：var name = init / var ty name = init / ty name = init / ty name
         if self.at("var") {
-            return Ok(vec![self.parse_module_var(vis)?]);
+            return Ok(vec![self.parse_module_var(vis, attrs)?]);
         }
         // 模块级可变全局变量声明：global [ty] name [= init]
         if self.at("global") {
@@ -452,7 +452,7 @@ impl<'a> Parser<'a> {
         if self.tok(0).is("IDENT") && self.tok(1).is("IDENT") {
             let third = self.tok(2).kind.clone();
             if third == "=" || third == "NL" || third == ";" || third == "}" || third == "EOF" {
-                return Ok(vec![self.parse_module_var(vis)?]);
+                return Ok(vec![self.parse_module_var(vis, attrs)?]);
             }
         }
         // 顶层语句：入口文件里合法（包成隐式 `main`），被 import 的模块里由 sema 报 E3024。
@@ -658,7 +658,7 @@ impl<'a> Parser<'a> {
     /// - `var int count = 0`：显式类型
     /// - `int count = 0`：无 var 关键字，显式类型
     /// - `Mutex mu`：无初始化表达式，C 静态存储期零初始化
-    fn parse_module_var(&mut self, vis: Option<String>) -> PResult<N<Item>> {
+    fn parse_module_var(&mut self, vis: Option<String>, attrs: Vec<Attr>) -> PResult<N<Item>> {
         let t = self.tok(0).clone();
         let mut ty: Option<TPtr> = None;
         if self.at("var") {
@@ -688,7 +688,7 @@ impl<'a> Parser<'a> {
         };
         Ok(self.nn(
             t,
-            Item::VarDecl { vis, ty, name: name.text().to_string(), init },
+            Item::VarDecl { vis, ty, name: name.text().to_string(), init, attrs },
         ))
     }
 
@@ -718,7 +718,7 @@ impl<'a> Parser<'a> {
         };
         Ok(self.nn(
             t,
-            Item::VarDecl { vis: None, ty, name: name.text().to_string(), init },
+            Item::VarDecl { vis: None, ty, name: name.text().to_string(), init, attrs: Vec::new() },
         ))
     }
 
@@ -2474,7 +2474,7 @@ impl<'a> Parser<'a> {
 
     // ---------------- P0：内联汇编 / alignof / offsetof ----------------
 
-    /// `asm [volatile]("template" : outputs : inputs : clobbers)`
+    /// `asm [volatile] "模板" : 输出操作数 : 输入操作数 : clobber`
     fn parse_asm(&mut self, asm_tok: Tok) -> PResult<EPtr> {
         self.advance(); // consume `asm`
         let mut volatile = false;
@@ -2482,39 +2482,32 @@ impl<'a> Parser<'a> {
             volatile = true;
             self.advance();
         }
+        // 模板字符串可带可不带括号：`asm volatile("..." : ...)` 或 `asm volatile "..." : ...`
+        let paren = self.accept("(").is_some();
         let asm_str = if self.at("STR") {
             let t = self.advance();
-            match &t.val {
-                crate::frontend::lexer::TokVal::Str(parts) => {
-                    if parts.len() == 1 {
-                        match &parts[0] {
-                            StrPart::Text(txt) => txt.clone(),
-                            _ => String::new(),
-                        }
-                    } else {
-                        String::new()
-                    }
-                }
-                _ => String::new(),
-            }
+            self.asm_string_text(&t)
         } else {
             let t = self.tok(0).clone();
             return self.fail("E2001", &t, "G-2", "期望汇编模板字符串", &[]);
         };
-        let mut outputs: Vec<String> = Vec::new();
-        let mut inputs: Vec<String> = Vec::new();
+        let mut outputs: Vec<AsmOperand> = Vec::new();
+        let mut inputs: Vec<AsmOperand> = Vec::new();
         let mut clobbers: Vec<String> = Vec::new();
         if self.at(":") {
             self.advance();
-            outputs = self.parse_asm_operand_list()?;
+            outputs = self.parse_asm_operands()?;
         }
         if self.at(":") {
             self.advance();
-            inputs = self.parse_asm_operand_list()?;
+            inputs = self.parse_asm_operands()?;
         }
         if self.at(":") {
             self.advance();
-            clobbers = self.parse_asm_operand_list()?;
+            clobbers = self.parse_asm_clobbers()?;
+        }
+        if paren {
+            self.expect(")", None)?;
         }
         self.ne(asm_tok, Expr::InlineAsm { asm_str, volatile, outputs, inputs, clobbers })
     }
@@ -2540,16 +2533,69 @@ impl<'a> Parser<'a> {
         self.ne(offsetof_tok, Expr::OffsetOf { ty, field })
     }
 
-    /// 解析汇编操作数列表（逗号分隔的标识符）
-    fn parse_asm_operand_list(&mut self) -> PResult<Vec<String>> {
+    /// 从字符串字面量 Token 提取纯文本（仅单段纯 Text 的字面量），否则返回空串
+    fn asm_string_text(&self, t: &Tok) -> String {
+        match &t.val {
+            crate::frontend::lexer::TokVal::Str(parts) => {
+                if parts.len() == 1 {
+                    match &parts[0] {
+                        StrPart::Text(txt) => txt.clone(),
+                        _ => String::new(),
+                    }
+                } else {
+                    String::new()
+                }
+            }
+            _ => String::new(),
+        }
+    }
+
+    /// 解析汇编输出/输入操作数列表（逗号分隔）：
+    ///   新形式 `"约束"(表达式)`，如 `"=r"(dst)`、`"r"(src)`
+    ///   旧形式裸标识符（P1-5 前语法，constraint 记 None，codegen 推断默认约束）
+    fn parse_asm_operands(&mut self) -> PResult<Vec<AsmOperand>> {
         let mut list = Vec::new();
         loop {
             self.nl();
             if self.at(":") || self.at(")") || self.at("EOF") {
                 break;
             }
-            let t = self.expect_ident("汇编操作数")?;
-            list.push(t.text().to_string());
+            if self.at("STR") {
+                let t = self.advance();
+                let constraint = self.asm_string_text(&t);
+                self.expect("(", None)?;
+                let expr = self.parse_expr()?;
+                self.expect(")", None)?;
+                list.push(AsmOperand { constraint: Some(constraint), expr });
+            } else {
+                let t = self.expect_ident("汇编操作数")?;
+                let name = t.text().to_string();
+                let expr = self.ne(t, Expr::Path { segs: vec![name], args: Vec::new() })?;
+                list.push(AsmOperand { constraint: None, expr });
+            }
+            self.nl();
+            if self.accept(",").is_none() {
+                break;
+            }
+        }
+        Ok(list)
+    }
+
+    /// 解析 clobber 列表（裸标识符或字符串，如 `memory` / `"memory"` / `cc`）
+    fn parse_asm_clobbers(&mut self) -> PResult<Vec<String>> {
+        let mut list = Vec::new();
+        loop {
+            self.nl();
+            if self.at(":") || self.at(")") || self.at("EOF") {
+                break;
+            }
+            if self.at("STR") {
+                let t = self.advance();
+                list.push(self.asm_string_text(&t));
+            } else {
+                let t = self.expect_ident("clobber 名称")?;
+                list.push(t.text().to_string());
+            }
             self.nl();
             if self.accept(",").is_none() {
                 break;

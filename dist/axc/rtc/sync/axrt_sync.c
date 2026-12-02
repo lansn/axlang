@@ -391,6 +391,65 @@ void ax_once_do(ax_once* o) {
 #endif
 }
 
+/* --- 信号量（P1-3） --- */
+void ax_semaphore_init(ax_semaphore* s, int64_t initial_count) {
+    if (!s || s->initialized) return;
+    if (initial_count < 0) initial_count = 0;
+#ifdef _WIN32
+    {
+        /* CreateSemaphoreW 初值与上限均为 LONG 范围内的非负值 */
+        long initial = initial_count > (int64_t)0x7FFFFFFF
+            ? 0x7FFFFFFFL : (long)initial_count;
+        s->sem = CreateSemaphoreW(NULL, initial, 0x7FFFFFFFL, NULL);
+        if (s->sem == NULL) ax_oom();
+    }
+#else
+    {
+        unsigned initial = initial_count > (int64_t)0x7FFFFFFF
+            ? 0x7FFFFFFFu : (unsigned)initial_count;
+        if (sem_init(&s->sem, 0, initial) != 0) ax_oom();
+    }
+#endif
+    s->initial_count = initial_count;
+    s->initialized = 1;
+}
+
+/* 懒初始化：未显式 Init 即操作时，以 initial_count（默认 0）初始化 */
+static void ax_semaphore_lazy_init(ax_semaphore* s) {
+    if (!s->initialized) {
+        ax_semaphore_init(s, s->initial_count);
+    }
+}
+
+void ax_semaphore_acquire(ax_semaphore* s) {
+    if (!s) return;
+    ax_semaphore_lazy_init(s);
+#ifdef _WIN32
+    WaitForSingleObject(s->sem, INFINITE);
+#else
+    sem_wait(&s->sem);
+#endif
+}
+
+int ax_semaphore_try_acquire(ax_semaphore* s) {
+    if (!s) return 0;
+    ax_semaphore_lazy_init(s);
+#ifdef _WIN32
+    return WaitForSingleObject(s->sem, 0) == WAIT_OBJECT_0 ? 1 : 0;
+#else
+    return sem_trywait(&s->sem) == 0 ? 1 : 0;
+#endif
+}
+
+void ax_semaphore_release(ax_semaphore* s) {
+    if (!s || !s->initialized) return;
+#ifdef _WIN32
+    ReleaseSemaphore(s->sem, 1, NULL);
+#else
+    sem_post(&s->sem);
+#endif
+}
+
 /* ================================================================ ax_std_* 标准库包装层 */
 
 /* ax_std_* sync 模块 C 接口，封装 axrt 同步原语。
@@ -433,4 +492,20 @@ void ax_std_waitgroup_wait(void* wg) {
 
 void ax_std_once_do(void* o) {
     ax_once_do((ax_once*)o);
+}
+
+void ax_std_semaphore_init(void* s, int64_t initial_count) {
+    ax_semaphore_init((ax_semaphore*)s, initial_count);
+}
+
+void ax_std_semaphore_acquire(void* s) {
+    ax_semaphore_acquire((ax_semaphore*)s);
+}
+
+int ax_std_semaphore_try_acquire(void* s) {
+    return ax_semaphore_try_acquire((ax_semaphore*)s);
+}
+
+void ax_std_semaphore_release(void* s) {
+    ax_semaphore_release((ax_semaphore*)s);
 }

@@ -347,8 +347,18 @@ impl<'a> Sema<'a> {
                 self.err("E3003", &e.tok, "N-7", "未定义的全局变量 `{0}`", &[&name]);
                 t_object()
             }
-            Expr::InlineAsm { .. } => {
-                // P0 内联汇编：不返回值（void 表达式）
+            Expr::InlineAsm { outputs, inputs, .. } => {
+                // P0 内联汇编：不返回值（void 表达式）。
+                // P1-5：子表达式不会被自动递归，这里手动检查操作数；
+                // 输出操作数必须是可写位置（约束会绑定到它）。
+                for op in outputs.iter().chain(inputs.iter()) {
+                    self.check_expr(&op.expr, None);
+                }
+                for op in outputs.iter() {
+                    if !self.is_place(&op.expr) {
+                        self.err("E3058", &e.tok, "P1-5", "内联汇编输出操作数必须是可写位置（变量、字段、下标）", &[]);
+                    }
+                }
                 t_void()
             }
             Expr::AlignOf { .. } => {

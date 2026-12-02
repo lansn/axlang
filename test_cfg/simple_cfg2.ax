@@ -1,0 +1,16 @@
+#[cfg(freestanding)]
+void reset_handler() {
+}
+
+#[cfg(not(freestanding))]
+int main() {
+    return 0;
+}
+
+#[cfg(target = "arm")]
+void arm_only() {
+}
+
+#[cfg(target = "x86_64")]
+void x86_only() {
+}

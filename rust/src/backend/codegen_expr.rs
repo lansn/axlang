@@ -396,12 +396,35 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 }
             }
             Expr::InlineAsm { asm_str, volatile, outputs, inputs, clobbers } => {
-                // P0 内联汇编：生成 __asm__ [volatile]("template" : outputs : inputs : clobbers)
+                // P1-5 内联汇编：生成标准 GNU C 扩展 asm 语句
+                // `__asm__ [volatile] ("模板" : "约束"(c_expr), ... : ... : "clobber", ...);`
+                // asm 是语句级副作用：直接 emit 语句并返回空串（外层不再包裹 (void)(...)）。
+                // 旧形式裸标识符（constraint 为 None）：输出推断 "=r"，输入推断 "r"。
                 let vol = if *volatile { "volatile " } else { "" };
-                let outs = if outputs.is_empty() { String::new() } else { format!(" : {}", outputs.join(",")) };
-                let ins = if inputs.is_empty() { String::new() } else { format!(" : {}", inputs.join(",")) };
-                let clobs = if clobbers.is_empty() { String::new() } else { format!(" : {}", clobbers.join(",")) };
-                format!("__asm__ {}\"{}\"{};", vol, asm_str, format!("{}{}{}", outs, ins, clobs))
+                let mut out_parts: Vec<String> = Vec::new();
+                for o in outputs.iter() {
+                    let c = o.constraint.clone().unwrap_or_else(|| "=r".to_string());
+                    let ev = self.gen(&o.expr, None, false, false);
+                    out_parts.push(format!("\"{}\"({})", c, ev));
+                }
+                let mut in_parts: Vec<String> = Vec::new();
+                for o in inputs.iter() {
+                    let c = o.constraint.clone().unwrap_or_else(|| "r".to_string());
+                    let ev = self.gen(&o.expr, None, false, false);
+                    in_parts.push(format!("\"{}\"({})", c, ev));
+                }
+                let clobs = if clobbers.is_empty() {
+                    String::new()
+                } else {
+                    format!(
+                        " : {}",
+                        clobbers.iter().map(|c| format!("\"{}\"", c)).collect::<Vec<_>>().join(", ")
+                    )
+                };
+                let outs = if out_parts.is_empty() { String::new() } else { format!(" : {}", out_parts.join(", ")) };
+                let ins = if in_parts.is_empty() { String::new() } else { format!(" : {}", in_parts.join(", ")) };
+                self.emit(format!("__asm__ {}(\"{}\"{}{}{});", vol, asm_str, outs, ins, clobs));
+                String::new()
             }
             Expr::AlignOf { ty } => {
                 // P0 alignof(T) → C11 _Alignof(T)
@@ -1632,6 +1655,14 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                                         continue;
                                     }
                                 }
+                                // 模块级全局变量（如 `Semaphore sem` 后传 &sem）：
+                                // 直接取 C 层全局名地址；不可落入下方"非左值"兜底——
+                                // 兜底会先把结构体拷贝到临时再取地址，导致 init/加锁/
+                                // 计数全部作用在副本上（P1-3 修复，原 Mutex 同受影响）。
+                                if let Some(crate::sema::Res::Global(name)) = self.res_of(arg.k.expr.id) {
+                                    out.push(format!("&{}__{}", self.cg.module_prefix, san(&name)));
+                                    continue;
+                                }
                             }
                             // 非左值实参：创建临时变量，传其地址
                             let val = self.gen(&arg.k.expr, Some(&ty), false, false);
@@ -2229,6 +2260,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                                                 let temp = self.declare(&p.1, &val);
                                                 format!("&{}", temp)
                                             }
+                                        } else if let Some(crate::sema::Res::Global(name)) = self.res_of(x.k.expr.id) {
+                                            // 模块级全局变量：直接取 C 层全局名地址（P1-3 修复）
+                                            format!("&{}__{}", self.cg.module_prefix, san(&name))
                                         } else {
                                             let val = self.gen(&x.k.expr, Some(&p.1), false, false);
                                             let temp = self.declare(&p.1, &val);
@@ -2352,6 +2386,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                                 let temp = self.declare(&ty, &val);
                                 format!("&{}", temp)
                             }
+                        } else if let Some(crate::sema::Res::Global(name)) = self.res_of(x.k.expr.id) {
+                            // 模块级全局变量：直接取 C 层全局名地址（P1-3 修复）。
+                            // 兜底路径会先拷贝结构体到临时，init/加锁/计数全部落在副本上。
+                            format!("&{}__{}", self.cg.module_prefix, san(&name))
                         } else {
                             let val = self.gen(&x.k.expr, Some(&ty), false, false);
                             let temp = self.declare(&ty, &val);
@@ -3960,28 +3998,39 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             // sync 内建句柄类型：通过 typedefs 注册，类型为 TyS::Named(DefId::Id(id), _)
             TyS::Named(DefId::Id(id), _) => {
                 let td = self.cg.s.typedefs.get(*id as usize);
-                let tv = self.declare(&rt, &rv);
+                // 句柄类型为值类型结构体：方法必须作用于原对象本身，声明指针临时
+                // 而非拷贝结构体（拷贝会使锁/计数落在副本上，语义错误，P1-3 修复）。
+                let tv = self.tmpn();
+                let ct = self.cg.ct(&rt);
+                self.emit(format!("{}* {} = &{};", ct, tv, rv));
                 match td.map(|d| d.name.as_str()) {
                     Some("Mutex") => match name.as_str() {
-                        "lock" => { self.emit(format!("ax_std_mutex_lock(&{});", tv)); "0".to_string() }
-                        "unlock" => { self.emit(format!("ax_std_mutex_unlock(&{});", tv)); "0".to_string() }
+                        "lock" => { self.emit(format!("ax_std_mutex_lock({});", tv)); "0".to_string() }
+                        "unlock" => { self.emit(format!("ax_std_mutex_unlock({});", tv)); "0".to_string() }
                         _ => "0".to_string(),
                     },
                     Some("RWMutex") => match name.as_str() {
-                        "lock" => { self.emit(format!("ax_std_rwmutex_lock(&{});", tv)); "0".to_string() }
-                        "unlock" => { self.emit(format!("ax_std_rwmutex_unlock(&{});", tv)); "0".to_string() }
-                        "rLock" => { self.emit(format!("ax_std_rwmutex_rlock(&{});", tv)); "0".to_string() }
-                        "runlock" => { self.emit(format!("ax_std_rwmutex_runlock(&{});", tv)); "0".to_string() }
+                        "lock" => { self.emit(format!("ax_std_rwmutex_lock({});", tv)); "0".to_string() }
+                        "unlock" => { self.emit(format!("ax_std_rwmutex_unlock({});", tv)); "0".to_string() }
+                        "rLock" => { self.emit(format!("ax_std_rwmutex_rlock({});", tv)); "0".to_string() }
+                        "runlock" => { self.emit(format!("ax_std_rwmutex_runlock({});", tv)); "0".to_string() }
                         _ => "0".to_string(),
                     },
                     Some("WaitGroup") => match name.as_str() {
-                        "add" => format!("ax_std_waitgroup_add(&{}, {})", tv, self.gen(&args[0].k.expr, Some(&t_int()), false, false)),
-                        "done" => { self.emit(format!("ax_std_waitgroup_done(&{});", tv)); "0".to_string() }
-                        "wait" => { self.emit(format!("ax_std_waitgroup_wait(&{});", tv)); "0".to_string() }
+                        "add" => format!("ax_std_waitgroup_add({}, {})", tv, self.gen(&args[0].k.expr, Some(&t_int()), false, false)),
+                        "done" => { self.emit(format!("ax_std_waitgroup_done({});", tv)); "0".to_string() }
+                        "wait" => { self.emit(format!("ax_std_waitgroup_wait({});", tv)); "0".to_string() }
                         _ => "0".to_string(),
                     },
                     Some("Once") => match name.as_str() {
-                        "do" => { self.emit(format!("ax_std_once_do(&{});", tv)); "0".to_string() }
+                        "do" => { self.emit(format!("ax_std_once_do({});", tv)); "0".to_string() }
+                        _ => "0".to_string(),
+                    },
+                    Some("Semaphore") => match name.as_str() {
+                        "init" => format!("ax_std_semaphore_init({}, {})", tv, self.gen(&args[0].k.expr, Some(&t_int()), false, false)),
+                        "acquire" => { self.emit(format!("ax_std_semaphore_acquire({});", tv)); "0".to_string() }
+                        "tryAcquire" => format!("ax_std_semaphore_try_acquire({})", tv),
+                        "release" => { self.emit(format!("ax_std_semaphore_release({});", tv)); "0".to_string() }
                         _ => "0".to_string(),
                     },
                     _ => "0".to_string(),

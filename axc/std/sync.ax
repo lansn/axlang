@@ -19,6 +19,10 @@ extern "C" {
     void ax_waitgroup_done(ref WaitGroup wg);
     void ax_waitgroup_wait(ref WaitGroup wg);
     void ax_once_do(ref Once o);
+    void ax_semaphore_init(ref Semaphore s, int initialCount);
+    void ax_semaphore_acquire(ref Semaphore s);
+    bool ax_semaphore_try_acquire(ref Semaphore s);
+    void ax_semaphore_release(ref Semaphore s);
 }
 
 /**
@@ -148,5 +152,57 @@ public void waitgroupWait(ref WaitGroup wg) {
 public void onceDo(ref Once o) {
     unsafe {
         ax_once_do(o)
+    }
+}
+
+/**
+ * 函数名：semaphoreInit
+ * 功能：初始化计数信号量 s，初始计数值为 initialCount（P1-3）
+ * 输入参数：s (ref Semaphore) - 信号量引用；initialCount (int) - 初始计数（资源数）
+ * 输出参数：无
+ * 修订日期：2026-12-04
+ */
+public void semaphoreInit(ref Semaphore s, int initialCount) {
+    unsafe {
+        ax_semaphore_init(s, initialCount)
+    }
+}
+
+/**
+ * 函数名：semaphoreAcquire
+ * 功能：获取信号量，计数减 1；计数为 0 时阻塞直到其他协程释放
+ * 输入参数：s (ref Semaphore) - 信号量引用
+ * 输出参数：无
+ * 修订日期：2026-12-04
+ */
+public void semaphoreAcquire(ref Semaphore s) {
+    unsafe {
+        ax_semaphore_acquire(s)
+    }
+}
+
+/**
+ * 函数名：semaphoreTryAcquire
+ * 功能：尝试获取信号量，计数为 0 时立即返回 false，不阻塞
+ * 输入参数：s (ref Semaphore) - 信号量引用
+ * 输出参数：bool - true 表示获取成功
+ * 修订日期：2026-12-04
+ */
+public bool semaphoreTryAcquire(ref Semaphore s) {
+    unsafe {
+        ax_semaphore_try_acquire(s)
+    }
+}
+
+/**
+ * 函数名：semaphoreRelease
+ * 功能：释放信号量，计数加 1，唤醒一个等待者
+ * 输入参数：s (ref Semaphore) - 信号量引用
+ * 输出参数：无
+ * 修订日期：2026-12-04
+ */
+public void semaphoreRelease(ref Semaphore s) {
+    unsafe {
+        ax_semaphore_release(s)
     }
 }

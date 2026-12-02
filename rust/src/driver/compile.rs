@@ -1265,6 +1265,11 @@ pub fn compile_multi_c_files(
         .arg(&out_abs)
         .arg("-Wl,--gc-sections");
 
+    // --debug-info：链接时保留 DWARF 调试信息（P1-6）
+    if opts.debug_info {
+        cmd.arg("-g");
+    }
+
     // freestanding 模式：添加 -nostdlib -ffreestanding 及链接器脚本
     if opts.freestanding {
         cmd.arg("-nostdlib").arg("-ffreestanding");
@@ -1344,6 +1349,7 @@ pub fn compile_multi_c_files(
 
 /// 将单个用户 C 源文件编译为 {stem}.o，带 hash 缓存。
 /// 缓存目录：`<project_dir>/obj/`，不再写入编译器安装目录。
+/// `--debug-info` 时加 `-g`；调试标志混入 hash，避免无 -g 的旧缓存被误复用。
 fn compile_user_file_to_obj(
     cpath: &std::path::Path,
     stem: &str,
@@ -1351,13 +1357,16 @@ fn compile_user_file_to_obj(
     project_dir: &std::path::Path,
     opts: &crate::cli::Opts,
 ) -> Option<PathBuf> {
+    // 调试标志混入 hash：开/关 --debug-info 得到不同 hash 值，强制重编
+    let debug_mix: u64 = if opts.debug_info { 0xDEB061F0 } else { 0 };
+    let src_hash = file_content_hash(cpath).map(|h| h ^ debug_mix);
     let cache_dir = user_obj_dir(project_dir);
     let obj_path = cache_dir.join(format!("{}.o", stem));
     let hash_path = cache_dir.join(format!("{}.hash", stem));
     let need_compile = match (
         obj_path.exists(),
         hash_path.exists(),
-        file_content_hash(cpath),
+        src_hash,
     ) {
         (true, true, Some(current_hash)) => {
             match read_cached_hash(&hash_path) {
@@ -1387,6 +1396,10 @@ fn compile_user_file_to_obj(
         if opts.freestanding {
             cc_cmd.arg("-ffreestanding").arg("-nostdlib");
         }
+        // --debug-info：生成 DWARF 调试信息（P1-6）
+        if opts.debug_info {
+            cc_cmd.arg("-g");
+        }
         cc_cmd.arg("-c")
             .arg(cpath)
             .arg("-o")
@@ -1395,7 +1408,7 @@ fn compile_user_file_to_obj(
         let cc_out = cc_cmd.output();
         match cc_out {
             Ok(o) if o.status.success() => {
-                if let Some(h) = file_content_hash(cpath) {
+                if let Some(h) = src_hash {
                     write_cached_hash(&hash_path, h);
                 }
             }

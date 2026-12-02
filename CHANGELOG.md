@@ -60,6 +60,33 @@
 - **axrt 变更同步**：`axrt.h` 新增 `R_PANIC 108`；`axrt_core.c` `trap_name()` 加 panic 分支；`axc librtcompile` 重编 88 个 `.o`（37 rtc + 51 lib）
 - **回归**：全量 191/207 通过（跳过 13），3 失败均为已知环境问题，**零新增回归**
 
+### 0.0.30 P1 系统级特性落地（信号量 / @mmio / 内联汇编约束 / DWARF 调试信息）
+
+承接 P0/P1 清单，落地 P1-3~P1-6 四项，纯 C11 后端、无 GNU/Clang 扩展（内联汇编 `__asm__` 为既有例外）：
+
+- **P1-3 信号量 `Semaphore`**（句柄类型，照抄 Mutex 五接线点模式）：
+  - C 层（`axc/rtc/axrt.h` + `axc/rtc/sync/axrt_sync.c`）：`ax_semaphore`（Windows HANDLE / POSIX `sem_t` + `initial_count` + 懒初始化标志），`ax_semaphore_init/acquire/try_acquire/release`；`ax_std_semaphore_*` void* 包装层（`axc_stdlib.h` 声明）
+  - 编译器五接线：sema 注册循环（`Semaphore` 与 Mutex/RWMutex/WaitGroup/Once 并列）、`lookup_type_name` 映射、`member.rs` 四方法签名（init/acquire/tryAcquire/release，Name 与 Id 两路径）、backend C 类型映射（两处）、codegen 方法分发
+  - ax 层包装（`axc/std/sync.ax`）：`semaphoreInit/semaphoreAcquire/semaphoreTryAcquire/semaphoreRelease`（camelCase，unsafe 块）
+  - 验证：`tests/run/semaphore_test.ax`——tryAcquire 序列 `1 1 0`、4 线程 + 初值 2 限流下 `maxConcurrent == 2`（worker 加 sleep(20) 制造并发重叠）
+  - **修复句柄方法调用接收方拷贝 Bug**：codegen 句柄方法分发原来 `self.declare(&rt, &rv)` 把结构体**拷贝到临时**再取地址，锁/计数落在副本上。改为生成指针临时 `T* tN = &recv;`，所有方法调用直接以 `tN` 为接收方
+  - **修复 `ref` 形参传参全局变量拷贝 Bug**：`call()`、`module_call()` func 分支、`module_call()` builtin-C-module 尾部三处重复逻辑对非左值实参统一走"拷贝到临时再取地址"兜底，全局变量（`Res::Global`）也不例外——`mutexLock(&mu)` 类调用锁的是副本（既有 Mutex/RWMutex/WaitGroup/Once 模块函数调用均受影响，thread_stress 因无真竞争未暴露）。三处均补 `Res::Global` 分支直接生成 `&{module_prefix}__{name}`
+- **P1-4 `@mmio` 内存映射寄存器属性**：
+  - 语法：`@mmio(0x40020000) uint32 GPIO_ODR`——backend `gen_globals` 生成 `#define {cname} (*(volatile {ctype}*)({addr}))` 并跳过 static 定义；宏展开为 volatile 指针解引用左值，**引用点零改动**
+  - sema 校验：E3055（非整数类型）/ E3056（地址实参非法，`parse_mmio_addr` 支持 0x 十六进制与十进制）/ E3057（带初始化）
+  - 验证：正用例生成 `#define mmio_test__GPIO_ODR (*(volatile uint32_t*)(0x40020000u))`；三个负用例错误码逐一验证
+- **P1-5 内联汇编约束扩展**：
+  - 操作数从裸标识符扩展为标准 GNU 形式 `"约束"(表达式)`：`asm volatile("mov %1, %0" : "=r"(dst) : "r"(src) : "memory")`；旧裸标识符形式兼容保留（输出推断 `"=r"`，输入推断 `"r"`）；模板括号可选（`asm "nop"` 与 `asm("nop")` 均可）
+  - AST：`Expr::InlineAsm` 操作数改为结构化 `AsmOperand { constraint: Option<String>, expr: EPtr }`；sema 手动递归检查操作数表达式（未定义变量报 E3003），输出操作数必须为可写位置（新 E3058）；clobber 引号化生成
+  - **修复 P0 遗留坏 C**：原 codegen 返回内嵌分号的字符串，语句位置落成 `(void)(__asm__ volatile "nop";);`——分号在括号表达式内是语法错误。改为 `_gen` 内直接 `emit` 标准 asm 语句并返回空串，外层不再包裹
+  - 验证：`tests/run/asm_ext_test.ax`（新形式 42/旧形式 7/clobber 42/表达式实参 43）；负用例 `tests/sema/asm_neg_output.ax` E3058；生成 C 为标准 `__asm__ volatile ("mov %1, %0" : "=r"(v_dst) : "r"(v_src));`
+- **P1-6 DWARF 调试信息 `--debug-info`**：
+  - CLI 新增 `--debug-info`：用户 TU 以 `-g` 编译（`compile_user_file_to_obj`）并在链接命令透传 `-g`
+  - 调试标志混入用户 .o 内容 hash（异或 `0xDEB061F0`）——开/关标志同 stem 缓存正确失效重编，双向验证（无→有 36 处行号、有→无 0 处）
+  - 验证：`objdump --dwarf=decodedline` 带 flag 产物含用户源文件完整行号映射，不带 flag 为 0（MinGW CRT 自带 debug 节不受影响）
+- **axrt 变更同步**：`axrt.h`/`axrt_sync.c`/`axc_stdlib.h`/`sync.ax` 同步 dist；`librtcompile` 重编（删除 gen/sync.c + obj 缓存强制重转译——`lib_src_complete()` 只查文件存在不比对内容）
+- **回归**：全量 197/213 通过（跳过 13），3 失败均为预先存在环境问题（big_test/filepath_test/math_big），零新增回归；新增 4 个 run 用例（semaphore_test/asm_ext_test 等）与 4 个 sema 负用例（asm_neg_output E3058、mmio_neg_type/addr/init E3055~57）全部捡入通过
+
 ### 版本升级：0.0.29 → 0.0.30
 
 - **全面稽核并修复运行时内部内存泄漏（非用户值生命周期）**：用 `tools/mem_audit_probe.c` 追踪探针量化，区分"运行时内部丢失指针"（真 bug）与"用户堆值生命周期"（无 GC 设计特性）。修复的真 bug：

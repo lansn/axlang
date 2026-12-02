@@ -2030,6 +2030,12 @@ impl<'a> Sema<'a> {
             TyS::Named(DefId::Name("Once"), _) => Some(vec![
                 ("do",  vec![], t_void()),
             ]),
+            TyS::Named(DefId::Name("Semaphore"), _) => Some(vec![
+                ("init",  vec![t_int()], t_void()),
+                ("acquire",  vec![], t_void()),
+                ("tryAcquire",  vec![], t_bool()),
+                ("release",  vec![], t_void()),
+            ]),
             // sync 内建句柄类型是通过 typedefs 注册的 struct，类型为 TyS::Named(DefId::Id(id), _)
             // 而非 DefId::Name，因此在此单独按 typedef 名称匹配。
             TyS::Named(DefId::Id(id), _) => {
@@ -2051,6 +2057,12 @@ impl<'a> Sema<'a> {
                         ("wait",  vec![], t_void()),
                     ]),
                     Some("Once") => Some(vec![("do",  vec![], t_void())]),
+                    Some("Semaphore") => Some(vec![
+                        ("init",  vec![t_int()], t_void()),
+                        ("acquire",  vec![], t_void()),
+                        ("tryAcquire",  vec![], t_bool()),
+                        ("release",  vec![], t_void()),
+                    ]),
                     _ => None,
                 }
             }

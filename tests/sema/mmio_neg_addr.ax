@@ -1,0 +1,7 @@
+// EXPECT: E3056
+// @mmio 需要 1 个整数地址实参：缺少地址
+@mmio() uint32 GPIO_ODR
+
+int main() {
+    return 0
+}

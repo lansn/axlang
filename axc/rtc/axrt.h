@@ -58,6 +58,7 @@
 #else
 #include <sys/time.h>
 #include <pthread.h>
+#include <semaphore.h> /* POSIX 计数信号量：Semaphore 句柄类型（P1-3） */
 #include <unistd.h>    /* getpid/getppid/gethostname/environ */
 #include <pwd.h>       /* getpwuid/getpwnam：os.user current/lookup 所需，标准 C11/POSIX */
 #endif
@@ -794,6 +795,23 @@ typedef struct {
     int64_t done;
 } ax_once;
 void ax_once_do(ax_once* o);
+
+/* 计数信号量（P1-3）：Init(n)/Acquire/TryAcquire/Release。
+ * 与 Mutex 相同采用懒初始化：Init 显式设置初值并置 initialized；
+ * 未 Init 即 Acquire 时以 initial_count（默认 0）懒初始化。 */
+typedef struct {
+#ifdef _WIN32
+    HANDLE sem;
+#else
+    sem_t sem;
+#endif
+    int64_t initial_count;  /* Init 传入的初值，未 Init 时为 0（懒初始化用） */
+    int initialized;        /* 懒初始化标志：零值结构体不能直接用，Init 或首次操作时初始化 */
+} ax_semaphore;
+void ax_semaphore_init(ax_semaphore* s, int64_t initial_count);
+void ax_semaphore_acquire(ax_semaphore* s);
+int  ax_semaphore_try_acquire(ax_semaphore* s);  /* 1=获取成功 0=计数为 0 立即失败 */
+void ax_semaphore_release(ax_semaphore* s);
 
 /* ---------------- sync/atomic 模块（对标 Go sync/atomic，P2） ----------------
  * 原子整数操作，基于标准 C11 <stdatomic.h>（axrt.c 内部包含）。
