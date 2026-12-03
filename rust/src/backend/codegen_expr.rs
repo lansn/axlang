@@ -2077,16 +2077,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         }
         if mk == "static" {
             let fid = sl.method.unwrap_or(0);
-            let (params, fname, owner) = {
+            let (params, cname) = {
                 let f = &self.cg.s.funcs[fid];
-                (f.params.clone(), f.name.clone(), f.owner.unwrap_or(0))
+                (f.params.clone(), self.cg.fn_name_idx(fid))
             };
-            let dd = self.cg.s.typedefs[owner as usize].clone();
-            let nm = format!(
-                "{}__{}",
-                self.cg.class_name(&dd),
-                san(&fname)
-            );
             let mut out = Vec::new();
             for (i, a) in args.iter().enumerate() {
                 let v = match params.get(i) {
@@ -2095,7 +2089,29 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 };
                 out.push(v);
             }
-            return format!("{}({})", nm, out.join(", "));
+            return format!("{}({})", cname, out.join(", "));
+        }
+        if mk == "gmethod" {
+            // P2 泛型方法实例直呼：同一方法名可有多个实例，虚表槽无法承载，
+            // 不查虚表；接收者作首参（与 virtual 同形），C 名走 fn_name_idx
+            //（含实例 mangle 后缀，如 Holder__pick_int）
+            let fid = sl.method.unwrap_or(0);
+            let (params, cname) = {
+                let f = &self.cg.s.funcs[fid];
+                (f.params.clone(), self.cg.fn_name_idx(fid))
+            };
+            let recv_ty = self.ty_or_int(recv.id);
+            let rv = self.gen(recv, None, false, false);
+            let tv = self.declare(&recv_ty, &rv);
+            let mut out = vec![format!("(void*){}", tv)];
+            for (i, a) in args.iter().enumerate() {
+                let v = match params.get(i) {
+                    Some(p) => self.gen(&a.k.expr, Some(&p.1), false, false),
+                    None => self.gen(&a.k.expr, None, false, false),
+                };
+                out.push(v);
+            }
+            return format!("{}({})", cname, out.join(", "));
         }
         if mk == "super" {
             let fid = sl.method.unwrap_or(0);
@@ -2337,7 +2353,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
     fn module_call(&mut self, e: &'a ast::EPtr) -> String {
         let (recv, name, args): (&'a ast::EPtr, &'a String, &'a [ast::N<ast::Arg>]) = match &e.k
         {
-            Expr::MethodCall { recv, name, args } => (recv, name, args),
+            Expr::MethodCall { recv, name, args, targs: _ } => (recv, name, args),
             _ => unreachable!(),
         };
         // 先解析模块名，用于判断是否为 C 包装型内建模块
@@ -3478,7 +3494,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
     fn intrinsic(&mut self, e: &'a ast::EPtr) -> String {
         let (recv, name, args): (&'a ast::EPtr, &'a String, &'a [ast::N<ast::Arg>]) = match &e.k
         {
-            Expr::MethodCall { recv, name, args } => (recv, name, args),
+            Expr::MethodCall { recv, name, args, targs: _ } => (recv, name, args),
             _ => unreachable!(),
         };
         // 用户调用可能是小写（如 to_string），intrinsic 表和 codegen 分支用 camelCase（toString）。

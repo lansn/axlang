@@ -2627,6 +2627,7 @@ impl<'a> Sema<'a> {
                             is_abstract,
                             ret,
                             name,
+                            targs,
                             params,
                             body,
                         } => {
@@ -2637,7 +2638,12 @@ impl<'a> Sema<'a> {
                                 owner: Some(d),
                                 params: Vec::new(),
                                 ret: t_void(),
-                                generics: Vec::new(),
+                                // P2 泛型方法：方法级类型形参进 generics，
+                                // 调用点物化到方法实例（check_method_call）
+                                generics: targs
+                                    .iter()
+                                    .map(|tp| (tp.name.clone(), tp.constraints.clone()))
+                                    .collect(),
                                 vis: vis.clone().unwrap_or_else(|| "private".to_string()),
                                 is_static: *is_static,
                                 is_override: *is_override,
@@ -2663,12 +2669,42 @@ impl<'a> Sema<'a> {
                             self.funcs.push(f);
                             let fid = self.funcs.len() - 1;
                             let mut ps = Vec::new();
+                            // 方法级类型形参进 generic_env（类形参已在环境里，
+                            // P2 泛型方法在类环境上叠加方法形参），签名期
+                            // `T`/`U` 解析为 Param 占位
+                            let saved_env = self.generic_env.clone();
+                            for tp in targs {
+                                self.generic_env.insert(
+                                    tp.name.clone(),
+                                    Rc::new(TyS::Param(tp.name.clone())) as Ty,
+                                );
+                            }
                             for p in params {
 let ty = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, p.k.varargs);
                                 ps.push((p.k.name.clone(), ty, p.k.borrow.clone()));
                             }
                             self.funcs[fid].params = ps;
                             self.funcs[fid].ret = self.resolve_type(ret);
+                            self.generic_env = saved_env;
+                            // 方法级约束校验（同 resolve_func_sig：约束必须是 interface）
+                            for tp in targs {
+                                for c in &tp.constraints {
+                                    if matches!(c.as_str(), "Comparable" | "Hashable" | "Printable") {
+                                        continue;
+                                    }
+                                    let cd = self.lookup_type_name(c, &m.tok);
+                                    match cd {
+                                        None => {
+                                            self.err("E4036", &m.tok, "T-31", "约束 `{0}` 必须是 interface", &[&c]);
+                                        }
+                                        Some(did) => {
+                                            if self.typedefs[did as usize].kind != "interface" {
+                                                self.err("E4036", &m.tok, "T-31", "约束 `{0}` 必须是 interface", &[&c]);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             let dup = self.typedefs[d as usize].methods.contains_key(name);
                             if dup {
                                 self.err("E3004", &m.tok, "N-4", "方法 `{0}` 重复声明", &[&name]);

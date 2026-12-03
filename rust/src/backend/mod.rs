@@ -1031,6 +1031,21 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                 fns.extend(self.gen_type_methods(&d));
             }
         }
+        // P2 泛型方法实例：方法实例不在任何 typedef 的 methods 表里（同一
+        // 方法名可有多个实例，虚表槽无法承载），按 func id 单独发射；
+        // C 名走 fn_name_idx（`Holder__pick_int`，含实例 mangle 后缀）
+        for i in 0..s.funcs.len() {
+            let f = &s.funcs[i];
+            if f.owner.is_none() || f.mangle.is_none() || !f.generics.is_empty() || f.is_extern {
+                continue;
+            }
+            if self.skip_stdlib && !self.should_gen_func(i) {
+                continue;
+            }
+            let d_id = f.owner.unwrap();
+            let cname = self.fn_name_idx(i);
+            fns.push(self.gen_func(i, cname, Some(d_id)));
+        }
         // interface 默认方法（带方法体的）：只在被 shim 引用时才有意义，
         // 但统一生成声明 + 定义最简单——无 body 的纯声明不生成
         for d in &s.typedefs {

@@ -1027,19 +1027,24 @@ impl<'a> Parser<'a> {
         }
         let ty = self.parse_type()?;
         let name = self.expect_ident("成员名")?;
-        // 方法级类型形参（泛型方法）暂不支持：明确报错并跳过形参表，
-        // 继续按普通方法解析（错误恢复），避免落到字段解析上产生误导性 E2001/E2002。
+        // P2 泛型方法：方法级类型形参 `public T pick<T>(T a, T b)`。
+        // 抽象/接口方法不支持泛型（虚派发按方法名落虚表槽，泛型实例无法
+        // 承载），仍报 E2022；具体方法把形参记入 Member::Method.targs，
+        // 调用点物化到方法实例。
+        let mut method_targs: Vec<TypeParam> = Vec::new();
         if self.at("<") {
-            let tk = self.tok(0).clone();
-            self.err(
-                "E2022",
-                Some(&tk),
-                "G-1",
-                "泛型方法暂不支持：请把类型形参提到类/结构体上（`class Box<T> { ... }`），或改用泛型函数",
-                &[],
-            );
-            let _ = self.parse_type_args();
+            method_targs = self.parse_generics()?;
             self.nl();
+            if is_abstract && !method_targs.is_empty() {
+                let tk = self.tok(0).clone();
+                self.err(
+                    "E2022",
+                    Some(&tk),
+                    "G-8",
+                    "抽象/接口方法不能有类型形参：虚派发不支持泛型，请把类型形参提到 interface 上（`interface I<T> { ... }`）",
+                    &[],
+                );
+            }
         }
         // 类成员不写可见性修饰词时 vis 保持 None，由 sema 阶段报 E3037；
         // codegen 中该字段被忽略（字段访问可见性由 check_field_vis 统一处理）。
@@ -1070,6 +1075,7 @@ impl<'a> Parser<'a> {
                     is_abstract,
                     ret: ty,
                     name: name.text().to_string(),
+                    targs: method_targs,
                     params,
                     body,
                 },
@@ -1179,19 +1185,14 @@ impl<'a> Parser<'a> {
         }
         let ty = self.parse_type()?;
         let nm = self.expect_ident("成员名")?;
-        // 泛型方法暂不支持（同 class 成员解析，明确报错后继续）
-        if self.at("<") {
-            let tk = self.tok(0).clone();
-            self.err(
-                "E2022",
-                Some(&tk),
-                "G-1",
-                "泛型方法暂不支持：请把类型形参提到类/结构体上（`class Box<T> { ... }`），或改用泛型函数",
-                &[],
-            );
-            let _ = self.parse_type_args();
+        // P2 泛型方法（同 class 成员解析）：方法级类型形参记入 Member::Method.targs
+        let method_targs = if self.at("<") {
+            let gs = self.parse_generics()?;
             self.nl();
-        }
+            gs
+        } else {
+            Vec::new()
+        };
         if self.at("(") {
             let params = self.parse_params()?;
             self.nl();
@@ -1205,6 +1206,7 @@ impl<'a> Parser<'a> {
                     is_abstract: false,
                     ret: ty,
                     name: nm.text().to_string(),
+                    targs: method_targs,
                     params,
                     body,
                 },
@@ -2005,7 +2007,7 @@ impl<'a> Parser<'a> {
                 hi: hi.clone(),
                 inclusive: *inclusive,
             },
-            Expr::MethodCall { recv, name, args } if name == "Step" => {
+            Expr::MethodCall { recv, name, args, targs: _ } if name == "Step" => {
                 if let Expr::Range { lo, hi, inclusive } = &recv.k {
                     if args.len() != 1 {
                         let tk = args.first().map_or_else(
@@ -2773,17 +2775,20 @@ impl<'a> Parser<'a> {
                 }
                 self.advance();
                 let name = self.advance().text().to_string();
-                // 泛型方法调用 `obj.m<T>(...)`：方法级类型形参暂不支持。
-                // 仅当 `<...>` 解析成功且紧跟 `(` 时判定为泛型方法调用并报错，
-                // 否则回退（`a.b < c` 这类比较不能被误判）。
+                // P2 泛型方法调用 `obj.m<int>(...)`：仅当 `<...>` 解析成功且
+                // 紧跟 `(` 时认定并保留类型实参，否则回退（`a.b < c` 这类
+                // 比较不能被误判）
+                let mut call_targs: Vec<TPtr> = Vec::new();
                 if self.at("<") {
                     let m = self.mark();
                     let is_generic_call = match self.parse_type_args() {
-                        Ok(_) => {
+                        Ok(targs) => {
                             self.nl();
                             let hit = self.at("(");
                             if !hit {
                                 self.reset(m);
+                            } else {
+                                call_targs = targs;
                             }
                             hit
                         }
@@ -2792,21 +2797,12 @@ impl<'a> Parser<'a> {
                             false
                         }
                     };
-                    if is_generic_call {
-                        let tk = self.tok(0).clone();
-                        self.err(
-                            "E2022",
-                            Some(&tk),
-                            "G-1",
-                            "泛型方法暂不支持：请把类型形参提到类/结构体上（`class Box<T> { ... }`），或改用泛型函数",
-                            &[],
-                        );
-                    }
+                    let _ = is_generic_call;
                 }
                 if self.at("(") {
                     let args = self.parse_call_args()?;
                     let tok = e.tok.clone();
-                    e = self.ne(tok, Expr::MethodCall { recv: e, name, args })?;
+                    e = self.ne(tok, Expr::MethodCall { recv: e, name, targs: call_targs, args })?;
                 } else {
                     let tok = e.tok.clone();
                     e = self.ne(tok, Expr::FieldAccess { recv: e, name })?;

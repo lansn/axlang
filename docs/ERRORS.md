@@ -1,5 +1,5 @@
 <!-- 本文件由 tools/gen_errdoc.py 生成，请勿手改；修改诊断文案后重新运行。 -->
-<!-- 生成时间：2026-12-03 16:55:46 -->
+<!-- 生成时间：2026-12-03 17:16:09 -->
 
 # axlang 错误码清单（多语言）
 
@@ -7,7 +7,7 @@
 `E4xxx` 类型与表达式 / `E5xxx` 转换与装箱 / `E6xxx` match 与错误传播 /
 `E7xxx` 所有权与借用。输出语言由 `--lang` / `AXC_LANG` / `axc.toml`（`lang = "zh"`）决定，默认英文。
 
-共 169 个码、387 条文案。
+共 169 个码、389 条文案。
 
 ## E1（词法）
 
@@ -102,7 +102,7 @@
 
 | `E2021` | `{0}` 是语句宏，不能用在表达式位置（只能作为独立语句 `{0}(...);` 调用） | `{0}` is a statement macro and cannot be used in expression position (call it as a statement: `{0}(...);`) |
 
-| `E2022` | 泛型方法暂不支持：请把类型形参提到类/结构体上（`class Box<T> { ... }`），或改用泛型函数（G-1） | generic methods are not supported yet: move the type parameters to the class/struct (`class Box<T> { ... }`) or use a generic function |
+| `E2022` | 泛型方法暂不支持：请把类型形参提到类/结构体上（`class Box<T> { ... }`），或改用泛型函数 | generic methods are not supported yet: move the type parameters to the class/struct (`class Box<T> { ... }`) or use a generic function |
 
 | `E2023` | 块片段实参只能用于语句宏（`m({ ... })`），不能作为普通函数实参或表达式宏实参（L-macro） | a block fragment argument is only allowed for statement macros (`m({ ... })`), not as a regular function argument or an expression-macro argument |
 
@@ -447,6 +447,8 @@
 | `E4035` | `map` 需要 2 个类型实参（键、值）（G-1） | `map` takes exactly 2 type arguments (key, value) |
 | `E4035` | `result` 需要 1 个类型实参（G-1） | `result` takes exactly 1 type argument |
 | `E4035` | `{0}` 是模块，不是类型（N-20） | `{0}` is a module, not a type |
+| `E4035` | `{0}.{1}` 不是泛型方法，不接受显式类型实参（T-16） | `{0}.{1}` is not a generic method and takes no explicit type arguments |
+| `E4035` | `{0}` 期望 {1} 个类型实参，得到 {2}（T-16） | `{0}` takes {1} type arguments, but {2} were given |
 | `E4035` | `{0}` 需要 {1} 个类型实参（G-1） | `{0}` takes {1} type arguments |
 
 | `E4036` | `float` 不实现 Comparable（T-33） | `float` does not implement Comparable |

@@ -2588,6 +2588,171 @@ impl<'a> Sema<'a> {
         format!("{}${}", fname, parts.join("_"))
     }
 
+    /// P2 泛型方法：物化方法实例（接收者类 `d` 上的方法 `m`）。
+    /// 镜像 `call_func` 的函数实例化：显式类型实参（`obj.m<int>(...)`）优先，
+    /// 否则从实参推断（`infer_generics`）；mangle 键带类名前缀防跨类同名
+    /// 方法撞实例表。实例体入 `pending_insts` 按具体类型重查——env 取
+    /// 「类实例 env（泛型类的方法克隆已带类替换）∪ 方法实参替换」。
+    /// 返回实例 func id（推不出/违约时返回模板 `m`，由调用点继续报错）。
+    pub(crate) fn materialize_method(
+        &mut self,
+        d: u32,
+        m: usize,
+        args: &[ast::N<ast::Arg>],
+        call_targs: &[ast::TPtr],
+        e: &ast::EPtr,
+        name: &str,
+    ) -> usize {
+        let generics = self.funcs[m].generics.clone();
+        let fname = self.funcs[m].name.clone();
+        // 1. 确定类型实参：显式优先，否则推断
+        let generic_args: Vec<Ty>;
+        if !call_targs.is_empty() {
+            if call_targs.len() != generics.len() {
+                self.err(
+                    "E4035",
+                    &e.tok,
+                    "T-16",
+                    "`{0}` 期望 {1} 个类型实参，得到 {2}",
+                    &[&name, &generics.len(), &call_targs.len()],
+                );
+                return m;
+            }
+            generic_args = call_targs.iter().map(|t| self.resolve_type(t)).collect();
+        } else {
+            let mut arg_tys: Vec<Ty> = Vec::with_capacity(args.len());
+            for a in args {
+                // 匿名函数没有目标类型就报 E4043：推断期跳过，留到主循环检查
+                if matches!(a.k.expr.k, Expr::AnonFunc { .. }) {
+                    arg_tys.push(t_object());
+                    continue;
+                }
+                arg_tys.push(self.check_expr(&a.k.expr, None));
+            }
+            match self.infer_generics(m, &arg_tys) {
+                None => {
+                    let dname = self.typedefs[d as usize].name.clone();
+                    self.err(
+                        "E4037",
+                        &e.tok,
+                        "T-16",
+                        "无法推断 `{0}.{1}` 的类型实参，请显式写 `{1}<...>(...)`",
+                        &[&dname, &name],
+                    );
+                    return m;
+                }
+                Some(inf) => generic_args = inf,
+            }
+        }
+        // 2. 约束检查（方法级类型形参同样支持 `T: Comparable`）
+        let subst: HashMap<String, Ty> = generics
+            .iter()
+            .zip(generic_args.iter())
+            .map(|((g, _), t)| (g.clone(), t.clone()))
+            .collect();
+        if !self.check_generic_constraints(&generics, &subst, &e.tok) {
+            return m;
+        }
+        // 3. mangle：registry 键带类名前缀（防跨类同名方法撞实例表），
+        //    FuncInfo.mangle 只含方法名——fn_name_idx 对 owner 方法自动
+        //    拼类前缀，实例后缀拼在方法名后（`Holder__pick_int`）
+        let parts: Vec<String> = generic_args.iter().map(|t| self.mangle_ty(t)).collect();
+        let dname = self.typedefs[d as usize].name.clone();
+        let reg_key = format!("{}__{}${}", dname, fname, parts.join("_"));
+        let fn_mangle = format!("{}${}", fname, parts.join("_"));
+        if let Some(&inst) = self.inst_registry.get(&reg_key) {
+            return inst;
+        }
+        // 4. 克隆 FuncInfo（参数/返回按方法实参替换；body 共享 AST）
+        let depth = self.cur_gdepth + 1;
+        let check_body = depth <= 64;
+        if !check_body && !self.depth_err_reported {
+            self.err(
+                "E4038",
+                &e.tok,
+                "T-37",
+                "泛型实例化递归超过 64 层：`{0}`",
+                &[&reg_key],
+            );
+            self.depth_err_reported = true;
+        }
+        let (f_tok, f_mod, f_params, f_ret, f_vis, f_static, f_override, f_abstract, f_pure, f_nothrow, f_refret, f_nogc, f_deprecated, f_body, f_parent, f_varargs) = {
+            let fi = &self.funcs[m];
+            (
+                fi.tok.clone(),
+                fi.module.clone(),
+                fi.params.clone(),
+                fi.ret.clone(),
+                fi.vis.clone(),
+                fi.is_static,
+                fi.is_override,
+                fi.is_abstract,
+                fi.is_pure,
+                fi.is_nothrow,
+                fi.is_ref_return,
+                fi.is_nogc,
+                fi.is_deprecated,
+                fi.body,
+                fi.parent,
+                fi.varargs,
+            )
+        };
+        let mut params = f_params;
+        for p in params.iter_mut() {
+            let t2 = self.subst_ty(&p.1, &subst);
+            p.1 = self.concretize(&t2, &e.tok);
+        }
+        let r2 = self.subst_ty(&f_ret, &subst);
+        let ret = self.concretize(&r2, &e.tok);
+        let inst_fi = crate::sema::FuncInfo {
+            name: fname.clone(),
+            tok: f_tok,
+            module: f_mod,
+            owner: Some(d),
+            params,
+            ret,
+            generics: Vec::new(),
+            vis: f_vis,
+            is_static: f_static,
+            is_override: f_override,
+            is_abstract: f_abstract,
+            is_pure: f_pure,
+            is_nothrow: f_nothrow,
+            is_ref_return: f_refret,
+            is_nogc: f_nogc,
+            is_deprecated: f_deprecated,
+            body: f_body,
+            implicit: false,
+            gdepth: depth,
+            mangle: Some(fn_mangle.clone()),
+            is_extern: false,
+            is_export: false,
+            parent: f_parent,
+            nested: BTreeMap::new(),
+            varargs: f_varargs,
+            acc_transform: None,
+            multi_rec_transform: None,
+            mutual_rec_transform: None,
+        };
+        let inst = self.funcs.len();
+        self.funcs.push(inst_fi);
+        let iid = self.next_inst;
+        self.next_inst += 1;
+        self.inst_registry.insert(reg_key, inst);
+        self.inst_slot_of.insert(inst, iid);
+        // env = 类实例 env（泛型类的方法克隆已带类替换）∪ 方法实参替换
+        let mut env: HashMap<String, Ty> =
+            self.inst_env.get(&m).cloned().unwrap_or_default();
+        for ((g, _), t) in generics.iter().zip(generic_args.iter()) {
+            env.insert(g.clone(), t.clone());
+        }
+        self.inst_env.insert(inst, env);
+        if check_body {
+            self.pending_insts.push(inst);
+        }
+        inst
+    }
+
     /// 类型 → C 安全的 mangle 片段（`int` / `uint8` / `map_string_int` /
     /// `Dog_Animal` / `opt_int` …）。与显示名分离：显示名给人看，这个给 C。
     fn mangle_ty(&self, t: &Ty) -> String {
@@ -2926,10 +3091,11 @@ impl<'a> Sema<'a> {
             let ft2 = self.concretize(&ft2, tok);
             fields.push((fn_.clone(), ft2, vis.clone(), *idx));
         }
-        // 方法 / ctor：签名替换，体共享 AST，入队按实例重查
+        // 方法 / ctor：签名替换，体共享 AST，入队按实例重查。
+        // 方法级类型形参（P2 泛型方法）保留：实例方法在调用点继续物化
         let mut methods = tmpl.methods.clone();
         for (mn, fid) in tmpl.methods.iter() {
-            let (fname, ftok, fmod, fparams, fret, fvis, fstatic, foverride, fbody, fpure, fnothrow, frefret, fnogc, fdeprecated) = {
+            let (fname, ftok, fmod, fparams, fret, fvis, fstatic, foverride, fbody, fpure, fnothrow, frefret, fnogc, fdeprecated, fgens) = {
                 let fi = &self.funcs[*fid];
                 (
                     fi.name.clone(),
@@ -2946,8 +3112,10 @@ impl<'a> Sema<'a> {
                     fi.is_ref_return,
                     fi.is_nogc,
                     fi.is_deprecated,
+                    fi.generics.clone(),
                 )
             };
+            let fi_gens_is_empty = fgens.is_empty();
             let mut params = fparams;
             for p in params.iter_mut() {
                 p.1 = self.subst_ty(&p.1, &subst);
@@ -2963,7 +3131,7 @@ impl<'a> Sema<'a> {
                 owner: None, // 先占位，实例 typedef 建好后再改指
                 params,
                 ret,
-                generics: Vec::new(),
+                generics: fgens,
                 vis: fvis,
                 is_static: fstatic,
                 is_override: foverride,
@@ -2988,7 +3156,9 @@ impl<'a> Sema<'a> {
             });
             self.inst_slot_of.insert(nfid, iid);
             self.inst_env.insert(nfid, env.clone());
-            if check_body {
+            if check_body && fi_gens_is_empty {
+                // 带方法级类型形参的克隆不查体：形参名未定（U 还是 Param），
+                // 体在方法实例（materialize_method）里按具体类型重查
                 self.pending_insts.push(nfid);
             }
             methods.insert(mn.clone(), nfid);

@@ -424,6 +424,8 @@ pub static CATALOG: &[(&str, &str, &str)] = &[
     ("E4035", "`map` 需要 2 个类型实参（键、值）", "`map` takes exactly 2 type arguments (key, value)"),
     ("E4035", "`result` 需要 1 个类型实参", "`result` takes exactly 1 type argument"),
     ("E4035", "`{0}` 是模块，不是类型", "`{0}` is a module, not a type"),
+    ("E4035", "`{0}.{1}` 不是泛型方法，不接受显式类型实参", "`{0}.{1}` is not a generic method and takes no explicit type arguments"),
+    ("E4035", "`{0}` 期望 {1} 个类型实参，得到 {2}", "`{0}` takes {1} type arguments, but {2} were given"),
     ("E4035", "`{0}` 需要 {1} 个类型实参", "`{0}` takes {1} type arguments"),
     ("E4036", "`float` 不实现 Comparable", "`float` does not implement Comparable"),
     ("E4036", "{0} 不满足约束 `{1}`", "{0} does not satisfy the constraint `{1}`"),

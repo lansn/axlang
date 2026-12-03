@@ -391,6 +391,7 @@ impl<'a> Sema<'a> {
             k: Expr::MethodCall {
                 recv,
                 name: name.to_string(),
+                targs: Vec::new(),
                 args,
             },
         })
@@ -491,8 +492,8 @@ impl<'a> Sema<'a> {
     // ---------------------------------------------------------------- 方法调用
 
     pub fn check_method_call(&mut self, e: &ast::EPtr, expected: Option<&Ty>) -> Ty {
-        let (recv, name, args) = match &e.k {
-            Expr::MethodCall { recv, name, args } => (recv, name.clone(), args),
+        let (recv, name, call_targs, args) = match &e.k {
+            Expr::MethodCall { recv, name, targs, args } => (recv, name.clone(), targs.clone(), args),
             _ => unreachable!(),
         };
         let _ = expected;
@@ -599,6 +600,16 @@ impl<'a> Sema<'a> {
                 self.err("E3013", &e.tok, "N-13", "`{0}` 是静态方法，只能用 `{1}.{2}(...)` 调用", &[&name, &dname, &name]);
             }
             self.check_member_vis(d, m, &e.tok);
+            // P2 泛型方法：方法级类型形参物化（显式实参优先，否则从实参推断）。
+            // 泛型方法不走虚表（同一方法名可有多个实例，虚表槽无法承载），
+            // 调用点按直呼生成（mkind "gmethod"）。
+            let mut m = m;
+            if !call_targs.is_empty() && self.funcs[m].generics.is_empty() {
+                let dname = self.typedefs[d as usize].name.clone();
+                self.err("E4035", &e.tok, "T-16", "`{0}.{1}` 不是泛型方法，不接受显式类型实参", &[&dname, &name]);
+            } else if !self.funcs[m].generics.is_empty() {
+                m = self.materialize_method(d, m, args, &call_targs, e, &name);
+            }
             let ptypes: Vec<Ty> = self.funcs[m].params.iter().map(|p| p.1.clone()).collect();
             let borrows: Vec<Option<String>> =
                 self.funcs[m].params.iter().map(|p| p.2.clone()).collect();
@@ -607,11 +618,17 @@ impl<'a> Sema<'a> {
                 self.err("E4031", &e.tok, "N-20", "`{0}` 需要 {1} 个实参，得到 {2}", &[&name, &ptypes.len(), &args.len()]);
             }
             // 方法归属：class 方法落在声明的类上；interface 方法（含经
-            // implement 回落的签名）落在 interface 上——codegen 据此选虚表
+            // implement 回落的签名）落在 interface 上——codegen 据此选虚表。
+            // 泛型方法实例（owner = 接收者类）走 gmethod 直呼
+            let is_ginst = self.funcs[m].mangle.is_some();
             let owner = self.funcs[m].owner.unwrap_or(d);
             let ret = self.funcs[m].ret.clone();
             let s = self.sl(e.id);
-            s.mkind = Some("virtual");
+            if is_ginst {
+                s.mkind = Some("gmethod");
+            } else {
+                s.mkind = Some("virtual");
+            }
             s.method = Some(m);
             s.method_owner = Some(owner);
             return ret;
@@ -822,6 +839,19 @@ impl<'a> Sema<'a> {
             self.err("E3013", &e.tok, "N-13", "`{0}` 不是静态方法，请用实例调用", &[&name]);
         }
         self.check_member_vis(d, m, &e.tok);
+        // P2 泛型方法（静态）：`Holder.make<int>(...)`——静态方法带方法级
+        // 类型形参。显式实参优先，否则从实参推断；实例直呼（不走虚表）。
+        let call_targs: Vec<ast::TPtr> = match &e.k {
+            Expr::MethodCall { targs, .. } => targs.clone(),
+            _ => Vec::new(),
+        };
+        let mut m = m;
+        if !call_targs.is_empty() && self.funcs[m].generics.is_empty() {
+            let dname = self.typedefs[d as usize].name.clone();
+            self.err("E4035", &e.tok, "T-16", "`{0}.{1}` 不是泛型方法，不接受显式类型实参", &[&dname, &name]);
+        } else if !self.funcs[m].generics.is_empty() {
+            m = self.materialize_method(d, m, args, &call_targs, e, &name);
+        }
         let ptypes: Vec<Ty> = self.funcs[m].params.iter().map(|p| p.1.clone()).collect();
         let borrows: Vec<Option<String>> =
             self.funcs[m].params.iter().map(|p| p.2.clone()).collect();

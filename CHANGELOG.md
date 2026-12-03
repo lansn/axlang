@@ -9,6 +9,40 @@
 
 ## [0.0.31] — 2026-12
 
+### 新增：泛型方法——方法级类型形参（P2 #823，解除 E2022）
+
+class/struct 成员方法现在支持方法级类型形参，调用点物化到**方法实例**
+（monomorphization，镜像泛型函数的实例化机制）：
+
+```text
+class Holder {
+    public T pick<T>(T a, T b) { return a }        // 实例方法
+    public static U first<U>(U x, U y) { return x } // 静态方法
+}
+int r = h.pick<int>(10, 20)   // 显式类型实参
+int r = h.pick(10, 20)        // 从实参推断
+string s = h.pick("a", "b")   // 同一方法多实例并存
+```
+
+- **parser**：类/struct 成员解析接 `parse_generics()`（支持 `T: Comparable`
+  约束）；调用点 `obj.m<int>(...)` 仅当 `<...>` 解析成功且紧跟 `(` 时认定
+  （`a.b < c` 仍不误判）；抽象/接口方法带类型形参仍报 E2022（虚派发按方法
+  名落虚表槽，无法承载多实例——类型形参须提到 interface 上）
+- **sema**：方法级形参进 `FuncInfo.generics`（签名期 `T` 解析为 Param 占位，
+  类形参环境上叠加）；`materialize_method` 显式实参优先、否则
+  `infer_generics` 推断，mangle 键带类名前缀防跨类同名方法撞实例表
+  （`Holder__pick$int`），约束违约报 E4036、推不出报 E4037、非泛型方法带
+  显式实参/个数不符报 E4035；泛型类 + 泛型方法叠加时实例 env 取
+  「类实例 env ∪ 方法实参替换」，带方法形参的类实例方法克隆不再查体
+  （体在方法实例中按具体类型重查）
+- **codegen**：泛型方法不走虚表——新增 `mkind "gmethod"`（接收者作首参、
+  C 名走 `fn_name_idx` 含实例后缀 `Holder__pick_int`），单独发射 pass 生成
+  方法实例的 C 定义（实例不在任何 typedef 的 methods 表里）；`static` 分支
+  改走 `fn_name_idx`（静态泛型方法实例 `Holder__identity_int` 同样正确）
+
+测试：`tests/run/generic_method_test.ax`（9 组断言）、
+`tests/parse/GenMeth-neg-1.ax` 改造为抽象方法 E2022。
+
 ### 新增：宏 v2 片段参数——块字面量实参 `m({ ... })`（P2 #822）
 
 宏实参现在可以是语句块片段：`macro twice(blk) { blk; blk }` 调用

@@ -1,13 +1,7 @@
 // EXPECT: E2022
-// 泛型方法（方法级类型形参）暂不支持：应把类型形参提到类上
-class Util {
-    public int base
-    constructor(int b) { this.base = b }
-    public T pick<T>(T a, T b) {
-        if this.base > 0 { return a }
-        return b
-    }
-}
-int main() {
-    return 0
+// 抽象方法不能有方法级类型形参（P2 起：具体方法支持泛型方法并物化到
+// 方法实例，但虚派发按方法名落虚表槽、无法承载多实例——抽象/接口方法
+// 仍不支持泛型，类型形参须提到 interface 上）
+abstract class Base {
+    public abstract T pick<T>(T a)
 }

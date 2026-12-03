@@ -160,6 +160,9 @@ pub enum Member {
         is_abstract: bool,
         ret: TPtr,
         name: String,
+        /// 方法级类型形参（P2 泛型方法）：`public T pick<T>(T a, T b)`——
+        /// 调用点物化到方法实例（虚派发不支持泛型，抽象/接口方法仍报 E2022）
+        targs: Vec<TypeParam>,
         params: Vec<N<Param>>,
         body: Block,
     },
@@ -406,7 +409,14 @@ pub enum Expr {
     ArrayLit { elems: Vec<EPtr> },
     BraceLit { pairs: Vec<(String, EPtr)> },
     Call { callee: EPtr, args: Vec<N<Arg>> },
-    MethodCall { recv: EPtr, name: String, args: Vec<N<Arg>> },
+    MethodCall {
+        recv: EPtr,
+        name: String,
+        /// 显式类型实参（P2 泛型方法）：`obj.m<int>(...)`——仅当 `<...>`
+        /// 解析成功且紧跟 `(` 时才填充，否则为空（`a.b < c` 不误判）
+        targs: Vec<TPtr>,
+        args: Vec<N<Arg>>,
+    },
     FieldAccess { recv: EPtr, name: String },
     SafeAccess { recv: EPtr, name: String },
     SafeCall { recv: EPtr, name: String, args: Vec<N<Arg>> },
@@ -687,6 +697,7 @@ fn dump_member(m: &Member, ind: usize, out: &mut Vec<String>) {
             is_abstract,
             ret,
             name,
+            targs: _,
             params,
             body,
         } => {
@@ -1041,10 +1052,18 @@ pub fn ex(e: &EPtr) -> String {
             ex(callee),
             args.iter().map(|a| ex(&a.k.expr)).collect::<Vec<_>>().join(",")
         ),
-        Expr::MethodCall { recv, name, args } => format!(
-            "MCALL({}.{}) args=[{}]",
+        Expr::MethodCall { recv, name, targs, args } => format!(
+            "MCALL({}.{}{}) args=[{}]",
             ex(recv),
             name,
+            if targs.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    "<{}>",
+                    targs.iter().map(|t| ex_ty(t)).collect::<Vec<_>>().join(",")
+                )
+            },
             args.iter().map(|a| ex(&a.k.expr)).collect::<Vec<_>>().join(",")
         ),
         Expr::FieldAccess { recv, name } => format!("{}.{}", ex(recv), name),
