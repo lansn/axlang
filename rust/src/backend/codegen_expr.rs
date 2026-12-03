@@ -476,6 +476,11 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 }
                 "((int64_t)0)".to_string()
             }
+            Expr::BlockLit { .. } => {
+                // 块字面量只用于语句宏实参（expand 消费）；sema 已报 E2023，
+                // 到不了这里——占位返回
+                "((void)0)".to_string()
+            }
             Expr::OffsetOf { ty, field } => {
                 // P0 offsetof(T, field) → C11 offsetof(T, field)
                 let tc = ast_ty_to_c(ty);

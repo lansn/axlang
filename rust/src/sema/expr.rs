@@ -448,6 +448,18 @@ impl<'a> Sema<'a> {
                 }
                 t_int()
             }
+            Expr::BlockLit { .. } => {
+                // P2 宏片段：块字面量只能作为语句宏实参（`m({ ... })`），
+                // 由 expand 消费；漏到这里说明调用点不是语句宏
+                self.err(
+                    "E2023",
+                    &e.tok,
+                    "L-macro",
+                    "块片段实参只能用于语句宏（`m({ ... })`），不能作为普通函数实参或表达式宏实参",
+                    &[],
+                );
+                t_object()
+            }
             Expr::OffsetOf { .. } => {
                 // P0 offsetof(T, field)：返回 usize（int64_t）
                 t_int()

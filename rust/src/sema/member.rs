@@ -2749,6 +2749,10 @@ impl<'a> Sema<'a> {
                 //（与旧 call_sizeof 一致，因此 sizeof 不能用于 const）
                 None
             }
+            Expr::BlockLit { .. } => {
+                // 块字面量只用于语句宏实参（expand 消费），不参与常量折叠
+                None
+            }
             Expr::OffsetOf { ty, field } => {
                 // P0 offsetof(T, field)：编译期求字段偏移，返回 usize
                 // 需要结构体布局信息，暂不支持编译期折叠（可在常规表达式中使用）

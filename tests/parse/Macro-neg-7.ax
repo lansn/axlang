@@ -1,0 +1,14 @@
+// EXPECT: E2024
+// 宏体内的片段形参用在表达式位置：块不能当值参与运算
+macro twice(blk) {
+    int x = blk + 1
+    x = x
+}
+
+int main() {
+    int q = 0
+    twice({
+        q = q + 1
+    })
+    return 0
+}

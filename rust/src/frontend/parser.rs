@@ -2863,12 +2863,22 @@ impl<'a> Parser<'a> {
         while !self.at(")") {
             self.nl();
             let mut borrow = false;
-            if self.at("&") {
+            if self.at("&") && !self.tok(1).is("{") {
+                // `&{ ... }`：块字面量不可借用，`&` 不与块实参组合
                 self.advance();
                 borrow = true;
                 self.nl();
             }
-            let e = self.parse_expr()?;
+            let e = if self.at("{") {
+                // P2 宏片段：块字面量实参 `m({ ... })`——`{` 在普通实参
+                // 位置是非法语法，此处接受无歧义；sema/expand 校验它只能
+                // 用于语句宏调用
+                let bt = self.tok(0).clone();
+                let body = self.parse_block()?;
+                self.ne(bt, Expr::BlockLit { body })?
+            } else {
+                self.parse_expr()?
+            };
             let tok = e.tok.clone();
             args.push(self.nn(tok, Arg { expr: e, borrow }));
             self.nl();

@@ -1,0 +1,10 @@
+// EXPECT: E2023
+// 块片段实参用于普通函数调用：io.writeLine 不是宏，块字面量实参非法
+import std.io
+
+int main() {
+    io.writeLine({
+        io.writeLine("hi")
+    })
+    return 0
+}

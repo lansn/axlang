@@ -65,6 +65,7 @@ pub fn kind_name(e: &ast::Expr) -> &'static str {
         ast::Expr::InlineAsm { .. } => "InlineAsm",
         ast::Expr::AlignOf { .. } => "AlignOf",
         ast::Expr::SizeOf { .. } => "SizeOf",
+        ast::Expr::BlockLit { .. } => "BlockLit",
         ast::Expr::OffsetOf { .. } => "OffsetOf",
     }
 }

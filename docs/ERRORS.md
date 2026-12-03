@@ -1,5 +1,5 @@
 <!-- 本文件由 tools/gen_errdoc.py 生成，请勿手改；修改诊断文案后重新运行。 -->
-<!-- 生成时间：2026-12-03 14:09:45 -->
+<!-- 生成时间：2026-12-03 16:55:46 -->
 
 # axlang 错误码清单（多语言）
 
@@ -7,7 +7,7 @@
 `E4xxx` 类型与表达式 / `E5xxx` 转换与装箱 / `E6xxx` match 与错误传播 /
 `E7xxx` 所有权与借用。输出语言由 `--lang` / `AXC_LANG` / `axc.toml`（`lang = "zh"`）决定，默认英文。
 
-共 167 个码、385 条文案。
+共 169 个码、387 条文案。
 
 ## E1（词法）
 
@@ -103,6 +103,10 @@
 | `E2021` | `{0}` 是语句宏，不能用在表达式位置（只能作为独立语句 `{0}(...);` 调用） | `{0}` is a statement macro and cannot be used in expression position (call it as a statement: `{0}(...);`) |
 
 | `E2022` | 泛型方法暂不支持：请把类型形参提到类/结构体上（`class Box<T> { ... }`），或改用泛型函数（G-1） | generic methods are not supported yet: move the type parameters to the class/struct (`class Box<T> { ... }`) or use a generic function |
+
+| `E2023` | 块片段实参只能用于语句宏（`m({ ... })`），不能作为普通函数实参或表达式宏实参（L-macro） | a block fragment argument is only allowed for statement macros (`m({ ... })`), not as a regular function argument or an expression-macro argument |
+
+| `E2024` | 宏体内的片段参数 `{0}` 只能作为独立语句使用（整块 splice），不能用在表达式位置 | fragment parameter `{0}` in a macro body can only be used as a standalone statement (whole-block splice), not in expression position |
 
 ## E3（声明 / 模块）
 

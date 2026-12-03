@@ -130,11 +130,32 @@ impl<'a> Expander<'a> {
                             self.expand_expr(&mut a, d, depth);
                             args.push(a);
                         }
-                        // 2. 克隆宏体 → 卫生性重命名 → 形参替换 → 重编号
+                        // 1.5 片段实参拆分（P2 宏片段）：BlockLit 实参对应的
+                        //     形参为片段参数（整块 splice），其余沿用值替换
+                        let mut frag_map: HashMap<String, Block> = HashMap::new();
+                        let mut expr_params: Vec<String> = Vec::new();
+                        let mut expr_args: Vec<EPtr> = Vec::new();
+                        for (i, a) in args.into_iter().enumerate() {
+                            match a.k {
+                                Expr::BlockLit { body } => {
+                                    frag_map.insert(def.params[i].clone(), body);
+                                }
+                                _ => {
+                                    expr_params.push(def.params[i].clone());
+                                    expr_args.push(a);
+                                }
+                            }
+                        }
+                        // 2. 克隆宏体 → 卫生性重命名 → 片段 splice → 形参替换
+                        //    → 重编号
                         let mut body = blk.clone();
                         self.exp_id += 1;
                         Hyg::new(self.exp_id).run_block(&mut body);
-                        subst_block(&mut body, &def.params, &args);
+                        if !frag_map.is_empty() {
+                            // 片段 splice + 表达式位置检查（单次遍历）
+                            self.splice_frags(&mut body, &frag_map, d);
+                        }
+                        subst_block(&mut body, &expr_params, &expr_args);
                         renumber_block(&mut body, &mut self.next_id);
                         // 3. 展开出的语句继续展开（含嵌套语句宏，深度 +1）
                         out.extend(self.expand_stmts(body.stmts, d, depth + 1));
@@ -264,6 +285,142 @@ impl<'a> Expander<'a> {
 
     // ---------------- 表达式展开 ----------------
 
+    /// 片段 splice + 表达式位置检查（单次遍历，P2 宏片段）：
+    /// - 片段形参的裸语句使用点（`b;`）→ 整块替换为片段语句。每个使用点
+    ///   独立克隆片段块并独立 Hyg（前缀 `__axm<新展开号>_`），片段内声明的
+    ///   局部名在多次使用点之间、与宏体、与调用点都互不冲突；
+    /// - 片段形参的其他出现（表达式位置：`b + 1` / `b()` 等）→ E2024。
+    /// 遍历先于 splice 进行（片段内容来自调用点，其中的自由标识符即便与
+    /// 片段形参同名也不该被检查），因此不会误报。
+    fn splice_frags(&mut self, b: &mut Block, frags: &HashMap<String, Block>, d: &mut Diags) {
+        let old = std::mem::take(&mut b.stmts);
+        let mut out: Vec<SPtr> = Vec::with_capacity(old.len());
+        for mut s in old {
+            if let Some(fname) = bare_frag_param(&s, frags) {
+                let mut fb = frags[&fname].clone();
+                self.exp_id += 1;
+                Hyg::new(self.exp_id).run_block(&mut fb);
+                out.extend(fb.stmts);
+                continue;
+            }
+            self.splice_stmt(&mut s, frags, d);
+            out.push(s);
+        }
+        b.stmts = out;
+    }
+
+    fn splice_stmt(&mut self, s: &mut SPtr, frags: &HashMap<String, Block>, d: &mut Diags) {
+        // 带嵌套语句块的语句：逐个进入块递归（裸片段语句在其中同样合法），
+        // 其余子表达式按表达式位置检查
+        match &mut s.k {
+            Stmt::Block(bb) => self.splice_frags(bb, frags, d),
+            Stmt::If(n) => self.splice_if(n, frags, d),
+            Stmt::While { cond, body } => {
+                self.splice_tree(cond, frags, d);
+                self.splice_frags(body, frags, d);
+            }
+            Stmt::For { kind, body, .. } => {
+                match kind {
+                    ForKind::Range { lo, hi, .. } => {
+                        self.splice_tree(lo, frags, d);
+                        self.splice_tree(hi, frags, d);
+                    }
+                    ForKind::Step { lo, hi, step, .. } => {
+                        self.splice_tree(lo, frags, d);
+                        self.splice_tree(hi, frags, d);
+                        self.splice_tree(step, frags, d);
+                    }
+                    ForKind::Iter { iterable, .. } | ForKind::Kv { iterable, .. } => {
+                        self.splice_tree(iterable, frags, d);
+                    }
+                    ForKind::Cond => {}
+                }
+                self.splice_frags(body, frags, d);
+            }
+            Stmt::Switch(sw) => {
+                if let Some(scr) = &mut sw.scrutinee {
+                    self.splice_tree(scr, frags, d);
+                }
+                for arm in &mut sw.arms {
+                    for p in &mut arm.pats {
+                        let mut g = |x: &mut EPtr| self.splice_tree(x, frags, d);
+                        walk_pat(&mut p.k, &mut g);
+                    }
+                    self.splice_frags(&mut arm.body, frags, d);
+                }
+            }
+            Stmt::Match(m) => {
+                self.splice_tree(&mut m.scrutinee, frags, d);
+                for arm in &mut m.arms {
+                    walk_pat(&mut arm.pat.k, &mut |x| self.splice_tree(x, frags, d));
+                    self.splice_tree(&mut arm.body, frags, d);
+                }
+            }
+            Stmt::TryCatch(n) => {
+                self.splice_frags(&mut n.body, frags, d);
+                for c in &mut n.catches {
+                    self.splice_frags(&mut c.body, frags, d);
+                }
+                if let Some(fb) = &mut n.finally {
+                    self.splice_frags(fb, frags, d);
+                }
+            }
+            Stmt::Unsafe { body } => self.splice_frags(body, frags, d),
+            // 无嵌套语句块的语句：全部子表达式按表达式位置检查
+            _ => {
+                let mut f = |e: &mut EPtr| self.splice_tree(e, frags, d);
+                walk_stmt_children(&mut s.k, &mut f);
+            }
+        }
+    }
+
+    fn splice_if(&mut self, n: &mut IfNode, frags: &HashMap<String, Block>, d: &mut Diags) {
+        self.splice_tree(&mut n.cond, frags, d);
+        self.splice_frags(&mut n.then_, frags, d);
+        if let Some(tail) = &mut n.els {
+            match tail {
+                IfTail::Block(tb) => self.splice_frags(tb, frags, d),
+                IfTail::If(nn) => self.splice_if(&mut nn.k, frags, d),
+            }
+        }
+    }
+
+    /// 表达式位置的片段形参检查（E2024）+ 表达式内嵌块的 splice 递归
+    fn splice_tree(&mut self, e: &mut EPtr, frags: &HashMap<String, Block>, d: &mut Diags) {
+        if let Expr::Path { segs, args } = &e.k {
+            if args.is_empty() && segs.len() == 1 && frags.contains_key(&segs[0]) {
+                let msg = crate::diag_msg::tr(
+                    d.lang,
+                    "E2024",
+                    "宏体内的片段参数 `{0}` 只能作为独立语句使用（整块 splice），不能用在表达式位置",
+                    &[&segs[0]],
+                );
+                self.diag(d, "E2024", &e.tok, msg);
+                return;
+            }
+        }
+        // 表达式内嵌块：语句位置延续——匿名函数体 / if 表达式分支 /
+        // 块字面量（内层宏调用的片段实参，`m({ blk })` 转发语义）中，
+        // 片段形参的裸语句同样合法，走块级 splice
+        match &mut e.k {
+            Expr::AnonFunc { body, .. } => {
+                self.splice_frags(body, frags, d);
+                return;
+            }
+            Expr::BlockLit { body } => {
+                self.splice_frags(body, frags, d);
+                return;
+            }
+            Expr::If(n) => {
+                self.splice_if(n, frags, d);
+                return;
+            }
+            _ => {}
+        }
+        let mut f = |x: &mut EPtr| self.splice_tree(x, frags, d);
+        walk_children(&mut e.k, &mut f);
+    }
+
     fn expand_expr(&mut self, e: &mut EPtr, d: &mut Diags, depth: u32) {
         // 该节点是否为宏调用：callee 是单段裸 Path 且命中宏表
         let call_name: Option<String> = match &e.k {
@@ -280,6 +437,20 @@ impl<'a> Expander<'a> {
             _ => None,
         };
         if let Some(name) = call_name {
+            // 块片段实参（P2 宏片段）：表达式宏不接受块实参（E2023）。
+            // 带片段实参的语句宏调用在 expand_stmts 处理，不会进入这里。
+            if let Expr::Call { args, .. } = &e.k {
+                if args.iter().any(|a| matches!(a.k.expr.k, Expr::BlockLit { .. })) {
+                    let msg = crate::diag_msg::tr(
+                        d.lang,
+                        "E2023",
+                        "块片段实参只能用于语句宏（`m({ ... })`），不能作为普通函数实参或表达式宏实参",
+                        &[],
+                    );
+                    self.diag(d, "E2023", &e.tok, msg);
+                    return;
+                }
+            }
             // 语句宏不能用在表达式位置（E2021）
             if matches!(&self.table[&name].body, MacroBody::Block(_)) {
                 let msg = crate::diag_msg::tr(
@@ -628,6 +799,11 @@ impl Hyg {
     }
 
     fn expr(&mut self, e: &mut EPtr) {
+        // 块字面量（P2 宏片段实参）：片段内声明在 splice 时用独立前缀
+        // 做卫生化（每个使用点一份），此处跳过（避免双重 gensym）
+        if let Expr::BlockLit { .. } = &e.k {
+            return;
+        }
         // 单段裸标识符引用：命中映射则改名
         if let Expr::Path { segs, args } = &mut e.k {
             if segs.len() == 1 && args.is_empty() {
@@ -744,14 +920,32 @@ fn subst_block(b: &mut Block, params: &[String], args: &[EPtr]) {
 
 // ---------------- 重编号 ----------------
 
+/// 语句是否为片段形参的裸使用点（`b;` 形态：Simple 语句 lhs 为单段裸
+/// Path 且命中片段表，无赋值/自增）
+fn bare_frag_param(s: &SPtr, frags: &HashMap<String, Block>) -> Option<String> {
+    if let Stmt::Simple { lhs, op: None, rhs: None, incdec: None } = &s.k {
+        if let Expr::Path { segs, args: tyargs } = &lhs.k {
+            if tyargs.is_empty() && segs.len() == 1 {
+                if frags.contains_key(&segs[0]) {
+                    return Some(segs[0].clone());
+                }
+            }
+        }
+    }
+    None
+}
+
 /// 为展开产生的表达式子树重新分配唯一 id
 fn renumber(e: &mut EPtr, next_id: &mut u32) {
     e.id = *next_id;
     *next_id += 1;
     let mut f = |x: &mut EPtr| renumber(x, next_id);
     walk_children(&mut e.k, &mut f);
-    // 匿名函数体里的语句节点同样要重编号
+    // 匿名函数体 / 块字面量（宏片段）里的语句节点同样要重编号
     if let Expr::AnonFunc { body, .. } = &mut e.k {
+        renumber_block(body, next_id);
+    }
+    if let Expr::BlockLit { body } = &mut e.k {
         renumber_block(body, next_id);
     }
 }
@@ -891,6 +1085,7 @@ fn walk_children(e: &mut Expr, f: &mut dyn FnMut(&mut EPtr)) {
             }
         }
         Expr::AnonFunc { body, .. } => walk_block_children(body, f),
+        Expr::BlockLit { body } => walk_block_children(body, f),
         Expr::IsType { expr: Some(x), .. } => f(x),
         Expr::InlineAsm { outputs, inputs, .. } => {
             for op in outputs.iter_mut().chain(inputs.iter_mut()) {

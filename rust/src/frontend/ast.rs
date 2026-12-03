@@ -428,6 +428,11 @@ pub enum Expr {
     If(Box<IfNode>),
     Match(Box<MatchNode>),
     AnonFunc { params: Vec<N<Param>>, body: Block },
+    /// 块字面量 `{ 语句... }`（P2 宏片段）：只允许作为语句宏的实参
+    /// （`m({ ... })`），展开时整块 splice 到宏体内片段形参的使用点。
+    /// 出现在其他位置（普通函数实参 / 表达式宏实参 / 表达式位置）由
+    /// sema 报 E2023。
+    BlockLit { body: Block },
     /// `is(T == Type)` / `is(T : Interface)` / `is(typeof(Expr) == Type)`：编译期类型查询，返回 bool
     IsType {
         /// 检查方式："eq" (==), "impl" (:), "typeof_eq" (typeof(Expr) == Type)
@@ -1083,6 +1088,7 @@ pub fn ex(e: &EPtr) -> String {
         Expr::If(n) => format!("IF({}){{...}}", ex(&n.cond)),
         Expr::Match(n) => format!("MATCH({}){{...}}", ex(&n.scrutinee)),
         Expr::AnonFunc { params, .. } => format!("ANON{}", dump_params(params)),
+        Expr::BlockLit { .. } => "BLOCK-LIT".to_string(),
         Expr::IsType { kind, .. } => format!("is({})", kind),
         Expr::InlineAsm { asm_str, volatile, outputs, inputs, clobbers } => {
             let vol = if *volatile { "volatile " } else { "" };
