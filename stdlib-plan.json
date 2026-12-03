@@ -1,7 +1,7 @@
 {
   "version": "0.0.30",
   "lastUpdated": "2026-12-04",
-  "description": "axlang 标准库计划表，参考 GNU C Library (libc.pdf) 和 Go 标准库 (libgo.pdf)，用于管控计划及进度",
+  "description": "axlang 标准库计划表，参考 GNU C Library (docs/libc.pdf) 和 Go 标准库 (docs/libgo.pdf)，用于管控计划及进度",
   "namingConvention": "camelCase（所有标准库函数必须使用 camelCase，严禁 snake_case/PascalCase）",
   "cStandard": "C11（所有生成的 C 代码必须使用标准 C11，不得使用 GNU/Clang 扩展）",
   "moduleCategories": [
