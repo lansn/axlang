@@ -809,7 +809,7 @@ impl<'a> Sema<'a> {
         sema.seed_builtin_ifaces();
         // 内建句柄类型（对标 Go sync，P2）：零字段结构体，支持 `Mutex()` / `RWMutex()` /
         // `WaitGroup()` / `Once()` / `Semaphore()` 零初始化构造，在表达式中作为类型名可被 lookup_type_name 解析。
-        for name in ["Mutex", "RWMutex", "WaitGroup", "Once", "Semaphore"] {
+        for name in ["Mutex", "RWMutex", "WaitGroup", "Once", "Semaphore", "Channel"] {
             let id = sema.typedefs.len() as u32;
             sema.next_type_id += 1;
             sema.typedefs.push(TypeDef {
@@ -1987,6 +1987,7 @@ impl<'a> Sema<'a> {
                         "WaitGroup" => return t_named(DefId::Name("WaitGroup"), Vec::new()),
                         "Once" => return t_named(DefId::Name("Once"), Vec::new()),
                         "Semaphore" => return t_named(DefId::Name("Semaphore"), Vec::new()),
+                        "Channel" => return t_named(DefId::Name("Channel"), Vec::new()),
                         "time" => return t_named(DefId::Name("time"), Vec::new()),
                         "thread" => return t_named(DefId::Name("thread"), Vec::new()),
                         "Socket" => return t_int_b(64, true),

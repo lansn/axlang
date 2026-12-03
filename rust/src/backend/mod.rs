@@ -229,6 +229,10 @@ pub struct CodeGen<'s, 'a> {
     pub freestanding: bool,
     /// 目标平台：arm / x86_64 / riscv 等，决定链接器脚本 MEMORY 地址
     pub target: Option<String>,
+    /// P2-2 栈溢出检测：--stack-check 开启时用户函数 prologue 插桩 ax_stack_check_point
+    pub stack_check: bool,
+    /// 栈使用量上限（字节，0 = 运行时默认 1 MiB）
+    pub stack_limit: u64,
 }
 
 impl<'s, 'a> CodeGen<'s, 'a> {
@@ -266,6 +270,8 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             compile_stdlib_mod: None,
             freestanding: false,
             target: None,
+            stack_check: false,
+            stack_limit: 0,
         }
     }
 
@@ -515,6 +521,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                     DefId::Name("WaitGroup") => return "ax_waitgroup".to_string(),
                     DefId::Name("Once") => return "ax_once".to_string(),
                     DefId::Name("Semaphore") => return "ax_semaphore".to_string(),
+                    DefId::Name("Channel") => return "ax_channel".to_string(),
                     _ => {}
                 }
                 match self.def_of(nm) {
@@ -528,6 +535,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                             "WaitGroup" => return "ax_waitgroup".to_string(),
                             "Once" => return "ax_once".to_string(),
                             "Semaphore" => return "ax_semaphore".to_string(),
+                            "Channel" => return "ax_channel".to_string(),
                             _ => {}
                         }
                         if d.kind == "class" {
@@ -2668,6 +2676,18 @@ void Reset_Handler(void) {
         cg.compile_stdlib_mod = compile_stdlib_mod.map(|m| m.to_string());
         cg.freestanding = freestanding;
         cg.target = target.map(|t| t.to_string());
+        cg.run()
+    }
+
+    /// 栈检测变体（P2-2）：--stack-check 时由 driver 调用，用户 TU 函数插桩。
+    pub fn build_c_stack_check(s: &'s Sema<'a>, path: &str, kind: &str, skip_stdlib: bool, compile_stdlib_mod: Option<&str>, freestanding: bool, target: Option<&str>, stack_check: bool, stack_limit: u64) -> String {
+        let mut cg = CodeGen::new(s, path, kind);
+        cg.skip_stdlib = skip_stdlib;
+        cg.compile_stdlib_mod = compile_stdlib_mod.map(|m| m.to_string());
+        cg.freestanding = freestanding;
+        cg.target = target.map(|t| t.to_string());
+        cg.stack_check = stack_check;
+        cg.stack_limit = stack_limit;
         cg.run()
     }
 

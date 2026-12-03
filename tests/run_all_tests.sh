@@ -65,7 +65,12 @@ run_case() {
     # 在测试文件所在目录运行，使相对路径夹具（如 test_zip_stored.zip、tar_test.tar）能正确解析
     local test_dir
     test_dir=$(dirname "$ax_file")
-    actual=$(cd "$test_dir" && "$AXC" run "$(basename "$ax_file")" 2>/dev/null)
+    # 每用例附加 flag（P2-2：栈溢出检测用例需 --stack-check 开启插桩）
+    local extra_flags=""
+    case "$test_name" in
+        stack_overflow_test.ax) extra_flags="--stack-check" ;;
+    esac
+    actual=$(cd "$test_dir" && "$AXC" run $extra_flags "$(basename "$ax_file")" 2>/dev/null)
     local rc=$?
 
     if [ $rc -ne $expect_rc ]; then
@@ -149,6 +154,7 @@ for f in "$PROJECT_DIR"/tests/run/*.ax; do
     case "$(basename "$f")" in
         array_bounds.ax) run_case "$f" 2 ;;
         int_overflow.ax) run_case "$f" 2 ;;
+        stack_overflow_test.ax) run_case "$f" 2 ;;
         classic_boundary_pass.ax) run_case "$f" 2 ;;
         classic_div_zero_pass.ax) run_case "$f" 2 ;;
         classic_array_safety_pass.ax) run_case "$f" 2 ;;

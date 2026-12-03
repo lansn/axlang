@@ -30,6 +30,17 @@ void ax_std_semaphore_acquire(void* s);
 int ax_std_semaphore_try_acquire(void* s);
 void ax_std_semaphore_release(void* s);
 
+/* 通道（P2-1）：元素为 int64，cap=0 为无缓冲 rendezvous */
+void ax_std_channel_init(void* ch, int64_t cap);
+int ax_std_channel_send(void* ch, int64_t v);
+int ax_std_channel_try_send(void* ch, int64_t v);
+int64_t ax_std_channel_receive(void* ch);
+int ax_std_channel_try_receive(void* ch, int64_t* out);
+void ax_std_channel_close(void* ch);
+int ax_std_channel_closed(void* ch);
+int64_t ax_std_channel_len(void* ch);
+int64_t ax_std_channel_cap(void* ch);
+
 /* ================================================================
  * atomic 模块（对标 Go sync/atomic）
  * ================================================================ */

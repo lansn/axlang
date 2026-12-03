@@ -2036,6 +2036,16 @@ impl<'a> Sema<'a> {
                 ("tryAcquire",  vec![], t_bool()),
                 ("release",  vec![], t_void()),
             ]),
+            TyS::Named(DefId::Name("Channel"), _) => Some(vec![
+                ("init",  vec![t_int()], t_void()),
+                ("send",  vec![t_int()], t_bool()),
+                ("trySend",  vec![t_int()], t_bool()),
+                ("receive",  vec![], t_int()),
+                ("close",  vec![], t_void()),
+                ("closed",  vec![], t_bool()),
+                ("len",  vec![], t_int()),
+                ("cap",  vec![], t_int()),
+            ]),
             // sync 内建句柄类型是通过 typedefs 注册的 struct，类型为 TyS::Named(DefId::Id(id), _)
             // 而非 DefId::Name，因此在此单独按 typedef 名称匹配。
             TyS::Named(DefId::Id(id), _) => {
@@ -2062,6 +2072,16 @@ impl<'a> Sema<'a> {
                         ("acquire",  vec![], t_void()),
                         ("tryAcquire",  vec![], t_bool()),
                         ("release",  vec![], t_void()),
+                    ]),
+                    Some("Channel") => Some(vec![
+                        ("init",  vec![t_int()], t_void()),
+                        ("send",  vec![t_int()], t_bool()),
+                        ("trySend",  vec![t_int()], t_bool()),
+                        ("receive",  vec![], t_int()),
+                        ("close",  vec![], t_void()),
+                        ("closed",  vec![], t_bool()),
+                        ("len",  vec![], t_int()),
+                        ("cap",  vec![], t_int()),
                     ]),
                     _ => None,
                 }

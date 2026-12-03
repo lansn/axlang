@@ -88,6 +88,7 @@ extern "C" {
 #define R_FLOAT   106
 #define R_CONVERT 107
 #define R_PANIC   108
+#define R_STACK_OVERFLOW 109
 #define R_OOM     100
 
 _Noreturn void ax_trap(int code, const char* file, int line, int col,
@@ -812,6 +813,50 @@ void ax_semaphore_init(ax_semaphore* s, int64_t initial_count);
 void ax_semaphore_acquire(ax_semaphore* s);
 int  ax_semaphore_try_acquire(ax_semaphore* s);  /* 1=获取成功 0=计数为 0 立即失败 */
 void ax_semaphore_release(ax_semaphore* s);
+
+/* 通道（P2-1，对标 Go chan）：容量固定的环形缓冲，元素为 int64。
+ * cap=0 为 rendezvous 无缓冲通道（发送阻塞到接收方取走）。
+ * Init 显式设置容量并分配缓冲；未 Init 即操作时按容量 0（无缓冲）懒初始化。
+ * 元素类型限定标量（int/bool/enum）；string/对象的生命周期由用户管理。
+ * Receive 在已关闭且为空时返回 0（零值），关闭状态用 ax_channel_closed 查询。 */
+typedef struct {
+#ifdef _WIN32
+    CRITICAL_SECTION cs;
+    CONDITION_VARIABLE cv_not_full;
+    CONDITION_VARIABLE cv_not_empty;
+#else
+    pthread_mutex_t mu;
+    pthread_cond_t  cv_not_full;
+    pthread_cond_t  cv_not_empty;
+#endif
+    int64_t* buf;      /* 环形缓冲（ax_alloc 分配；cap_actual = cap>0 ? cap : 1） */
+    int64_t cap;       /* 声明容量（0 = 无缓冲） */
+    int64_t head;      /* 出队下标 */
+    int64_t count;     /* 当前元素数 */
+    int closed;
+    int initialized;
+} ax_channel;
+void    ax_channel_init(ax_channel* ch, int64_t cap);
+int     ax_channel_send(ax_channel* ch, int64_t v);        /* 阻塞（满时）；已关闭返回 0 */
+int     ax_channel_try_send(ax_channel* ch, int64_t v);    /* 满/已关闭立即返回 0 */
+int64_t ax_channel_receive(ax_channel* ch);                /* 阻塞（空时）；已关闭且空返回 0 */
+int     ax_channel_try_receive(ax_channel* ch, int64_t* out); /* 空（无论是否关闭）立即返回 0 */
+void    ax_channel_close(ax_channel* ch);
+int     ax_channel_closed(ax_channel* ch);
+int64_t ax_channel_len(ax_channel* ch);
+int64_t ax_channel_cap(ax_channel* ch);
+
+/* 栈溢出检测（P2-2）：main/线程入口记录本线程栈基准地址，用户函数 prologue
+ * 用本函数局部变量地址近似当前栈位置，使用量超限返回 1。基准存 _Thread_local，
+ * 子线程由 ax_thread_proc trampoline 自动重置。ax_stack_limit_bytes 为 0 时
+ * 使用默认 1 MiB。检测未启用（未 init 基准）时 ax_stack_exceeded 恒返回 0。 */
+void ax_stack_thread_enter(void);  /* 线程入口（ax_thread_proc trampoline）调用：重置本线程栈基准 */
+void ax_stack_check_init(volatile void* anchor, int64_t limit_bytes);
+int  ax_stack_exceeded(volatile void* anchor);
+/* 用户函数 prologue 统一入口（P2-2，--stack-check 插桩生成）：
+ * 本线程基准未设置时懒初始化（首个插桩函数成为锚点，子线程由
+ * ax_thread_proc 重置后同样生效）；已设置则检查使用量，超限 trap R_STACK_OVERFLOW。 */
+void ax_stack_check_point(volatile void* anchor, int64_t limit_bytes);
 
 /* ---------------- sync/atomic 模块（对标 Go sync/atomic，P2） ----------------
  * 原子整数操作，基于标准 C11 <stdatomic.h>（axrt.c 内部包含）。

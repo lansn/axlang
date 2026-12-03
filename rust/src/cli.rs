@@ -321,6 +321,10 @@ pub struct Opts {
     pub target: Option<String>,
     /// `--debug-info`：用户代码以 `-g` 编译并在链接时保留 DWARF 调试信息（P1-6）
     pub debug_info: bool,
+    /// `--stack-check`：用户函数 prologue 插桩栈溢出检测（P2-2）
+    pub stack_check: bool,
+    /// `--stack-limit=<bytes>`：栈使用量上限（字节，默认 0 = 运行时默认 1 MiB）
+    pub stack_limit: Option<u64>,
 }
 
 impl Default for Opts {
@@ -349,6 +353,8 @@ impl Default for Opts {
             freestanding: false,
             target: None,
             debug_info: false,
+            stack_check: false,
+            stack_limit: None,
         }
     }
 }
@@ -599,6 +605,7 @@ pub fn parse_args(argv: &[String]) -> Opts {
             "-Werror" => o.werror = true,
             "-k" | "--keep" => o.keep = true,
             "--debug-info" => o.debug_info = true,
+            "--stack-check" => o.stack_check = true,
             "--" => after_dashdash = true,
             _ => {
                 if let Some(v) = a.strip_prefix("--diag=") {
@@ -617,6 +624,8 @@ pub fn parse_args(argv: &[String]) -> Opts {
                     o.kind = v.to_string();
                 } else if let Some(v) = a.strip_prefix("--target=") {
                     o.target = Some(v.to_string());
+                } else if let Some(v) = a.strip_prefix("--stack-limit=") {
+                    o.stack_limit = v.parse::<u64>().ok();
                 } else if a.starts_with('-') {
                     // 未知选项：忽略（历史宽松解析行为，测试钉死）
                 } else if a.starts_with('-') {
@@ -661,6 +670,8 @@ pub fn print_help() {
     println!("  --lang=en|zh        诊断文案语言（默认 en；也可用 AXC_LANG 环境变量或 axc.toml）");
     println!("  -k | --keep         保留构建目录（排查生成代码用）");
     println!("  --debug-info        用户代码加 -g 编译并保留 DWARF 调试信息（配合 gdb/lldb 使用）");
+    println!("  --stack-check       用户函数 prologue 插桩栈溢出检测（默认关闭）");
+    println!("  --stack-limit=<bytes>  栈使用量上限（字节，默认 1 MiB）");
     println!("  --kind=exe|shared|static   产物类型：exe（默认可执行文件）、shared（动态链接库 .dll/.so/.dylib）、static（静态链接库 .a/.lib）");
     println!("  --target=<platform>        目标平台：arm / x86_64 / riscv 等，决定 freestanding 链接器脚本的 MEMORY 地址");
     println!("  -v, -V, --version   打印版本号后退出");
@@ -1012,7 +1023,7 @@ pub fn run(argv: &[String]) -> i32 {
         report(&*s.d, &opts.diag); // 只剩 warning
 
         // 生成该文件的 C 源码（skip_stdlib=true，标准库 .o 由预编译缓存提供）
-        let csrc = backend::CodeGen::build_c(&s, path, &opts.kind, true, None, opts.freestanding, opts.target.as_deref());
+        let csrc = backend::CodeGen::build_c_stack_check(&s, path, &opts.kind, true, None, opts.freestanding, opts.target.as_deref(), opts.stack_check, opts.stack_limit.unwrap_or(0));
         srcs.push((csrc, path.clone()));
     }
 

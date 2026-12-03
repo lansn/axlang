@@ -221,6 +221,7 @@ static const char* trap_name(int code) {
     case R_FLOAT:    return "float-not-finite";
     case R_CONVERT:  return "bad-conversion";
     case R_PANIC:    return "panic";
+    case R_STACK_OVERFLOW: return "stack-overflow";
     case R_OOM:      return "out-of-memory";
     default:         return "trap";
     }
@@ -1105,6 +1106,7 @@ struct ax_thread {
 };
 
 static DWORD WINAPI ax_thread_proc(LPVOID arg) {
+    ax_stack_thread_enter();  /* P2-2：子线程栈基准重置（_Thread_local） */
     void (**func)(void*) = (void (**)(void*))arg;
     void* user_arg = ((void**)arg)[1];
     (*func)(user_arg);

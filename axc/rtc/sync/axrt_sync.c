@@ -20,6 +20,7 @@ struct ax_thread {
 };
 
 static void* ax_thread_proc(void* arg) {
+    ax_stack_thread_enter();  /* P2-2：子线程栈基准重置（_Thread_local） */
     void (**func)(void*) = (void (**)(void*))arg;
     void* user_arg = ((void**)arg)[1];
     (*func)(user_arg);
@@ -450,6 +451,241 @@ void ax_semaphore_release(ax_semaphore* s) {
 #endif
 }
 
+/* ================================================================ 通道（P2-1，对标 Go chan） */
+
+/* 实际缓冲槽数：cap>0 用 cap，cap=0 用 1（rendezvous 单槽） */
+static int64_t ax_channel_slots(const ax_channel* ch) {
+    return ch->cap > 0 ? ch->cap : 1;
+}
+
+static void ax_channel_platform_init(ax_channel* ch) {
+#ifdef _WIN32
+    InitializeCriticalSection(&ch->cs);
+    InitializeConditionVariable(&ch->cv_not_full);
+    InitializeConditionVariable(&ch->cv_not_empty);
+#else
+    pthread_mutex_init(&ch->mu, NULL);
+    pthread_cond_init(&ch->cv_not_full, NULL);
+    pthread_cond_init(&ch->cv_not_empty, NULL);
+#endif
+}
+
+static void ax_channel_platform_lock(ax_channel* ch) {
+#ifdef _WIN32
+    EnterCriticalSection(&ch->cs);
+#else
+    pthread_mutex_lock(&ch->mu);
+#endif
+}
+
+static void ax_channel_platform_unlock(ax_channel* ch) {
+#ifdef _WIN32
+    LeaveCriticalSection(&ch->cs);
+#else
+    pthread_mutex_unlock(&ch->mu);
+#endif
+}
+
+static void ax_channel_signal_not_full(ax_channel* ch) {
+#ifdef _WIN32
+    WakeAllConditionVariable(&ch->cv_not_full);
+#else
+    pthread_cond_broadcast(&ch->cv_not_full);
+#endif
+}
+
+static void ax_channel_signal_not_empty(ax_channel* ch) {
+#ifdef _WIN32
+    WakeAllConditionVariable(&ch->cv_not_empty);
+#else
+    pthread_cond_broadcast(&ch->cv_not_empty);
+#endif
+}
+
+/* 等待条件变量（平台差异封装）：调用方用 ch->count/closed 写 while 循环判断 */
+static void ax_channel_wait_not_full(ax_channel* ch) {
+#ifdef _WIN32
+    SleepConditionVariableCS(&ch->cv_not_full, &ch->cs, INFINITE);
+#else
+    pthread_cond_wait(&ch->cv_not_full, &ch->mu);
+#endif
+}
+
+static void ax_channel_wait_not_empty(ax_channel* ch) {
+#ifdef _WIN32
+    SleepConditionVariableCS(&ch->cv_not_empty, &ch->cs, INFINITE);
+#else
+    pthread_cond_wait(&ch->cv_not_empty, &ch->mu);
+#endif
+}
+
+void ax_channel_init(ax_channel* ch, int64_t cap) {
+    if (!ch || ch->initialized) return;
+    if (cap < 0) cap = 0;
+    ax_channel_platform_init(ch);
+    ch->buf = (int64_t*)ax_alloc((cap > 0 ? cap : 1) * (int64_t)sizeof(int64_t));
+    ch->cap = cap;
+    ch->head = 0;
+    ch->count = 0;
+    ch->closed = 0;
+    ch->initialized = 1;
+}
+
+/* 懒初始化：未显式 Init 即操作时，按容量 0（无缓冲）初始化 */
+static void ax_channel_lazy_init(ax_channel* ch) {
+    if (!ch->initialized) {
+        ax_channel_init(ch, 0);
+    }
+}
+
+int ax_channel_send(ax_channel* ch, int64_t v) {
+    if (!ch) return 0;
+    ax_channel_lazy_init(ch);
+    ax_channel_platform_lock(ch);
+    while ((int64_t)ch->count >= ax_channel_slots(ch) && !ch->closed) {
+        ax_channel_wait_not_full(ch);
+    }
+    if (ch->closed) {
+        ax_channel_platform_unlock(ch);
+        return 0;
+    }
+    ch->buf[(ch->head + ch->count) % ax_channel_slots(ch)] = v;
+    ch->count++;
+    ax_channel_signal_not_empty(ch);
+    /* 无缓冲（rendezvous）：值已交付，阻塞到接收方取走 */
+    while (ch->count > 0 && ch->cap == 0 && !ch->closed) {
+        ax_channel_wait_not_full(ch);
+    }
+    ax_channel_platform_unlock(ch);
+    return 1;
+}
+
+int ax_channel_try_send(ax_channel* ch, int64_t v) {
+    if (!ch) return 0;
+    ax_channel_lazy_init(ch);
+    ax_channel_platform_lock(ch);
+    if (ch->closed || (int64_t)ch->count >= ax_channel_slots(ch)) {
+        ax_channel_platform_unlock(ch);
+        return 0;
+    }
+    ch->buf[(ch->head + ch->count) % ax_channel_slots(ch)] = v;
+    ch->count++;
+    ax_channel_signal_not_empty(ch);
+    ax_channel_platform_unlock(ch);
+    return 1;
+}
+
+int64_t ax_channel_receive(ax_channel* ch) {
+    if (!ch) return 0;
+    ax_channel_lazy_init(ch);
+    ax_channel_platform_lock(ch);
+    while (ch->count == 0 && !ch->closed) {
+        ax_channel_wait_not_empty(ch);
+    }
+    if (ch->count == 0) {
+        /* 已关闭且为空：返回零值 0，关闭状态由 ax_channel_closed 查询 */
+        ax_channel_platform_unlock(ch);
+        return 0;
+    }
+    int64_t v = ch->buf[ch->head % ax_channel_slots(ch)];
+    ch->head = (ch->head + 1) % ax_channel_slots(ch);
+    ch->count--;
+    ax_channel_signal_not_full(ch);
+    ax_channel_platform_unlock(ch);
+    return v;
+}
+
+int ax_channel_try_receive(ax_channel* ch, int64_t* out) {
+    if (!ch) return 0;
+    ax_channel_lazy_init(ch);
+    ax_channel_platform_lock(ch);
+    if (ch->count == 0) {
+        ax_channel_platform_unlock(ch);
+        return 0;
+    }
+    *out = ch->buf[ch->head % ax_channel_slots(ch)];
+    ch->head = (ch->head + 1) % ax_channel_slots(ch);
+    ch->count--;
+    ax_channel_signal_not_full(ch);
+    ax_channel_platform_unlock(ch);
+    return 1;
+}
+
+void ax_channel_close(ax_channel* ch) {
+    if (!ch) return;
+    ax_channel_lazy_init(ch);
+    ax_channel_platform_lock(ch);
+    ch->closed = 1;
+    ax_channel_signal_not_empty(ch);
+    ax_channel_signal_not_full(ch);
+    ax_channel_platform_unlock(ch);
+}
+
+int ax_channel_closed(ax_channel* ch) {
+    if (!ch) return 1;
+    ax_channel_lazy_init(ch);
+    ax_channel_platform_lock(ch);
+    int c = ch->closed;
+    ax_channel_platform_unlock(ch);
+    return c;
+}
+
+int64_t ax_channel_len(ax_channel* ch) {
+    if (!ch) return 0;
+    ax_channel_lazy_init(ch);
+    ax_channel_platform_lock(ch);
+    int64_t n = ch->count;
+    ax_channel_platform_unlock(ch);
+    return n;
+}
+
+int64_t ax_channel_cap(ax_channel* ch) {
+    if (!ch) return 0;
+    ax_channel_lazy_init(ch);
+    return ch->cap;
+}
+
+/* ================================================================ 栈溢出检测（P2-2） */
+
+/* 本线程栈基准（main 或线程入口附近的栈地址，近似栈顶高地址）。
+ * C11 _Thread_local：子线程由 ax_thread_proc trampoline 调 ax_stack_thread_enter 重置。 */
+static _Thread_local char* ax_stack_base = NULL;
+static _Thread_local int64_t ax_stack_limit = 0;
+static int64_t ax_stack_default_limit = (int64_t)1 << 20; /* 1 MiB */
+
+/* 线程入口调用：基准未设置，使该线程的检测进入"未启用"状态，
+ * 直到用户线程函数自身的 main/init 调用 ax_stack_check_init。
+ * 这里显式置 NULL 以防线程复用 TLS 残留（Windows 线程 TLS 每线程独立，置 NULL 仅为对称）。 */
+void ax_stack_thread_enter(void) {
+    ax_stack_base = NULL;
+    ax_stack_limit = 0;
+}
+
+void ax_stack_check_init(volatile void* anchor, int64_t limit_bytes) {
+    ax_stack_base = (char*)(uintptr_t)anchor;
+    ax_stack_limit = limit_bytes > 0 ? limit_bytes : ax_stack_default_limit;
+}
+
+int ax_stack_exceeded(volatile void* anchor) {
+    if (!ax_stack_base) return 0;  /* 检测未启用（shared 库、未插桩入口等） */
+    /* 栈通常向低地址生长：used = base - anchor。向上生长的平台取绝对值。 */
+    int64_t used = (int64_t)(ax_stack_base - (char*)(uintptr_t)anchor);
+    if (used < 0) used = -used;
+    return used > ax_stack_limit;
+}
+
+void ax_stack_check_point(volatile void* anchor, int64_t limit_bytes) {
+    if (!ax_stack_base) {
+        /* 本线程首个插桩函数：记录栈基准（main 线程=main 附近；子线程经
+         * ax_thread_proc 重置后=线程函数附近），本函数自身不检查。 */
+        ax_stack_check_init(anchor, limit_bytes);
+        return;
+    }
+    if (ax_stack_exceeded(anchor)) {
+        ax_trap(R_STACK_OVERFLOW, "<ax>", 0, 0, "stack overflow");
+    }
+}
+
 /* ================================================================ ax_std_* 标准库包装层 */
 
 /* ax_std_* sync 模块 C 接口，封装 axrt 同步原语。
@@ -508,4 +744,41 @@ int ax_std_semaphore_try_acquire(void* s) {
 
 void ax_std_semaphore_release(void* s) {
     ax_semaphore_release((ax_semaphore*)s);
+}
+
+/* --- 通道（P2-1） --- */
+void ax_std_channel_init(void* ch, int64_t cap) {
+    ax_channel_init((ax_channel*)ch, cap);
+}
+
+int ax_std_channel_send(void* ch, int64_t v) {
+    return ax_channel_send((ax_channel*)ch, v);
+}
+
+int ax_std_channel_try_send(void* ch, int64_t v) {
+    return ax_channel_try_send((ax_channel*)ch, v);
+}
+
+int64_t ax_std_channel_receive(void* ch) {
+    return ax_channel_receive((ax_channel*)ch);
+}
+
+int ax_std_channel_try_receive(void* ch, int64_t* out) {
+    return ax_channel_try_receive((ax_channel*)ch, out);
+}
+
+void ax_std_channel_close(void* ch) {
+    ax_channel_close((ax_channel*)ch);
+}
+
+int ax_std_channel_closed(void* ch) {
+    return ax_channel_closed((ax_channel*)ch);
+}
+
+int64_t ax_std_channel_len(void* ch) {
+    return ax_channel_len((ax_channel*)ch);
+}
+
+int64_t ax_std_channel_cap(void* ch) {
+    return ax_channel_cap((ax_channel*)ch);
 }

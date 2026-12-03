@@ -206,3 +206,135 @@ public void semaphoreRelease(ref Semaphore s) {
         ax_semaphore_release(s)
     }
 }
+
+/* ---------------- 通道 Channel（P2-1，对标 Go chan） ---------------- */
+
+extern "C" {
+    void ax_channel_init(ref Channel ch, int cap);
+    bool ax_channel_send(ref Channel ch, int v);
+    bool ax_channel_try_send(ref Channel ch, int v);
+    int ax_channel_receive(ref Channel ch);
+    bool ax_channel_try_receive(ref Channel ch, ref int out);
+    void ax_channel_close(ref Channel ch);
+    bool ax_channel_closed(ref Channel ch);
+    int ax_channel_len(ref Channel ch);
+    int ax_channel_cap(ref Channel ch);
+}
+
+/**
+ * 函数名：channelInit
+ * 功能：初始化通道并分配容量为 cap 的环形缓冲（cap=0 为无缓冲 rendezvous 通道）
+ * 输入参数：ch (ref Channel) - 通道引用；cap (int) - 容量（>=0）
+ * 输出参数：无
+ * 修订日期：2026-12-03
+ */
+public void channelInit(ref Channel ch, int cap) {
+    unsafe {
+        ax_channel_init(ch, cap)
+    }
+}
+
+/**
+ * 函数名：channelSend
+ * 功能：向通道发送值；缓冲满时阻塞（无缓冲通道阻塞到接收方取走）
+ * 输入参数：ch (ref Channel) - 通道引用；v (int) - 发送的标量值
+ * 输出参数：bool - false 表示通道已关闭（值未发送）
+ * 修订日期：2026-12-03
+ */
+public bool channelSend(ref Channel ch, int v) {
+    unsafe {
+        ax_channel_send(ch, v)
+    }
+}
+
+/**
+ * 函数名：channelTrySend
+ * 功能：尝试非阻塞发送；缓冲满或已关闭时立即返回 false
+ * 输入参数：ch (ref Channel) - 通道引用；v (int) - 发送的标量值
+ * 输出参数：bool - true 表示发送成功
+ * 修订日期：2026-12-03
+ */
+public bool channelTrySend(ref Channel ch, int v) {
+    unsafe {
+        ax_channel_try_send(ch, v)
+    }
+}
+
+/**
+ * 函数名：channelReceive
+ * 功能：从通道接收值；缓冲空且未关闭时阻塞；已关闭且为空时返回 0（零值，
+ *       配合 channelClosed 判断通道耗尽）
+ * 输入参数：ch (ref Channel) - 通道引用
+ * 输出参数：int - 接收到的值
+ * 修订日期：2026-12-03
+ */
+public int channelReceive(ref Channel ch) {
+    unsafe {
+        ax_channel_receive(ch)
+    }
+}
+
+/**
+ * 函数名：channelTryReceive
+ * 功能：尝试非阻塞接收；缓冲空（无论是否已关闭）时立即返回 false
+ * 输入参数：ch (ref Channel) - 通道引用；out (ref int) - 接收值写入的目标变量
+ * 输出参数：bool - true 表示接收到值
+ * 修订日期：2026-12-03
+ */
+public bool channelTryReceive(ref Channel ch, ref int out) {
+    unsafe {
+        ax_channel_try_receive(ch, out)
+    }
+}
+
+/**
+ * 函数名：channelClose
+ * 功能：关闭通道，唤醒所有等待的发送/接收方；不可重复发送
+ * 输入参数：ch (ref Channel) - 通道引用
+ * 输出参数：无
+ * 修订日期：2026-12-03
+ */
+public void channelClose(ref Channel ch) {
+    unsafe {
+        ax_channel_close(ch)
+    }
+}
+
+/**
+ * 函数名：channelClosed
+ * 功能：查询通道是否已关闭
+ * 输入参数：ch (ref Channel) - 通道引用
+ * 输出参数：bool - true 表示已关闭
+ * 修订日期：2026-12-03
+ */
+public bool channelClosed(ref Channel ch) {
+    unsafe {
+        ax_channel_closed(ch)
+    }
+}
+
+/**
+ * 函数名：channelLen
+ * 功能：查询通道当前缓冲的元素个数
+ * 输入参数：ch (ref Channel) - 通道引用
+ * 输出参数：int - 当前元素个数
+ * 修订日期：2026-12-03
+ */
+public int channelLen(ref Channel ch) {
+    unsafe {
+        ax_channel_len(ch)
+    }
+}
+
+/**
+ * 函数名：channelCap
+ * 功能：查询通道声明的容量（0 表示无缓冲）
+ * 输入参数：ch (ref Channel) - 通道引用
+ * 输出参数：int - 声明容量
+ * 修订日期：2026-12-03
+ */
+public int channelCap(ref Channel ch) {
+    unsafe {
+        ax_channel_cap(ch)
+    }
+}

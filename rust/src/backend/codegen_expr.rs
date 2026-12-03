@@ -1870,6 +1870,107 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
 
     // ---------- 方法调用 ----------
 
+    /// 生成 stdlib ax 层函数调用（P2-1）：从 module_call 的 func 分支与尾部 `_`
+    /// 兜底分支共用。生成 `{mod}__{bare}` 符号、stdlib 定义时补 extern 前置声明、
+    /// ref 形参传地址（局部/全局/非左值三路，P1-3 修复保持）。
+    fn gen_stdlib_func_call(&mut self, f: usize, e: &'a ast::EPtr, args: &'a [ast::N<ast::Arg>]) -> String {
+        let params = self.cg.s.funcs[f].params.clone();
+        // 跨模块调用：f.name 已是 reg_name 结果（如 "big__add"，已带目标模块前缀），
+        // 直接使用；同模块调用才走 fn_name_idx 加当前 module_prefix。
+        let nm = if !self.cg.s.funcs[f].module.is_empty()
+            && self.cg.s.funcs[f].module != format!("std.{}", self.cg.module_prefix)
+            && self.cg.s.funcs[f].module != self.cg.module_prefix
+        {
+            // 跨模块调用：f.name = reg_name 输出（如 "std.math.big__add"），含点，
+            // 不能直接用作 C 标识符。需构造 C 层函数名：
+            //   {file_stem}__{bare_func_name}
+            // 其中 file_stem 由 canon 推导：去掉 "std." 前缀后，只取最后一段
+            // 路径组件（如 "std.math.big" → "big"），与 precompile_lib() 的
+            // lib_mod_name()/file stem 一致。
+            let canon = &self.cg.s.funcs[f].module;
+            let rest = canon.strip_prefix("std.").unwrap_or(canon);
+            let c_mod_prefix = rest.split('.').last().unwrap_or(rest);
+            // 从 f.name 中提取 bare func name（reg_name 格式：{canon}__{bare_name}）
+            let fname = &self.cg.s.funcs[f].name;
+            let parts: Vec<&str> = fname.split("__").collect();
+            let bare = parts.last().copied().unwrap_or(fname.as_str());
+            format!("{}__{}", c_mod_prefix, bare)
+        } else {
+            self.cg.fn_name_idx(f)
+        };
+        // extern 前置声明只为「定义不在本 TU」的预编译 stdlib 函数生成；
+        // 用户模块（import 的本地 .ax）函数会随入口 TU 一起生成定义
+        //（fn_name_idx 同名），若再声明 extern（external linkage）
+        // 会与后随的 static 定义冲突（C11 6.2.2p4：同标识符内外链接性混用）。
+        let fmod = self.cg.s.funcs[f].module.clone();
+        let is_stdlib_def = !fmod.is_empty()
+            && crate::sema::STDLIB_MODULES.iter().any(|m| {
+                *m == fmod.as_str() || m.ends_with(&format!(".{}", fmod))
+            });
+        if is_stdlib_def {
+            let ret_ty = self.ty_or_int(e.id);
+            let ret_c = self.cg.ct(&ret_ty);
+            let param_cs: Vec<String> = params
+                .iter()
+                .map(|(_, pt, is_ref)| {
+                    let base = self.cg.ct(pt);
+                    if is_ref.is_some() {
+                        format!("{}*", base)
+                    } else {
+                        base
+                    }
+                })
+                .collect();
+            self.cg.fn_decls.push(format!(
+                "extern {} {}({});",
+                ret_c,
+                nm,
+                param_cs.join(", ")
+            ));
+        }
+        let mut a: Vec<String> = Vec::new();
+        for (i, x) in args.iter().enumerate() {
+            let v = match params.get(i) {
+                Some(p) => {
+                    if p.2.is_some() {
+                        // ref 形参：实参需传地址
+                        if let Expr::Path { .. } = &x.k.expr.k {
+                            if let Some(crate::sema::Res::Local(vi)) = self.res_of(x.k.expr.id) {
+                                let b = vi.borrow();
+                                let (base, _) = self.var_c(&x.k.expr);
+                                if b.is_param && b.borrow.is_some() {
+                                    base
+                                } else if !b.is_param {
+                                    format!("&{}", base)
+                                } else {
+                                    let val = self.gen(&x.k.expr, Some(&p.1), false, false);
+                                    let temp = self.declare(&p.1, &val);
+                                    format!("&{}", temp)
+                                }
+                            } else if let Some(crate::sema::Res::Global(name)) = self.res_of(x.k.expr.id) {
+                                // 模块级全局变量：直接取 C 层全局名地址（P1-3 修复）
+                                format!("&{}__{}", self.cg.module_prefix, san(&name))
+                            } else {
+                                let val = self.gen(&x.k.expr, Some(&p.1), false, false);
+                                let temp = self.declare(&p.1, &val);
+                                format!("&{}", temp)
+                            }
+                        } else {
+                            let val = self.gen(&x.k.expr, Some(&p.1), false, false);
+                            let temp = self.declare(&p.1, &val);
+                            format!("&{}", temp)
+                        }
+                    } else {
+                        self.gen(&x.k.expr, Some(&p.1), false, false)
+                    }
+                }
+                None => self.gen(&x.k.expr, None, false, false),
+            };
+            a.push(v);
+        }
+        format!("{}({})", nm, a.join(", "))
+    }
+
     fn method_call(&mut self, e: &'a ast::EPtr) -> String {
         let (recv, args): (&'a ast::EPtr, &'a [ast::N<ast::Arg>]) = match &e.k {
             Expr::MethodCall { recv, args, .. } => (recv, args),
@@ -2183,105 +2284,14 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         // 用户模块调用（文稿 9.2）：sema 已把符号解析为 func/ctor，
         // 这里按 slot 标记生成——顶层函数直接调用，类型走构造
         // C 包装型内建模块跳过此路径，避免 fn_name_idx 错误地 mangled 跨模块符号
+        //（此类模块的函数优先由下方尾部 match 硬编码 C 符号映射生成；
+        //  match 无条目且 sema 解析为具体 stdlib ax 函数时，由 `_` 兜底分支
+        //  走 gen_stdlib_func_call 生成，见 P2-1 修复说明）
         if !is_builtin_c_module {
             let sl = self.cg.slot(&e.id).cloned().unwrap_or_default();
             if sl.ckind.as_deref() == Some("func") {
                 if let Some(f) = sl.func {
-                    let params = self.cg.s.funcs[f].params.clone();
-                    // 跨模块调用：f.name 已是 reg_name 结果（如 "big__add"，已带目标模块前缀），
-                    // 直接使用；同模块调用才走 fn_name_idx 加当前 module_prefix。
-                    let nm = if !self.cg.s.funcs[f].module.is_empty()
-                        && self.cg.s.funcs[f].module != format!("std.{}", self.cg.module_prefix)
-                        && self.cg.s.funcs[f].module != self.cg.module_prefix
-                    {
-                        // 跨模块调用：f.name = reg_name 输出（如 "std.math.big__add"），含点，
-                        // 不能直接用作 C 标识符。需构造 C 层函数名：
-                        //   {file_stem}__{bare_func_name}
-                        // 其中 file_stem 由 canon 推导：去掉 "std." 前缀后，只取最后一段
-                        // 路径组件（如 "std.math.big" → "big"），与 precompile_lib() 的
-                        // lib_mod_name()/file stem 一致。
-                        let canon = &self.cg.s.funcs[f].module;
-                        let rest = canon.strip_prefix("std.").unwrap_or(canon);
-                        let c_mod_prefix = rest.split('.').last().unwrap_or(rest);
-                        // 从 f.name 中提取 bare func name（reg_name 格式：{canon}__{bare_name}）
-                        let fname = &self.cg.s.funcs[f].name;
-                        let parts: Vec<&str> = fname.split("__").collect();
-                        let bare = parts.last().copied().unwrap_or(fname.as_str());
-                        format!("{}__{}", c_mod_prefix, bare)
-                    } else {
-                        self.cg.fn_name_idx(f)
-                    };
-                    // extern 前置声明只为「定义不在本 TU」的预编译 stdlib 函数生成；
-                    // 用户模块（import 的本地 .ax）函数会随入口 TU 一起生成定义
-                    //（fn_name_idx 同名），若再声明 extern（external linkage）
-                    // 会与后随的 static 定义冲突（C11 6.2.2p4：同标识符内外链接性混用）。
-                    let fmod = self.cg.s.funcs[f].module.clone();
-                    let is_stdlib_def = !fmod.is_empty()
-                        && crate::sema::STDLIB_MODULES.iter().any(|m| {
-                            *m == fmod.as_str() || m.ends_with(&format!(".{}", fmod))
-                        });
-                    if is_stdlib_def {
-                        let ret_ty = self.ty_or_int(e.id);
-                        let ret_c = self.cg.ct(&ret_ty);
-                        let param_cs: Vec<String> = params
-                            .iter()
-                            .map(|(_, pt, is_ref)| {
-                                let base = self.cg.ct(pt);
-                                if is_ref.is_some() {
-                                    format!("{}*", base)
-                                } else {
-                                    base
-                                }
-                            })
-                            .collect();
-                        self.cg.fn_decls.push(format!(
-                            "extern {} {}({});",
-                            ret_c,
-                            nm,
-                            param_cs.join(", ")
-                        ));
-                    }
-                    let mut a: Vec<String> = Vec::new();
-                    for (i, x) in args.iter().enumerate() {
-                        let v = match params.get(i) {
-                            Some(p) => {
-                                if p.2.is_some() {
-                                    // ref 形参：实参需传地址
-                                    if let Expr::Path { .. } = &x.k.expr.k {
-                                        if let Some(crate::sema::Res::Local(vi)) = self.res_of(x.k.expr.id) {
-                                            let b = vi.borrow();
-                                            let (base, _) = self.var_c(&x.k.expr);
-                                            if b.is_param && b.borrow.is_some() {
-                                                base
-                                            } else if !b.is_param {
-                                                format!("&{}", base)
-                                            } else {
-                                                let val = self.gen(&x.k.expr, Some(&p.1), false, false);
-                                                let temp = self.declare(&p.1, &val);
-                                                format!("&{}", temp)
-                                            }
-                                        } else if let Some(crate::sema::Res::Global(name)) = self.res_of(x.k.expr.id) {
-                                            // 模块级全局变量：直接取 C 层全局名地址（P1-3 修复）
-                                            format!("&{}__{}", self.cg.module_prefix, san(&name))
-                                        } else {
-                                            let val = self.gen(&x.k.expr, Some(&p.1), false, false);
-                                            let temp = self.declare(&p.1, &val);
-                                            format!("&{}", temp)
-                                        }
-                                    } else {
-                                        let val = self.gen(&x.k.expr, Some(&p.1), false, false);
-                                        let temp = self.declare(&p.1, &val);
-                                        format!("&{}", temp)
-                                    }
-                                } else {
-                                    self.gen(&x.k.expr, Some(&p.1), false, false)
-                                }
-                            }
-                            None => self.gen(&x.k.expr, None, false, false),
-                        };
-                        a.push(v);
-                    }
-                    return format!("{}({})", nm, a.join(", "));
+                    return self.gen_stdlib_func_call(f, e, args);
                 }
             }
             if sl.ckind.as_deref() == Some("ctor") {
@@ -2965,7 +2975,20 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             ("sync", "waitgroupDone") => { self.emit(format!("ax_waitgroup_done({});", a[0])); "0".to_string() }
             ("sync", "waitgroupWait") => { self.emit(format!("ax_waitgroup_wait({});", a[0])); "0".to_string() }
             ("sync", "onceDo") => { self.emit(format!("ax_once_do({});", a[0])); "0".to_string() }
-            _ => "0".to_string(),
+            _ => {
+                // P2-1 修复：尾部 match 无硬编码条目、且 sema 解析为具体 stdlib ax 函数
+                //（module_exports 注册，如两段式 `sync.channelSend(...)`）时走 func 生成——
+                // 否则调用会被静默丢弃（三段式 std.sync.xxx 走 Call/Res::Func 路径不受影响）。
+                // 有条目的函数（如 xml.marshal → ax_std_encoding_xml_marshal）保持硬编码映射优先，
+                // ax 层 stub 包装不抢占（encoding_xml 回归依赖此语义）。
+                let sl = self.cg.slot(&e.id).cloned().unwrap_or_default();
+                if sl.ckind.as_deref() == Some("func") {
+                    if let Some(f) = sl.func {
+                        return self.gen_stdlib_func_call(f, e, args);
+                    }
+                }
+                "0".to_string()
+            }
         }
     }
 
@@ -4031,6 +4054,18 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         "acquire" => { self.emit(format!("ax_std_semaphore_acquire({});", tv)); "0".to_string() }
                         "tryAcquire" => format!("ax_std_semaphore_try_acquire({})", tv),
                         "release" => { self.emit(format!("ax_std_semaphore_release({});", tv)); "0".to_string() }
+                        _ => "0".to_string(),
+                    },
+                    // P2-1 通道：元素 int64，cap=0 为无缓冲 rendezvous
+                    Some("Channel") => match name.as_str() {
+                        "init" => format!("ax_std_channel_init({}, {})", tv, self.gen(&args[0].k.expr, Some(&t_int()), false, false)),
+                        "send" => format!("ax_std_channel_send({}, {})", tv, self.gen(&args[0].k.expr, Some(&t_int()), false, false)),
+                        "trySend" => format!("ax_std_channel_try_send({}, {})", tv, self.gen(&args[0].k.expr, Some(&t_int()), false, false)),
+                        "receive" => format!("ax_std_channel_receive({})", tv),
+                        "close" => { self.emit(format!("ax_std_channel_close({});", tv)); "0".to_string() }
+                        "closed" => format!("ax_std_channel_closed({})", tv),
+                        "len" => format!("ax_std_channel_len({})", tv),
+                        "cap" => format!("ax_std_channel_cap({})", tv),
                         _ => "0".to_string(),
                     },
                     _ => "0".to_string(),

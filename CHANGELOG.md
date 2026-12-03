@@ -60,6 +60,23 @@
 - **axrt 变更同步**：`axrt.h` 新增 `R_PANIC 108`；`axrt_core.c` `trap_name()` 加 panic 分支；`axc librtcompile` 重编 88 个 `.o`（37 rtc + 51 lib）
 - **回归**：全量 191/207 通过（跳过 13），3 失败均为已知环境问题，**零新增回归**
 
+### 0.0.30 P2 系统级特性落地（channel / 栈溢出检测）
+
+- **P2-1 通道 `Channel`**（句柄类型，照抄 Semaphore 五接线点模式）：
+  - C 层（`axc/rtc/axrt.h` + `axc/rtc/sync/axrt_sync.c`）：`ax_channel`（环形缓冲 + mutex + 双条件变量 not_full/not_empty，Windows CRITICAL_SECTION/CONDITION_VARIABLE / POSIX pthread），`ax_channel_init/send/try_send/receive/try_receive/close/closed/len/cap`；cap=0 为无缓冲 rendezvous 通道（send 阻塞到接收方取走）；`ax_std_channel_*` void* 包装层（`axc_stdlib.h`）
+  - 元素类型限定标量（int64；int/bool/enum）；string/对象的生命周期由用户管理。close 后 send/trySend 返回 false，receive 在已关闭且为空时返回零值 0（配合 `channelClosed` 判断通道耗尽，对标 Go `, ok := <-ch` 的双值语义拆分）
+  - 编译器五接线：sema 注册循环（`Channel` 与 Mutex/RWMutex/WaitGroup/Once/Semaphore 并列）、`lookup_type_name` 映射、`member.rs` 方法签名（init/send/trySend/receive/close/closed/len/cap，Name 与 Id 两路径）、backend C 类型映射（两处）、codegen 句柄方法分发
+  - ax 层包装（`axc/std/sync.ax`）：`channelInit/Send/TrySend/Receive/TryReceive/Close/Closed/Len/Cap` 九个 public 函数（camelCase，含 `ref int` 输出形参的 tryReceive）
+  - 验证：缓冲通道 cap/len/trySend 满 0/收发顺序；跨线程生产者-消费者 1..5 求和 15；close 后 send false + receive 0；无缓冲 rendezvous 交替收发求和 6；`tests/run/channel_test.ax/.out`；子线程 rendezvous 探针
+  - **修复 module_call 两段式调用静默丢弃 Bug**：`sync.channelSend(...)` 两段式 MethodCall 走 `module_call`，被 `BUILTIN_C_MODULES` 拦截跳过 func 分支后落入尾部 match 的 `_ => "0"`——尾部 match 无该条目时**调用被静默丢弃**（无诊断、无生成代码）。三段式 `std.sync.xxx(...)` 走 Call/Res::Func 路径不受影响，此缺陷此前未暴露。修复：func 分支主体提取为 `gen_stdlib_func_call` 共用方法，尾部 `_` 兜底在 sema 已解析为具体 stdlib 函数（slot `ckind == "func"`）时调用它生成 `{mod}__{bare}` 调用。**硬编码映射优先语义保持**——尾部 match 有条目的函数（如 `xml.marshal` → `ax_std_encoding_xml_marshal`）仍走硬编码 C 符号，ax 层 stub 包装不抢占（encoding_xml/xml_test 回归依赖此语义，修正过程中曾因放行 func 分支导致 stub 抢占而短暂破坏，已回退为兜底方案）
+- **P2-2 栈溢出检测 `--stack-check`**：
+  - CLI：`--stack-check` 开启插桩（默认关闭，零开销）；`--stack-limit=<bytes>` 配置上限（默认 1 MiB）
+  - C 层（`axrt_sync.c`）：`ax_stack_check_point(anchor, limit)`——本线程基准未设置时懒初始化（首个插桩函数成为锚点），已设置则比较使用量（`_Thread_local` 基准，C11 标准，无 GNU 扩展），超限 `_Noreturn ax_trap(R_STACK_OVERFLOW)`；`ax_stack_thread_enter()` 由 `ax_thread_proc` trampoline（Windows/POSIX 两处）调用，子线程栈基准自动重置（线程函数首个插桩帧成为线程锚点）
+  - codegen：`--stack-check` 时每个用户函数（含 ctor）prologue 生成 `volatile char ax_sp_probe_N` 探针（volatile 防 -O2 消除）+ `ax_stack_check_point(...)` 一行调用；标准库预编译 .o 不插桩
+  - 新 trap：`R_STACK_OVERFLOW 109`（`axrt.h` 常量 + `trap_name()` "stack-overflow" 分支），退出码 2
+  - 验证：main 线程与子线程无限非尾递归均触发 `[R109] stack-overflow`（`--stack-limit=1048576` 与默认值）；channel/semaphore 多线程测试带 `--stack-check` 无误报；不带 flag 无插桩；`tests/run/stack_overflow_test.ax/.out`（回归脚本特例：`--stack-check` + 期望退出码 2）
+- **回归**：全量 199/215 通过（跳过 13），3 失败均为预先存在环境问题（big_test/filepath_test/math_big），零新增回归；新增 channel_test/stack_overflow_test 两个 run 用例
+
 ### 0.0.30 P1 系统级特性落地（信号量 / @mmio / 内联汇编约束 / DWARF 调试信息）
 
 承接 P0/P1 清单，落地 P1-3~P1-6 四项，纯 C11 后端、无 GNU/Clang 扩展（内联汇编 `__asm__` 为既有例外）：

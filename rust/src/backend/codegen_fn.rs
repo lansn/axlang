@@ -310,6 +310,21 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
     pub fn body(&mut self, _want_ret: bool) -> String {
         self.lines = vec![self.signature()];
         self.ind = 1;
+        // P2-2 栈溢出检测：--stack-check 时每个用户函数 prologue 插桩。
+        // 探针为 volatile 局部变量（取其地址近似当前栈位置，volatile 防 -O2 消除）；
+        // main/线程首个插桩函数在 C 层懒初始化栈基准，其余函数超限即 trap。
+        if self.cg.stack_check {
+            let probe = self.tmpn();
+            self.emit(format!(
+                "volatile char ax_sp_probe_{} = 0; (void)ax_sp_probe_{};",
+                probe, probe
+            ));
+            let limit = self.cg.stack_limit;
+            self.emit(format!(
+                "ax_stack_check_point((volatile void*)&ax_sp_probe_{}, {});",
+                probe, limit
+            ));
+        }
         if self.owner.is_some() && !self.f.is_static {
             // interface 默认方法没有 this（semantics：签名落到 funcs，body 不引用字段），
             // 只有 class 才做 self_ → 具体类型指针的收窄
@@ -377,6 +392,19 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
     pub fn ctor_body(&mut self, d: &crate::sema::TypeDef, _nm: &str, body: Option<&'a ast::Block>) -> String {
         self.lines = vec![self.signature()];
         self.ind = 1;
+        // P2-2 栈溢出检测：构造函数与普通函数同一套插桩
+        if self.cg.stack_check {
+            let probe = self.tmpn();
+            self.emit(format!(
+                "volatile char ax_sp_probe_{} = 0; (void)ax_sp_probe_{};",
+                probe, probe
+            ));
+            let limit = self.cg.stack_limit;
+            self.emit(format!(
+                "ax_stack_check_point((volatile void*)&ax_sp_probe_{}, {});",
+                probe, limit
+            ));
+        }
         let cn = self.cg.class_name(d);
         self.emit(format!("{0}* self = ({0}*)self_; (void)self;", cn));
         if let Some(b) = body {
