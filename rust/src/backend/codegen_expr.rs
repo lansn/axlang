@@ -220,7 +220,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         e: &'a ast::EPtr,
         want: Option<&Ty>,
         inline: bool,
-        _discard: bool,
+        discard: bool,
     ) -> String {
         match &e.k {
             Expr::IntLit { value, .. } => {
@@ -350,6 +350,12 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     Some(w) => w.clone(),
                     None => self.ty_or_int(e.id),
                 };
+                // 语句位置且 if 无值（void/never）：直接生成语句本身。
+                // 否则会声明 `void tN;`（宏展开出的单条 if 语句即此路径）。
+                if discard && matches!(&*ty, TyS::Void | TyS::Never) {
+                    self.if_stmt(n, e.id, None, None);
+                    return String::new();
+                }
                 let tv = self.tmpn();
                 let tyc = self.cg.ct(&ty);
                 self.emit(format!("{} {};", tyc, tv));
@@ -362,6 +368,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     Some(w) => w.clone(),
                     None => self.ty_or_int(e.id),
                 };
+                if discard && matches!(&*ty, TyS::Void | TyS::Never) {
+                    self.match_stmt(n, e.id, None, None);
+                    return String::new();
+                }
                 let tv = self.tmpn();
                 let tyc = self.cg.ct(&ty);
                 self.emit(format!("{} {};", tyc, tv));

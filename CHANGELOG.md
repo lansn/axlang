@@ -91,6 +91,24 @@
 - **约束机制首次端到端测试**：此前 E4036/`T: I + J` 语法零测试覆盖。新增 `tests/run/generic_constraint_test.ax/.out`（显式/推断实参、多约束、类实现 Comparable 后 `a > b` 按 compare 虚表派发）与 `tests/sema/GenCon-neg-1..4.ax`（float→Comparable、未实现类、泛型类 new 推断+类型注解双路径、标量→自定义接口）
 - **回归**：209/225 通过（跳过 13），3 失败均为已知基线（big_test/filepath_test/math_big），零新增失败
 
+### 0.0.30 P1 剩余落地：宏系统 v2（语句级宏 + 卫生性）
+
+在 v1 表达式宏基础上扩展为完整的 AST 级宏（纯 C11 后端，sema/backend 仍不感知宏）：
+
+- **语句级宏**：宏体为语句块——`macro swap(a, b) { int t = a  a = b  b = t }`，调用点作为独立语句 `swap(x, y)` 使用，宏体语句序列**整体 splice 到所在块**（一进多出，可含多条语句、局部声明、if/for/return/break）
+  - parser 用 mark/reset 试探判定体形态：表达式解析成功且紧跟 `}` → 表达式宏（v1 兼容）；否则回退按 `parse_block` 整体重解析 → 语句宏。AST `Item::MacroDecl.body` 改为 `MacroBody::{Expr, Block}`
+  - 语句宏用在表达式位置报新码 **E2021**（保留原节点，sema 继续检查）
+  - 空宏体报 E2020（文案更新为「单表达式或语句块，不能为空」）
+  - 语句宏体内可嵌套调用其他语句宏与表达式宏（递归展开，深度上限仍为 64 → E2018）
+- **卫生性（hygiene）**：宏体内声明的局部名字统一 gensym 重命名为 `__axm<展开号>_<原名>`，体内引用按作用域栈同步改写
+  - 覆盖的绑定：局部变量 / 元组解构 / 局部 const、`for` 循环变量（含 `for k, v in`）、match 与 switch 模式绑定（Bind/Type/Result/Multi）、`catch` 绑定、匿名函数形参
+  - 展开号为每次展开自增 → 同一宏在同块内多次展开互不冲突；宏内临时变量既**不污染**也不**捕获**调用点同名变量（`macro swap` 调用点原有 `t` 保持不变）
+  - 宏体内**未声明**的自由标识符保持原样、在调用点上下文求值（与 C 宏一致）；重命名先于形参替换，故 `macro m(x) { int t = x ... }` 以 `m(t)` 调用也不会自引用
+- **语句节点重编号**：展开出的**语句**节点同样重编号（语句 id 也承载 sema 槽位：`varinfo`/`ty`/`const_value`），并覆盖嵌套块、if 分支、循环体、switch 分支、try/catch/finally、unsafe 块与匿名函数体
+- **附带修复（codegen）**：语句位置的 `if`/`match` 表达式在值为 void/never 时不再生成 `void tN; memset(...)` 临时变量，改为直接生成语句（`discard` 位置 + Void/Never 短路）——宏展开出的单条 if 语句即触发此路径
+- **验证**：`tests/run/macro_stmt_test.ax/.out`（swap 卫生性、多语句、嵌套语句宏、循环内 break、匿名函数形参、语句宏内调表达式宏，7 行确定性输出）；负例 `tests/parse/Macro-neg-4.ax`（E2020，原「单表达式」限制已废除故重写）、`Macro-neg-5.ax`（E2021）；全量回归 **213/229** 通过（跳过 13），3 失败均为已知基线（big_test/filepath_test/math_big），零新增失败
+- **诊断**：新增 E2021；`docs/ERRORS.md` 重生成（166 码 / 381 条）
+
 ### 0.0.30 P1 剩余落地：宏系统（编译期表达式宏）
 
 - **宏声明语法**：`macro name(a, b) { expr }`——顶层声明，形参为裸标识符（无类型，类型由调用点决定），宏体必须是单个表达式（否则报 E2020）。关键字 `macro` 加入 lexer KEYWORDS 与保留字检查表

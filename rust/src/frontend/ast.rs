@@ -114,16 +114,29 @@ pub enum Item {
     ExternBlock {
         funcs: Vec<N<Item>>,
     },
-    /// `macro name(a, b) { expr }`：编译期表达式宏（P1 宏系统）。
+    /// `macro name(a, b) { ... }`：编译期宏（P1 宏系统 v1 / v2 语句宏）。
     /// 文件内有效、先声明后使用；调用点在解析完成后由 expand.rs 统一展开，
-    /// sema 与 backend 不感知宏的存在（只看到展开后的表达式）。
+    /// sema 与 backend 不感知宏的存在（只看到展开后的 AST）。
+    ///
+    /// 宏体两种形态由 parser 按内容判定：
+    /// - `MacroBody::Expr`：单个表达式（v1），用在表达式位置
+    /// - `MacroBody::Block`：语句块（v2），用在语句位置，展开时按语句序列
+    ///   就地 splice 到所在块（可含多条语句、局部变量、返回值判断等）
     MacroDecl {
         name: String,
         /// 形参名列表（无类型——宏是 AST 级替换，类型由调用点决定）
         params: Vec<String>,
-        /// 宏体：单个表达式
-        body: EPtr,
+        body: MacroBody,
     },
+}
+
+/// 宏体形态（P1 宏系统 v2）：表达式宏 or 语句块宏。
+#[derive(Clone, Debug)]
+pub enum MacroBody {
+    /// 单表达式宏体：`macro max2(a, b) { a > b ? a : b }`
+    Expr(EPtr),
+    /// 语句块宏体：`macro swap(a, b) { int t = a; a = b; b = t; }`
+    Block(Block),
 }
 
 #[derive(Clone, Debug)]
@@ -622,11 +635,17 @@ fn dump_item(it: &Item, tok: &Tok, ind: usize, out: &mut Vec<String>) {
             }
         }
         Item::MacroDecl { name, params, body } => {
-            w(
-                out,
-                ind,
-                format!("MACRO {}({}) body={}", name, params.join(", "), ex(body)),
-            );
+            match body {
+                MacroBody::Expr(e) => w(
+                    out,
+                    ind,
+                    format!("MACRO {}({}) body={}", name, params.join(", "), ex(e)),
+                ),
+                MacroBody::Block(b) => {
+                    w(out, ind, format!("MACRO {}({}) stmt-body", name, params.join(", ")));
+                    dump_block(b, ind + 1, out);
+                }
+            }
         }
     }
     let _ = tok;

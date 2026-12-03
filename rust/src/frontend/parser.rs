@@ -1385,9 +1385,13 @@ impl<'a> Parser<'a> {
         ))
     }
 
-    /// `macro name(a, b) { expr }`：编译期表达式宏（P1 宏系统）。
+    /// `macro name(a, b) { ... }`：编译期宏（P1 宏系统 v1/v2）。
     /// 形参是裸标识符（无类型——宏是 AST 级替换，类型由调用点决定）；
-    /// 宏体必须是单个表达式。调用点展开由 expand.rs 统一完成。
+    /// 宏体两种形态（P1 v2 语句宏）：
+    /// - 体为单个表达式且其后紧跟 `}` → 表达式宏（v1，表达式位置调用）
+    /// - 否则按语句块解析 → 语句宏（v2，语句位置调用，可含多条语句）
+    /// 判定用 mark/reset 试探：先试表达式，`}` 不紧跟则回退走块解析。
+    /// 调用点展开由 expand.rs 统一完成。
     fn parse_macro_decl(&mut self) -> PResult<N<Item>> {
         let t = self.expect("macro", None)?;
         let name = self.expect_ident("宏名")?;
@@ -1406,17 +1410,38 @@ impl<'a> Parser<'a> {
         self.nl();
         self.expect(")", None)?;
         self.nl();
-        self.expect("{", None)?;
-        self.nl();
-        let body = self.parse_expr()?;
-        self.nl();
-        if !self.at("}") {
-            let tk = self.tok(0).clone();
-            self.err("E2020", Some(&tk), "L-macro",
-                "宏体必须是单个表达式（macro 名(参数) { 表达式 }）", &[]);
-            self.sync();
-        }
-        self.expect("}", None)?;
+        // 试探 1：单表达式宏体（`{ 表达式 }`，表达式解析成功且紧跟 `}`）
+        // 失败则回退到 `{` 之前，按语句块整体重解析（复用 parse_block 的错误恢复）
+        let m = self.mark();
+        let expr_body = {
+            self.expect("{", None)?;
+            self.nl();
+            match self.parse_expr() {
+                Ok(e) => {
+                    self.nl();
+                    if self.at("}") {
+                        self.expect("}", None)?;
+                        Some(e)
+                    } else {
+                        None
+                    }
+                }
+                Err(_) => None,
+            }
+        };
+        let body = match expr_body {
+            Some(e) => crate::frontend::ast::MacroBody::Expr(e),
+            None => {
+                self.reset(m);
+                let blk = self.parse_block()?;
+                if blk.stmts.is_empty() {
+                    let tk = self.tok(0).clone();
+                    self.err("E2020", Some(&tk), "L-macro",
+                        "宏体不能为空（单表达式 `{ 表达式 }` 或语句块 `{ 语句; ... }`）", &[]);
+                }
+                crate::frontend::ast::MacroBody::Block(blk)
+            }
+        };
         Ok(self.nn(
             t,
             Item::MacroDecl { name: name.text().to_string(), params, body },

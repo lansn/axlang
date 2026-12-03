@@ -1,6 +1,7 @@
 // EXPECT: E2020
-// 宏体必须是单个表达式：写了两个表达式
-macro bad() { 1 2 }
+// 空宏体：v2 允许表达式体与语句块体，但都不允许为空
+macro bad(a) {
+}
 int main() {
     return 0
 }

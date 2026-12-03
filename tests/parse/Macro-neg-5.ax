@@ -1,0 +1,13 @@
+// EXPECT: E2021
+// 语句宏用在表达式位置：swap 是语句块宏，不能当值使用
+macro swap(a, b) {
+    int t = a
+    a = b
+    b = t
+}
+int main() {
+    int x = 1
+    int y = 2
+    int z = swap(x, y)
+    return z
+}

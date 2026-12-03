@@ -1,0 +1,100 @@
+// tests/run/macro_stmt_test.ax —— P1 宏系统 v2：语句级宏 + 卫生性
+// 覆盖：语句宏多语句体、宏内临时变量不污染调用点同名变量、语句宏内嵌套
+//       语句宏、宏内循环与局部累加、宏内 break 作用于调用点循环、宏内匿名
+//       函数形参卫生、语句宏与表达式宏混用
+import std.io
+import std.strconv
+
+macro swap(a, b) {
+    int t = a
+    a = b
+    b = t
+}
+
+macro bumpIfPositive(x, by) {
+    int tmp = x
+    if tmp > 0 {
+        x = tmp + by
+    }
+}
+
+macro swapTwice(a, b) {
+    swap(a, b)
+    swap(a, b)
+}
+
+macro sumTo(n, out) {
+    int acc = 0
+    for i in 0..n {
+        acc = acc + i
+    }
+    out = acc
+}
+
+macro breakIfBig(n) {
+    if n > 3 {
+        break
+    }
+}
+
+macro applyTwice(out, seed) {
+    func(int) int f = (int z) {
+        return z + 1
+    }
+    out = f(f(seed))
+}
+
+macro max2(a, b) { a > b ? a : b }
+
+macro clampNeg(x) {
+    int v = x
+    if v < 0 {
+        x = max2(v, 0)
+    }
+}
+
+int main() {
+    // 卫生性：调用点已有同名 t，宏内 t 必须与之隔离
+    int t = 100
+    int x = 1
+    int y = 2
+    swap(x, y)
+    io.writeLine("swap=" + strconv.itoa(x) + "," + strconv.itoa(y) + " t=" + strconv.itoa(t))
+
+    // 卫生性：调用点 tmp 与宏内 tmp 隔离
+    int tmp = 7
+    int v = 5
+    bumpIfPositive(v, 3)
+    io.writeLine("bump=" + strconv.itoa(v) + " tmp=" + strconv.itoa(tmp))
+
+    // 语句宏内嵌套语句宏
+    int c = 10
+    int d = 20
+    swapTwice(c, d)
+    io.writeLine("nested=" + strconv.itoa(c) + "," + strconv.itoa(d))
+
+    // 宏内循环 + 局部累加，且不碰调用点 item
+    int total = 0
+    int item = 999
+    sumTo(5, total)
+    io.writeLine("sum=" + strconv.itoa(total) + " item=" + strconv.itoa(item))
+
+    // 宏内 break 作用于调用点循环：i=4 时跳出
+    int sum = 0
+    for i in 0..10 {
+        breakIfBig(i)
+        sum = sum + i
+    }
+    io.writeLine("loop=" + strconv.itoa(sum))
+
+    // 宏内匿名函数形参卫生
+    int r = 0
+    applyTwice(r, 5)
+    io.writeLine("anon=" + strconv.itoa(r))
+
+    // 语句宏内调用表达式宏
+    int neg = -9
+    clampNeg(neg)
+    io.writeLine("clamp=" + strconv.itoa(neg))
+    return 0
+}
