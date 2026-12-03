@@ -542,6 +542,9 @@ pub struct Slot {
     /// `alignof(变量)`（类型形式消歧为变量，P1 收尾）：消歧出的变量类型，
     /// codegen 据此生成 `_Alignof(CType)`（不能生成 `_Alignof(x)`——那是 GNU 扩展）。
     pub align_of_ty: Option<Ty>,
+    /// `sizeof(T)`（类型形式，P2）：解析出的实参类型（含泛型实例与变量消歧
+    /// 结果），codegen 据此生成 `sizeof(CType)`——实参本身不出现在生成代码里。
+    pub sizeof_ty: Option<Ty>,
     /// 隐式展开前节点的原始 `result<T>` 类型。`coerce` 会把 `ty` 改成目标类型，
     /// 但 codegen 生成原值（如 `string.fromCodepoint`）时仍需此类型声明 C 变量，
     /// 否则会把 `axres_res_string` 误声明成 `ax_str`。

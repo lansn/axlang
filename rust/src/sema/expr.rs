@@ -398,6 +398,56 @@ impl<'a> Sema<'a> {
                 }
                 t_int()
             }
+            Expr::SizeOf { ty, expr } => {
+                // P2 sizeof(T) / sizeof(表达式)：返回实参类型的存储大小（int）。
+                // 值不在此算，交给 C 编译器（`sizeof(CType)`），不能用于 const。
+                if let Some(t) = ty {
+                    // 类型形式消歧（同 alignof）：单段 Named 未命中类型名、
+                    // 但命中变量/全局变量/常量时按变量处理——C 语义变量优先，
+                    // 取变量类型生成 `sizeof(CType)`（实参不出现在生成代码）
+                    if let ast::Ty::Named { path, args } = &t.k {
+                        if path.len() == 1 && args.is_empty() {
+                            let name = &path[0];
+                            let is_var = self.lookup_var(name).is_some()
+                                || self.globals.contains_key(name)
+                                || self.consts.contains_key(name);
+                            if is_var {
+                                let vt = self
+                                    .lookup_var(name)
+                                    .map(|v| v.borrow().ty.clone())
+                                    .or_else(|| self.globals.get(name).map(|g| g.borrow().ty.clone()))
+                                    .or_else(|| self.consts.get(name).map(|c| c.ty.borrow().clone()))
+                                    .unwrap_or_else(t_int);
+                                self.sl(e.id).sizeof_ty = Some(vt);
+                                self.sl(e.id).ckind = Some("sizeof");
+                                return t_int();
+                            }
+                        }
+                    }
+                    let rt = self.resolve_type(t);
+                    self.sl(e.id).sizeof_ty = Some(rt);
+                    self.sl(e.id).ckind = Some("sizeof");
+                    return t_int();
+                }
+                if let Some(x) = expr {
+                    // 表达式形式：取表达式静态类型生成 `sizeof(CType)`
+                    let errs_before = self.d.error_count;
+                    let t = self.check_expr(x, None);
+                    // 实参本身有错时不再追问类型，避免一处误用两条诊断
+                    if self.d.error_count > errs_before {
+                        return t_int();
+                    }
+                    if matches!(&*t, TyS::Void | TyS::Never) {
+                        self.err("E4001", &x.tok, "文稿 11.2", "`sizeof` 的实参不能是 `void`", &[]);
+                        return t_int();
+                    }
+                    self.sl(x.id).ty = Some(t.clone());
+                    self.sl(e.id).sizeof_ty = Some(t);
+                    self.sl(e.id).ckind = Some("sizeof");
+                    return t_int();
+                }
+                t_int()
+            }
             Expr::OffsetOf { .. } => {
                 // P0 offsetof(T, field)：返回 usize（int64_t）
                 t_int()
@@ -1352,9 +1402,6 @@ impl<'a> Sema<'a> {
             if segs.len() == 1 && name == "typeof" {
                 return self.call_typeof(e, args);
             }
-            if segs.len() == 1 && name == "sizeof" {
-                return self.call_sizeof(e, args);
-            }
             if segs.len() == 1 && name == "free" {
                 return self.call_free(e, args);
             }
@@ -1655,64 +1702,6 @@ impl<'a> Sema<'a> {
             Expr::Index { recv, .. } => self.place_key(recv).map(|b| b + "[]"),
             _ => None,
         }
-    }
-
-    /// `sizeof(表达式)`（文稿 11.2）：编译期生成 C 的 `sizeof`，返回
-    /// **实参类型在 C 里的存储大小**（`int`）——`int` = 8、`uint8` = 1、
-    /// `string` = `sizeof(ax_str)`、`int[]` = `sizeof(ax_arr)`、class 按引用
-    /// 语义给**指针大小**（与赋值语义一致，对象本身的大小不给）。值 sema
-    /// 不算，交给 C 编译器，所以不能用于 `const`（声明会报"必须是常量表达式"）。
-    fn call_sizeof(&mut self, e: &ast::EPtr, args: &[ast::N<ast::Arg>]) -> Ty {
-        if args.len() != 1 {
-            self.err(
-                "E4031",
-                &e.tok,
-                "文稿 11.2",
-                "`sizeof` 需要 1 个实参（表达式），得到 {1}",
-                &[&args.len()],
-            );
-            return t_int();
-        }
-        let arg = &args[0].k.expr;
-        // P1 收尾：sizeof(TypeName)——实参是类型名（含泛型实例 `Box<int>`）
-        // 时按类型取大小。变量优先（C 语义）：同名局部变量/全局变量/常量
-        // 存在时仍按表达式处理。
-        if let Expr::Path { segs, args: targs } = &arg.k {
-            let name = &segs[0];
-            let is_value = self.lookup_var(name).is_some()
-                || self.globals.contains_key(name)
-                || self.consts.contains_key(name);
-            if !is_value
-                && (self.lookup_type_name(name, &arg.tok).is_some() || is_reserved(name))
-            {
-                let syn_ty: ast::TPtr = Box::new(crate::frontend::ast::N {
-                    id: 0,
-                    tok: arg.tok.clone(),
-                    k: ast::Ty::Named { path: segs.clone(), args: targs.clone() },
-                });
-                let t = self.resolve_type(&syn_ty);
-                // 写双层槽：Arg 包装节点与内层 Path 节点（codegen 从内层
-                // `args[0].k.expr.id` 读类型；表达式路径由 check_expr 自动
-                // 填内层槽，类型名路径须显式写）
-                self.sl(args[0].id).ty = Some(t.clone());
-                self.sl(arg.id).ty = Some(t);
-                self.sl(e.id).ckind = Some("sizeof");
-                return t_int();
-            }
-        }
-        let errs_before = self.d.error_count;
-        let t = self.check_expr(arg, None);
-        // 实参本身有错时不再追问类型，避免一处误用两条诊断
-        if self.d.error_count > errs_before {
-            return t_int();
-        }
-        if matches!(&*t, TyS::Void | TyS::Never) {
-            self.err("E4001", &arg.tok, "文稿 11.2", "`sizeof` 的实参不能是 `void`", &[]);
-            return t_int();
-        }
-        self.sl(args[0].id).ty = Some(t);
-        self.sl(e.id).ckind = Some("sizeof");
-        t_int()
     }
 
     /// `thread(func, arg)`：在新线程中并发执行 `func(arg)`，返回线程句柄。

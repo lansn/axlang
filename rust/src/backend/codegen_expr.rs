@@ -456,6 +456,26 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 }
                 "((int64_t)0)".to_string()
             }
+            Expr::SizeOf { ty, expr } => {
+                // P2 sizeof(T) / sizeof(表达式) → C11 sizeof(CType)：
+                // 实参不出现在生成代码里，ct 已按语义定形——class 是 `T*`
+                //（引用，指针大小）、string 是 `ax_str`、数组是 `ax_arr`
+                if let Some(slot) = self.cg.slot(&e.id) {
+                    if let Some(sty) = slot.sizeof_ty.clone() {
+                        return format!("((int64_t)sizeof({}))", self.cg.ct(&sty));
+                    }
+                }
+                if let Some(t) = ty {
+                    let tc = ast_ty_to_c(t);
+                    return format!("((int64_t)sizeof({}))", tc);
+                }
+                if let Some(x) = expr {
+                    // 表达式形式：按表达式静态类型生成 `sizeof(CType)`
+                    let aty = self.ty_or_int(x.id);
+                    return format!("((int64_t)sizeof({}))", self.cg.ct(&aty));
+                }
+                "((int64_t)0)".to_string()
+            }
             Expr::OffsetOf { ty, field } => {
                 // P0 offsetof(T, field) → C11 offsetof(T, field)
                 let tc = ast_ty_to_c(ty);
@@ -1483,15 +1503,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 ctor_name,
                 parts.join(", ")
             );
-        }
-        if ck == "sizeof" {
-            // 编译期大小：实参不出现在生成代码里，只发 C 的 sizeof；
-            // ct 已按语义定形——class 是 `T*`（引用），string 是 `ax_str`，
-            // 数组是 `ax_arr`，对象大小不在此问
-            let arg = &args[0].k.expr;
-            let aty = self.ty_or_int(arg.id);
-            let cty = self.cg.ct(&aty);
-            return format!("((int64_t)sizeof({}))", cty);
         }
         if ck == "free" {
             // free(x)：按静态类型调对应的释放函数，传变量地址（&v_x）。

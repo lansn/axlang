@@ -458,6 +458,12 @@ pub enum Expr {
     /// parser 先试探类型解析（`x` 既是合法类型语法也是变量名，歧义由
     /// sema 类型形式消歧：单段 Named 未命中类型名且命中变量 → 变量）。
     AlignOf { ty: Option<TPtr>, expr: Option<EPtr> },
+    /// `sizeof(T)`：编译期取实参类型的存储大小，返回 int（C11 `sizeof(CType)`）。
+    /// 双形式同 alignof（P2 收尾）：类型形式 `sizeof(int)` / 泛型实例
+    /// `sizeof(Box<int>)`（ty），或表达式形式 `sizeof(x)`（expr）。
+    /// parser 先试探类型解析；「类型还是变量」的歧义由 sema 类型形式消歧
+    /// （C 语义：变量优先——单段 Named 命中变量时按变量类型取大小）。
+    SizeOf { ty: Option<TPtr>, expr: Option<EPtr> },
     /// `offsetof(T, field)`：编译期求结构体字段偏移，返回 usize（C11 `offsetof(T, field)`）
     OffsetOf { ty: TPtr, field: String },
 }
@@ -1102,6 +1108,11 @@ pub fn ex(e: &EPtr) -> String {
             (Some(t), _) => format!("alignof({})", ex_ty(t)),
             (_, Some(x)) => format!("alignof({})", ex(x)),
             _ => "alignof()".to_string(),
+        },
+        Expr::SizeOf { ty, expr } => match (ty, expr) {
+            (Some(t), _) => format!("sizeof({})", ex_ty(t)),
+            (_, Some(x)) => format!("sizeof({})", ex(x)),
+            _ => "sizeof()".to_string(),
         },
         Expr::OffsetOf { ty, field } => format!("offsetof({}, {})", ex_ty(ty), field),
     }

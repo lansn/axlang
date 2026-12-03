@@ -9,6 +9,28 @@
 
 ## [0.0.31] — 2026-12
 
+### 变更：`sizeof` 升级为关键字 + 支持 `sizeof(泛型实例)`（P2 #820）
+
+`sizeof(Box<int>)` 此前走普通调用解析，实参 `Box<int>` 被当表达式试探——`<`
+试探 reset 后解析成链式比较报 E4016，类型名路径永远不可达。现在 `sizeof` 与
+`alignof` 同构：
+
+- **词法**：`sizeof` 加入 `KEYWORDS`（此前 `alignof`/`offsetof` 已是关键字而
+  `sizeof` 不是，导致 parser 的 `t.is("sizeof")` 拦截永不命中）
+- **AST**：新增 `Expr::SizeOf { ty, expr }`（镜像 `AlignOf`），parser 在
+  `parse_unary` 做 mark/reset 类型试探：类型解析成功且紧跟 `)` → 类型形式
+  （含泛型实例 `Box<int>`、`Pair<decimal>`），否则回滚按表达式解析
+- **sema**：`Expr::SizeOf` 检查分支（变量优先消歧：单段 Named 命中变量/
+  全局/常量时按变量类型取大小，C 语义）；新增槽字段 `sizeof_ty`；移除旧的
+  `check_call` sizeof 分发与 `call_sizeof`（parser 已拦截，不再产生 Call 节点）
+- **codegen**：类型/变量形式生成 `((int64_t)sizeof(CType))`（实参不出现在
+  生成代码里），表达式形式按表达式静态类型；全程标准 C11（与 alignof 的
+  `_Alignof` 同规，不用 GNU `__alignof__`）
+
+验证：`sizeof(Box<int>)`=8（class 引用指针）、`sizeof(Pair<int>)`=16、
+`sizeof(Pair<decimal>)`=48、`sizeof(string)`=16（ax_str）、变量消歧
+`sizeof(x)`=8、表达式 `sizeof(x + 1)`=8、`alignof(Box<int>)`=8。
+
 ### 修复：while 条件求值快照（codegen，影响面最大的 bug）
 
 `while` 的条件由 `cond()` 生成，复杂子表达式（数组/字符串/map 元素读取等）会先

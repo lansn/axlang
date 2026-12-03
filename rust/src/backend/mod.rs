@@ -64,6 +64,7 @@ pub fn kind_name(e: &ast::Expr) -> &'static str {
         ast::Expr::GlobalRef { .. } => "GlobalRef",
         ast::Expr::InlineAsm { .. } => "InlineAsm",
         ast::Expr::AlignOf { .. } => "AlignOf",
+        ast::Expr::SizeOf { .. } => "SizeOf",
         ast::Expr::OffsetOf { .. } => "OffsetOf",
     }
 }

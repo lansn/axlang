@@ -2560,6 +2560,12 @@ impl<'a> Parser<'a> {
             // P0 alignof(T)
             return self.parse_alignof(t);
         }
+        if t.is("sizeof") {
+            // P2 sizeof(T) / sizeof(表达式)：与 alignof 同构的双形式试探，
+            // 支持泛型实例 `sizeof(Box<int>)`（旧实现走普通调用解析，
+            // `Box<int>` 被当表达式试探 reset 成链式比较而报 E4016）
+            return self.parse_sizeof(t);
+        }
         if t.is("offsetof") {
             // P0 offsetof(T, field)
             return self.parse_offsetof(t);
@@ -2637,6 +2643,32 @@ impl<'a> Parser<'a> {
         let expr = self.parse_expr()?;
         self.expect(")", None)?;
         self.ne(alignof_tok, Expr::AlignOf { ty: None, expr: Some(expr) })
+    }
+
+    /// `sizeof(T)` / `sizeof(表达式)`（P2 收尾，与 alignof 同构的双形式）。
+    /// 先试探类型解析（mark/reset）：解析成功且紧跟 `)` → 类型形式；
+    /// 否则按表达式解析。`sizeof(x)`（x 是变量）在语法上两种形式 AST
+    /// 等价的子集由 sema 消歧（C 语义：变量优先——按变量类型取大小）。
+    fn parse_sizeof(&mut self, sizeof_tok: Tok) -> PResult<EPtr> {
+        self.advance(); // consume `sizeof`
+        self.expect("(", None)?;
+        let m = self.mark();
+        let ty_result = self.parse_type();
+        let is_ty = match ty_result {
+            Ok(_) => self.at(")"),
+            Err(_) => false,
+        };
+        if is_ty {
+            // 类型形式：parse_type 已消费类型，当前正是 `)`
+            self.expect(")", None)?;
+            let ty = ty_result.ok();
+            return self.ne(sizeof_tok, Expr::SizeOf { ty, expr: None });
+        }
+        // 表达式形式：回滚类型试探（错误与位置一并回滚）
+        self.reset(m);
+        let expr = self.parse_expr()?;
+        self.expect(")", None)?;
+        self.ne(sizeof_tok, Expr::SizeOf { ty: None, expr: Some(expr) })
     }
 
     /// `offsetof(T, field)`

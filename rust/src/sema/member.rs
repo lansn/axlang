@@ -2744,6 +2744,11 @@ impl<'a> Sema<'a> {
                     _ => None,
                 }
             }
+            Expr::SizeOf { .. } => {
+                // sizeof 的值交给 C 编译器（`sizeof(CType)`），不做编译期折叠
+                //（与旧 call_sizeof 一致，因此 sizeof 不能用于 const）
+                None
+            }
             Expr::OffsetOf { ty, field } => {
                 // P0 offsetof(T, field)：编译期求字段偏移，返回 usize
                 // 需要结构体布局信息，暂不支持编译期折叠（可在常规表达式中使用）
