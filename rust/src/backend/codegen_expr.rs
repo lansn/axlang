@@ -426,10 +426,25 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 self.emit(format!("__asm__ {}(\"{}\"{}{}{});", vol, asm_str, outs, ins, clobs));
                 String::new()
             }
-            Expr::AlignOf { ty } => {
-                // P0 alignof(T) → C11 _Alignof(T)
-                let tc = ast_ty_to_c(ty);
-                format!("_Alignof({})", tc)
+            Expr::AlignOf { ty, expr } => {
+                // P0 alignof(T) → C11 _Alignof(T)；P1 收尾双形式
+                if let Some(t) = ty {
+                    // 类型形式：alignof(变量) 消歧时 sema 已把变量类型写入槽
+                    // （`_Alignof(x)` 对变量是 GNU 扩展，必须生成 `_Alignof(CType)`）
+                    if let Some(slot) = self.cg.slot(&e.id) {
+                        if let Some(aty) = slot.align_of_ty.clone() {
+                            return format!("_Alignof({})", self.cg.ct(&aty));
+                        }
+                    }
+                    let tc = ast_ty_to_c(t);
+                    return format!("_Alignof({})", tc);
+                }
+                if let Some(x) = expr {
+                    // 表达式形式：按表达式静态类型生成 `_Alignof(CType)`
+                    let aty = self.ty_or_int(x.id);
+                    return format!("_Alignof({})", self.cg.ct(&aty));
+                }
+                "((int64_t)0)".to_string()
             }
             Expr::OffsetOf { ty, field } => {
                 // P0 offsetof(T, field) → C11 offsetof(T, field)

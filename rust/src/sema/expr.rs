@@ -361,8 +361,41 @@ impl<'a> Sema<'a> {
                 }
                 t_void()
             }
-            Expr::AlignOf { .. } => {
-                // P0 alignof(T)：返回 usize（int64_t）
+            Expr::AlignOf { ty, expr } => {
+                // P0 alignof(T)：返回 usize（int64_t）；P1 收尾支持双形式。
+                if let Some(t) = ty {
+                    // 类型形式消歧：单段 Named 未命中类型名、但命中变量/全局
+                    // 变量时，按 `alignof(变量)` 处理——取变量类型再生成
+                    // `_Alignof(CType)`（`_Alignof(x)` 对变量是 GNU 扩展，禁用）
+                    if let ast::Ty::Named { path, args } = &t.k {
+                        if path.len() == 1 && args.is_empty() {
+                            let name = &path[0];
+                            let is_var = self.lookup_var(name).is_some()
+                                || self.globals.contains_key(name)
+                                || self.consts.contains_key(name);
+                            if is_var {
+                                let vt = self
+                                    .lookup_var(name)
+                                    .map(|v| v.borrow().ty.clone())
+                                    .or_else(|| self.globals.get(name).map(|g| g.borrow().ty.clone()))
+                                    .or_else(|| self.consts.get(name).map(|c| c.ty.borrow().clone()))
+                                    .unwrap_or_else(t_int);
+                                self.sl(e.id).align_of_ty = Some(vt);
+                                self.sl(e.id).ckind = Some("alignof_var");
+                                return t_int();
+                            }
+                        }
+                    }
+                    let _ = self.resolve_type(t);
+                    return t_int();
+                }
+                if let Some(x) = expr {
+                    // 表达式形式：取表达式静态类型（变量/字段/下标均可）
+                    let t = self.check_expr(x, None);
+                    self.sl(x.id).ty = Some(t);
+                    self.sl(e.id).ckind = Some("alignof_expr");
+                    return t_int();
+                }
                 t_int()
             }
             Expr::OffsetOf { .. } => {
@@ -1615,6 +1648,32 @@ impl<'a> Sema<'a> {
             return t_int();
         }
         let arg = &args[0].k.expr;
+        // P1 收尾：sizeof(TypeName)——实参是类型名（含泛型实例 `Box<int>`）
+        // 时按类型取大小。变量优先（C 语义）：同名局部变量/全局变量/常量
+        // 存在时仍按表达式处理。
+        if let Expr::Path { segs, args: targs } = &arg.k {
+            let name = &segs[0];
+            let is_value = self.lookup_var(name).is_some()
+                || self.globals.contains_key(name)
+                || self.consts.contains_key(name);
+            if !is_value
+                && (self.lookup_type_name(name, &arg.tok).is_some() || is_reserved(name))
+            {
+                let syn_ty: ast::TPtr = Box::new(crate::frontend::ast::N {
+                    id: 0,
+                    tok: arg.tok.clone(),
+                    k: ast::Ty::Named { path: segs.clone(), args: targs.clone() },
+                });
+                let t = self.resolve_type(&syn_ty);
+                // 写双层槽：Arg 包装节点与内层 Path 节点（codegen 从内层
+                // `args[0].k.expr.id` 读类型；表达式路径由 check_expr 自动
+                // 填内层槽，类型名路径须显式写）
+                self.sl(args[0].id).ty = Some(t.clone());
+                self.sl(arg.id).ty = Some(t);
+                self.sl(e.id).ckind = Some("sizeof");
+                return t_int();
+            }
+        }
         let errs_before = self.d.error_count;
         let t = self.check_expr(arg, None);
         // 实参本身有错时不再追问类型，避免一处误用两条诊断

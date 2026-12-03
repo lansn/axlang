@@ -60,6 +60,18 @@
 - **axrt 变更同步**：`axrt.h` 新增 `R_PANIC 108`；`axrt_core.c` `trap_name()` 加 panic 分支；`axc librtcompile` 重编 88 个 `.o`（37 rtc + 51 lib）
 - **回归**：全量 191/207 通过（跳过 13），3 失败均为已知环境问题，**零新增回归**
 
+### 0.0.30 P1 剩余落地：已知缺陷修复（sizeof(TypeName) / alignof(变量)）
+
+- **`sizeof(TypeName)` 支持类型名**：此前仅接受表达式（`sizeof(int)` 报 E3003）。`call_sizeof` 新增类型名路径——实参为单段 Path 且命中类型名（`lookup_type_name`）或内建保留名（`is_reserved`）时，合成 `Ty::Named` 走 `resolve_type` 后挂槽（变量优先：同名局部变量/全局变量/常量存在时仍按表达式处理，C 语义）。**修复隐性行为错误**：旧表达式路径对 `sizeof(string)` 错给 8（内建类型名解析为 int）——现在按真实 C 布局：string=16（ax_str 指针+长度）、bool=1、decimal=24、class=8（引用语义指针大小）
+  - 实现要点：类型名路径写**双层槽**（Arg 包装节点 + 内层 Path 节点）——codegen 从内层 `args[0].k.expr.id` 读类型，表达式路径由 `check_expr` 自动填内层槽、类型名路径须显式写（探针定位到的关键坑）
+  - 已知限制：泛型实例形式 `sizeof(Box<int>)` 的类型实参在 parser 表达式试探中被 reset，报 E4035（需要 N 个类型实参）——明确报错而非静默错误值
+- **`alignof(变量)` 支持**（新双形式）：AST `AlignOf` 扩展为 `{ ty: Option<TPtr>, expr: Option<EPtr> }`——parser 先试探类型解析（mark/reset），紧跟 `)` → 类型形式，否则表达式形式
+  - **类型形式消歧**（sema）：单段 Named 未命中类型名但命中变量/全局变量/常量时按变量处理——从作用域链取变量类型写入新槽字段 `align_of_ty`，codegen 生成 `_Alignof(CType)`（**不生成 `_Alignof(x)`——对变量是 GNU 扩展，违反 C11 铁律**）
+  - 表达式形式：`alignof(v + 1)` 等按表达式静态类型生成 `_Alignof(CType)`
+  - 编译期常量折叠仅类型形式生效（变量/表达式形式走 codegen，`member.rs` `eval_const` 同步适配）
+- **测试**：`tests/run/sizeof_alignof_test.ax/.out`（11 项断言：4 个内建标量真实布局、class 引用语义、表达式 sizeof 回归、alignof 类型/变量/表达式三形式）
+- **回归**：211/227 通过（跳过 13），3 失败均为已知基线（big_test/filepath_test/math_big），零新增失败
+
 ### 0.0.30 P1 剩余落地：std.file / std.time 完整性收尾
 
 - **全函数端到端验证**：对照 `stdlib-plan.json` 核对 std.file 19 函数、std.time 14 函数——ax 层全部就位且实际可用（返回值语义统一：状态类 0=成功/1=失败，谓词类 1=是/0=否）

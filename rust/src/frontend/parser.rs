@@ -2554,13 +2554,30 @@ impl<'a> Parser<'a> {
         self.ne(asm_tok, Expr::InlineAsm { asm_str, volatile, outputs, inputs, clobbers })
     }
 
-    /// `alignof(T)`
+    /// `alignof(T)` / `alignof(表达式)`（P1 收尾双形式）。
+    /// 先试探类型解析（mark/reset）：解析成功且紧跟 `)` → 类型形式；
+    /// 否则按表达式解析（`alignof(x)` 中 x 在语法上同为合法类型名，
+    /// 「类型还是变量」的歧义由 sema 类型形式消歧）。
     fn parse_alignof(&mut self, alignof_tok: Tok) -> PResult<EPtr> {
         self.advance(); // consume `alignof`
         self.expect("(", None)?;
-        let ty = self.parse_type()?;
+        let m = self.mark();
+        let ty_result = self.parse_type();
+        let is_ty = match ty_result {
+            Ok(_) => self.at(")"),
+            Err(_) => false,
+        };
+        if is_ty {
+            // 类型形式：parse_type 已消费类型，当前正是 `)`
+            self.expect(")", None)?;
+            let ty = ty_result.ok();
+            return self.ne(alignof_tok, Expr::AlignOf { ty, expr: None });
+        }
+        // 表达式形式：回滚类型试探（错误与位置一并回滚）
+        self.reset(m);
+        let expr = self.parse_expr()?;
         self.expect(")", None)?;
-        self.ne(alignof_tok, Expr::AlignOf { ty })
+        self.ne(alignof_tok, Expr::AlignOf { ty: None, expr: Some(expr) })
     }
 
     /// `offsetof(T, field)`

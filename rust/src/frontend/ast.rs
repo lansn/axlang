@@ -438,8 +438,12 @@ pub enum Expr {
         inputs: Vec<AsmOperand>,
         clobbers: Vec<String>,
     },
-    /// `alignof(T)`：编译期求类型对齐，返回 usize（C11 `_Alignof(T)`）
-    AlignOf { ty: TPtr },
+    /// `alignof(T)`：编译期求类型对齐，返回 usize（C11 `_Alignof(T)`）。
+    /// 双形式（P1 收尾）：类型形式 `alignof(int)`（ty），或表达式形式
+    /// `alignof(x)`（expr，取变量类型再生成 `_Alignof(CType)`）。
+    /// parser 先试探类型解析（`x` 既是合法类型语法也是变量名，歧义由
+    /// sema 类型形式消歧：单段 Named 未命中类型名且命中变量 → 变量）。
+    AlignOf { ty: Option<TPtr>, expr: Option<EPtr> },
     /// `offsetof(T, field)`：编译期求结构体字段偏移，返回 usize（C11 `offsetof(T, field)`）
     OffsetOf { ty: TPtr, field: String },
 }
@@ -1066,7 +1070,11 @@ pub fn ex(e: &EPtr) -> String {
                 clobbers.join(",")
             )
         }
-        Expr::AlignOf { ty } => format!("alignof({})", ex_ty(ty)),
+        Expr::AlignOf { ty, expr } => match (ty, expr) {
+            (Some(t), _) => format!("alignof({})", ex_ty(t)),
+            (_, Some(x)) => format!("alignof({})", ex(x)),
+            _ => "alignof()".to_string(),
+        },
         Expr::OffsetOf { ty, field } => format!("offsetof({}, {})", ex_ty(ty), field),
     }
 }

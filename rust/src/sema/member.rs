@@ -2687,9 +2687,14 @@ impl<'a> Sema<'a> {
                 // `is` 是编译期求值，结果已存入槽的 const_value
                 self.slot(&e.id).and_then(|s| s.const_value.clone())
             }
-            Expr::AlignOf { ty } => {
-                // P0 alignof(T)：编译期求类型对齐，返回 usize（int64_t）
-                ast_align_of(ty)
+            Expr::AlignOf { ty, expr } => {
+                // P0 alignof(T)：编译期求类型对齐，返回 usize（int64_t）；
+                // P1 收尾：类型形式消歧为变量/表达式形式时不做编译期折叠
+                //（变量类型在 sema 槽，此处拿不到布局信息，走 codegen 运行取值）
+                match (ty, expr) {
+                    (Some(t), None) => ast_align_of(t),
+                    _ => None,
+                }
             }
             Expr::OffsetOf { ty, field } => {
                 // P0 offsetof(T, field)：编译期求字段偏移，返回 usize

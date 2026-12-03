@@ -539,6 +539,9 @@ pub struct Slot {
     /// 在 `try` 块内，本节点的 `result<T>` 被隐式展开为 `T`（等价于自动加了 `try`）。
     /// codegen 见到此标记时按"失败跳 catch"生成。
     pub implicit_try: bool,
+    /// `alignof(变量)`（类型形式消歧为变量，P1 收尾）：消歧出的变量类型，
+    /// codegen 据此生成 `_Alignof(CType)`（不能生成 `_Alignof(x)`——那是 GNU 扩展）。
+    pub align_of_ty: Option<Ty>,
     /// 隐式展开前节点的原始 `result<T>` 类型。`coerce` 会把 `ty` 改成目标类型，
     /// 但 codegen 生成原值（如 `string.fromCodepoint`）时仍需此类型声明 C 变量，
     /// 否则会把 `axres_res_string` 误声明成 `ax_str`。
