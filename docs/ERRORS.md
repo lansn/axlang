@@ -1,5 +1,5 @@
 <!-- 本文件由 tools/gen_errdoc.py 生成，请勿手改；修改诊断文案后重新运行。 -->
-<!-- 生成时间：2026-12-03 17:16:09 -->
+<!-- 生成时间：2026-12-03 17:27:10 -->
 
 # axlang 错误码清单（多语言）
 
@@ -7,7 +7,7 @@
 `E4xxx` 类型与表达式 / `E5xxx` 转换与装箱 / `E6xxx` match 与错误传播 /
 `E7xxx` 所有权与借用。输出语言由 `--lang` / `AXC_LANG` / `axc.toml`（`lang = "zh"`）决定，默认英文。
 
-共 169 个码、389 条文案。
+共 170 个码、390 条文案。
 
 ## E1（词法）
 
@@ -280,6 +280,8 @@
 | `E3057` | `@mmio` 变量不能有初始化表达式（寄存器映射到固定地址，无静态存储）（P1-4） | `@mmio` variable cannot have an initializer (registers map to fixed addresses, no static storage) |
 
 | `E3058` | 内联汇编输出操作数必须是可写位置（变量、字段、下标）（P1-5） | inline asm output operand must be a writable place (variable, field, index) |
+
+| `E3059` | offsetof 的字段不存在于指定类型 | offsetof field does not exist on the given type |
 
 ## E4（类型与表达式）
 

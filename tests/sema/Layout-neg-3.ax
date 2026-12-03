@@ -1,0 +1,11 @@
+// EXPECT: E3059
+// offsetof 的字段不存在于指定类型
+struct Point {
+    int x
+    int y
+}
+
+int main() {
+    int d = offsetof(Point, z)
+    return 0
+}

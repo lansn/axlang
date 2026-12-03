@@ -1,0 +1,6 @@
+// EXPECT: E3029
+// @packed/@align 仅 struct 支持（class 有运行时头部，不能改布局）
+@packed
+class Bad {
+    int x
+}

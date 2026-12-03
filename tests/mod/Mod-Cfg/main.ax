@@ -1,7 +1,7 @@
 import std.log
-import test_cfg_impl;
+import cfgimpl
 
-// freestanding 模式下编译 reset_handler，hosted 模式下编译 main
+// 跨模块 cfg 条件编译：freestanding 模式编译 reset_handler，hosted 模式编译 main
 #[cfg(freestanding)]
 void reset_handler() {
     log.print("reset_handler (freestanding)");
@@ -10,6 +10,6 @@ void reset_handler() {
 #[cfg(not(freestanding))]
 int main() {
     log.print("main (hosted)");
-    test_cfg_impl.say_hello();
+    cfgimpl.say_hello();
     return 0;
 }

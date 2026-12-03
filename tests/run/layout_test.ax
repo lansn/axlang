@@ -26,7 +26,7 @@ int main() {
     io.writeLine(strconv.formatInt(sizeof(p), 10))
     io.writeLine("packed size (期望 9 = 1+8):")
     io.writeLine(strconv.formatInt(sizeof(pk), 10))
-    io.writeLine("aligned size (期望 32):")
+    io.writeLine("aligned size (期望 16 = 1+7pad+8，已是 16 的倍数无需再补):")
     io.writeLine(strconv.formatInt(sizeof(al), 10))
     io.writeLine("plain align (期望 8):")
     io.writeLine(strconv.formatInt(alignof(Plain), 10))

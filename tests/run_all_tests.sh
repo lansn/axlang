@@ -157,6 +157,7 @@ for f in "$PROJECT_DIR"/tests/run/*.ax; do
         array_bounds.ax) run_case "$f" 2 ;;
         int_overflow.ax) run_case "$f" 2 ;;
         stack_overflow_test.ax) run_case "$f" 2 ;;
+        panic_test.ax) run_case "$f" 2 ;;
         classic_boundary_pass.ax) run_case "$f" 2 ;;
         classic_div_zero_pass.ax) run_case "$f" 2 ;;
         classic_array_safety_pass.ax) run_case "$f" 2 ;;
@@ -219,6 +220,7 @@ run_mod_err() {
 run_mod_ok "$PROJECT_DIR/tests/mod/Mod-Basic" "Mod-Basic"
 run_mod_ok "$PROJECT_DIR/tests/mod/Mod-Builtin" "Mod-Builtin"
 run_mod_ok "$PROJECT_DIR/tests/mod/Mod-Generic" "Mod-Generic"
+run_mod_ok "$PROJECT_DIR/tests/mod/Mod-Cfg" "Mod-Cfg"
 run_mod_err "$PROJECT_DIR/tests/mod/Mod-Cycle" "Mod-Cycle" "E3026"
 run_mod_err "$PROJECT_DIR/tests/mod/Mod-NegImport" "Mod-NegImport" "E3027"
 

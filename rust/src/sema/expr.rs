@@ -460,8 +460,28 @@ impl<'a> Sema<'a> {
                 );
                 t_object()
             }
-            Expr::OffsetOf { .. } => {
-                // P0 offsetof(T, field)：返回 usize（int64_t）
+            Expr::OffsetOf { ty, field } => {
+                // P0 offsetof(T, field)：返回 usize（int64_t）。
+                // 这里解析宿主类型并校验字段存在（E3059）；类型与字段名的
+                // C 名映射（模块前缀 / f_ 前缀）由 codegen 完成。
+                let rt = self.resolve_type(ty);
+                let mut ok = false;
+                if let TyS::Named(DefId::Id(id), _) = &*rt {
+                    if let Some(td) = self.typedefs.get(*id as usize) {
+                        ok = td.fields.iter().any(|f| &f.0 == field);
+                    }
+                }
+                if !ok {
+                    self.err(
+                        "E3059",
+                        &e.tok,
+                        "L-layout",
+                        "offsetof 的字段 `{0}` 不存在于类型 `{1}`",
+                        &[field, &self.ts(&rt)],
+                    );
+                    return t_int();
+                }
+                self.sl(e.id).offsetof_ty = Some(rt);
                 t_int()
             }
             Expr::Binary { .. } => {

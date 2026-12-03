@@ -149,6 +149,34 @@ reference。修正为 C 层真实符号名。
 - **回归：239/240 通过（跳过 1），0 失败**——`big_test` / `filepath_test` /
   `math_big` 三个历史恒败项全部清零
 
+### 整理：散落测试文件归位 tests/ + offsetof 真 bug 修复
+
+P0/P1 特性开发期的探针文件散落在仓库根目录（`test_atomic/`、`test_cfg/`、
+`test_enum/`、`test_layout/`、`test_p01/`、`test_p0*.ax`），全部归位：
+
+- **tests/run/**（12 个正用例 + .out 基线）：`atomic_test` / `waitgroup_test` /
+  `cfg_test` / `enum_disc_test` / `layout_test` / `interrupt_test` /
+  `mmio_test` / `panic_test`（trap 退出码 2，脚本登记） / `ptr_arith_test` /
+  `union_bitfield_test` / `unreachable_test` / `offsetof_test`
+- **tests/sema/**：`Layout-neg-1`（@align 非幂 E3046）、`Layout-neg-2`
+  （@packed 用于 class E3029）、`Layout-neg-3`（offsetof 字段不存在 E3059）
+- **tests/mod/Mod-Cfg/**：跨模块 cfg 条件编译（hosted 默认命中
+  `not(target = "arm")` 分支；`--target=arm` 命中 arm 分支）
+- **删除**：`test_p0.ax`（旧语法 `x: int;` 化石）、`test_p0_asm.ax`
+  （`asm volatile` 已有 `asm_ext_test` 覆盖）、`simple_cfg2.ax`
+  （`simple_cfg` 子集）、`enum_cast.ax`（`c as int` 是不存在的语法——
+  语言没有表达式级 `as` 强转，enum↔int 用 `int(c)`，`enum_disc_test` 全覆盖）、
+  各探针目录下的 `.o`/`.hash` 构建产物
+
+**offsetof(Type, field) 真 bug**（旧探针从未跑通过，迁移试运行才暴露）：
+codegen 把 ax 源码名原样塞进 C11 `offsetof` 宏——类型没走 C 名映射
+（模块前缀）、字段没加 `f_` 前缀，生成 `offsetof(Point, x)` → gcc
+"'Point' has no member named 'x'"。修复镜像 alignof/sizeof 模式：
+sema 解析宿主类型写入新槽字段 `offsetof_ty` 并校验字段存在（新码 **E3059**），
+codegen 生成 `offsetof(CType, f_field)`。
+
+- **回归：261/261 通过（跳过 0），0 失败**（245 → 261，+12 run +3 sema +1 mod）
+
 ## [0.0.30] — 2026-12
 
 ### 0.0.30 语义收口：`void` 只在两个位置合法

@@ -482,9 +482,16 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 "((void)0)".to_string()
             }
             Expr::OffsetOf { ty, field } => {
-                // P0 offsetof(T, field) → C11 offsetof(T, field)
+                // P0 offsetof(T, field) → C11 offsetof offsetof(CType, f_field)。
+                // 类型必须走 C 名映射（模块前缀）、字段加 `f_` 前缀——
+                // 把 ax 源码名原样塞进宏会生成非法 C（'Point' has no member 'x'）。
+                if let Some(slot) = self.cg.slot(&e.id) {
+                    if let Some(sty) = slot.offsetof_ty.clone() {
+                        return format!("offsetof({}, f_{})", self.cg.ct(&sty), san(field));
+                    }
+                }
                 let tc = ast_ty_to_c(ty);
-                format!("offsetof({}, {})", tc, field)
+                format!("offsetof({}, f_{})", tc, san(field))
             }
         }
     }
