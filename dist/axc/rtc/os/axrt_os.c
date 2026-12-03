@@ -311,6 +311,20 @@ ax_str ax_os_user_cache_dir(void) {
 #endif
 }
 
+/* 临时目录：Windows 读 TEMP（回退 TMP 再回退 "."）；Unix 读 TMPDIR（回退 /tmp），对标 Go os.TempDir */
+ax_str ax_os_temp_dir(void) {
+#if defined(_WIN32)
+    const char *t = getenv("TEMP");
+    if (!t || !*t) t = getenv("TMP");
+    if (!t || !*t) t = ".";
+    return ax_str_from_cstr(t);
+#else
+    const char *t = getenv("TMPDIR");
+    if (!t || !*t) t = "/tmp";
+    return ax_str_from_cstr(t);
+#endif
+}
+
 /* 系统页面大小（字节） */
 int ax_os_getpagesize(void) {
 #if defined(_WIN32)
