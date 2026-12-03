@@ -2576,22 +2576,39 @@ impl<'a> Sema<'a> {
                 .unwrap_or_default();
             for c in &cons {
                 let is_builtin = matches!(c.as_str(), "Comparable" | "Hashable" | "Printable");
-                // 约束必须是 interface 名：内置约束或可解析的类型（含跨模块导入）
+                // 约束必须是 interface 名：内置约束（内建 interface 预置在根
+                // 模块 types 表）或可解析的类型（含跨模块导入）
                 let constraint_def = if !is_builtin {
                     self.lookup_type_name(c, tok)
                 } else {
-                    None
+                    self.types.get(c.as_str()).copied()
                 };
                 if !is_builtin && constraint_def.is_none() {
                     self.err("E4036", tok, "T-31", "约束 `{0}` 必须是 interface", &[&c]);
                     ok = false;
                     continue;
                 }
-                if c == "Comparable" && matches!(&**ty, TyS::Float) {
-                    self.err("E4036", tok, "T-33", "`float` 不实现 Comparable", &[]);
-                    ok = false;
-                }
                 if matches!(&**ty, TyS::Param(_)) {
+                    continue;
+                }
+                // 内建约束的标量满足规则（文稿 7.1）；None = 非标量，
+                // 回落下方接口实现检查（class/struct 实现 Comparable 等）
+                if is_builtin {
+                    if let Some(verdict) = builtin_scalar_verdict(c, ty) {
+                        if !verdict {
+                            if c == "Comparable" && matches!(&**ty, TyS::Float | TyS::Float32) {
+                                self.err("E4036", tok, "T-33", "`float` 不实现 Comparable", &[]);
+                            } else {
+                                self.err("E4036", tok, "T-36", "{0} 不满足约束 `{1}`", &[&self.ts(ty), &c]);
+                            }
+                            ok = false;
+                        }
+                        continue;
+                    }
+                } else if !matches!(&**ty, TyS::Named(DefId::Id(_), _)) {
+                    // 非内建 interface 约束：标量/数组/可空等一律不满足
+                    self.err("E4036", tok, "T-36", "{0} 不满足约束 `{1}`", &[&self.ts(ty), &c]);
+                    ok = false;
                     continue;
                 }
                 if let Some(ctid) = constraint_def {
@@ -2729,6 +2746,19 @@ impl<'a> Sema<'a> {
     /// 方法签名全部替换为具体类型），方法体入队按实例重查。同名同实参只
     /// 物化一次（注册表去重），递归深度超 64 报 `E4038`（GX-09）。
     pub fn materialize(&mut self, tmpl_id: u32, targs: &[Ty], tok: &crate::frontend::lexer::Tok) -> u32 {
+        // 泛型约束检查（P1 泛型约束完善）：模板形参带约束时逐个校验类型实参。
+        // 放在 materialize 内部，`new` 推断（infer_new_targs/infer_struct_targs）、
+        // 类型注解（`Box<int> b`）与嵌套物化等全部物化路径统一覆盖；
+        // 违约报 E4036，编译在 sema 末尾统一失败，实例无需跳过物化。
+        let tmpl_generics = self.typedefs[tmpl_id as usize].generics.clone();
+        if tmpl_generics.iter().any(|(_, c)| !c.is_empty()) && tmpl_generics.len() == targs.len() {
+            let subst: HashMap<String, Ty> = tmpl_generics
+                .iter()
+                .zip(targs.iter())
+                .map(|((g, _), t)| (g.clone(), t.clone()))
+                .collect();
+            self.check_generic_constraints(&tmpl_generics, &subst, tok);
+        }
         let tmpl = self.typedefs[tmpl_id as usize].clone();
         let parts: Vec<String> = targs.iter().map(|t| self.mangle_ty(t)).collect();
         let mangle = format!("{}${}", tmpl.name, parts.join("_"));
@@ -3642,5 +3672,26 @@ impl<'a> Sema<'a> {
             &[&dname],
         );
         d
+    }
+}
+
+/// 内建约束（文稿 7.1）对标量类型的满足判定；`None` 表示非标量，
+/// 由调用方回落到接口实现（`implements`）检查：
+/// - `Comparable`：int/uint/bool/string/decimal/enum 满足；float/float32 不满足
+/// - `Hashable`：同 `Comparable` 的标量集（对齐 map 键 E4018 白名单）
+/// - `Printable`：全部标量（含 float，均有内建 toString/显示路径）
+fn builtin_scalar_verdict(c: &str, ty: &Ty) -> Option<bool> {
+    let scalar = matches!(
+        &**ty,
+        TyS::Bool | TyS::Str | TyS::Decimal | TyS::Int(..) | TyS::Enum(_)
+    );
+    match c {
+        "Comparable" | "Hashable" => Some(match &**ty {
+            TyS::Float | TyS::Float32 => false,
+            t if scalar => true,
+            _ => return None,
+        }),
+        "Printable" => Some(scalar || matches!(&**ty, TyS::Float | TyS::Float32)),
+        _ => None,
     }
 }

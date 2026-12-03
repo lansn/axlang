@@ -60,6 +60,17 @@
 - **axrt 变更同步**：`axrt.h` 新增 `R_PANIC 108`；`axrt_core.c` `trap_name()` 加 panic 分支；`axc librtcompile` 重编 88 个 `.o`（37 rtc + 51 lib）
 - **回归**：全量 191/207 通过（跳过 13），3 失败均为已知环境问题，**零新增回归**
 
+### 0.0.30 P1 剩余落地：泛型约束完善
+
+- **内建约束标量满足规则**（`check_generic_constraints`，文稿 7.1）：
+  - `Comparable` / `Hashable`：int/uint/bool/string/decimal/enum 满足，float/float32 不满足（E4036，对齐 map 键 E4018 白名单）；此前仅拒绝 float、其余类型静默放行
+  - `Printable`：全部标量满足（含 float，均有内建 toString/显示路径）
+  - **class/struct 实现检查补齐**：内建约束此前完全不查类实现——`f<T: Comparable>(Plain 实例)` 静默通过；现经内建 interface typedef（根模块预置 0..3）走 `implements` 检查，未实现报 E4036
+  - **非内建 interface 约束拒绝标量**：`T: HasName` 传 int/数组等非 Named 类型此前静默放行，现报 E4036
+- **`materialize` 内嵌约束检查**：泛型类/struct 物化前校验类型实参——覆盖 `new` 推断（`infer_new_targs`/`infer_struct_targs`）、类型注解（`Box<int> b`）与嵌套物化等全部物化路径；此前仅泛型函数调用点检查，`class Box<T: Comparable>` 传 float 实例化静默通过
+- **约束机制首次端到端测试**：此前 E4036/`T: I + J` 语法零测试覆盖。新增 `tests/run/generic_constraint_test.ax/.out`（显式/推断实参、多约束、类实现 Comparable 后 `a > b` 按 compare 虚表派发）与 `tests/sema/GenCon-neg-1..4.ax`（float→Comparable、未实现类、泛型类 new 推断+类型注解双路径、标量→自定义接口）
+- **回归**：209/225 通过（跳过 13），3 失败均为已知基线（big_test/filepath_test/math_big），零新增失败
+
 ### 0.0.30 P1 剩余落地：宏系统（编译期表达式宏）
 
 - **宏声明语法**：`macro name(a, b) { expr }`——顶层声明，形参为裸标识符（无类型，类型由调用点决定），宏体必须是单个表达式（否则报 E2020）。关键字 `macro` 加入 lexer KEYWORDS 与保留字检查表

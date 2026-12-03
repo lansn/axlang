@@ -1,0 +1,7 @@
+// EXPECT: E4036
+// float 不满足 Comparable（T-33：浮点比较请用 math.Compare）
+T f<T: Comparable>(T a) { return a }
+int main() {
+    float x = f<float>(1.5)
+    return 0
+}
