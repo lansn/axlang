@@ -29,6 +29,80 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         self.gen(e, Some(want), false, false)
     }
 
+    /// ref 形参实参：字段链 / 数组元素 / 解引用是真实左值，必须传其地址，
+    /// 不能走 `gen()` 的值拷贝临时——否则 `bump(o.inner.x)`、`bump(&o.inner.x)`
+    /// 把修改落到副本上，原对象不变（与赋值路径的 lvalue_expr 修复配套）。
+    /// 返回 None 表示非左值链，调用方维持原有兜底。
+    /// map 索引返回副本（写不回容器），刻意排除。
+    fn ref_lvalue_arg(&mut self, e: &'a ast::EPtr) -> Option<String> {
+        match &e.k {
+            // `*p` 的地址就是 p 本身；recv_c 会把它 hoist 成值临时，必须绕开
+            Expr::Deref { operand } => {
+                let pt = self.ty_or_int(operand.id);
+                let pv = self.gen(operand, None, false, false);
+                return Some(self.declare(&pt, &pv));
+            }
+            Expr::FieldAccess { .. } => {}
+            Expr::Index { recv, .. } => {
+                if matches!(&*self.ty_or_int(recv.id), TyS::Map(..)) {
+                    return None;
+                }
+            }
+            _ => return None,
+        }
+        let (lv, is_ptr) = self.lvalue_expr(e);
+        // class 实例的 C 形态本身就是指针，ref 形参直接收该指针，不再取 &
+        Some(if is_ptr { lv } else { format!("&({})", lv) })
+    }
+
+    /// ref 实参的统一入口：Path（局部变量 / ref 形参 / 全局变量）与左值链
+    /// 全部在此判定。返回 None 表示需要走调用点的"值拷贝临时"兜底。
+    fn ref_arg_c(&mut self, e: &'a ast::EPtr, ty: &Ty) -> Option<String> {
+        if let Expr::Path { .. } = &e.k {
+            let mut by_value_param = false;
+            if let Some(crate::sema::Res::Local(vi)) = self.res_of(e.id) {
+                let b = vi.borrow();
+                let (base, _) = self.var_c(e);
+                if b.is_param && b.borrow.is_some() {
+                    return Some(base);
+                } else if !b.is_param {
+                    return Some(format!("&{}", base));
+                }
+                by_value_param = true;
+            }
+            if !by_value_param {
+                if let Some(crate::sema::Res::Global(name)) = self.res_of(e.id) {
+                    return Some(format!("&{}__{}", self.cg.module_prefix, san(&name)));
+                }
+            }
+            // 按值形参：沿用原语义（落临时再取地址，不把修改写回局部形参）
+            return None;
+        }
+        let _ = ty;
+        self.ref_lvalue_arg(e)
+    }
+
+    /// method_call 各子分支（static / gmethod / super / virtual）的实参转换：
+    /// ref 形参统一走 ref_arg_c，非 ref 维持原 gen 转换。
+    fn method_arg_c(
+        &mut self,
+        p: Option<&(String, Ty, Option<String>)>,
+        e: &'a ast::EPtr,
+    ) -> String {
+        if let Some(p) = p {
+            if p.2.is_some() {
+                if let Some(v) = self.ref_arg_c(e, &p.1) {
+                    return v;
+                }
+                let val = self.gen(e, Some(&p.1), false, false);
+                let temp = self.declare(&p.1, &val);
+                return format!("&{}", temp);
+            }
+            return self.gen(e, Some(&p.1), false, false);
+        }
+        self.gen(e, None, false, false)
+    }
+
     fn coerce_c(
         &mut self,
         v: String,
@@ -1733,6 +1807,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         //   - 本身是 ref 形参：直接传指针（var_c 取 base，不走 path() 的 *ptr）
                         //   - 字面量/复杂表达式：先落临时变量，再取其地址
                         if p.2.is_some() {
+                            if let Some(v) = self.ref_arg_c(&arg.k.expr, &ty) {
+                                out.push(v);
+                                continue;
+                            }
                             if let Expr::Path { .. } = &arg.k.expr.k {
                                 if let Some(crate::sema::Res::Local(vi)) = self.res_of(arg.k.expr.id) {
                                     let b = vi.borrow();
@@ -2029,6 +2107,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 Some(p) => {
                     if p.2.is_some() {
                         // ref 形参：实参需传地址
+                        if let Some(v) = self.ref_arg_c(&x.k.expr, &p.1) {
+                            a.push(v);
+                            continue;
+                        }
                         if let Expr::Path { .. } = &x.k.expr.k {
                             if let Some(crate::sema::Res::Local(vi)) = self.res_of(x.k.expr.id) {
                                 let b = vi.borrow();
@@ -2090,10 +2172,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             };
             let mut out = Vec::new();
             for (i, a) in args.iter().enumerate() {
-                let v = match params.get(i) {
-                    Some(p) => self.gen(&a.k.expr, Some(&p.1), false, false),
-                    None => self.gen(&a.k.expr, None, false, false),
-                };
+                let v = self.method_arg_c(params.get(i), &a.k.expr);
                 out.push(v);
             }
             return format!("{}({})", cname, out.join(", "));
@@ -2112,10 +2191,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             let tv = self.declare(&recv_ty, &rv);
             let mut out = vec![format!("(void*){}", tv)];
             for (i, a) in args.iter().enumerate() {
-                let v = match params.get(i) {
-                    Some(p) => self.gen(&a.k.expr, Some(&p.1), false, false),
-                    None => self.gen(&a.k.expr, None, false, false),
-                };
+                let v = self.method_arg_c(params.get(i), &a.k.expr);
                 out.push(v);
             }
             return format!("{}({})", cname, out.join(", "));
@@ -2130,10 +2206,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             let ptd = self.cg.s.typedefs[pd as usize].clone();
             let mut out = vec!["(void*)self".to_string()];
             for (i, a) in args.iter().enumerate() {
-                let v = match params.get(i) {
-                    Some(p) => self.gen(&a.k.expr, Some(&p.1), false, false),
-                    None => self.gen(&a.k.expr, None, false, false),
-                };
+                let v = self.method_arg_c(params.get(i), &a.k.expr);
                 out.push(v);
             }
             return format!(
@@ -2209,10 +2282,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         let tv = self.declare(&recv_ty, &rv);
         let mut out = vec![format!("(void*){}", tv)];
         for (i, a) in args.iter().enumerate() {
-            let v = match params.get(i) {
-                Some(p) => self.gen(&a.k.expr, Some(&p.1), false, false),
-                None => self.gen(&a.k.expr, None, false, false),
-            };
+            let v = self.method_arg_c(params.get(i), &a.k.expr);
             out.push(v);
         }
         let owner = sl.method_owner.unwrap_or(0);
@@ -2494,6 +2564,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 //   - 本身是 ref 形参：直接传指针（var_c 取 base，不走 path() 的 *ptr）
                 //   - 字面量/复杂表达式：先落临时变量，再取其地址
                 Some((ty, borrow)) if borrow.is_some() => {
+                    if let Some(v) = self.ref_arg_c(&x.k.expr, &ty) {
+                        a.push(v);
+                        continue;
+                    }
                     if let Expr::Path { .. } = &x.k.expr.k {
                         if let Some(crate::sema::Res::Local(vi)) = self.res_of(x.k.expr.id) {
                             let b = vi.borrow();

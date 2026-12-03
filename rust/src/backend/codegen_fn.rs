@@ -1021,7 +1021,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
     /// 但写中间层字段时会落到副本上（`o.inner.a = 5` 写丢，读回仍是旧值）。
     /// 左值链必须逐层拼接原地址（`.f_x` / `->f_x` / 数组元素解引用），
     /// 保证写入作用于原变量本体。
-    fn lvalue_expr(&mut self, node: &'a ast::EPtr) -> (String, bool) {
+    pub(crate) fn lvalue_expr(&mut self, node: &'a ast::EPtr) -> (String, bool) {
         match &node.k {
             Expr::Path { .. } | Expr::This => self.recv_c(node),
             Expr::FieldAccess { recv, name } => {
