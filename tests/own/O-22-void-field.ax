@@ -1,0 +1,10 @@
+// EXPECT: E4007
+// 字段是值位置：class/struct 字段必须有可表示的 C 类型。
+struct S {
+    void x
+}
+
+int main() {
+    S s = S()
+    return 0
+}

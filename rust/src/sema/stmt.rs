@@ -429,11 +429,18 @@ impl<'a> Sema<'a> {
             ty = Some(self.resolve_type(t));
         }
         // 禁止声明 void / never 类型的变量：C 层无法表示，会导致 gcc 失败。
+        // void 的判定是递归的：`void[]`、`Box<void>`、`(void, int)` 这些"内含 void
+        // 的值类型"同样落不进 C；`void*` 除外（基类型位置合法）。
+        let mut void_bad = false;
         if let Some(t) = &ty {
-            if matches!(&**t, TyS::Void | TyS::Never) {
+            if matches!(&**t, TyS::Never) {
                 self.err("E4007", &s.tok, "T-11", "变量不能声明为 {0} 类型", &[&self.ts(t)]);
                 // 恢复为 object，避免后续级联错误
                 ty = Some(t_object());
+            } else if self.reject_void_value(t, &s.tok, "变量") {
+                // 保留原类型继续检查初值（空 `[]` 仍需要目标类型，否则会多报一条
+                // 「空数组需要目标类型」的级联错误），到声明处再降级为 object。
+                void_bad = true;
             }
         }
         let init = match init {
@@ -487,10 +494,24 @@ impl<'a> Sema<'a> {
             if !dst_is_nullable && !dst_is_object && !dst_is_struct {
                 self.err("E4001", &init.tok, "T-5", "null 只能赋给可空类型、object 或结构体类型，得到 {0}", &[&self.ts(&dst)]);
             }
-        } else if !matches!(&*init_ty, TyS::Void | TyS::Range | TyS::Never) {
+        } else if matches!(&*init_ty, TyS::Void) {
+            // 显式类型的变量也不能用 void 表达式初始化：`int x = asm("nop")`、
+            // `int x = f()`（f 返回 void）都没有值可赋。旧实现把 Void 从 coerce
+            // 里排除掉又不报错，静默生成 `int64_t v_x = ;`，只能在 gcc 阶段暴露。
+            self.err(
+                "E4001",
+                &init.tok,
+                "T-5",
+                "初始化表达式没有值（void 表达式不能作为变量初值），`{0}` 是 {1}",
+                &[&name, &self.ts(&dst)],
+            );
+        } else if !void_bad && !matches!(&*init_ty, TyS::Range | TyS::Never) {
             self.coerce(init, &dst, "变量初始化");
         }
         let ty = ty.unwrap();
+        // 已报 void 错误：声明类型降级为 object，避免后端生成 `void v_x;`；
+        // 错误已在上面报过，这里不再重复诊断。
+        let ty = if void_bad { t_object() } else { ty };
         if *is_var && self.current_func.is_none() {
             self.err("E3006", &s.tok, "T-13", "`var` 只能用于局部变量", &[]);
         }

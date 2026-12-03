@@ -1,5 +1,5 @@
 <!-- 本文件由 tools/gen_errdoc.py 生成，请勿手改；修改诊断文案后重新运行。 -->
-<!-- 生成时间：2026-12-03 11:25:21 -->
+<!-- 生成时间：2026-12-03 11:37:03 -->
 
 # axlang 错误码清单（多语言）
 
@@ -7,7 +7,7 @@
 `E4xxx` 类型与表达式 / `E5xxx` 转换与装箱 / `E6xxx` match 与错误传播 /
 `E7xxx` 所有权与借用。输出语言由 `--lang` / `AXC_LANG` / `axc.toml`（`lang = "zh"`）决定，默认英文。
 
-共 167 个码、382 条文案。
+共 167 个码、384 条文案。
 
 ## E1（词法）
 
@@ -283,6 +283,7 @@
 | `E4001` | `fail` 的实参必须是 error，得到 {0}（文稿 10.1） | the argument to `fail` must be error, found {0} |
 | `E4001` | `null` 只能与可空类型或引用类型比较（T-19） | `null` can only be compared with nullable or reference types |
 | `E4001` | `throw` 的消息必须是 string（T-5） | the message of `throw` must be a string |
+| `E4001` | 初始化表达式没有值（void 表达式不能作为变量初值），`{0}` 是 {1}（T-5） | the initializer has no value (a void expression cannot initialize a variable); `{0}` is {1} |
 | `E4001` | `{0}` 不能赋给 {1}（T-14） | `{0}` cannot be assigned to {1} |
 | `E4001` | `{0}` 两边类型不一致：{1} vs {2}（T-5） | the two sides of `{0}` have different types: {1} vs {2} |
 | `E4001` | `{0}` 左侧必须是可写位置（文稿 11.1） | the left side of `{0}` must be a writable place |
@@ -335,6 +336,7 @@
 | `E4007` | 无法推断 const 类型（T-12） | the const type cannot be inferred |
 | `E4007` | 空 `{}` 需要目标类型（T-14） | empty `{}` requires a target type |
 | `E4007` | 空数组 `[]` 需要目标类型（T-15） | empty array `[]` requires a target type |
+| `E4007` | {0}的类型不能包含 void（void 只允许作函数返回类型或 void* 的基类型），得到 {1}（T-11） | a value type cannot contain void (void is only allowed as a function return type or as the base type of void*), found {1} |
 
 | `E4008` | record 字面量重复键 `{0}`（T-26） | duplicate key `{0}` in record literal |
 | `E4008` | record 没有键 `{0}`（键名固定；要加键请用 map）（T-26） | record has no key `{0}` (keys are fixed; use a map to add keys dynamically) |

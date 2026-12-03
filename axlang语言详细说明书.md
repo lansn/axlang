@@ -676,7 +676,7 @@ switch obj {             // obj 必须是 object 或 类/具名类型；条件�
 | `decimal` | `ax_dec` | 定点十进制，适合金额，字面量后缀 `d`/`D` |
 | `string` | `ax_str` | UTF-8 字符串 |
 | `object` | `ax_box*` | 装箱引用类型 |
-| `void` | `void` | 空类型 |
+| `void` | `void` | 空类型：仅允许作函数返回类型与 `void*` 基类型（见下） |
 | `null` | — | 空值字面量 |
 | `never` | — | 不返回类型 |
 | `range` | `int64_t` | 区间类型（仅 for 头） |
@@ -685,6 +685,29 @@ switch obj {             // obj 必须是 object 或 类/具名类型；条件�
 | `map` | `ax_map` | 映射类型 |
 | `Self` | — | 当前类/struct/interface |
 | `ArenaRef<T>` | T* | arena 托管引用 |
+
+#### `void` 的合法位置
+
+`void` 表示"没有值"，只允许出现在两个位置：
+
+1. **函数/方法的返回类型**：`void writeLine(string s)`——正常返回但不产出值
+2. **`void*` 的基类型**：C 互操作（`void*` 不能再被解引用或做指针算术）
+
+其余任何"需要值"的位置都报 `E4007`，因为 C 层无法表示这些类型：
+
+```ax
+extern "C" {
+    void* malloc(int size);         // 合法：返回类型是 void*（C 互操作）
+}
+void f(void v)         // E4007：形参是值位置
+struct S { void x }    // E4007：字段是值位置
+void[] a = []          // E4007：数组元素是值位置
+void x = 5             // E4007：变量是值位置
+```
+
+`void` 表达式也**不能作为值**参与运算或赋值：`int x = asm("nop")`（asm 是语句级副作用，无返回值）、`int x = f()`（f 返回 void）都报 `E4001`——初始化表达式没有值。
+
+与 `never` 的区别：`void` 是"正常返回但没有值"，函数调用之后的代码可达；`never` 是"控制流不返回"（`panic` / `unreachable` / 无限循环），其后的代码不可达。`never` 不对用户开放书写。
 
 ### 4.2 复合类型
 

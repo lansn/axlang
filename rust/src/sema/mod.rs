@@ -1849,7 +1849,8 @@ impl<'a> Sema<'a> {
         let ret_ty = self.resolve_type(ret);
         let mut param_tys: Vec<(String, Ty, Option<String>)> = Vec::new();
         for p in params {
-            let pt = self.resolve_type(&p.k.ty);
+let pt = self.resolve_type(&p.k.ty);
+            if !p.k.varargs { self.reject_void_value(&pt, &p.k.ty.tok, "形参"); }
             param_tys.push((p.k.name.clone(), pt, p.k.borrow.clone()));
         }
         let f = FuncInfo {
@@ -2342,7 +2343,8 @@ impl<'a> Sema<'a> {
         let mut ps = Vec::new();
         let mut varargs = false;
         for p in params {
-            let ty = self.resolve_type(&p.k.ty);
+let ty = self.resolve_type(&p.k.ty);
+            if !p.k.varargs { self.reject_void_value(&ty, &p.k.ty.tok, "形参"); }
             ps.push((p.k.name.clone(), ty, p.k.borrow.clone()));
             if p.k.varargs {
                 varargs = true;
@@ -2575,6 +2577,8 @@ impl<'a> Sema<'a> {
                     match &m.k {
                         ast::Member::Field { vis, ty, name, bit_width } => {
                             let ft = self.resolve_type(ty);
+                            // 字段是值位置：void（含 void[] / Box<void>）在 C 层无表示
+                            self.reject_void_value(&ft, &m.tok, "字段");
                             // P0-8：位域校验——class 字段禁止；宽度 ≥ 1；仅整数类型
                             if let Some(w) = bit_width {
                                 if kind == "class" {
@@ -2651,7 +2655,8 @@ impl<'a> Sema<'a> {
                             let fid = self.funcs.len() - 1;
                             let mut ps = Vec::new();
                             for p in params {
-                                let ty = self.resolve_type(&p.k.ty);
+let ty = self.resolve_type(&p.k.ty);
+                                if !p.k.varargs { self.reject_void_value(&ty, &p.k.ty.tok, "形参"); }
                                 ps.push((p.k.name.clone(), ty, p.k.borrow.clone()));
                             }
                             self.funcs[fid].params = ps;
@@ -2700,7 +2705,8 @@ impl<'a> Sema<'a> {
                             let fid = self.funcs.len() - 1;
                             let mut ps = Vec::new();
                             for p in params {
-                                let ty = self.resolve_type(&p.k.ty);
+let ty = self.resolve_type(&p.k.ty);
+                                if !p.k.varargs { self.reject_void_value(&ty, &p.k.ty.tok, "形参"); }
                                 ps.push((p.k.name.clone(), ty, p.k.borrow.clone()));
                             }
                             self.funcs[fid].params = ps;
@@ -2748,7 +2754,8 @@ impl<'a> Sema<'a> {
                     let fid = self.funcs.len() - 1;
                     let mut ps = Vec::new();
                     for p in &m.k.params {
-                        let ty = self.resolve_type(&p.k.ty);
+let ty = self.resolve_type(&p.k.ty);
+                        if !p.k.varargs { self.reject_void_value(&ty, &p.k.ty.tok, "形参"); }
                         ps.push((p.k.name.clone(), ty, p.k.borrow.clone()));
                     }
                     self.funcs[fid].params = ps;
@@ -2939,6 +2946,45 @@ impl<'a> Sema<'a> {
     }
 
     // ---------------------------------------------------------------- 函数体
+
+    /// 类型是否在「值位置」上含 void：数组元素、元组元素、可空内部、map 键值、
+    /// result 内部、泛型实参，逐层递归。
+    ///
+    /// 两个位置放行，不放行就没有语言了：
+    /// - `T*` 的基类型：`void*` 是 C 互操作的标准写法（axrt 的 extern 声明里大量使用）
+    /// - 函数返回类型：由调用方决定，不经过这里（`Func(..)` 也整块跳过，
+    ///   因为函数类型（函数指针）的返回类型写 void 是合法的）
+    fn ty_void_in_value(&self, t: &Ty) -> bool {
+        match &**t {
+            TyS::Void => true,
+            TyS::Ptr(_) | TyS::Func(..) => false,
+            TyS::Array(e, _) => self.ty_void_in_value(e),
+            TyS::Nullable(i) | TyS::Result(i) => self.ty_void_in_value(i),
+            TyS::Tuple(es) => es.iter().any(|e| self.ty_void_in_value(e)),
+            TyS::Map(k, v) => self.ty_void_in_value(k) || self.ty_void_in_value(v),
+            TyS::Named(_, args) => args.iter().any(|a| self.ty_void_in_value(a)),
+            _ => false,
+        }
+    }
+
+    /// 值位置（变量 / 形参 / 字段 / 数组元素 / 泛型实参）拒绝 void。
+    ///
+    /// void 是「没有值」的类型，只允许出现在返回类型与 `void*` 基类型两个位置；
+    /// 一旦作为值类型出现，C 后端无法表示（`void v_x;`、`void f(void v)`），
+    /// 旧实现靠 gcc 报错兜底，诊断信息对用户毫无意义。已报错返回 true。
+    fn reject_void_value(&mut self, t: &Ty, tok: &Tok, what: &str) -> bool {
+        if self.ty_void_in_value(t) {
+            self.err(
+                "E4007",
+                tok,
+                "T-11",
+                "{0}的类型不能包含 void（void 只允许作函数返回类型或 void* 的基类型），得到 {1}",
+                &[&what, &self.ts(t)],
+            );
+            return true;
+        }
+        false
+    }
 
     fn check_func(&mut self, f: usize) {
         if self.checked_funcs.contains(&f) {

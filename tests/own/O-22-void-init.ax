@@ -1,0 +1,9 @@
+// EXPECT: E4001
+// void 表达式没有值，不能作为变量初值。
+// 旧实现把 Void 从 coerce 里排除又不报错，静默生成 `int64_t v_x = ;`，
+// 只能等 gcc 报 "expected expression before ';' token"。
+int main() {
+    int x = asm("nop")
+    println(x)
+    return 0
+}

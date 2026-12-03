@@ -1,0 +1,17 @@
+// tests/run/void_ok_test.ax —— void 的两个合法位置
+// 1) 函数返回类型：`void say(...)` 表示"正常返回但无值"
+// 2) `void*` 基类型（C 互操作）；asm 的值通过输出操作数回填，不靠"返回值"
+void say(string s) {
+    println(s)
+}
+
+int main() {
+    say("void return ok")
+
+    int v = 0
+    int src = 7
+    asm volatile("mov %1, %0" : "=r"(v) : "r"(src))
+    println(v)
+
+    return 0
+}
