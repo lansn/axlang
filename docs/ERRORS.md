@@ -1,5 +1,5 @@
 <!-- 本文件由 tools/gen_errdoc.py 生成，请勿手改；修改诊断文案后重新运行。 -->
-<!-- 生成时间：2026-11-30 13:48:04 -->
+<!-- 生成时间：2026-12-03 09:00:45 -->
 
 # axlang 错误码清单（多语言）
 
@@ -7,7 +7,7 @@
 `E4xxx` 类型与表达式 / `E5xxx` 转换与装箱 / `E6xxx` match 与错误传播 /
 `E7xxx` 所有权与借用。输出语言由 `--lang` / `AXC_LANG` / `axc.toml`（`lang = "zh"`）决定，默认英文。
 
-共 150 个码、365 条文案。
+共 165 个码、380 条文案。
 
 ## E1（词法）
 
@@ -91,6 +91,14 @@
 | `E2014` | 没有名为 `{0}` 的循环标签（文稿 5.2） | no loop label named `{0}` |
 
 | `E2015` | 语法错误过多（已达 {0} 条），停止解析（G-16） | too many syntax errors ({0} so far); stopping analysis |
+
+| `E2017` | 宏 `{0}` 期望 {1} 个参数，实际得到 {2} 个 | macro `{0}` expects {1} arguments, but {2} were given |
+
+| `E2018` | 宏 `{0}` 展开深度超过 {1}（疑似递归宏） | macro `{0}` exceeded expansion depth {1} (recursive macro?) |
+
+| `E2019` | 宏 `{0}` 重复定义 | macro `{0}` is defined more than once |
+
+| `E2020` | 宏体必须是单个表达式（macro 名(参数) { 表达式 }）（L-macro） | a macro body must be a single expression (macro name(params) { expr }) |
 
 ## E3（声明 / 模块）
 
@@ -205,7 +213,7 @@
 | `E3030` | 模块 `{0}` 没有公开类型 `{1}`（文稿 9.1） | module `{0}` has no public type `{1}` |
 | `E3030` | 模块 `{0}` 没有公开类型 `{1}`（文件内符号默认私有，导出需写 `public`）（文稿 9.1） | module `{0}` has no public type `{1}` (symbols inside a file are private by default; export them with `public`) |
 
-| `E3031` | enum 成员不能带初值或载荷（文稿 6.4） | enum members cannot have initializers or payloads |
+| `E3031` | enum 成员不能带初值或载荷 | enum members cannot have initializers or payloads |
 
 | `E3032` | interface 不能有 constructor（文稿 6.3） | an interface cannot have a constructor |
 
@@ -246,6 +254,24 @@
 
 | `E3049` | 抽象方法不能是 `static`（文稿 6.1） | abstract method cannot be `static` |
 
+| `E3050` | enum 判别值超出 int64 范围（文稿 6.4） | enum discriminant out of int64 range |
+
+| `E3051` | class 字段不能声明位域（class 有运行时头部）；位域仅 struct/union 支持（文稿 6.5） | class fields cannot have bitfields (classes have a runtime header); bitfields are only supported on struct/union |
+
+| `E3052` | 位域宽度必须 ≥ 1，得到 {0}（文稿 6.5） | bitfield width must be at least 1, got {0} |
+
+| `E3053` | 位域字段必须是整数类型，`{0}` 是 {1}（文稿 6.5） | bitfield field must be an integer type, `{0}` is {1} |
+
+| `E3054` | `@interrupt` 函数不能有参数（中断服务程序签名必须是 void(void)）（文稿 14） | `@interrupt` function cannot have parameters (an ISR signature must be void(void)) |
+
+| `E3055` | `@mmio` 变量必须是整数类型（寄存器宽度），`{0}` 不是整数类型（P1-4） | `@mmio` variable must be an integer type (register width), `{0}` is not an integer type |
+
+| `E3056` | `@mmio` 需要 1 个整数地址实参（如 @mmio(0x40020000)）（P1-4） | `@mmio` requires exactly 1 integer address argument (e.g. @mmio(0x40020000)) |
+
+| `E3057` | `@mmio` 变量不能有初始化表达式（寄存器映射到固定地址，无静态存储）（P1-4） | `@mmio` variable cannot have an initializer (registers map to fixed addresses, no static storage) |
+
+| `E3058` | 内联汇编输出操作数必须是可写位置（变量、字段、下标）（P1-5） | inline asm output operand must be a writable place (variable, field, index) |
+
 ## E4（类型与表达式）
 
 | 码 | 中文 | English |
@@ -285,7 +311,7 @@
 | `E4003` | float 字面量不能直接赋给 decimal（C-6）；金额请写 `19.99d`（T-9） | a float literal cannot be assigned directly to decimal (C-6); write money as `19.99d` |
 | `E4003` | {0} 与 {1} 之间没有隐式转换，请写 `{2}(x)`（T-8） | no implicit conversion between {0} and {1}; write `{2}(x)` |
 | `E4003` | 字面量 {0} 超出 {1} 的范围 [{2}, {3}]（T-9） | literal {0} is out of range for {1} [{2}, {3}] |
-| `E4003` | 整数字面量 {0} 超出 int 范围（T-9） | integer literal {0} is out of range for int |
+| `E4003` | 整数字面量 {0} 超出 int 范围 | integer literal {0} is out of range for int |
 | `E4003` | 整数类型不一致：{0} 与 {1}（T-8） | integer types are inconsistent: {0} and {1} |
 | `E4003` | 整数类型不一致：{0} 与 {1}（无隐式转换，请写 `{2}(x)`）（T-8） | integer types are inconsistent: {0} and {1} (no implicit conversion; write `{2}(x)`) |
 | `E4003` | 需要显式转换：写 `{0}({1})`（T-8） | an explicit conversion is required: write `{0}({1})` |
@@ -321,7 +347,7 @@
 | `E4009` | range 两端必须是 int（文稿 5.2） | both ends of a range must be int |
 | `E4009` | 常量除零（S-3） | division by zero in a constant expression |
 | `E4009` | 数组下标必须是 int，得到 {0}（文稿 3.3） | array index must be int, found {0} |
-| `E4009` | 无符号整数不能取负（文稿 11.1） | unsigned integers cannot be negated |
+| `E4009` | 无符号整数不能取负 | unsigned integers cannot be negated |
 | `E4009` | 未知运算符 `{0}`（文稿 11.1） | unknown operator `{0}` |
 | `E4009` | 移位只能用于整数（文稿 11.1） | shift can only be applied to integers |
 
@@ -346,8 +372,8 @@
 | `E4018` | map 键类型必须是 Hashable + Comparable（不能是 {0}）（文稿 3.3） | map key types must be Hashable + Comparable ({0} is not allowed) |
 
 | `E4019` | Rounding 是 enum，不能从数值转换（C-17） | Rounding is an enum and cannot be converted from a number |
-| `E4019` | enum 不能从整数/其他类型转换（C-17） | an enum cannot be converted from int or other types |
-| `E4019` | enum 不能转成整数（C-17） | an enum cannot be converted to an integer |
+| `E4019` | enum 不能从整数/其他类型转换 | an enum cannot be converted from int or other types |
+| `E4019` | enum 不能转成整数 | an enum cannot be converted to an integer |
 
 | `E4020` | 元组不能用 `{0}` | tuples do not support `{0}` |
 
@@ -541,6 +567,10 @@
 | `E7011` | 返回指向局部变量 `{0}` 的指针会悬垂（局部变量随函数结束而释放）（O-11） | returning pointer to local variable `{0}` would dangle |
 
 | `E7012` | 解引用操作数必须是指针类型，得到 {0}（O-9） | dereference operand must be a pointer type, found {0} |
+
+| `E7031` | `{0}` 不含可释放的堆内存（可释放：数组、map、object、class 实例；string 是只读视图）（O-21） | `{0}` holds no releasable heap memory (freeable: arrays, maps, objects, class instances; strings are read-only views) |
+
+| `E7032` | `free` 只能作用于变量名（不能是表达式、字段或元素）（O-21） | `free` only accepts a variable name (not an expression, field, or element) |
 
 ## FILE_NOT_FOUND（CLI）
 

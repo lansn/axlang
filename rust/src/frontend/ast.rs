@@ -114,6 +114,16 @@ pub enum Item {
     ExternBlock {
         funcs: Vec<N<Item>>,
     },
+    /// `macro name(a, b) { expr }`：编译期表达式宏（P1 宏系统）。
+    /// 文件内有效、先声明后使用；调用点在解析完成后由 expand.rs 统一展开，
+    /// sema 与 backend 不感知宏的存在（只看到展开后的表达式）。
+    MacroDecl {
+        name: String,
+        /// 形参名列表（无类型——宏是 AST 级替换，类型由调用点决定）
+        params: Vec<String>,
+        /// 宏体：单个表达式
+        body: EPtr,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -606,6 +616,13 @@ fn dump_item(it: &Item, tok: &Tok, ind: usize, out: &mut Vec<String>) {
                     w(out, ind + 1, format!("FUNC {} ret={} params={}", name, ex_ty(ret), dump_params(params)));
                 }
             }
+        }
+        Item::MacroDecl { name, params, body } => {
+            w(
+                out,
+                ind,
+                format!("MACRO {}({}) body={}", name, params.join(", "), ex(body)),
+            );
         }
     }
     let _ = tok;

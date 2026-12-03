@@ -1,0 +1,6 @@
+// EXPECT: E2018
+// 递归宏：展开深度超过上限（64 层）
+macro loop1(x) { loop1(x) + 1 }
+int main() {
+    return loop1(1)
+}

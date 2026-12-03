@@ -1,0 +1,6 @@
+// EXPECT: E2020
+// 宏体必须是单个表达式：写了两个表达式
+macro bad() { 1 2 }
+int main() {
+    return 0
+}

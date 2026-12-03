@@ -1,0 +1,6 @@
+// EXPECT: E2017
+// 宏实参个数不匹配：add 期望 2 个参数，调用只给 1 个
+macro add(a, b) { a + b }
+int main() {
+    return add(1)
+}

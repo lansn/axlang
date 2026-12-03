@@ -12,5 +12,6 @@
 //! 前端不依赖 sema 与 backend。
 
 pub(crate) mod ast;
+pub(crate) mod expand;
 pub(crate) mod lexer;
 pub(crate) mod parser;

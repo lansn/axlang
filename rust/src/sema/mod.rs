@@ -1622,6 +1622,9 @@ impl<'a> Sema<'a> {
                             }
                         }
                     }
+                    // 宏声明：调用点已在 parse_module 后的宏展开阶段替换为
+                    // 展开后的表达式，sema 不感知宏（P1 宏系统）
+                    Item::MacroDecl { .. } => {}
                 }
             }
         }
@@ -2301,6 +2304,7 @@ impl<'a> Sema<'a> {
                             }
                         }
                     }
+                Item::MacroDecl { .. } => {}
             }
         }
         self.set_active_module(&None);

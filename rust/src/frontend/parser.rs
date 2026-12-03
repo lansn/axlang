@@ -162,7 +162,7 @@ impl<'a> Parser<'a> {
             "throw", "defer", "import", "static", "public", "protected", "new", "as",
             "in", "else", "this", "parent", "true", "false", "null", "constructor",
             "interface", "struct", "union", "enum", "extend", "implement", "override",
-            "abstract", "final", "export",
+            "abstract", "final", "export", "macro",
             "break", "continue",
         ];
         if KEYWORDS.contains(&t.kind.as_str()) {
@@ -439,6 +439,10 @@ impl<'a> Parser<'a> {
         }
         if self.at("extern") {
             return Ok(vec![self.parse_extern_block(vis)?]);
+        }
+        // `macro name(a, b) { expr }`：编译期表达式宏（P1 宏系统）
+        if self.at("macro") {
+            return Ok(vec![self.parse_macro_decl()?]);
         }
         // 模块级全局变量声明：var name = init / var ty name = init / ty name = init / ty name
         if self.at("var") {
@@ -1378,6 +1382,44 @@ impl<'a> Parser<'a> {
         Ok(self.nn(
             t,
             Item::ExternBlock { funcs },
+        ))
+    }
+
+    /// `macro name(a, b) { expr }`：编译期表达式宏（P1 宏系统）。
+    /// 形参是裸标识符（无类型——宏是 AST 级替换，类型由调用点决定）；
+    /// 宏体必须是单个表达式。调用点展开由 expand.rs 统一完成。
+    fn parse_macro_decl(&mut self) -> PResult<N<Item>> {
+        let t = self.expect("macro", None)?;
+        let name = self.expect_ident("宏名")?;
+        self.expect("(", None)?;
+        self.nl();
+        let mut params: Vec<String> = Vec::new();
+        while !self.at(")") {
+            self.nl();
+            let p = self.expect_ident("宏参数")?;
+            params.push(p.text().to_string());
+            self.nl();
+            if self.accept(",").is_none() {
+                break;
+            }
+        }
+        self.nl();
+        self.expect(")", None)?;
+        self.nl();
+        self.expect("{", None)?;
+        self.nl();
+        let body = self.parse_expr()?;
+        self.nl();
+        if !self.at("}") {
+            let tk = self.tok(0).clone();
+            self.err("E2020", Some(&tk), "L-macro",
+                "宏体必须是单个表达式（macro 名(参数) { 表达式 }）", &[]);
+            self.sync();
+        }
+        self.expect("}", None)?;
+        Ok(self.nn(
+            t,
+            Item::MacroDecl { name: name.text().to_string(), params, body },
         ))
     }
 
@@ -3055,9 +3097,13 @@ fn display_tok(t: &Tok) -> String {
 }
 
 /// 模块入口：解析全文 + 回填错误数给调用方。
+/// 解析完成后立即执行宏展开（P1 宏系统）：`macro` 声明的调用点在此
+/// 统一替换为展开后的表达式，sema/backend 只看到展开结果。
 pub fn parse_module(toks: Vec<Tok>, path: &str, d: &mut Diags, id_base: u32) -> Module {
     let mut p = Parser::new(toks, path.to_string(), d, id_base);
     let mut m = p.parse();
     m.parse_errors = p.errors;
+    let mut next_id = p.next_id;
+    crate::frontend::expand::expand_macros(&mut m, d, path, &mut next_id);
     m
 }
