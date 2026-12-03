@@ -216,6 +216,7 @@ run_mod_err() {
 
 run_mod_ok "$PROJECT_DIR/tests/mod/Mod-Basic" "Mod-Basic"
 run_mod_ok "$PROJECT_DIR/tests/mod/Mod-Builtin" "Mod-Builtin"
+run_mod_ok "$PROJECT_DIR/tests/mod/Mod-Generic" "Mod-Generic"
 run_mod_err "$PROJECT_DIR/tests/mod/Mod-Cycle" "Mod-Cycle" "E3026"
 run_mod_err "$PROJECT_DIR/tests/mod/Mod-NegImport" "Mod-NegImport" "E3027"
 

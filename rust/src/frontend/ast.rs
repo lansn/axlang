@@ -423,7 +423,8 @@ pub enum Expr {
     Coalesce { lhs: EPtr, rhs: EPtr },
     Range { lo: EPtr, hi: EPtr, inclusive: bool },
     Try { inner: EPtr },
-    New { path: Vec<String>, args: Vec<N<Arg>> },
+    /// `new T(...)` / `new T<args>(...)`（P1 泛型特化：显式类型实参）
+    New { path: Vec<String>, targs: Vec<TPtr>, args: Vec<N<Arg>> },
     If(Box<IfNode>),
     Match(Box<MatchNode>),
     AnonFunc { params: Vec<N<Param>>, body: Block },
@@ -1060,11 +1061,19 @@ pub fn ex(e: &EPtr) -> String {
             ex(hi)
         ),
         Expr::Try { inner } => format!("TRY({})", ex(inner)),
-        Expr::New { path, args } => format!(
-            "NEW {} args=[{}]",
-            path.join("."),
-            args.iter().map(|a| ex(&a.k.expr)).collect::<Vec<_>>().join(",")
-        ),
+        Expr::New { path, targs, args } => {
+            let ta = if targs.is_empty() {
+                String::new()
+            } else {
+                format!("<{}>", targs.iter().map(ex_ty).collect::<Vec<_>>().join(","))
+            };
+            format!(
+                "NEW {}{} args=[{}]",
+                path.join("."),
+                ta,
+                args.iter().map(|a| ex(&a.k.expr)).collect::<Vec<_>>().join(",")
+            )
+        }
         Expr::If(n) => format!("IF({}){{...}}", ex(&n.cond)),
         Expr::Match(n) => format!("MATCH({}){{...}}", ex(&n.scrutinee)),
         Expr::AnonFunc { params, .. } => format!("ANON{}", dump_params(params)),

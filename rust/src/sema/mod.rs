@@ -2080,6 +2080,18 @@ impl<'a> Sema<'a> {
                                         if dkind == "enum" {
                                             return Rc::new(TyS::Enum(d));
                                         }
+                                        // 泛型 class/struct + 具体实参 → 单态化实例
+                                        // （与单段路径一致；模块限定写法
+                                        // `mod.Box<int>` 同样必须物化，否则类型
+                                        // 会停在模板 `mod__Box<T>` 上）
+                                        if (dkind == "class" || dkind == "struct")
+                                            && ngen > 0
+                                            && rargs.len() == ngen
+                                            && !rargs.iter().any(|a| self.ty_contains_param(a))
+                                        {
+                                            let inst = self.materialize(d, &rargs, &ast.tok);
+                                            return t_named(DefId::Id(inst), Vec::new());
+                                        }
                                         self.named_of(d, rargs)
                                     }
                                     _ => {

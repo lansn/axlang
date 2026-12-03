@@ -1,0 +1,12 @@
+// tests/mod/Mod-Generic/gbox.ax —— 导出泛型类与泛型函数
+public class Box<T> {
+    public T v
+    constructor(T pv) { this.v = pv }
+    public T get() { return this.v }
+    public Box<T> dup() { return new Box<T>(this.v) }
+}
+
+public T maxOf<T: Comparable>(T a, T b) {
+    if a > b { return a }
+    return b
+}

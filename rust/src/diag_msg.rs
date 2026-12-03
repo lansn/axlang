@@ -202,6 +202,7 @@ pub static CATALOG: &[(&str, &str, &str)] = &[
     ("E2019", "宏 `{0}` 重复定义", "macro `{0}` is defined more than once"),
     ("E2020", "宏体不能为空（单表达式 `{ 表达式 }` 或语句块 `{ 语句; ... }`）", "a macro body must not be empty (single expression `{ expr }` or statement block `{ stmt; ... }`)"),
     ("E2021", "`{0}` 是语句宏，不能用在表达式位置（只能作为独立语句 `{0}(...);` 调用）", "`{0}` is a statement macro and cannot be used in expression position (call it as a statement: `{0}(...);`)"),
+    ("E2022", "泛型方法暂不支持：请把类型形参提到类/结构体上（`class Box<T> { ... }`），或改用泛型函数", "generic methods are not supported yet: move the type parameters to the class/struct (`class Box<T> { ... }`) or use a generic function"),
     ("E3001", "变量 `{0}` 遮蔽了外层同名变量（第 {1} 行）", "variable `{0}` shadows an outer variable of the same name (line {1})"),
     ("E3002", "变量声明必须有初值", "a variable declaration must have an initializer"),
     ("E3003", "Rounding 没有成员 `{0}`", "Rounding has no member `{0}`"),

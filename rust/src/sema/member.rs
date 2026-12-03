@@ -755,6 +755,54 @@ impl<'a> Sema<'a> {
             }
             Some(d) => d,
         };
+        // 泛型类型的静态方法（P1 泛型特化）：`Box.wrap(13)`。
+        // 语法上不能写 `Box<int>.wrap(...)`（`<` 后跟 `.` 与比较表达式冲突），
+        // 故用静态方法形参中的类型形参对实参做统一推断：推全则物化实例、
+        // 在实例上找方法；有推不出的类型形参报 E4037。
+        let d = if self.typedefs[d as usize].generics.is_empty() {
+            d
+        } else {
+            match self.typedefs[d as usize].methods.get(&name).copied() {
+                None => d,
+                Some(m0) => {
+                    let names: Vec<String> = self.typedefs[d as usize]
+                        .generics
+                        .iter()
+                        .map(|g| g.0.clone())
+                        .collect();
+                    let ptypes: Vec<Ty> =
+                        self.funcs[m0].params.iter().map(|p| p.1.clone()).collect();
+                    let mut arg_tys: Vec<Ty> = Vec::with_capacity(args.len());
+                    for a in args {
+                        if matches!(a.k.expr.k, Expr::AnonFunc { .. }) {
+                            arg_tys.push(t_object());
+                            continue;
+                        }
+                        arg_tys.push(self.check_expr(&a.k.expr, None));
+                    }
+                    let mut subst: HashMap<String, Ty> = HashMap::new();
+                    for (pt, at) in ptypes.iter().zip(arg_tys.iter()) {
+                        self.unify(pt, at, &names, &mut subst);
+                    }
+                    let targs: Vec<Ty> = names
+                        .iter()
+                        .map(|n| subst.get(n).cloned().unwrap_or_else(t_object))
+                        .collect();
+                    if targs.iter().any(|t| matches!(&**t, TyS::Object)) {
+                        let dname = self.typedefs[d as usize].name.clone();
+                        self.err(
+                            "E4037",
+                            &e.tok,
+                            "T-16",
+                            "无法推断 `{0}` 的类型实参（静态方法实参里不含类型形参）",
+                            &[&dname],
+                        );
+                        return t_object();
+                    }
+                    self.materialize(d, &targs, &e.tok)
+                }
+            }
+        };
         let mut m = self.typedefs[d as usize].methods.get(&name).copied();
         if m.is_none() && self.typedefs[d as usize].kind == "interface" {
             m = self

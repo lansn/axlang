@@ -1298,6 +1298,11 @@ impl<'a> Sema<'a> {
         if matches!(callee.k, Expr::Parent) {
             return self.call_parent_ctor(e, args);
         }
+        // 显式类型实参（P1 泛型特化）：`f<int>(...)` / `T<int>(...)` 构造
+        let callee_targs: &[ast::TPtr] = match &callee.k {
+            Expr::Path { args: targs, .. } => targs.as_slice(),
+            _ => &[],
+        };
         if let Expr::Path { segs, args: targs } = &callee.k {
             let name = &segs[0];
             // `queue<T>()`：创建元素类型为 T 的阻塞队列，返回 queue<T>（C 层 ax_queue*）。
@@ -1321,6 +1326,7 @@ impl<'a> Sema<'a> {
                 .map(|_| name.clone());
             if segs.len() == 1
                 && !args.is_empty()
+                && targs.is_empty()
                 && (is_builtin_scalar(name)
                     || treg.is_some()
                     || matches!(name.as_str(), "object" | "result" | "error" | "Rounding")
@@ -1380,8 +1386,17 @@ impl<'a> Sema<'a> {
                 return self.call_thread(e, args);
             }
             match self.res_of(callee.id) {
+                // 模块限定 / 具名导入得到的泛型函数（`mod.f<T>(...)`）：
+                // 单段路径已在上面走 call_func，多段路径在这里补上单态化
+                Some(Res::Func(f)) => {
+                    if !self.funcs[f].generics.is_empty() {
+                        return self.call_func(e, f, args, callee_targs);
+                    }
+                }
                 Some(Res::Type(d)) => {
-                    return self.conversion_named(e, args, Some(d), expected)
+                    // 显式类型实参构造：`Pair<int>()` / `Box<int>(1)`（P1 泛型特化）
+                    let d = self.materialize_explicit(d, targs, &e.tok);
+                    return self.conversion_named(e, args, Some(d), expected);
                 }
                 Some(Res::BuiltinType(bn)) => {
                     return self.conversion(e, args, &bn, expected)
@@ -1391,6 +1406,15 @@ impl<'a> Sema<'a> {
         }
         let errs_before = self.d.error_count;
         let t = self.check_expr(callee, None);
+        // 模块限定 / 具名导入的泛型函数（`mod.f<T>(...)` / `mod.f(...)`）：
+        // callee 的 res 要到 check_expr 之后才填好，故在此补单态化
+        if matches!(&*t, TyS::Func(..)) {
+            if let Some(Res::Func(f)) = self.res_of(callee.id) {
+                if !self.funcs[f].generics.is_empty() {
+                    return self.call_func(e, f, args, callee_targs);
+                }
+            }
+        }
         if let TyS::Func(ps, ret) = &*t {
             self.check_call_args(args, Some(ps.as_slice()), None, e.id);
             return ret.clone();
@@ -1402,8 +1426,10 @@ impl<'a> Sema<'a> {
         }
         // 类型名作为可调用目标：`Mutex()`、`RWMutex()`、`WaitGroup()`、`Once()` 等
         // 零实参构造调用。check_expr 已把 callee 的 res 设为 Res::Type(d)，返回 TyS::Meta(name)。
+        // 显式类型实参构造（P1 泛型特化）：`Pair<int>()`、`Box<int>(1)`。
         if let TyS::Meta(name) = &*t {
             if let Some(d) = self.lookup_type_name(name, &callee.tok) {
+                let d = self.materialize_explicit(d, callee_targs, &e.tok);
                 return self.conversion_named(e, args, Some(d), expected);
             }
         }
@@ -3421,8 +3447,8 @@ impl<'a> Sema<'a> {
                 return t_object();
             }
         }
-        let (path, args) = match &e.k {
-            Expr::New { path, args } => (path, args),
+        let (path, targs, args) = match &e.k {
+            Expr::New { path, targs, args } => (path, targs, args),
             _ => unreachable!(),
         };
         // 从 path 中提取类型名和 constructor 名：
@@ -3607,9 +3633,50 @@ impl<'a> Sema<'a> {
             self.err("E4001", &e.tok, "T-5", "抽象类 `{0}` 不能直接 `new` 实例化，只能作为基类被继承", &[&cls_name]);
             return t_object();
         }
-        // 泛型类：`new` 语法带不了类型实参，从期望类型或 ctor 实参推断（GX-04）
-        let d = self.infer_new_targs(e, d, args, expected);
+        // 泛型类实例化（GX-04 / P1 泛型特化）：
+        // 1) 显式类型实参 `new Box<int>(1)` → 直接物化该实例；
+        // 2) 否则从期望类型或 ctor 实参推断 `new Box(1)`。
+        let d = if targs.is_empty() {
+            self.infer_new_targs(e, d, args, expected)
+        } else {
+            self.materialize_explicit(d, targs, &e.tok)
+        };
         self.construct(e, args, d, &ctor_name)
+    }
+
+    /// 显式类型实参 → 具体实例（P1 泛型特化）：
+    /// `T<args>(...)` 构造与 `T<args>.静态方法(...)` 的公共入口。
+    /// 非泛型类型写了实参、或实参个数不符，报 `E4035` 并返回原模板
+    /// （让后续检查继续走非泛型路径，避免连锁报错）；空实参直接返回原 id。
+    pub(crate) fn materialize_explicit(
+        &mut self,
+        d: u32,
+        targs: &[ast::TPtr],
+        tok: &crate::frontend::lexer::Tok,
+    ) -> u32 {
+        if targs.is_empty() {
+            return d;
+        }
+        let tys: Vec<Ty> = targs.iter().map(|t| self.resolve_type(t)).collect();
+        let (ngen, dname) = {
+            let td = &self.typedefs[d as usize];
+            (td.generics.len(), td.name.clone())
+        };
+        if ngen == 0 {
+            self.err("E4035", tok, "G-1", "`{0}` 不是泛型类型，不能写类型实参", &[&dname]);
+            return d;
+        }
+        if ngen != tys.len() {
+            self.err(
+                "E4035",
+                tok,
+                "G-1",
+                "`{0}` 需要 {1} 个类型实参，实际得到 {2} 个",
+                &[&dname, &ngen, &tys.len()],
+            );
+            return d;
+        }
+        self.materialize(d, &tys, tok)
     }
 
     /// 泛型 struct 的构造推断：实参按位对应模板字段，统一出 `T` → 实例。

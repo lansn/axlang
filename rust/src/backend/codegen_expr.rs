@@ -1902,7 +1902,12 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         let params = self.cg.s.funcs[f].params.clone();
         // 跨模块调用：f.name 已是 reg_name 结果（如 "big__add"，已带目标模块前缀），
         // 直接使用；同模块调用才走 fn_name_idx 加当前 module_prefix。
-        let nm = if !self.cg.s.funcs[f].module.is_empty()
+        // 单态化实例（P1 泛型特化）：C 名必须带实例后缀，交给 fn_name_idx
+        // 统一生成（手工拼 `{mod}__{bare}` 会丢掉 mangle 后缀，
+        // 跨模块调用泛型实例时会指向不存在的模板符号）
+        let nm = if self.cg.s.funcs[f].mangle.is_some() {
+            self.cg.fn_name_idx(f)
+        } else if !self.cg.s.funcs[f].module.is_empty()
             && self.cg.s.funcs[f].module != format!("std.{}", self.cg.module_prefix)
             && self.cg.s.funcs[f].module != self.cg.module_prefix
         {

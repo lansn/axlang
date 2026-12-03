@@ -1027,6 +1027,20 @@ impl<'a> Parser<'a> {
         }
         let ty = self.parse_type()?;
         let name = self.expect_ident("成员名")?;
+        // 方法级类型形参（泛型方法）暂不支持：明确报错并跳过形参表，
+        // 继续按普通方法解析（错误恢复），避免落到字段解析上产生误导性 E2001/E2002。
+        if self.at("<") {
+            let tk = self.tok(0).clone();
+            self.err(
+                "E2022",
+                Some(&tk),
+                "G-1",
+                "泛型方法暂不支持：请把类型形参提到类/结构体上（`class Box<T> { ... }`），或改用泛型函数",
+                &[],
+            );
+            let _ = self.parse_type_args();
+            self.nl();
+        }
         // 类成员不写可见性修饰词时 vis 保持 None，由 sema 阶段报 E3037；
         // codegen 中该字段被忽略（字段访问可见性由 check_field_vis 统一处理）。
         if self.at("(") {
@@ -1158,6 +1172,19 @@ impl<'a> Parser<'a> {
         }
         let ty = self.parse_type()?;
         let nm = self.expect_ident("成员名")?;
+        // 泛型方法暂不支持（同 class 成员解析，明确报错后继续）
+        if self.at("<") {
+            let tk = self.tok(0).clone();
+            self.err(
+                "E2022",
+                Some(&tk),
+                "G-1",
+                "泛型方法暂不支持：请把类型形参提到类/结构体上（`class Box<T> { ... }`），或改用泛型函数",
+                &[],
+            );
+            let _ = self.parse_type_args();
+            self.nl();
+        }
         if self.at("(") {
             let params = self.parse_params()?;
             self.nl();
@@ -2707,6 +2734,36 @@ impl<'a> Parser<'a> {
                 }
                 self.advance();
                 let name = self.advance().text().to_string();
+                // 泛型方法调用 `obj.m<T>(...)`：方法级类型形参暂不支持。
+                // 仅当 `<...>` 解析成功且紧跟 `(` 时判定为泛型方法调用并报错，
+                // 否则回退（`a.b < c` 这类比较不能被误判）。
+                if self.at("<") {
+                    let m = self.mark();
+                    let is_generic_call = match self.parse_type_args() {
+                        Ok(_) => {
+                            self.nl();
+                            let hit = self.at("(");
+                            if !hit {
+                                self.reset(m);
+                            }
+                            hit
+                        }
+                        Err(_) => {
+                            self.reset(m);
+                            false
+                        }
+                    };
+                    if is_generic_call {
+                        let tk = self.tok(0).clone();
+                        self.err(
+                            "E2022",
+                            Some(&tk),
+                            "G-1",
+                            "泛型方法暂不支持：请把类型形参提到类/结构体上（`class Box<T> { ... }`），或改用泛型函数",
+                            &[],
+                        );
+                    }
+                }
                 if self.at("(") {
                     let args = self.parse_call_args()?;
                     let tok = e.tok.clone();
@@ -2832,8 +2889,13 @@ impl<'a> Parser<'a> {
                 self.advance();
                 path.push(self.advance().text().to_string());
             }
+            // 显式类型实参：`new Box<int>(1)`（P1 泛型特化）
+            let mut targs: Vec<TPtr> = Vec::new();
+            if self.at("<") {
+                targs = self.parse_type_args()?;
+            }
             let args = self.parse_call_args()?;
-            return self.ne(t, Expr::New { path, args });
+            return self.ne(t, Expr::New { path, targs, args });
         }
         if k == "(" {
             return self.parse_paren_or_anon();
@@ -2932,7 +2994,10 @@ impl<'a> Parser<'a> {
         if k == "IDENT" {
             self.advance();
             let segs = vec![t.text().to_string()];
-            // 显式泛型实参：f<int>(...)
+            // 显式泛型实参：f<int>(...)（函数调用 / 类型构造）。
+            // 注意：`T<int>.staticMethod(...)` 在语法上与比较 `a < b.x` 冲突
+            // （`<` 后跟 `.` 有歧义），故泛型类型的静态方法不写类型实参，
+            // 由 sema 从静态方法实参/期望类型推断（见 check_static_call）。
             if self.at("<") {
                 let m = self.mark();
                 match self.parse_type_args() {

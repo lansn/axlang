@@ -1,0 +1,13 @@
+// EXPECT: E2022
+// 泛型方法（方法级类型形参）暂不支持：应把类型形参提到类上
+class Util {
+    public int base
+    constructor(int b) { this.base = b }
+    public T pick<T>(T a, T b) {
+        if this.base > 0 { return a }
+        return b
+    }
+}
+int main() {
+    return 0
+}

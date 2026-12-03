@@ -91,6 +91,21 @@
 - **约束机制首次端到端测试**：此前 E4036/`T: I + J` 语法零测试覆盖。新增 `tests/run/generic_constraint_test.ax/.out`（显式/推断实参、多约束、类实现 Comparable 后 `a > b` 按 compare 虚表派发）与 `tests/sema/GenCon-neg-1..4.ax`（float→Comparable、未实现类、泛型类 new 推断+类型注解双路径、标量→自定义接口）
 - **回归**：209/225 通过（跳过 13），3 失败均为已知基线（big_test/filepath_test/math_big），零新增失败
 
+### 0.0.30 P1 剩余落地：泛型特化（monomorphization）补齐
+
+把单态化从「泛型函数 / 类型注解推断」扩展到全部实例化入口，并打通跨模块实例命名：
+
+- **`new` 显式类型实参**：`new Box<int>(11)`——AST `Expr::New` 新增 `targs`；parser 在 `new [mod.]Type` 后可选解析 `<...>`；sema `check_new` 优先按显式实参 `materialize`，无实参时才走原有推断（`infer_new_targs`）
+- **构造表达式显式类型实参**：`Pair<int>()`（struct 零参构造）/ `Box<int>(1)`——`check_call` 的 `TyS::Meta` 类型名路径新增 `materialize_explicit`
+- **公共入口 `materialize_explicit`**：空实参直返原模板；非泛型类型写实参、实参个数不符报 `E4035`；否则调 `materialize`
+- **模块限定泛型类型**：`mod.Box<int>` 之前只展开到模板 `mod__Box<T>`（与 `new mod.Box<int>` 物化出的实例不一致），现与单段路径一致地物化——`resolve_type_g` 的模块类型分支补 `materialize`
+- **跨模块泛型函数**：`mod.f<T>(...)` / `mod.f(...)` 之前按模板符号生成调用（链接期 undefined）；`check_call` 在 `TyS::Func` 路径对 `Res::Func` 且带泛型形参者补走 `call_func` 单态化
+- **跨模块实例 C 名**：`gen_stdlib_func_call` 手工拼 `{mod}__{bare}` 会丢掉 mangle 后缀，泛型实例跨模块调用指向不存在的模板符号；实例（`mangle.is_some()`）改由 `fn_name_idx` 统一生成（带 `inst_suffix`）
+- **泛型类静态方法**：`Box.wrap(13)`——语法上不能写 `Box<int>.wrap(...)`（`<` 后跟 `.` 与比较表达式 `a < b.x` 冲突），改由 static 方法形参中的类型形参对实参统一推断后物化；推不出报 `E4037`
+- **泛型方法（方法级类型形参）明确不支持**：声明与 `obj.m<T>(...)` 调用均报新码 **E2022**（原先落到字段解析，报误导性的 E2001/E2002）；调用点仅在 `<...>` 解析成功且紧跟 `(` 时判定，避免把 `c.len < 3` 误判
+- **验证**：`tests/run/generic_mono_test.ax/.out`（13 项：显式实参 new / struct 构造、方法与字段、静态方法推断、嵌套实例、同模板多实例并存、递归泛型类可空自引用、泛型类实现接口 + 约束比较、递归泛型函数、实例数组、实例作参数与返回、继承具体实例）；跨模块 `tests/mod/Mod-Generic`（`mod.Box<int>`、实例方法返回泛型类、`mod.maxOf`）；负例 `tests/parse/GenMeth-neg-1.ax`（E2022）、`tests/sema/GenMono-neg-1.ax`（E4035）；全量回归 **217/233** 通过（跳过 13），3 失败均为已知基线（big_test/filepath_test/math_big），零新增失败
+- **已知限制**（本批未修，非泛型特有）：值类型嵌套字段的链式赋值 `o.inner.a = 5` 写的是副本，读回仍为 0（对非泛型 struct 同样成立，属 lvalue 链生成问题）
+
 ### 0.0.30 P1 剩余落地：宏系统 v2（语句级宏 + 卫生性）
 
 在 v1 表达式宏基础上扩展为完整的 AST 级宏（纯 C11 后端，sema/backend 仍不感知宏）：

@@ -1,0 +1,15 @@
+// tests/mod/Mod-Generic/main.ax —— 模块限定的泛型类型 / 泛型函数跨模块单态化
+// 验证：mod.Box<int> 物化实例、实例方法返回泛型类、mod.maxOf(...) 泛型函数实例、
+//       脚本另比对输出文件（本目录 run.out）
+import std.io
+import std.strconv
+import gbox
+
+int main() {
+    gbox.Box<int> b = new gbox.Box<int>(21)
+    io.writeLine("modbox=" + strconv.itoa(b.get()))
+    gbox.Box<int> d = b.dup()
+    io.writeLine("dup=" + strconv.itoa(d.get()))
+    io.writeLine("modmax=" + strconv.itoa(gbox.maxOf(4, 9)))
+    return 0
+}
