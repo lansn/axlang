@@ -7,6 +7,66 @@
 > **1.0 及以上永远保留给语法冻结**（语言设计不再做破坏性变更）之后。
 > 阶段进位条件见 `ARCHITECTURE.md` §8。
 
+## [0.0.31] — 2026-12
+
+### 修复：while 条件求值快照（codegen，影响面最大的 bug）
+
+`while` 的条件由 `cond()` 生成，复杂子表达式（数组/字符串/map 元素读取等）会先
+emit 临时再引用（`tN = v_i; ... ax_arr_at(..., tN)`)。旧实现把 `while (cond)` 的
+emit 落在循环**之外**，下标等求值结果被快照成循环入口时的旧值——循环体内对
+下标变量的更新不生效，`while r[i] == 0` 永远读 `r[0]`，轻则死循环/越界，重则
+整段算法算错。改写为 `while (1) { <cond temps>; if (!(cond)) goto brk; <body>; }`
+后每轮迭代重新求值。受影响的标准库函数（全部因此修复）：
+
+- `std.math.big`：`mul` 乘积位数 < 操作数位数之和时输出**空串**（`bigMulAbs`
+  去前导零循环恒读 `result[0]`）；`div` 商丢高位（`bigStripLeadingZeros` 恒读
+  首字符，`"0333"` strip 成 `"3"`）。`add` 不受影响
+- 其余标准库/用户代码中所有「while 条件读数组/字符串元素且下标在体内更新」的写法
+
+### 修复：值类型嵌套字段链式赋值写副本（codegen）
+
+`o.inner.a = 5`（struct 嵌 struct）的赋值目标旧实现经 `recv_c` hoist 成值拷贝
+临时（`Inner t1 = v_o.f_inner; t1.f_a = 5;`），写入落在副本上，读回旧值。
+新增 `lvalue_expr()` 左值链生成器：逐层拼接 `.f_x` / `->f_x` / 数组元素解引用
+（带括号防一元 `*` 优先级坑），写入作用于原变量本体。顺带修复动态数组元素
+字段写入的同类问题（`hs[0].p.x = 10` 同样写副本）。`assign` 的 FieldAccess 与
+Record 下标分支统一改走 `lvalue_expr`；Map 下标（`ax_map_put`）、固定/动态数组
+元素整体赋值路径保持原语义。
+
+### 变更：struct 不能声明 `constructor`（E3033）
+
+struct 是纯值聚合，没有出生逻辑——历史上允许声明 constructor 但**函数体被
+静默忽略**（`T(args)` 按字段位置初始化），且 `__new` 帮助函数会为 struct 生成
+写 `t->vt` / `t->__tag` 的非法 C（gcc: no member named '__tag'）。现在 parser
+明确报 `E3033` 并消耗掉声明避免级联；backend `gen_ctor` 仅对 class 生成 `__new`。
+说明书 §3.2.5 同步。**破坏性变更**：此前 struct constructor 体静默不执行的代码
+需改为逐字段赋值（标准库与测试中无此用法）。
+
+### 修复：std.env 内建映射符号名错位（链接期 undefined reference）
+
+`env.expand` / `env.exists` 的硬编码映射生成 `ax_std_env_expand` /
+`ax_std_env_exists`（ax 层包装的 mangle 前缀），而 ax 层包装又被该映射拦截不
+生成，C 层实现实际叫 `ax_env_expand` / `ax_env_exists`——链接期报 undefined
+reference。修正为 C 层真实符号名。
+
+### 收敛：void 值位置检查入口
+
+新增 `resolve_value_type()`（解析 + 拒绝一体，返回 `(Ty, bool)` 供降级）与
+`resolve_param_type()`（varargs 占位豁免），8 处分散的 `reject_void_value` 调用
+点全部收敛。今后新增"值位置"声明点只需调用统一入口，编译期即获 void 拒绝检查。
+
+### 测试基建
+
+- 删除 `big_test.ax`：stub 时代化石（期望空输出），功能与 `math_big.ax` 重复
+- `filepath_test.ax` / `rand_test.ax` / `env_test.ax`（glob 计数 / 随机数 /
+  环境变量计数随环境漂移）改为仅验证退出码；`rand_test` 的 `rand.int` 修正为
+  现行 API `rand.intN`
+- 补齐 10 个确定性用例基线：`c_field` / `encoding_base32` / `locale` /
+  `math_cmp` / `path` / `sha512` / `sha512_string_file` / `unicode_utf8` /
+  `shared` / `static`（static 补 stub main）
+- **回归：239/240 通过（跳过 1），0 失败**——`big_test` / `filepath_test` /
+  `math_big` 三个历史恒败项全部清零
+
 ## [0.0.30] — 2026-12
 
 ### 0.0.30 语义收口：`void` 只在两个位置合法

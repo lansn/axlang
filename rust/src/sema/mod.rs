@@ -1558,10 +1558,10 @@ impl<'a> Sema<'a> {
                         // 解析类型（无显式类型时推断为 object，后续由 check_expr 细化）
                         let resolved_ty = match ty {
                             Some(t) => {
-                                let rt = self.resolve_type(t);
-                                // void 只能作返回类型或 void* 基类型；全局变量是值位置。
-                                // 报错后降级 object，避免后续初始化检查与 codegen 级联。
-                                if self.reject_void_value(&rt, &t.tok, "全局变量") {
+                                // 全局变量是值位置；报错后降级 object，
+                                // 避免后续初始化检查与 codegen 级联。
+                                let (rt, rejected) = self.resolve_value_type(t, &t.tok, "全局变量");
+                                if rejected {
                                     t_object()
                                 } else {
                                     rt
@@ -1858,8 +1858,7 @@ impl<'a> Sema<'a> {
         let ret_ty = self.resolve_type(ret);
         let mut param_tys: Vec<(String, Ty, Option<String>)> = Vec::new();
         for p in params {
-let pt = self.resolve_type(&p.k.ty);
-            if !p.k.varargs { self.reject_void_value(&pt, &p.k.ty.tok, "形参"); }
+            let pt = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, p.k.varargs);
             param_tys.push((p.k.name.clone(), pt, p.k.borrow.clone()));
         }
         let f = FuncInfo {
@@ -2352,8 +2351,7 @@ let pt = self.resolve_type(&p.k.ty);
         let mut ps = Vec::new();
         let mut varargs = false;
         for p in params {
-let ty = self.resolve_type(&p.k.ty);
-            if !p.k.varargs { self.reject_void_value(&ty, &p.k.ty.tok, "形参"); }
+            let ty = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, p.k.varargs);
             ps.push((p.k.name.clone(), ty, p.k.borrow.clone()));
             if p.k.varargs {
                 varargs = true;
@@ -2585,9 +2583,8 @@ let ty = self.resolve_type(&p.k.ty);
                 for m in members {
                     match &m.k {
                         ast::Member::Field { vis, ty, name, bit_width } => {
-                            let ft = self.resolve_type(ty);
                             // 字段是值位置：void（含 void[] / Box<void>）在 C 层无表示
-                            self.reject_void_value(&ft, &m.tok, "字段");
+                            let (ft, _) = self.resolve_value_type(ty, &m.tok, "字段");
                             // P0-8：位域校验——class 字段禁止；宽度 ≥ 1；仅整数类型
                             if let Some(w) = bit_width {
                                 if kind == "class" {
@@ -2664,8 +2661,7 @@ let ty = self.resolve_type(&p.k.ty);
                             let fid = self.funcs.len() - 1;
                             let mut ps = Vec::new();
                             for p in params {
-let ty = self.resolve_type(&p.k.ty);
-                                if !p.k.varargs { self.reject_void_value(&ty, &p.k.ty.tok, "形参"); }
+let ty = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, p.k.varargs);
                                 ps.push((p.k.name.clone(), ty, p.k.borrow.clone()));
                             }
                             self.funcs[fid].params = ps;
@@ -2714,8 +2710,7 @@ let ty = self.resolve_type(&p.k.ty);
                             let fid = self.funcs.len() - 1;
                             let mut ps = Vec::new();
                             for p in params {
-let ty = self.resolve_type(&p.k.ty);
-                                if !p.k.varargs { self.reject_void_value(&ty, &p.k.ty.tok, "形参"); }
+let ty = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, p.k.varargs);
                                 ps.push((p.k.name.clone(), ty, p.k.borrow.clone()));
                             }
                             self.funcs[fid].params = ps;
@@ -2763,8 +2758,7 @@ let ty = self.resolve_type(&p.k.ty);
                     let fid = self.funcs.len() - 1;
                     let mut ps = Vec::new();
                     for p in &m.k.params {
-let ty = self.resolve_type(&p.k.ty);
-                        if !p.k.varargs { self.reject_void_value(&ty, &p.k.ty.tok, "形参"); }
+let ty = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, p.k.varargs);
                         ps.push((p.k.name.clone(), ty, p.k.borrow.clone()));
                     }
                     self.funcs[fid].params = ps;
@@ -2832,10 +2826,9 @@ let ty = self.resolve_type(&p.k.ty);
         }
         let t = match ty {
             Some(t) => {
-                let rt = self.resolve_type(t);
-                // void 只能作返回类型或 void* 基类型；常量是值位置。
-                // 报错后降级 int，避免 const 初始化检查与 codegen 级联。
-                if self.reject_void_value(&rt, &t.tok, "常量") {
+                // 常量是值位置。报错后降级 int，避免 const 初始化检查与 codegen 级联。
+                let (rt, rejected) = self.resolve_value_type(t, &t.tok, "常量");
+                if rejected {
                     t_int()
                 } else {
                     rt
@@ -2985,6 +2978,29 @@ let ty = self.resolve_type(&p.k.ty);
             TyS::Named(_, args) => args.iter().any(|a| self.ty_void_in_value(a)),
             _ => false,
         }
+    }
+
+    /// 值位置专用类型解析入口：`resolve_type` + `reject_void_value` 一体化。
+    ///
+    /// 判据在 `ty_void_in_value`、拒绝动作在 `reject_void_value`，但二者历史上
+    /// 由多个调用点各自拼接——新增"值位置"声明点（trait 关联类型、闭包形参
+    /// 注解等）容易漏调，void 会漏到 C 后端生成非法代码。
+    /// 今后所有值位置声明（全局变量 / 常量 / 字段 / 形参）一律走本入口，
+    /// 解析与拒绝一次完成；返回 `(类型, 是否已报错)`，调用方可据此降级兜底类型
+    /// 避免级联诊断。
+    fn resolve_value_type(&mut self, ast: &ast::TPtr, tok: &Tok, what: &str) -> (Ty, bool) {
+        let t = self.resolve_type(ast);
+        let rejected = self.reject_void_value(&t, tok, what);
+        (t, rejected)
+    }
+
+    /// 形参类型解析入口：`...`（varargs）占位不查 void，其余按值位置拒绝。
+    fn resolve_param_type(&mut self, ast: &ast::TPtr, tok: &Tok, varargs: bool) -> Ty {
+        let t = self.resolve_type(ast);
+        if !varargs {
+            self.reject_void_value(&t, tok, "形参");
+        }
+        t
     }
 
     /// 值位置（变量 / 形参 / 字段 / 数组元素 / 泛型实参）拒绝 void。

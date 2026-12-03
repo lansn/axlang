@@ -2777,12 +2777,15 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 format!("ax_err_as({}, {})", a[0], tgt)
             }
             /* ---------------- env 模块（对标 Go os 环境变量增值功能） ---------------- */
-            ("env", "expand") => format!("ax_std_env_expand({})", a[0]),
+            // 注意：C 层实现在 axc/rtc/env/axrt_env.c，函数名是 ax_env_*（无 std_）。
+            // 历史上映射写成 ax_std_env_*（ax 层包装的 mangle 前缀），而 ax 层包装
+            // 又被本映射拦截不生成，导致链接期 undefined reference。
+            ("env", "expand") => format!("ax_env_expand({})", a[0]),
             ("env", "clearenv") => {
                 self.emit("ax_env_clearenv();".to_string());
                 "0".to_string()
             }
-            ("env", "exists") => format!("ax_std_env_exists({})", a[0]),
+            ("env", "exists") => format!("ax_env_exists({})", a[0]),
             ("env", "all") => "ax_env_all()".to_string(),
             /* ---------------- os.exec 模块（对标 Go os/exec） ---------------- */
             ("os.exec", "command") => format!("ax_os_exec_command({}, {})", a[0], a[1]),

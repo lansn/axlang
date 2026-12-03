@@ -752,10 +752,11 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     self.emit(format!("{} = {};", lhs_expr, rhs));
                 }
             }
-            Expr::FieldAccess { recv, name } => {
-                let (recv_c, deref) = self.recv_c(recv);
-                let sep = if deref { "->" } else { "." };
-                self.emit(format!("{}{}f_{} = {};", recv_c, sep, san(name), rhs));
+            Expr::FieldAccess { .. } => {
+                // 左值链整链生成（保持原地址）：中间段逐层 `.f_x` / `->f_x`，
+                // 绝不 hoist 值拷贝——否则 `o.inner.a = 5` 写到副本上丢失。
+                let (lv_expr, _rp) = self.lvalue_expr(lhs);
+                self.emit(format!("{} = {};", lv_expr, rhs));
             }
             Expr::Index {
                 recv,
@@ -764,13 +765,8 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 let rt = self.ty_or_int(recv.id);
                 match &*rt {
                     TyS::Record(_) => {
-                        let (recv_c, deref) = self.recv_c(recv);
-                        let key = self
-                            .slot(lhs.id)
-                            .and_then(|s| s.key.clone())
-                            .unwrap_or_default();
-                        let sep = if deref { "->" } else { "." };
-                        self.emit(format!("{}{}f_{} = {};", recv_c, sep, san(&key), rhs));
+                        let (lv_expr, _rp) = self.lvalue_expr(lhs);
+                        self.emit(format!("{} = {};", lv_expr, rhs));
                     }
                     TyS::Map(kt, vt) => {
                         let kt = kt.clone();
@@ -1015,6 +1011,106 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 }
                 (expr, false)
             }
+        }
+    }
+
+    /// 生成赋值目标的左值 C 表达式（保持原地址，不拷贝中间值）。
+    /// 返回 (C 表达式, 该表达式是否指针形态)。
+    ///
+    /// 与 `recv_c` 的区别：recv_c 对复杂接收者 hoist 成值拷贝临时——读场景无碍，
+    /// 但写中间层字段时会落到副本上（`o.inner.a = 5` 写丢，读回仍是旧值）。
+    /// 左值链必须逐层拼接原地址（`.f_x` / `->f_x` / 数组元素解引用），
+    /// 保证写入作用于原变量本体。
+    fn lvalue_expr(&mut self, node: &'a ast::EPtr) -> (String, bool) {
+        match &node.k {
+            Expr::Path { .. } | Expr::This => self.recv_c(node),
+            Expr::FieldAccess { recv, name } => {
+                let (r, rp) = self.lvalue_expr(recv);
+                let (r, rp) = self.unwrap_nullable_lvalue(recv, r, rp);
+                let sep = if rp { "->" } else { "." };
+                let ty = self.ty_or_int(node.id);
+                let is_ptr = self.ty_is_ref(&ty);
+                (format!("{}{}f_{}", r, sep, san(name)), is_ptr)
+            }
+            Expr::Index { recv, index } => {
+                let rt = self.ty_or_int(recv.id);
+                match &*rt {
+                    TyS::Record(_) => {
+                        let (r, rp) = self.lvalue_expr(recv);
+                        let key = self
+                            .slot(node.id)
+                            .and_then(|s| s.key.clone())
+                            .unwrap_or_default();
+                        let sep = if rp { "->" } else { "." };
+                        let ty = self.ty_or_int(node.id);
+                        let is_ptr = self.ty_is_ref(&ty);
+                        (format!("{}{}f_{}", r, sep, san(&key)), is_ptr)
+                    }
+                    TyS::Array(_, Some(_)) => {
+                        // 固定长度数组：base.v[i] 本身就是元素左值（不 hoist 中间层）
+                        let base = self.array_index_lhs(recv);
+                        let idx = self.gen(index, None, false, false);
+                        let et = match &*rt {
+                            TyS::Array(e, _) => e.clone(),
+                            _ => t_int(),
+                        };
+                        let is_ptr = self.ty_is_ref(&et);
+                        (format!("{}.v[{}]", base, idx), is_ptr)
+                    }
+                    TyS::Array(elem, None) => {
+                        let et = elem.clone();
+                        let m = self.hoist(recv, &rt);
+                        let idx = self.gen(index, None, false, false);
+                        let iv = self.declare(&t_int(), &idx);
+                        let etc = self.cg.ct(&et);
+                        let pa = self.pos_args(&node.tok);
+                        // *(T*)ax_arr_at(...) 解引用后就是元素本体左值；
+                        // 必须整体加括号——一元 * 优先级低于后缀 . / ->，
+                        // 裸写 `*(T*)p.f_x` 会被 C 解析成 *((T*)(p.f_x))
+                        let is_ptr = self.ty_is_ref(&et);
+                        (
+                            format!(
+                                "(*({0}*)ax_arr_at(&{1}, {2}, (int64_t)sizeof({0}), {3}))",
+                                etc, m, iv, pa
+                            ),
+                            is_ptr,
+                        )
+                    }
+                    _ => self.recv_c(node),
+                }
+            }
+            _ => self.recv_c(node),
+        }
+    }
+
+    /// 值形态 nullable（`{v, has}`）的中间层拆箱：recv 声明为 Nullable 时
+    /// 真实值在 `.v` 里；拆箱后若内层是 class/ArenaRef 则变指针形态。
+    fn unwrap_nullable_lvalue(
+        &mut self,
+        recv: &'a ast::EPtr,
+        r: String,
+        rp: bool,
+    ) -> (String, bool) {
+        let rt = self.ty_or_int(recv.id);
+        if let TyS::Nullable(inner) = &*rt {
+            let inner_ptr = self.ty_is_ref(inner);
+            let inner_r = if rp {
+                format!("{}->v", r)
+            } else {
+                format!("{}.v", r)
+            };
+            (inner_r, inner_ptr)
+        } else {
+            (r, rp)
+        }
+    }
+
+    /// 该类型在 C 层是否指针形态（class 实例 / object / ArenaRef）。
+    fn ty_is_ref(&self, t: &Ty) -> bool {
+        match &**t {
+            TyS::Object | TyS::ArenaRef(_) => true,
+            TyS::Named(did, _) => self.cg.def_of(did).map_or(false, |d| d.kind == "class"),
+            _ => false,
         }
     }
 
@@ -1749,24 +1845,32 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
     /// while 循环：前测条件 `while (cond) { body }`。
     /// continue 跳到 `_cont` 后落到 `}`，再重新判断条件；break 跳到 `_brk` 退出循环。
     /// `while` 节点本身不携带标签，因此只承接 unlabeled break/continue。
+    ///
+    /// 结构上必须把条件求值放进循环体：`cond()` 对复杂子表达式（数组/字符串/map
+    /// 元素读取等）会先 emit 临时再引用（如 `tN = v_i; ... ax_arr_at(..., tN)`)。
+    /// 若临时落在 `while (...)` 之外，下标等求值结果会被快照成循环入口时的旧值，
+    /// 循环体内对下标变量的更新不生效（历史 bug：`while r[i] == 0` 永远读 r[0]）。
+    /// 改写为 `while (1) { <cond temps>; if (!(cond)) goto brk; <body>; cont: ; }`
+    /// 后，每轮迭代都重新求值。
     fn while_stmt(&mut self, s: &'a ast::N<Stmt>) {
         let (cond, body) = match &s.k {
             Stmt::While { cond, body } => (cond, body),
             _ => unreachable!(),
         };
-        let cond_c = self.cond(cond);
-        self.emit(format!("while ({}) {{", cond_c));
+        self.emit("while (1) {".to_string());
         let lab = self.tmpn();
         self.loop_labels
             .push((None, self.defers.len(), lab.clone()));
         self.ind += 1;
+        let cond_c = self.cond(cond);
+        self.emit(format!("if (!({})) goto {}_brk;", cond_c, lab));
         self.block(Some(body), None, None);
-        // continue 跳到这里，随后执行 `}` 重新进入 while 条件判断
-                self.emit(format!("{}_cont: ;", lab));
+        // continue 跳到这里，落到 `}` 回到 while(1) 顶部重新求值条件
+        self.emit(format!("{}_cont: ;", lab));
         self.ind -= 1;
         self.emit("}".to_string());
         self.loop_labels.pop();
-                self.emit(format!("{}_brk: ;", lab));
+        self.emit(format!("{}_brk: ;", lab));
     }
 
     /// `unsafe { ... }`：不安全块，在 C 层直接展开块内容（C 本身即不安全）。

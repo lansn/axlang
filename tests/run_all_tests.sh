@@ -38,15 +38,11 @@ run_case() {
         SKIP=$((SKIP + 1))
         return
     fi
-    if [ ! -f "$out_file" ]; then
-        echo "  [SKIP] $test_name (.out not found)"
-        SKIP=$((SKIP + 1))
-        return
-    fi
 
-    # 非确定性用例（含 PID/时间戳）：仅验证退出码，不做逐字节对比
+    # 非确定性用例（含 PID/时间戳/glob 文件计数/环境变量计数随环境漂移）：
+    # 仅验证退出码，不做逐字节对比，因此不要求 .out 基线存在
     case "$test_name" in
-        os_test.ax|time_test.ax|multi_mod.ax)
+        os_test.ax|time_test.ax|multi_mod.ax|filepath_test.ax|rand_test.ax|env_test.ax|os_exec.ax)
             local output rc
             output=$("$AXC" run "$ax_file" 2>/dev/null)
             rc=$?
@@ -60,6 +56,12 @@ run_case() {
             return
             ;;
     esac
+
+    if [ ! -f "$out_file" ]; then
+        echo "  [SKIP] $test_name (.out not found)"
+        SKIP=$((SKIP + 1))
+        return
+    fi
 
     local actual
     # 在测试文件所在目录运行，使相对路径夹具（如 test_zip_stored.zip、tar_test.tar）能正确解析

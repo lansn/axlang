@@ -1,5 +1,5 @@
 <!-- 本文件由 tools/gen_errdoc.py 生成，请勿手改；修改诊断文案后重新运行。 -->
-<!-- 生成时间：2026-12-03 12:28:17 -->
+<!-- 生成时间：2026-12-03 14:09:45 -->
 
 # axlang 错误码清单（多语言）
 
@@ -7,7 +7,7 @@
 `E4xxx` 类型与表达式 / `E5xxx` 转换与装箱 / `E6xxx` match 与错误传播 /
 `E7xxx` 所有权与借用。输出语言由 `--lang` / `AXC_LANG` / `axc.toml`（`lang = "zh"`）决定，默认英文。
 
-共 167 个码、384 条文案。
+共 167 个码、385 条文案。
 
 ## E1（词法）
 
@@ -221,6 +221,7 @@
 
 | `E3032` | interface 不能有 constructor（文稿 6.3） | an interface cannot have a constructor |
 
+| `E3033` | struct 不能有 constructor（struct 是纯值聚合：用 `T(字段值...)` 位置初始化或 `T()` 后逐字段赋值）（文稿 6.5） | a struct cannot have a constructor (structs are pure value aggregates: use positional init `T(field values...)` or assign fields after `T()`) |
 | `E3033` | `extern` 函数不支持泛型，请去掉类型实参 | `extern` functions do not support generics; remove the type arguments |
 
 | `E3034` | `parent(...)` 只能在子类 constructor 内使用（G-8） | `parent(...)` can only be used inside a subclass constructor |

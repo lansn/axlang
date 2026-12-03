@@ -4,13 +4,13 @@ import std.strconv
 import std.crypto.rand
 
 int main() {
-    // 测试 rand.int(n)：[0, n) 范围随机整数
-    io.writeLine("rand.int(100)=")
-    int r1 = std.crypto.rand.int(100)
+    // 测试 rand.intN(n)：[0, n) 范围随机整数
+    io.writeLine("rand.intN(100)=")
+    int r1 = std.crypto.rand.intN(100)
     io.writeLine(strconv.itoa(r1))
 
-    io.writeLine("rand.int(1000)=")
-    int r2 = std.crypto.rand.int(1000)
+    io.writeLine("rand.intN(1000)=")
+    int r2 = std.crypto.rand.intN(1000)
     io.writeLine(strconv.itoa(r2))
 
     // 测试 rand.bytes(n)：n 个随机字节

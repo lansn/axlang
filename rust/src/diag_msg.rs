@@ -286,6 +286,7 @@ pub static CATALOG: &[(&str, &str, &str)] = &[
     ("E3031", "enum 成员不能带初值或载荷", "enum members cannot have initializers or payloads"),
     ("E3044", "enum 成员名重复", "duplicate enum member name"),
     ("E3032", "interface 不能有 constructor", "an interface cannot have a constructor"),
+    ("E3033", "struct 不能有 constructor（struct 是纯值聚合：用 `T(字段值...)` 位置初始化或 `T()` 后逐字段赋值）", "a struct cannot have a constructor (structs are pure value aggregates: use positional init `T(field values...)` or assign fields after `T()`)"),
     ("E3034", "`parent(...)` 只能在子类 constructor 内使用", "`parent(...)` can only be used inside a subclass constructor"),
     ("E3034", "`parent` 只能用于有父类的类内", "`parent` can only be used inside a class that has a parent class"),
     ("E3034", "`this` 只能在 class/struct 方法体内使用", "`this` can only be used inside class/struct method bodies"),

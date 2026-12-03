@@ -1,0 +1,1 @@
+static_test.ax 仅用于生成静态库，不直接执行 main

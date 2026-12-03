@@ -1136,17 +1136,24 @@ impl<'a> Parser<'a> {
         }
         if self.at("constructor") {
             let ct = self.advance();
-            // 可选的命名构造：constructor Name(params)。无名时 name = "constructor"。
-            let name = if self.at(".") && self.tok(1).is("IDENT") {
+            // struct 是纯值聚合（位置初始化 / 逐字段赋值），constructor 体不会被
+            // 执行——历史上声明它会被静默忽略并生成带 `__tag` 的 class 式 __new
+            // 帮助函数（非法 C）。明确报错并消耗掉参数与函数体避免级联。
+            self.err(
+                "E3033",
+                Some(&ct),
+                "文稿 6.5",
+                "struct 不能有 constructor（struct 是纯值聚合：用 `T(字段值...)` 位置初始化或 `T()` 后逐字段赋值）",
+                &[],
+            );
+            if self.at(".") && self.tok(1).is("IDENT") {
                 self.advance(); // 吃掉 "."
-                self.advance().text().to_string() // 吃掉构造函数名
-            } else {
-                "constructor".to_string()
-            };
-            let params = self.parse_params()?;
+                self.advance().text().to_string(); // 吃掉构造函数名
+            }
+            self.parse_params()?;
             self.nl();
-            let body = self.parse_block()?;
-            return Ok(Some(self.nn(ct, Member::Ctor { name, params, body })));
+            let _body = self.parse_block()?;
+            return Ok(None);
         }
         if self.at("class")
             || self.at("struct")

@@ -2293,7 +2293,11 @@ void Reset_Handler(void) {
         let ctor_body_opt = f.body;
         let mut fg = crate::backend::codegen_fn::FnGen::new(self, f, nm.clone(), Some(d.id), true);
         out.push(fg.ctor_body(d, &nm, ctor_body_opt));
-        // new
+        // new —— 仅 class 生成：struct/union 是纯值聚合，没有 vt/__tag 对象头，
+        // 生成 class 式 __new（写 `t->__tag`）会产生非法 C（历史 bug）。
+        if d.kind != "class" {
+            return out.join("\n");
+        }
         let nm2 = format!("{}__new_{}", self.class_name(d), ctor_name);
         let mut ps2 = Vec::new();
         for (n, t, _b) in &ctor_params {

@@ -13,3 +13,8 @@ export string greet(string name) {
     io.writeLine("greet called from static lib: " + name);
     return "hello, " + name;
 }
+
+int main() {
+    io.writeLine("static_test.ax 仅用于生成静态库，不直接执行 main");
+    return 0;
+}
