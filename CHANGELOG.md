@@ -60,6 +60,14 @@
 - **axrt 变更同步**：`axrt.h` 新增 `R_PANIC 108`；`axrt_core.c` `trap_name()` 加 panic 分支；`axc librtcompile` 重编 88 个 `.o`（37 rtc + 51 lib）
 - **回归**：全量 191/207 通过（跳过 13），3 失败均为已知环境问题，**零新增回归**
 
+### 0.0.30 P1 剩余落地：std.file / std.time 完整性收尾
+
+- **全函数端到端验证**：对照 `stdlib-plan.json` 核对 std.file 19 函数、std.time 14 函数——ax 层全部就位且实际可用（返回值语义统一：状态类 0=成功/1=失败，谓词类 1=是/0=否）
+- **新增 `os.tempDir()`**（对标 Go os.TempDir）：`axc/rtc/os/axrt_os.c` 原语 `ax_os_temp_dir`——Windows 读 TEMP（回退 TMP 再回退 "."）、Unix 读 TMPDIR（回退 /tmp）；`axrt.h` 声明 + `axc/std/os.ax` extern + public 包装三接线；`stdlib-plan.json` std.os 补条目（21 函数）
+- **测试**：`tests/run/file_time_full_test.ax/.out`——std.file 全 19 函数（create/append/write/writeLine/readAll 内容拼接校验、mkdir+isDir、chmod、chtimes→modTime 回读、tempFile（写入 os.tempDir 零残留）、rename→exists 双查、remove、writeAll、size）+ std.time（unixMilli↔unixMs 往返、fromUnixMs 往返、add/after/before/equal/sub、sleep+since 间隔断言、date→toString 固定输出）
+  - 探针发现并规避的两个语义点：`file.open` 句柄未 close 时 Windows 下 remove 失败（sharing violation，测试中先 close 再 remove）；date/toString 输出为本地时区（固定 date 输入在本机 +8 输出确定）
+- **回归**：210/226 通过（跳过 13），3 失败均为已知基线（big_test/filepath_test/math_big），零新增失败
+
 ### 0.0.30 P1 剩余落地：泛型约束完善
 
 - **内建约束标量满足规则**（`check_generic_constraints`，文稿 7.1）：

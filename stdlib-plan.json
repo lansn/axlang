@@ -124,13 +124,12 @@
       "status": "implemented",
       "progress": 100,
       "impl": "c_wrapper",
-      "note": "编译器内建模块（INTERNAL_BUILTIN），需 C 字符串函数（strcmp/strstr/strlen 等），无法纯 ax 实现",
+      "note": "string 既是内建类型名，调用建议使用全路径 std.string.xxx",
       "reference": [
         "libc:string.h",
         "go:strings"
       ],
       "description": "字符串比较、查找、替换、大小写转换、分类判断等",
-      "note": "string 既是内建类型名，调用建议使用全路径 std.string.xxx",
       "functions": [
         {
           "name": "compare",
@@ -665,6 +664,13 @@
           "desc": "所有环境变量 KEY=VALUE",
           "status": "implemented",
           "ref": "go:os.Environ"
+        },
+        {
+          "name": "tempDir",
+          "sig": "tempDir() -> string",
+          "desc": "返回系统临时目录路径（Windows 读 TEMP/TMP；Unix 读 TMPDIR 回退 /tmp），对标 Go os.TempDir",
+          "status": "implemented",
+          "ref": "go:os.TempDir"
         }
       ]
     },

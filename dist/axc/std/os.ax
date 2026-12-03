@@ -28,6 +28,7 @@ extern "C" {
 
     /* os 扩展（对标 Go os.UserCacheDir 等） */
     string ax_os_user_cache_dir();
+    string ax_os_temp_dir();
     int ax_os_getpagesize();
     int ax_os_getuid();
     int ax_os_getgid();
@@ -62,6 +63,19 @@ public string getenv(string name) {
 public string userHomeDir() {
     unsafe {
         return ax_os_user_home_dir()
+    }
+}
+
+/**
+ * 函数名：tempDir
+ * 功能：返回系统临时目录路径（Windows 读 TEMP/TMP 环境变量；Unix 读 TMPDIR，回退 /tmp）
+ * 输入参数：无
+ * 输出参数：string - 临时目录路径
+ * 修订日期：2026-12-03
+ */
+public string tempDir() {
+    unsafe {
+        return ax_os_temp_dir()
     }
 }
 
