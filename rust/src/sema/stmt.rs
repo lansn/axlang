@@ -391,7 +391,14 @@ impl<'a> Sema<'a> {
         };
         let mut ty: Option<Ty> = None;
         if let Some(t) = ty_node {
-            ty = Some(self.resolve_type(t));
+            let rt = self.resolve_type(t);
+            // void 只能作返回类型或 void* 基类型；局部常量是值位置。
+            // 报错后降级 int，避免初始化检查与 codegen 级联。
+            ty = Some(if self.reject_void_value(&rt, &t.tok, "常量") {
+                t_int()
+            } else {
+                rt
+            });
         }
         let t = self.check_expr(init, ty.as_ref());
         if ty.is_none() {

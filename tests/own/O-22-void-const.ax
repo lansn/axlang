@@ -1,0 +1,9 @@
+// EXPECT: E4007
+// 常量（局部 const / 模块级 const）是值位置，不能是 void。
+// 旧实现 resolve_const_decl 与 check_local_const 都只调 resolve_type，
+// 不查 void，随后把 Void 悄悄落成 int64_t，语义完全错位。
+int main() {
+    const void c = 5
+    println(c)
+    return 0
+}

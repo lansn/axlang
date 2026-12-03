@@ -18,19 +18,24 @@
 
 - **统一判据**：`sema/mod.rs` 新增 `ty_void_in_value()`（递归检查数组元素、元组元素、
   map 键值、可空内部、result 内部、泛型实参）与 `reject_void_value()`
-  （报 `E4007` 并给出具体位置）。`T*` 与函数类型整块跳过——前者是 `void*` 合法位，
-  后者是函数指针的返回类型，写 void 合法
-- **补齐的四个入口**：形参（5 处参数解析点，跳过 `...` 可变参数占位符）、
-  struct/class 字段、数组元素（`void[]`）、泛型实参（`Box<void>` 一类）
+  （报 `E4007` 并给出具体位置）。`T*` 放行基类型；函数类型只查参数、放行返回类型
+  （`func(int) void` 是合法回调），故 `func(void, int)` 报 E4007
+- **补齐的值位置入口**：形参（含方法 / 构造函数 / extern，跳过 `...` 占位符）、
+  struct/class 字段、数组元素（`void[]`）、泛型实参、**全局变量**、**常量**
+  （局部 `const` 与模块级 `const` 各走一条路径）
+- **泛型实参须在物化前拦**：`Box<void>` 实例化时实参被吸收进实例签名，返回的
+  `Named(Id, [])` 上再也看不到 void，上层的递归检查完全失效。故在
+  `materialize()`（类型注解 / `new`）与 `call_func()` 的显式实参表（`id<void>(1)`）
+  两处共用 `void_targ_fallback()` 拦截，并降级为 `object` 以免实例生成 `void v` 字段
 - **初始化器漏检**：`int x = asm("nop")` / `int x = f()`（f 返回 void）旧实现把
   `Void` 从 `coerce` 里排除又不报错，静默生成 `int64_t v_x = ;`。现在报新文案
   `E4001`「初始化表达式没有值」。保留原类型继续检查初值，避免空 `[]` 多报级联错误
 - **诊断文案入册**：`diag_msg.rs` 收录两条新文案（中英），`docs/ERRORS.md` 可重新生成
-- **测试**：新增 `tests/own/O-22-void-param|void-field|void-array|void-init.ax`
-  四个负用例（各只报一条目标错误），`tests/run/void_ok_test.ax` 钉住两个合法位置
-- **文档**：说明书 §4.1 新增「`void` 的合法位置」小节，含合法/非法对照与
-  `void` / `never` 的语义区别
-- 回归：232 用例 216 通过（跳过 13），3 个失败均为既有基线（big_test / filepath_test / math_big）
+- **测试**：7 个负用例 `tests/own/O-22-void-{param,field,array,init,global,const,targ}.ax`
+  （各只报一条目标错误），`tests/run/void_ok_test.ax` 钉住两个合法位置
+- **文档**：说明书 §4.1 新增「`void` 的合法位置」小节，含递归判据说明、合法/非法
+  对照与 `void` / `never` 的语义区别
+- 回归：238 用例 222 通过（跳过 13），3 个失败均为既有基线（big_test / filepath_test / math_big）
 
 ### 0.0.30 P0 系统级特性落地（freestanding / 条件编译 / enum / 布局控制）
 

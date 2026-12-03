@@ -1557,7 +1557,16 @@ impl<'a> Sema<'a> {
                         self.decl_mod.push(prefix.clone());
                         // 解析类型（无显式类型时推断为 object，后续由 check_expr 细化）
                         let resolved_ty = match ty {
-                            Some(t) => self.resolve_type(t),
+                            Some(t) => {
+                                let rt = self.resolve_type(t);
+                                // void 只能作返回类型或 void* 基类型；全局变量是值位置。
+                                // 报错后降级 object，避免后续初始化检查与 codegen 级联。
+                                if self.reject_void_value(&rt, &t.tok, "全局变量") {
+                                    t_object()
+                                } else {
+                                    rt
+                                }
+                            }
                             None => t_object(),
                         };
                         // @mmio(addr) 内存映射 IO（P1-4）：寄存器声明约束校验。
@@ -2822,7 +2831,16 @@ let ty = self.resolve_type(&p.k.ty);
             return;
         }
         let t = match ty {
-            Some(t) => self.resolve_type(t),
+            Some(t) => {
+                let rt = self.resolve_type(t);
+                // void 只能作返回类型或 void* 基类型；常量是值位置。
+                // 报错后降级 int，避免 const 初始化检查与 codegen 级联。
+                if self.reject_void_value(&rt, &t.tok, "常量") {
+                    t_int()
+                } else {
+                    rt
+                }
+            }
             None => t_int(),
         };
         let cell = Rc::new(ConstCell {
@@ -2952,12 +2970,14 @@ let ty = self.resolve_type(&p.k.ty);
     ///
     /// 两个位置放行，不放行就没有语言了：
     /// - `T*` 的基类型：`void*` 是 C 互操作的标准写法（axrt 的 extern 声明里大量使用）
-    /// - 函数返回类型：由调用方决定，不经过这里（`Func(..)` 也整块跳过，
-    ///   因为函数类型（函数指针）的返回类型写 void 是合法的）
+    /// - 函数返回类型：`func(int) void` 是合法的回调类型，故 `Func` 只递归查参数
     fn ty_void_in_value(&self, t: &Ty) -> bool {
         match &**t {
             TyS::Void => true,
-            TyS::Ptr(_) | TyS::Func(..) => false,
+            // `void*`：基类型放行。函数类型：只查参数（值位置），返回类型放行
+            // ——`func(int) void` 是合法的回调类型。
+            TyS::Ptr(_) => false,
+            TyS::Func(ps, _) => ps.iter().any(|p| self.ty_void_in_value(p)),
             TyS::Array(e, _) => self.ty_void_in_value(e),
             TyS::Nullable(i) | TyS::Result(i) => self.ty_void_in_value(i),
             TyS::Tuple(es) => es.iter().any(|e| self.ty_void_in_value(e)),
@@ -2984,6 +3004,25 @@ let ty = self.resolve_type(&p.k.ty);
             return true;
         }
         false
+    }
+
+    /// 泛型实参不能是 void：报 E4007 并返回 object 兜底类型。
+    ///
+    /// 所有显式类型实参入口（类型注解的 `Box<void>`、`new Box<void>(..)`、
+    /// 泛型函数的 `f<void>(..)`）都走这里——物化会把实参吸收进实例签名，
+    /// 上层无法再看到 void，所以必须在入口拦。
+    fn void_targ_fallback(&mut self, t: &Ty, tok: &Tok) -> Ty {
+        if self.ty_void_in_value(t) {
+            self.err(
+                "E4007",
+                tok,
+                "T-11",
+                "{0}的类型不能包含 void（void 只允许作函数返回类型或 void* 的基类型），得到 {1}",
+                &[&"泛型实参", &self.ts(t)],
+            );
+            return t_object();
+        }
+        t.clone()
     }
 
     fn check_func(&mut self, f: usize) {

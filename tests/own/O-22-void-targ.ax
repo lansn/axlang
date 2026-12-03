@@ -1,0 +1,16 @@
+// EXPECT: E4007
+// 泛型实参是值位置，不能是 void。
+// 物化会把实参吸收进实例签名（返回 `Named(Id, [])`），上层再也看不到 void，
+// 所以必须在 materialize / 显式实参解析处拦；旧实现完全放过，
+// 实例化出 `void v` 字段后才由 gcc 报错。
+class Box<T> {
+    public T v
+    constructor(T x) {
+        this.v = x
+    }
+}
+
+int main() {
+    Box<void> b = new Box<void>(1)
+    return 0
+}

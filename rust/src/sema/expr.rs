@@ -2390,7 +2390,10 @@ impl<'a> Sema<'a> {
             }
             let mut subst: HashMap<String, Ty> = HashMap::new();
             for ((g, _), a) in generics.iter().zip(callee_targs.iter()) {
-                subst.insert(g.clone(), self.resolve_type(a));
+                // 泛型函数的显式实参（`id<void>(1)`）同样是值位置
+                let at = self.resolve_type(a);
+                let at = self.void_targ_fallback(&at, &a.tok);
+                subst.insert(g.clone(), at);
             }
             if !self.check_generic_constraints(&generics, &subst, &e.tok) {
                 // 约束不满足：不实例化（E4036 已报），调用点按未实例化处理
@@ -2831,6 +2834,13 @@ impl<'a> Sema<'a> {
     /// 方法签名全部替换为具体类型），方法体入队按实例重查。同名同实参只
     /// 物化一次（注册表去重），递归深度超 64 报 `E4038`（GX-09）。
     pub fn materialize(&mut self, tmpl_id: u32, targs: &[Ty], tok: &crate::frontend::lexer::Tok) -> u32 {
+        // void 是「没有值」的类型，不能作泛型实参。实例化会把实参吸收进
+        // 字段/方法签名，返回的实例类型是 `Named(Id, [])`——上层
+        // `reject_void_value` 再也看不到 void，所以必须在本入口拦截。
+        // 兜底成 object：否则实例会生成 `void v` 字段，交给 gcc 报
+        // "variable or field declared void"。
+        let targs_buf: Vec<Ty> = targs.iter().map(|t| self.void_targ_fallback(t, tok)).collect();
+        let targs = targs_buf.as_slice();
         // 泛型约束检查（P1 泛型约束完善）：模板形参带约束时逐个校验类型实参。
         // 放在 materialize 内部，`new` 推断（infer_new_targs/infer_struct_targs）、
         // 类型注解（`Box<int> b`）与嵌套物化等全部物化路径统一覆盖；
