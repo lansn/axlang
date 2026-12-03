@@ -521,7 +521,7 @@ pub static CATALOG: &[(&str, &str, &str)] = &[
     ("E7010", "返回局部变量 `{0}` 的引用会悬垂（局部变量随函数结束而释放）", "returning reference to local variable `{0}` would dangle"),
     ("E7011", "返回指向局部变量 `{0}` 的指针会悬垂（局部变量随函数结束而释放）", "returning pointer to local variable `{0}` would dangle"),
     ("E7012", "解引用操作数必须是指针类型，得到 {0}", "dereference operand must be a pointer type, found {0}"),
-    ("E7031", "`{0}` 不含可释放的堆内存（可释放：数组、map、object、class 实例；string 是只读视图）", "`{0}` holds no releasable heap memory (freeable: arrays, maps, objects, class instances; strings are read-only views)"),
+    ("E7031", "`{0}` 不含可释放的堆内存（可释放：string、数组、map、object、class 实例）", "`{0}` holds no releasable heap memory (freeable: strings, arrays, maps, objects, class instances)"),
     ("E7032", "`free` 只能作用于变量名（不能是表达式、字段或元素）", "`free` only accepts a variable name (not an expression, field, or element)"),
     ("W1003", "对 copy 类型 `{0}` 写借用等价于传值，`&` 是多余的", "a borrow of copy type `{0}` is equivalent to pass-by-value; `&` is redundant"),
     ("W1005", "局部变量 `{0}` 声明后未被使用", "local variable `{0}` is declared but never used"),

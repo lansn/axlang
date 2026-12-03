@@ -8,3 +8,13 @@ map freed
 class freed
 200
 loop freed
+abcdef
+string freed
+literal freed
+3
+strs freed
+2
+strmap freed
+temp test
+interp done
+loop2 freed

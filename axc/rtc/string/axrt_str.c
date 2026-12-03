@@ -49,12 +49,132 @@ static int u8_encode(int32_t cp, uint8_t out[4]) {
 
 /* ================================================================ 字符串 */
 
-/* ================================================================ 字符串 */
+/* ================================================================
+   自有字符串缓冲区登记表 —— `free(s)` 的安全网
+   ------------------------------------------------------------
+   ax_str 是「p + len」的值类型视图：字面量指向只读段（AX_S 宏），
+   运行时产生的串指向 ax_str_from_bytes 分配的堆缓冲区，此外还有
+   大量指向他人缓冲区中段的临时视图。仅凭 p 无法判断能否释放，
+   free 错一块就是堆崩溃。登记表在 from_bytes 分配时记下缓冲区指针，
+   ax_str_free 只释放登记在册的块：
+     - 字面量 / 视图   → 不在册 → 空操作（绝不会 free 错内存）
+     - 堆缓冲区       → 注销并 free；二次 free 查不到 → 空操作
+   释放后把 s 置空：引用同一缓冲区的其他视图再 free 时同样安全，
+   且悬垂引用退化为空串。
+   ax_free 统一走 ax_str_owned_forget 注销，任何释放路径都不会在
+   表里留下悬空登记。arena.adopt 收养的块同样注销（改由 arena 统一
+   释放，free(s) 对它退化为空操作）。
+   开放寻址哈希表 + 平台锁；开销为每次串分配/释放各一次 O(1) 操作，
+   相对 malloc 本身可忽略。表内部使用裸 malloc/free（属分配器元数据，
+   不能走 ax_alloc/ax_free，否则在持锁路径上重入自锁）。
+   ================================================================ */
+#ifdef _WIN32
+static SRWLOCK ax_strreg_lock = SRWLOCK_INIT;
+#define AX_STRREG_LOCK()   AcquireSRWLockExclusive(&ax_strreg_lock)
+#define AX_STRREG_UNLOCK() ReleaseSRWLockExclusive(&ax_strreg_lock)
+#else
+static pthread_mutex_t ax_strreg_lock = PTHREAD_MUTEX_INITIALIZER;
+#define AX_STRREG_LOCK()   pthread_mutex_lock(&ax_strreg_lock)
+#define AX_STRREG_UNLOCK() pthread_mutex_unlock(&ax_strreg_lock)
+#endif
+
+#define AX_STRREG_DEAD ((const void*)(uintptr_t)1)  /* 删除墓碑 */
+
+static const void** ax_strreg_tab = NULL;  /* 开放寻址槽表 */
+static int64_t ax_strreg_cap = 0;          /* 槽位数（2 的幂） */
+static int64_t ax_strreg_used = 0;         /* 占用槽（活条目 + 墓碑） */
+
+static uint64_t ax_strreg_hash(const void* p) {
+    uint64_t x = (uint64_t)(uintptr_t)p;
+    x ^= x >> 33;
+    x *= UINT64_C(0xff51afd7ed558ccd);
+    x ^= x >> 33;
+    return x;
+}
+
+/* 取锁后使用：找到 p 的槽位返回下标，未命中返回 -1 */
+static int64_t ax_strreg_find(const void* p) {
+    if (ax_strreg_cap == 0) return -1;
+    int64_t mask = ax_strreg_cap - 1;
+    int64_t i = (int64_t)(ax_strreg_hash(p) & (uint64_t)mask);
+    while (ax_strreg_tab[i] != NULL) {
+        if (ax_strreg_tab[i] == p) return i;
+        i = (i + 1) & mask;
+    }
+    return -1;
+}
+
+/* 取锁后使用：注销（命中返回 1 并置墓碑） */
+static int ax_strreg_take(const void* p) {
+    int64_t i = ax_strreg_find(p);
+    if (i < 0) return 0;
+    ax_strreg_tab[i] = AX_STRREG_DEAD;
+    return 1;
+}
+
+/* 取锁后使用：扩容重建（墓碑随重建清除） */
+static void ax_strreg_grow(void) {
+    int64_t nc = ax_strreg_cap ? ax_strreg_cap * 2 : 1024;
+    const void** nt = (const void**)calloc((size_t)nc, sizeof(void*));
+    if (!nt) ax_oom();
+    int64_t nl = 0;
+    for (int64_t i = 0; i < ax_strreg_cap; i++) {
+        const void* p = ax_strreg_tab[i];
+        if (p && p != AX_STRREG_DEAD) {
+            int64_t j = (int64_t)(ax_strreg_hash(p) & (uint64_t)(nc - 1));
+            while (nt[j]) j = (j + 1) & (nc - 1);
+            nt[j] = p;
+            nl++;
+        }
+    }
+    free((void*)ax_strreg_tab);
+    ax_strreg_tab = nt;
+    ax_strreg_cap = nc;
+    ax_strreg_used = nl;
+}
+
+void ax_str_owned_remember(const void* p) {
+    if (!p) return;
+    AX_STRREG_LOCK();
+    if (ax_strreg_cap == 0 || (ax_strreg_used + 1) * 10 >= ax_strreg_cap * 7) {
+        ax_strreg_grow();
+    }
+    int64_t mask = ax_strreg_cap - 1;
+    int64_t i = (int64_t)(ax_strreg_hash(p) & (uint64_t)mask);
+    while (ax_strreg_tab[i] && ax_strreg_tab[i] != AX_STRREG_DEAD) {
+        i = (i + 1) & mask;
+    }
+    if (ax_strreg_tab[i] == NULL) ax_strreg_used++;
+    ax_strreg_tab[i] = (const void*)p;
+    AX_STRREG_UNLOCK();
+}
+
+void ax_str_owned_forget(const void* p) {
+    if (!p || ax_strreg_cap == 0) return;
+    AX_STRREG_LOCK();
+    (void)ax_strreg_take(p);
+    AX_STRREG_UNLOCK();
+}
+
+void ax_str_free(ax_str* s) {
+    if (!s || s->len <= 0 || !s->p) return;
+    void* p = (void*)s->p;
+    int owned;
+    AX_STRREG_LOCK();
+    owned = ax_strreg_take(p);
+    AX_STRREG_UNLOCK();
+    if (owned) ax_free(p);
+    /* 无论是否在册都置空：若是视图，把悬垂引用变成空串 */
+    s->p = NULL;
+    s->len = 0;
+}
+
 ax_str ax_str_from_bytes(const uint8_t* p, int64_t n) {
     if (n <= 0) return ax_str_empty();
     uint8_t* q = (uint8_t*)ax_alloc(n + 1);
     memcpy(q, p, (size_t)n);
     q[n] = 0;
+    ax_str_owned_remember(q);
     ax_str s; s.p = q; s.len = n;
     return s;
 }
@@ -101,6 +221,7 @@ ax_str ax_str_concat(ax_str a, ax_str b) {
     memcpy(q, a.p, (size_t)a.len);
     memcpy(q + a.len, b.p, (size_t)b.len);
     q[a.len + b.len] = 0;
+    ax_str_owned_remember(q);
     ax_str s; s.p = q; s.len = a.len + b.len;
     return s;
 }
@@ -333,6 +454,7 @@ ax_str* ax_str_split(ax_str s, ax_str sep, int64_t* n) {
         cap = cnt + 1;
         ax_str* nout = (ax_str*)ax_alloc((int64_t)sizeof(ax_str) * cap);
         memcpy(nout, out, (size_t)cnt * sizeof(ax_str));
+        ax_free(out);
         out = nout;
     }
     out[cnt++] = ax_str_from_bytes(s.p + start, s.len - start);

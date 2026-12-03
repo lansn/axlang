@@ -1,5 +1,5 @@
 <!-- 本文件由 tools/gen_errdoc.py 生成，请勿手改；修改诊断文案后重新运行。 -->
-<!-- 生成时间：2026-12-03 11:37:03 -->
+<!-- 生成时间：2026-12-03 12:28:17 -->
 
 # axlang 错误码清单（多语言）
 
@@ -574,7 +574,7 @@
 
 | `E7012` | 解引用操作数必须是指针类型，得到 {0}（O-9） | dereference operand must be a pointer type, found {0} |
 
-| `E7031` | `{0}` 不含可释放的堆内存（可释放：数组、map、object、class 实例；string 是只读视图）（O-21） | `{0}` holds no releasable heap memory (freeable: arrays, maps, objects, class instances; strings are read-only views) |
+| `E7031` | `{0}` 不含可释放的堆内存（可释放：string、数组、map、object、class 实例）（O-21） | `{0}` holds no releasable heap memory (freeable: strings, arrays, maps, objects, class instances) |
 
 | `E7032` | `free` 只能作用于变量名（不能是表达式、字段或元素）（O-21） | `free` only accepts a variable name (not an expression, field, or element) |
 

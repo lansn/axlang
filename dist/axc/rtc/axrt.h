@@ -138,6 +138,16 @@ ax_str  ax_str_from_cstr(const char* s);
 ax_str  ax_env_utf8(const char* name);      /* 环境变量 → UTF-8（Windows 走宽字符） */
 void    ax_console_utf8(void);              /* main 入口调用：Windows 控制台切 UTF-8 */
 ax_str  ax_str_empty(void);
+/* ---- 字符串释放（自有缓冲区登记表，见 axrt_str.c） ----
+ * ax_str_free：释放 s 当前持有的堆缓冲区——仅当该缓冲区由运行时分配且在册；
+ * 字面量（AX_S）与指向他人缓冲区的视图不在册，调用为空操作，绝不会 free 错内存。
+ * 释放后把 s 置空，重复 free 与同一缓冲区的其他视图再 free 都是空操作。
+ * 注意契约：string 赋值是浅拷贝（视图共享），free 后同一缓冲区的其他引用不可再用。 */
+void    ax_str_free(ax_str* s);
+/* 登记表维护（一般由运行时自动调用；ax_arena_adopt 收养块时注销，
+ * 使该块改由 arena 统一释放，free() 对它退化为空操作） */
+void    ax_str_owned_remember(const void* p);
+void    ax_str_owned_forget(const void* p);
 int64_t ax_str_len_cp(ax_str s);
 int64_t ax_str_byte_len(ax_str s);
 ax_str  ax_str_concat(ax_str a, ax_str b);

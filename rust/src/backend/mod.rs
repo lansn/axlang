@@ -286,10 +286,12 @@ impl<'s, 'a> CodeGen<'s, 'a> {
 
     // ------------------------------------------------------------ 释放帮助函数
 
-    /// 该类型能否释放：数组 / map / object / class 实例（与 sema `freeable_ty` 一致）。
+    /// 该类型能否释放：string / 数组 / map / object / class 实例（与 sema
+    /// `freeable_ty` 一致）。string 由运行时登记表兜底，释放字面量/视图
+    /// 退化为空操作。
     pub fn drop_supported(&self, ty: &Ty) -> bool {
         match &**ty {
-            TyS::Array(..) | TyS::Map(..) | TyS::Object => true,
+            TyS::Str | TyS::Array(..) | TyS::Map(..) | TyS::Object => true,
             TyS::Named(DefId::Id(id), _) => self
                 .s
                 .typedefs
@@ -302,9 +304,10 @@ impl<'s, 'a> CodeGen<'s, 'a> {
     /// 按类型生成（并缓存）释放函数，返回其 C 名；不可释放类型返回 None。
     ///
     /// 生成的函数签名统一为 `static void ax_drop_N(T* v)`，调用侧传 `&变量`：
-    /// 数组释放 `data`（元素若本身可释放则逐个递归），map 释放 `entries` 与
-    /// `idx`，object 走 `ax_box_free`，class 实例释放整块。释放后把指针/长度
-    /// 清零——即便运行期出现重复调用，也退化为对 NULL 的空操作。
+    /// string 走 `ax_str_free`（登记表判定，字面量/视图空操作），数组释放
+    /// `data`（元素若本身可释放则逐个递归），map 先深释放 string 键值缓冲区
+    /// 再 `ax_map_free`，object 走 `ax_box_free`，class 实例释放整块。释放后
+    /// 把指针/长度清零——重复调用退化为对 NULL 的空操作。
     pub fn drop_helper(&mut self, ty: &Ty) -> Option<String> {
         if !self.drop_supported(ty) {
             return None;
@@ -328,6 +331,8 @@ impl<'s, 'a> CodeGen<'s, 'a> {
 
     fn drop_body(&mut self, ty: &Ty) -> String {
         match &**ty {
+            // string：交运行时登记表判定——在册堆缓冲区释放，字面量/视图空操作
+            TyS::Str => "  ax_str_free(v);\n".to_string(),
             TyS::Array(elem, _) => {
                 let mut s = String::new();
                 if let Some(h) = self.drop_helper(elem) {
@@ -340,11 +345,27 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                 s.push_str("  ax_free(v->data); v->data = NULL; v->len = 0; v->cap = 0;\n");
                 s
             }
-            TyS::Map(..) => {
-                /* 键值以独立副本存放在 entries 里，ax_map_free 会逐条释放这些副本，
-                   再释放 entries 与 idx。键/值里若含引用型字段，其缓冲区由原变量持有
-                   （ax_map_put 是浅拷贝），不在此递归释放。 */
-                "  ax_map_free(v);\n".to_string()
+            TyS::Map(kt, vt) => {
+                // 键/值副本由 ax_map_free 释放；若键/值是 string，其字节缓冲区
+                // 另经由登记表释放（字面量键自动空操作）。登记表使重复键缓冲区、
+                // 二次 free 都安全。
+                let mut s = String::new();
+                if let Some(hk) = self.drop_helper(kt) {
+                    let kct = self.ct(kt);
+                    s.push_str(&format!(
+                        "  for (int64_t i = 0; i < v->len; i++) {0}(({1}*)v->entries[i].k);\n",
+                        hk, kct
+                    ));
+                }
+                if let Some(hv) = self.drop_helper(vt) {
+                    let vct = self.ct(vt);
+                    s.push_str(&format!(
+                        "  for (int64_t i = 0; i < v->len; i++) {0}(({1}*)v->entries[i].v);\n",
+                        hv, vct
+                    ));
+                }
+                s.push_str("  ax_map_free(v);\n");
+                s
             }
             TyS::Object => "  if (*v) { ax_box_free(*v); *v = NULL; }\n".to_string(),
             // class 实例：单块 calloc 出来的对象，字段内的引用型堆块不递归释放

@@ -1861,7 +1861,7 @@ impl<'a> Sema<'a> {
                 "E7031",
                 &arg.tok,
                 "O-21",
-                "`{0}` 不含可释放的堆内存（可释放：数组、map、object、class 实例；string 是只读视图）",
+                "`{0}` 不含可释放的堆内存（可释放：string、数组、map、object、class 实例）",
                 &[&name],
             );
             return t_void();
@@ -1922,10 +1922,12 @@ impl<'a> Sema<'a> {
         t_void()
     }
 
-    /// 可释放类型判据：数组 / map / object / class 实例。
+    /// 可释放类型判据：数组 / map / object / class 实例 / string。
+    /// string 由运行时的"自有缓冲区登记表"兜底：释放字面量或视图时
+    /// ax_str_free 退化为空操作，绝不会 free 错内存、也不会二次释放。
     pub fn freeable_ty(&self, t: &Ty) -> bool {
         match &**t {
-            TyS::Array(..) | TyS::Map(..) | TyS::Object => true,
+            TyS::Str | TyS::Array(..) | TyS::Map(..) | TyS::Object => true,
             TyS::Named(DefId::Id(id), _) => self
                 .typedefs
                 .get(*id as usize)

@@ -270,6 +270,9 @@ void* ax_calloc(int64_t n, int64_t size) {
 }
 
 void ax_free(void* p) {
+    /* 字符串登记表注销：任何释放路径（直接 ax_free / ax_str_free / arena）
+       都不留下悬空登记；不在册的指针为 O(1) 空查询。登记表为空时零开销。 */
+    ax_str_owned_forget(p);
 #ifdef AX_TRACK_MEM
     ax_free_tracked(p);
 #else
@@ -652,9 +655,16 @@ void ax_map_remove(ax_map* m, const void* k) {
     uint64_t h = key_hash(k, m->khash);
     int64_t ei = map_find(m, k, h, NULL);
     if (ei < 0) return;
+    /* 键/值副本是 put 时 ax_alloc 出来的独立块，移除必须释放；
+       memmove 后尾槽残留旧指针，一并清空，避免 free 时重复释放。 */
+    ax_free(m->entries[ei].k);
+    ax_free(m->entries[ei].v);
     memmove(&m->entries[ei], &m->entries[ei + 1],
             (size_t)(m->len - ei - 1) * sizeof(ax_mentry));
     m->len--;
+    m->entries[m->len].hash = 0;
+    m->entries[m->len].k = NULL;
+    m->entries[m->len].v = NULL;
     map_rehash(m, m->idxcap);
 }
 
@@ -1241,6 +1251,7 @@ ax_str ax_base64_encode(ax_arr input) {
         out[j++] = (i + 2 < len) ? (uint8_t)base64_table[octet & 0x3F] : (uint8_t)'=';
     }
     out[j] = 0;
+    ax_str_owned_remember(out);
     ax_str s; s.p = out; s.len = j;
     return s;
 }
@@ -1289,6 +1300,7 @@ ax_str ax_hex_encode(ax_arr input) {
         out[i * 2 + 1] = (uint8_t)hex_chars[b & 0x0F];
     }
     out[len * 2] = 0;
+    ax_str_owned_remember(out);
     ax_str s; s.p = out; s.len = len * 2;
     return s;
 }
@@ -1361,6 +1373,7 @@ ax_str ax_std_encoding_base32_encode(ax_arr input) {
         out[j++] = (uint8_t)'=';
     }
     out[j] = 0;
+    ax_str_owned_remember(out);
     ax_str s; s.p = out; s.len = j;
     return s;
 }
@@ -3221,6 +3234,7 @@ ax_str ax_std_locale_localeconv(void) {
         lc->p_cs_precedes, lc->p_sep_by_space,
         lc->n_cs_precedes, lc->n_sep_by_space,
         lc->p_sign_posn, lc->n_sign_posn);
+    ax_str_owned_remember(buf);
     ax_str s; s.p = (const uint8_t*)buf; s.len = (int64_t)pos;
     return s;
 }
