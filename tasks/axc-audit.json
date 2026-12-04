@@ -17,18 +17,18 @@
     ]
   },
   "summary": {
-    "total": 59,
-    "pass": 59,
-    "fail": 0,
+    "total": 61,
+    "pass": 60,
+    "fail": 1,
     "skip": 0,
     "regression": {
-      "total": 284,
-      "pass": 284,
+      "total": 286,
+      "pass": 286,
       "fail": 0,
       "skip": 0
     },
-    "notes": "新增 S8：std.net.socket 端到端补测纳入自动化（本地回环 TCP 夹具，动态端口，不依赖外网）。审计登记案例 59/59 通过；全量回归 284/284（278 + threadlocal 5 例 + socket 1 例）。F-1~F-4 已关闭，F-5 open。",
-    "updated_at": "2026-12-04T18:45:00+08:00"
+    "notes": "新增 S9：std.file OS 句柄行为补测纳入自动化（file_handle_test.ax，19 行确定性输出）。登记案例 61 条（60 过 / 1 fail=S9-F02 File copy 语义防护缺失，已登记 F-6）；全量回归 286/286。F-6：close 后句柄不被所有权拦截、double close 实测进程崩溃。F-1~F-4 closed，F-5/F-6 open。",
+    "updated_at": "2026-12-04T19:00:00+08:00"
   },
   "suites": [
     {
@@ -514,6 +514,28 @@
           "note": "run/ 循环跳过该用例改由专项节执行（启动夹具→等端口文件→axc run→清理进程与端口文件）；axc 对 string 的 & 传参提示 W1003 冗余但行为正确，与 std.net.http 写法一致"
         }
       ]
+    },
+    {
+      "id": "S9",
+      "name": "std.file OS 句柄行为补测",
+      "cases": [
+        {
+          "id": "S9-F01",
+          "cmd": "axc run tests/run/file_handle_test.ax",
+          "expect": "19 行确定性输出与 .out 一致：失败句柄安全行为 / create 截断 / append / writeLine 字节数 / rename-remove 生命周期 / tempFile",
+          "actual": "read_invalid=empty、write_invalid=-1、close_invalid_ok=1；create_trunc=1 append=1 writeline_bytes=3 writeline_content=1；rename/remove/tempFile 全对；运行后目录无残留",
+          "status": "pass",
+          "note": "File 不可与 null 比较（E4001，非 nullable），失败句柄以行为特征验证（readAll 空串 / write -1）；rtc 一律二进制模式，\\n 读回无 CRLF 改写"
+        },
+        {
+          "id": "S9-F02",
+          "cmd": "探针：file.close(f) 后再用 f / double close",
+          "expect": "所有权系统拦截已关闭句柄的后续使用",
+          "actual": "close 后再用不报错（File 为 copy 语义句柄，所有权不追踪）；double close 实测 rc=127 进程崩溃且 stdout 缓冲丢失",
+          "status": "fail",
+          "note": "登记为 F-6：C 层 ax_file_close 已防 NULL 但 ax 层 copy 语义使 double close 无法拦截；修复需语言层决策（见 F-6），运行用例不含 double close（会崩）"
+        }
+      ]
     }
   ],
   "findings": [
@@ -552,6 +574,14 @@
       "desc": "std.csv.write 文档注释写「返回 0 表示成功，非 0 表示失败」，实际透传 std.file.writeLine 的返回值=写入字节数（write1=15/write2=12/write3=14，与字符数+换行符吻合）。文档与实现契约不符；测试用例如实记录现值",
       "evidence": "tests/run/csv_test.ax 输出 write1=15 write2=12 write3=14；axc/std/csv.ax write() docstring",
       "status": "open（语义修正归标准库负责人，暂不改线上行为）"
+    },
+    {
+      "id": "F-6",
+      "severity": "medium",
+      "status": "open",
+      "desc": "std.file 句柄生命周期防护缺失：File 为 copy 语义句柄，close(f) 后变量仍可继续使用（所有权系统不拦截），double close 触发悬空指针 UB——实测 fclose(已 free 指针) 进程崩溃（rc=127）且 stdout 缓冲丢失。C 层 ax_file_close 已防 NULL（fp 置空 + ax_free），但 ax 层按值传递使防护失效。对比 socket.close 返回错误码且句柄为 int 无此问题。",
+      "evidence": "axc run 探针：create→write→close→close，rc=127 无输出；close 后 readAll/write 编译通过（check rc=0）",
+      "owner": "axlang"
     }
   ],
   "upstream": {
