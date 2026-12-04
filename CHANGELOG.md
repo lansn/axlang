@@ -50,6 +50,20 @@
   「交叉工具链 = gcc + binutils + 目标 libc ≠ 单个编译器」的概念区分、
   已知目标表与工具链包解压位置
 
+### 修复：ar 查找统一走 `find_ar_near_cc`——doctor 与 `--kind=static` 共用，兼容发行包前缀别名
+
+旧实现两处各自为政且都有洞：doctor 的 ar 兜底用 `std::path::MAIN_SEPARATOR`
+拆 PATH（Windows 上是 `'\'`，整条 PATH 被当成一个条目 → 永远找不到）；
+`compile_multi_c_files` 的 `--kind=static` 只有裸名列表（`ar.exe`/`llvm-ar` 等），
+交叉工具链目录（xPack RISC-V 只有 `riscv-none-elf-ar.exe`，无裸 ar）必然失败。
+新公共函数 `find_ar_near_cc(cc, canonical_prefix)`：从 gcc 文件名推导发行包
+实际前缀（`riscv-none-elf-gcc.exe` → `riscv-none-elf-`），gcc 同目录按
+实际前缀 → 规范前缀 → 裸名探测，PATH 兜底分隔符改为 `';'`（Windows）并 trim
+去引号。doctor 在 gcc 经别名命中时附加〔发行包别名前缀 …〕提示。
+端到端：`build tests/run/hello.ax --target=riscv --kind=static` 产出
+RISC-V ELF32 静态库（readelf Machine: RISC-V）；doctor host/arm/riscv 三模式
+全 ✓（riscv 由误报 ✗ 转 ✓）；回归 263/263。
+
 ### 修复：ref 形参传左值链不再写副本（多调用路径）
 
 `bump(o.inner.x)` / `bump(&o.inner.x)` 旧实现只对普通 `Path` 实参取真实地址；

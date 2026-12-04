@@ -214,6 +214,73 @@ pub fn find_cross_gcc(t: &TargetInfo, gcc_prefix_override: Option<&str>) -> Opti
     None
 }
 
+/// 从 gcc 路径推导其所在发行包的 binutils 前缀。
+/// `riscv-none-elf-gcc.exe` → `riscv-none-elf-`；`gcc.exe` / `clang.exe` → None。
+pub fn derived_prefix_from_cc(cc: &Path) -> Option<String> {
+    cc.file_stem()
+        .and_then(|s| s.to_str())
+        .and_then(|stem| stem.strip_suffix("-gcc"))
+        .map(|p| format!("{}-", p))
+}
+
+/// 查找与 `cc` 配套的归档工具 ar（doctor 与构建期 `--kind=static` 共用同一规则）。
+/// 查找顺序：
+/// 1. gcc 同目录：`<实际前缀>ar(.exe)`、`<实际前缀>gcc-ar(.exe)`（实际前缀从 gcc 文件名
+///    推导，兼容发行包别名，如 xPack 的 riscv-none-elf-ar.exe）
+/// 2. gcc 同目录：规范前缀（`--gcc-prefix=` 或目标三元组前缀）同名探测
+/// 3. gcc 同目录：裸名（ar / llvm-ar / gcc-ar，host 工具链布局）
+/// 4. 系统 PATH 兜底（分隔符 Windows ';' / Unix ':'，条目 trim 去引号，与 find_cross_gcc 一致）
+pub fn find_ar_near_cc(cc: &Path, canonical_prefix: &str) -> Option<PathBuf> {
+    // 前缀候选：实际前缀优先，规范前缀去重后兜底
+    let mut prefixes: Vec<String> = Vec::new();
+    if let Some(d) = derived_prefix_from_cc(cc) {
+        prefixes.push(d);
+    }
+    if !canonical_prefix.is_empty() && !prefixes.iter().any(|p| p == canonical_prefix) {
+        prefixes.push(canonical_prefix.to_string());
+    }
+    if let Some(dir) = cc.parent() {
+        for pfx in &prefixes {
+            for name in [
+                format!("{}ar.exe", pfx),
+                format!("{}ar", pfx),
+                format!("{}gcc-ar.exe", pfx),
+                format!("{}gcc-ar", pfx),
+            ] {
+                let p = dir.join(&name);
+                if p.is_file() {
+                    return Some(p);
+                }
+            }
+        }
+        // 裸名兜底：host 工具链（gcc-ar / llvm-ar 均为多目标通用）
+        for name in ["ar.exe", "ar", "llvm-ar.exe", "llvm-ar", "gcc-ar.exe", "gcc-ar"] {
+            let p = dir.join(name);
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    // PATH 兜底：只找裸 ar（避免从无关目录误抓 llvm-ar）
+    if let Ok(path_var) = std::env::var("PATH") {
+        let sep = if cfg!(windows) { ';' } else { ':' };
+        for entry in path_var.split(sep) {
+            let entry = entry.trim().trim_matches('"');
+            if entry.is_empty() {
+                continue;
+            }
+            let d = Path::new(entry);
+            for name in ["ar.exe", "ar"] {
+                let p = d.join(name);
+                if p.is_file() {
+                    return Some(p);
+                }
+            }
+        }
+    }
+    None
+}
+
 /// 交叉工具链缺失时的错误信息（列出查找路径与解决办法）
 pub fn cross_gcc_missing_error(t: &TargetInfo, gcc_prefix_override: Option<&str>) -> String {
     let prefix = gcc_prefix_override

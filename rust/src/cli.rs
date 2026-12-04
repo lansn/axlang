@@ -796,6 +796,13 @@ fn run_doctor(opts: &Opts) -> i32 {
     }
     println!();
 
+    // 工具链规范前缀（--gcc-prefix= 覆盖 > 目标三元组前缀）；ar 查找与别名提示共用
+    let canonical_prefix = opts
+        .gcc_prefix
+        .clone()
+        .or_else(|| tinfo.gcc_prefix.clone())
+        .unwrap_or_default();
+
     // ---- 1. C 编译器 ----
     // 交叉目标走与 build 相同的工具链发现（--cc= 显式指定时尊重用户选择）；
     // 找不到交叉 gcc 恰是 doctor 要报告的核心缺失，不能复用 host 编译器蒙混过关
@@ -830,7 +837,17 @@ fn run_doctor(opts: &Opts) -> i32 {
             });
         match &ver {
             Some(v) => {
-                println!("✓ C 编译器    {}（{}）", cc, v);
+                // 实际命中的 gcc 前缀与规范前缀不同时（发行包别名，如 xPack
+                // riscv-none-elf-），附加说明，避免"前缀 riscv64-unknown-elf-"造成误解
+                let alias_note = crate::driver::target::derived_prefix_from_cc(
+                    std::path::Path::new(&cc),
+                )
+                .filter(|d| canonical_prefix != *d)
+                .map(|d| format!("发行包别名前缀 {}", d));
+                match alias_note {
+                    Some(note) => println!("✓ C 编译器    {}（{}）〔{}〕", cc, v, note),
+                    None => println!("✓ C 编译器    {}（{}）", cc, v),
+                }
                 pass += 1;
             }
             None => {
@@ -840,46 +857,13 @@ fn run_doctor(opts: &Opts) -> i32 {
         }
     }
 
-    // ---- 2. 归档工具 ar（--kind=static 需要；查找规则与链接期一致）----
-    let prefix = opts
-        .gcc_prefix
-        .clone()
-        .or_else(|| tinfo.gcc_prefix.clone())
-        .unwrap_or_default();
-    let ar = std::path::Path::new(&cc)
-        .parent()
-        .and_then(|dir| {
-            if !prefix.is_empty() {
-                for name in [format!("{}ar.exe", prefix), format!("{}ar", prefix)] {
-                    let p = dir.join(&name);
-                    if p.is_file() {
-                        return Some(p);
-                    }
-                }
-            }
-            ["ar.exe", "ar", "llvm-ar.exe", "llvm-ar", "gcc-ar.exe", "gcc-ar"]
-                .iter()
-                .find_map(|name| {
-                    let p = dir.join(name);
-                    p.is_file().then(|| p.clone())
-                })
-        })
-        .or_else(|| {
-            let var = std::env::var("PATH").ok()?;
-            for entry in var.split(std::path::MAIN_SEPARATOR) {
-                if entry.is_empty() {
-                    continue;
-                }
-                let d = std::path::Path::new(entry);
-                for name in ["ar.exe", "ar"] {
-                    let p = d.join(name);
-                    if p.is_file() {
-                        return Some(p);
-                    }
-                }
-            }
-            None
-        });
+    // ---- 2. 归档工具 ar（--kind=static 需要；查找规则与链接期一致，
+    //      均走 find_ar_near_cc：gcc 同目录实际前缀/规范前缀/裸名 → PATH 裸名兜底）----
+    let ar = if cc.is_empty() {
+        None
+    } else {
+        crate::driver::target::find_ar_near_cc(std::path::Path::new(&cc), &canonical_prefix)
+    };
     match &ar {
         Some(p) => {
             println!("✓ 归档工具 ar  {}", p.display());

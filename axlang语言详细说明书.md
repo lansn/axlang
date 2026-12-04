@@ -111,7 +111,7 @@ axc [check|build|run|env] <file1.ax> [file2.ax] ... [选项]
 
 **裸机目标运行时为 AX_FREESTANDING 子集**（无线程/文件系统/网络/时间等 OS 原语），产物需在目标硬件或模拟器（qemu 等）上运行。
 
-**自检**：不确定环境是否就绪时运行 `axc doctor`（宿主）或 `axc doctor --target=<spec>`（交叉），逐项报告编译器、ar、发行包目录与 .o 缓存状态，缺失项附安装/修复指引：
+**自检**：不确定环境是否就绪时运行 `axc doctor`（宿主）或 `axc doctor --target=<spec>`（交叉），逐项报告编译器、ar、发行包目录与 .o 缓存状态，缺失项附安装/修复指引。ar 的查找规则与构建期 `--kind=static` 完全一致（`find_ar_near_cc`）：从 gcc 文件名推导发行包实际前缀（兼容 xPack 等别名，如 `riscv-none-elf-ar.exe`），gcc 同目录实际前缀 → 规范前缀 → 裸名，再 PATH 兜底；gcc 经别名命中时 doctor 会附加〔发行包别名前缀 …〕提示：
 
 ```text
 $ axc doctor --target=arm

@@ -1294,16 +1294,10 @@ pub fn compile_multi_c_files(
         all_objs.extend(rt_objs);
         all_objs.extend(lib_objs);
 
-        let ar_path = std::path::Path::new(&opts.cc)
-            .parent()
-            .and_then(|dir| {
-                ["ar.exe", "ar", "llvm-ar.exe", "llvm-ar", "gcc-ar.exe", "gcc-ar"]
-                    .iter()
-                    .find_map(|name| {
-                        let p = dir.join(name);
-                        p.is_file().then(|| p.to_string_lossy().to_string())
-                    })
-            })
+        // ar 查找与 axc doctor 共用 find_ar_near_cc：从 gcc 文件名推导发行包前缀
+        //（兼容 xPack 等别名，如 riscv-none-elf-ar.exe），再裸名 → PATH 兜底
+        let ar_path = crate::driver::target::find_ar_near_cc(std::path::Path::new(&opts.cc), "")
+            .map(|p| p.to_string_lossy().to_string())
             .unwrap_or_else(|| "ar".to_string());
 
         let mut ar_cmd = std::process::Command::new(&ar_path);
