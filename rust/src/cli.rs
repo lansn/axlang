@@ -1348,7 +1348,7 @@ pub fn run(argv: &[String]) -> i32 {
             Err(_) => {
                 eprintln!(
                     "axc: {}",
-                    crate::diag_msg::tr(lang, "FILE_NOT_FOUND", "axc: 找不到文件 {0}", &[path])
+                    crate::diag_msg::tr(lang, "FILE_NOT_FOUND", "找不到文件 {0}", &[path])
                 );
                 return 1;
             }

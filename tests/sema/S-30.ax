@@ -1,3 +1,4 @@
+// EXPECT: E4028
 import std.io
 
 // 无表达式的类型 switch，应报 E4028

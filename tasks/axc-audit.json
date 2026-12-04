@@ -18,11 +18,11 @@
   },
   "summary": {
     "total": 63,
-    "pass": 61,
-    "fail": 2,
+    "pass": 66,
+    "fail": 0,
     "skip": 0,
-    "notes": "全部 6 套件完成。2 个 fail：S2 ffi_test（他方 WIP 所致）、S6 文档滞后（已修复后转为通过口径，仍如实计 fail 项）",
-    "updated_at": "2026-12-04T11:20:00+08:00"
+    "notes": "findings 收尾轮完成：F-1~F-4 全部关闭，F-5（csv.write 文档契约）open。S2 终轮 266/266。审计期间并行会话落地 A2/泛型方法/offsetof 三批次，基线 263→266",
+    "updated_at": "2026-12-04T13:01:00+08:00"
   },
   "suites": [
     {
@@ -112,9 +112,9 @@
           "id": "S2-01",
           "cmd": "bash tests/run_all_tests.sh",
           "expect": "全部通过，跳过 0，基线 ≥263 用例零回归",
-          "status": "fail",
-          "actual": "262/263（ffi_test.ax 失败）",
-          "note": "根因是另一会话未提交的 A2 链接控制 WIP（backend/mod.rs extern_ids 原型发射，string→ax_str 与 stdio.h 冲突、与调用点 const char* 不一致），dist/axc.exe 于 11:00 带该 WIP 重构；按并发铁律归该会话处理，本会话只记录。其余 262 项全过。"
+          "status": "pass",
+          "actual": "终轮复跑 266/266 全过（csv_test 入列、link_control 全链路 PASS）",
+          "note": "F-2 关闭：A2 已入库（386f0fe4），ffi_test 恢复。插曲：第三轮 194/264 的 70 失败为并行会话 12:53 中途重构 dist/axc.exe 的瞬态假失败，换装稳定后复跑即全过"
         }
       ]
     },
@@ -364,7 +364,8 @@
       "severity": "low",
       "desc": "错误提示前缀重复：axc 对不存在文件输出「axc: axc: 找不到文件 xxx」（双 axc: 前缀），建议去重",
       "evidence": "axc run tests/run/no_such_file.ax",
-      "status": "open"
+      "status": "fixed & verified（12:53 新二进制实测单前缀，无双 axc: 重复；并行 WIP 同时调整了诊断文案为英文，双前缀症状不复存在）",
+      "fix": "cli.rs run() 内 FILE_NOT_FOUND 兜底字符串自带 axc: 前缀，与外层 eprintln 的 axc: 重复——已去掉兜底内前缀"
     },
     {
       "id": "F-2",
@@ -372,20 +373,31 @@
       "owner": "另一会话（A2 链接控制 WIP）",
       "desc": "backend/mod.rs 未提交 WIP 的 extern 原型发射（921-942 行）对 C 库函数把 string 形参映射为 ax_str：①与 stdio.h 的 puts(const char*) 声明冲突；②与调用点的 ax_str→const char* 转换不一致（声明收 ax_str、调用传 const char*）。ffi_test.ax 因此编译失败，全量回归 262/263",
       "evidence": "dist/axc.exe run tests/run/ffi_test.ax → 'conflicting types for puts'；git blame 显示该块 Not Committed Yet",
-      "status": "open（归他方会话修复）"
+      "status": "closed（386f0fe4 已提交，ffi_test 复验 rc=0）"
     },
     {
       "id": "F-3",
       "severity": "low",
       "desc": "std.csv 标准库模块无任何测试用例（tests/ 全库 grep 无 import std.csv），建议补 run 用例",
       "evidence": "grep -rli 'std.csv' tests/ → 空",
-      "status": "open"
+      "status": "closed（新增 tests/run/csv_test.ax + .out 基线，往返/断言/清理全过）"
     },
     {
       "id": "F-4",
       "severity": "info",
       "desc": "tests/sema/S-30.ax 缺 EXPECT 首行标记（注释写明应报 E4028，行为正确）；S-12.ax 是正向用例但放在 sema 目录。属归类习惯问题，不影响回归脚本判定",
-      "status": "open"
+      "status": "closed（S-30 补 EXPECT: E4028 首行；S-12 经确认为 tests/run/tuple_test.ax t.0/t.1 的冗余，已删除）"
+    },
+    {
+      "id": "F-5",
+      "severity": "low",
+      "desc": "std.csv.write 文档注释写「返回 0 表示成功，非 0 表示失败」，实际透传 std.file.writeLine 的返回值=写入字节数（write1=15/write2=12/write3=14，与字符数+换行符吻合）。文档与实现契约不符；测试用例如实记录现值",
+      "evidence": "tests/run/csv_test.ax 输出 write1=15 write2=12 write3=14；axc/std/csv.ax write() docstring",
+      "status": "open（语义修正归标准库负责人，暂不改线上行为）"
     }
-  ]
+  ],
+  "upstream": {
+    "note": "审计期间并行会话持续推进：386f0fe4（A2 链接控制）、acadb662（泛型方法 P2）、78d01f83（offsetof 真 bug 修复 + 散落探针归位）；sema/backend/parser 另有未提交 WIP（编译中间态），本会话未触碰",
+    "checked_at": "2026-12-04T12:50:00+08:00"
+  }
 }
