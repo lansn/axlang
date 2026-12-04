@@ -50,6 +50,12 @@ int64_t ax_std_atomic_load_int(void* addr);
 void ax_std_atomic_store_int(void* addr, int64_t val);
 int ax_std_atomic_compare_and_swap_int(void* addr, int64_t old, int64_t new);
 
+/* 内存序扩展（A6）：order 为 C11 memory_order 枚举值，非法值归一化 seq_cst */
+int64_t ax_std_atomic_add_ord_int(void* addr, int64_t delta, int order);
+int64_t ax_std_atomic_load_ord_int(void* addr, int order);
+void ax_std_atomic_store_ord_int(void* addr, int64_t val, int order);
+int ax_std_atomic_compare_and_swap_ord_int(void* addr, int64_t old, int64_t new, int order);
+
 /* ================================================================
  * string 模块（对标 Go strings / C string.h / C ctype.h）
  * ================================================================ */

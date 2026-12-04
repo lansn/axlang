@@ -2745,6 +2745,20 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             ("atomic", "compareAndSwapInt") => {
                 format!("ax_std_atomic_compare_and_swap_int(&{}, {}, {})", a[0], a[1], a[2])
             }
+            /* atomic 内存序扩展（A6）：ord 系列末参为 C11 memory_order 枚举值 */
+            ("atomic", "addIntOrd") => {
+                format!("ax_std_atomic_add_ord_int(&{}, {}, {})", a[0], a[1], a[2])
+            }
+            ("atomic", "loadIntOrd") => {
+                format!("ax_std_atomic_load_ord_int(&{}, {})", a[0], a[1])
+            }
+            ("atomic", "storeIntOrd") => {
+                self.emit(format!("ax_std_atomic_store_ord_int(&{}, {}, {});", a[0], a[1], a[2]));
+                "0".to_string()
+            }
+            ("atomic", "compareAndSwapIntOrd") => {
+                format!("ax_std_atomic_compare_and_swap_ord_int(&{}, {}, {}, {})", a[0], a[1], a[2], a[3])
+            }
             /* ---------------- sort 模块 ---------------- */
             ("sort", "ints") => {
                 let arr = if a[0].starts_with('&') {

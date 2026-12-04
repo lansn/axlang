@@ -279,6 +279,8 @@ func map Self range Rounding Arena ArenaRef
 
 变量属性 `@threadLocal`：修饰全局或局部变量，生成 C11 `_Thread_local`——每个线程持有独立副本，互不干扰，适用于每线程独立的计数器、缓存、错误状态等场景。块作用域的 TLS 变量每线程首次执行到声明时初始化一次，因此局部 `@threadLocal` 初值必须是标量编译期常量（int/bool/float 字面量或常量表达式，`E3060`）。`@threadLocal` 不接受参数、不可与 `@volatile`/`@mmio` 叠加、不可用于函数/类型声明。
 
+原子内存序（`std.atomic`）：除固定 seq_cst 的 `addInt`/`loadInt`/`storeInt`/`compareAndSwapInt` 外，Ord 系列原语接受显式内存序参数：`addIntOrd(addr, delta, order)`、`loadIntOrd(addr, order)`、`storeIntOrd(addr, val, order)`、`compareAndSwapIntOrd(addr, old, replacement, order)`。内存序常量为 `atomic.ordRelaxed`/`ordAcquire`/`ordRelease`/`ordAcqRel`/`ordSeqCst`（对应 C11 memory_order 枚举值）。典型用法：生产者 `storeIntOrd(&flag, 1, atomic.ordRelease)` 发布写入，消费者 `loadIntOrd(&flag, atomic.ordAcquire)` 同步后可见全部前置写入；仅计数场景可用 `ordRelaxed` 降低开销。非法 order 值运行时归一化为 seq_cst。
+
 ---
 
 ## 3. 语法结构

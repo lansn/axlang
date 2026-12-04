@@ -9,6 +9,14 @@
 
 ## [0.0.31] — 2026-12
 
+### 落地：A6 原子内存序控制（GAP-ANALYSIS P1）
+
+- `std.atomic` 新增 Ord 系列原语：`addIntOrd(addr, delta, order)` / `loadIntOrd(addr, order)` / `storeIntOrd(addr, val, order)` / `compareAndSwapIntOrd(addr, old, replacement, order)`；旧 `addInt` 等签名不变（固定 seq_cst）。
+- 内存序常量（C11 memory_order 枚举值）：`atomic.ordRelaxed`(0) / `ordAcquire`(2) / `ordRelease`(3) / `ordAcqRel`(4) / `ordSeqCst`(5)；`consume` 不对外提供（C11 不鼓励）。
+- C 层（axrt_atomic.c）全部使用 `<stdatomic.h>` 的 `atomic_*_explicit` 系列——**纯 C11 标准，未用 `__atomic_*_n` GNU 内建**，符合 C11 铁律。
+- 运行时防御：非法 order 归一化 seq_cst；store 的 acquire/acq_rel 归一化 seq_cst（C11 禁止）；CAS 失败序按 C11 规则降级（不得强于成功序、不得为 release/acq_rel）。
+- **顺带修复 A2 遗留潜伏 bug**：标准库预编译时 `extern "C"` 原型发射与库头签名冲突（ax 层 int→C int64_t、float→double、ref→按值，而库头是 int/float/指针）。现转译标准库模块（compile_stdlib_mod=Some）时跳过 extern 原型发射（声明由 axrt.h/axc_stdlib.h 提供）；带 ref 形参的用户 extern 同样跳过。重转后 librtcompile 88/88 全绿。
+
 ### 落地：A5 用户级 thread-local 变量声明（GAP-ANALYSIS P1）
 
 - 新增 `@threadLocal` 变量属性，支持全局与局部变量：

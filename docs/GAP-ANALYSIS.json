@@ -5,9 +5,9 @@
   "description": "axlang 系统级编程语言差距分析（基线版本 0.0.31，提交 7bfbd4f8）。status 取值：missing（完全缺失）/ partial（部分支持）/ done（已落地）；priority 取值：P0/P1/P2。后续完成某项时更新其 status 与 updatedAt，并在 changelog 数组追加记录。",
   "summary": {
     "total": 14,
-    "done": 5,
+    "done": 6,
     "partial": 0,
-    "missing": 9,
+    "missing": 8,
     "byPriority": {
       "P0": 2,
       "P1": 3,
@@ -108,14 +108,20 @@
         {
           "id": "A6",
           "title": "原子内存序控制（acquire/release/acq_rel/relaxed）",
-          "status": "missing",
+          "status": "done",
           "priority": "P1",
           "evidence": [
-            "axc/std/atomic.ax 仅 4 个原语：ax_atomic_add/load/store/compare_and_swap（全固定 seq_cst）"
+            "axc/rtc/atomic/axrt_atomic.c 新增 ax_atomic_{add,load,store,compare_and_swap}_ord_int，全部使用 stdatomic.h explicit 系列（纯 C11，未用 __atomic GNU 内建）",
+            "axc/std/atomic.ax 新增 addIntOrd/loadIntOrd/storeIntOrd/compareAndSwapIntOrd 包装 + ordRelaxed/ordAcquire/ordRelease/ordAcqRel/ordSeqCst 公开常量（C11 memory_order 枚举值），旧 addInt 等签名不变",
+            "codegen BUILTIN 映射加 4 个 Ord 系列入口；非法 order 运行时归一化 seq_cst，store 的 acquire/acq_rel 归一化 seq_cst，CAS 失败序按 C11 规则降级",
+            "tests/run/atomic_ord_test.ax 验证 release/acquire 旗语、relaxed 8 线程计数、acq_rel CAS、非法序归一化；loongarch64-linux 交叉编译通过",
+            "顺带修复 A2 遗留潜伏 bug：标准库预编译时 extern \"C\" 原型发射与库头冲突（int→int64_t/float→double/ref→按值差异），现 compile_stdlib_mod=Some 时跳过发射，librtcompile 88/88 全绿"
           ],
-          "notes": "扩展 ax_atomic_* 原语签名加 ordering 参数（C 层用 __atomic_*_n 内建——生成端 C 代码，允许）；ax 层 addInt(addr, delta) 兼容旧签名 + addIntOrd(addr, delta, order) 新签名。",
+          "notes": "最终实现优于原设想：C 层未用 __atomic_*_n GNU 内建，改用 C11 标准 atomic_*_explicit + memory_order，完全符合 C11 铁律。ordering 以 int 传参（C11 枚举值），非法值归一化而非编译报错。",
           "updatedAt": "2026-12-04",
-          "changelog": []
+          "changelog": [
+            "0.0.31: A6 落地——atomic 模块 Ord 系列原语 + 内存序常量 + 非法序归一化；顺带修复 A2 标准库 extern 原型发射冲突"
+          ]
         }
       ]
     },

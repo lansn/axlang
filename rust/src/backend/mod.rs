@@ -1006,9 +1006,21 @@ impl<'s, 'a> CodeGen<'s, 'a> {
         let extern_ids: Vec<usize> = (0..s.funcs.len())
             .filter(|&i| s.funcs[i].is_extern && s.funcs[i].owner.is_none())
             .filter(|&i| self.should_gen_func(i))
+            // 标准库预编译（compile_stdlib_mod=Some）：extern "C" 全部是
+            // axrt.h/axc_stdlib.h 的桥接声明，而 ax 层签名与库头存在系统性
+            // 差异（int→int64_t、float→double、ref→按值），发射原型必与库头
+            // 冲突。gen/*.c 已 include 两个库头，声明由库头提供，整体跳过。
+            .filter(|_| self.compile_stdlib_mod.is_none())
             .collect();
         for fid in extern_ids {
             let f = &s.funcs[fid];
+            // 3. 形参带 ref/borrow 修饰——ax 层类型按值表示（指针性在 borrow
+            //    字段），发射出的按值原型会与库头指针形态（常带 volatile）
+            //    冲突（atomic/io/sync 的 extern 均属此类）。此类 extern 依赖
+            //    库头/链接方声明方可工作，跳过发射即可。
+            if f.params.iter().any(|(_, _, b)| b.is_some()) {
+                continue;
+            }
             let ret_ct = self.ct(&f.ret);
             let param_cts: Vec<String> =
                 f.params.iter().map(|(_, ty, _)| self.ct(ty)).collect();

@@ -936,11 +936,26 @@ int64_t ax_atomic_load_int(volatile int64_t* addr);
 void    ax_atomic_store_int(volatile int64_t* addr, int64_t val);
 int     ax_atomic_compare_and_swap_int(volatile int64_t* addr, int64_t old, int64_t new);
 
-/* ax_std_atomic_*：ax 编译器 codegen 的 module_call 入口（void* 兼容 ax_stdlib.h 声明） */
+/* ax_std_atomic_*：ax 编译器 codegen 的 module_call 入口（void* 兼容 axc_stdlib.h 声明） */
 int64_t ax_std_atomic_add_int(void* addr, int64_t delta);
 int64_t ax_std_atomic_load_int(void* addr);
 void    ax_std_atomic_store_int(void* addr, int64_t val);
 int     ax_std_atomic_compare_and_swap_int(void* addr, int64_t old, int64_t new);
+
+/* ---------------- 内存序扩展（A6，C11 memory_order 枚举值作 order 参数） ----------------
+ * 0=relaxed 2=acquire 3=release 4=acq_rel 5=seq_cst（1=consume 不对外提供）。
+ * 实现（axrt_atomic.c）全部使用 stdatomic.h explicit 系列——纯 C11 标准。
+ * 非法 order 归一化为 seq_cst；store 的 acquire/acq_rel 归一化为 seq_cst；
+ * CAS 失败序按 C11 规则降级（不得强于成功序，不得为 release/acq_rel）。 */
+int64_t ax_atomic_add_ord_int(volatile int64_t* addr, int64_t delta, int order);
+int64_t ax_atomic_load_ord_int(volatile int64_t* addr, int order);
+void    ax_atomic_store_ord_int(volatile int64_t* addr, int64_t val, int order);
+int     ax_atomic_compare_and_swap_ord_int(volatile int64_t* addr, int64_t old, int64_t new, int order);
+
+int64_t ax_std_atomic_add_ord_int(void* addr, int64_t delta, int order);
+int64_t ax_std_atomic_load_ord_int(void* addr, int order);
+void    ax_std_atomic_store_ord_int(void* addr, int64_t val, int order);
+int     ax_std_atomic_compare_and_swap_ord_int(void* addr, int64_t old, int64_t new, int order);
 
 /* ---------------- slices 模块扩展（对标 Go slices，ax_arr 形式） ---------------- */
 /* 在 int[] 中判断是否包含 x：1=包含 0=不包含 */

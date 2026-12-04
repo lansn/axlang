@@ -14,6 +14,21 @@ extern "C" {
     bool ax_atomic_compare_and_swap_int(ref int addr, int old, int replacement);
 }
 
+extern "C" {
+    int ax_atomic_add_ord_int(ref int addr, int delta, int order);
+    int ax_atomic_load_ord_int(ref int addr, int order);
+    void ax_atomic_store_ord_int(ref int addr, int val, int order);
+    bool ax_atomic_compare_and_swap_ord_int(ref int addr, int old, int replacement, int order);
+}
+
+// ---------------- 内存序常量（A6，与 C11 memory_order 枚举值一致） ----------------
+// 1=consume 不对外提供（C11 不鼓励使用）。
+public const int ordRelaxed = 0
+public const int ordAcquire = 2
+public const int ordRelease = 3
+public const int ordAcqRel = 4
+public const int ordSeqCst = 5
+
 /**
  * 函数名：addInt
  * 功能：原子地将 delta 加到 *addr
@@ -63,5 +78,57 @@ public void storeInt(ref int addr, int val) {
 public bool compareAndSwapInt(ref int addr, int old, int replacement) {
     unsafe {
         ax_atomic_compare_and_swap_int(addr, old, replacement)
+    }
+}
+
+/**
+ * 函数名：addIntOrd
+ * 功能：按指定内存序原子地将 delta 加到 *addr
+ * 输入参数：addr (ref int) - 目标整数变量的引用；delta (int) - 增量；order (int) - 内存序（ordXxx 常量）
+ * 输出参数：int - 加法后的值
+ * 修订日期：2026-12-04
+ */
+public int addIntOrd(ref int addr, int delta, int order) {
+    unsafe {
+        ax_atomic_add_ord_int(addr, delta, order)
+    }
+}
+
+/**
+ * 函数名：loadIntOrd
+ * 功能：按指定内存序原子地读取 *addr（acquire 用于消费其他线程 release 发布的数据）
+ * 输入参数：addr (ref int) - 目标整数变量的引用；order (int) - 内存序
+ * 输出参数：int - *addr 的当前值
+ * 修订日期：2026-12-04
+ */
+public int loadIntOrd(ref int addr, int order) {
+    unsafe {
+        ax_atomic_load_ord_int(addr, order)
+    }
+}
+
+/**
+ * 函数名：storeIntOrd
+ * 功能：按指定内存序原子地将 val 存入 *addr（release 用于向其他线程发布写入）
+ * 输入参数：addr (ref int) - 目标整数变量的引用；val (int) - 要存储的值；order (int) - 内存序
+ * 输出参数：无
+ * 修订日期：2026-12-04
+ */
+public void storeIntOrd(ref int addr, int val, int order) {
+    unsafe {
+        ax_atomic_store_ord_int(addr, val, order)
+    }
+}
+
+/**
+ * 函数名：compareAndSwapIntOrd
+ * 功能：按指定内存序原子比较并交换，*addr 等于 old 时替换为 replacement
+ * 输入参数：addr (ref int) - 目标整数变量的引用；old (int) - 期望的旧值；replacement (int) - 新值；order (int) - 内存序
+ * 输出参数：bool - true 表示交换成功，false 表示失败
+ * 修订日期：2026-12-04
+ */
+public bool compareAndSwapIntOrd(ref int addr, int old, int replacement, int order) {
+    unsafe {
+        ax_atomic_compare_and_swap_ord_int(addr, old, replacement, order)
     }
 }
