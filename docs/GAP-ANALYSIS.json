@@ -26,14 +26,15 @@
             "裸机运行时子集白名单 BAREMETAL_RTC_ALLOW 22 文件 + AX_FREESTANDING 宏守卫（axrt.h / axrt_core.c / axrt_str.c / axrt_file.c）+ axrt_bm.c 裸机基础层（静态堆/mem 家族/mini printf/trap 桩）",
             "端到端验证（Arm GNU Toolchain 14.3.rel1）：librtcompile --target=arm 73/73（rtc 22 + lib 51）；axc build --target=arm 产出 ARM ELF32/EABI5（readelf 验证 Machine: ARM）；host 回归 263/263 全绿"
           ],
-          "notes": "0.0.32 前的 0.0.31 后批次落地。链接期 -lgcc 提供 __aeabi_* 除法助手；ARM/RISC-V 链接脚本 RAM 128K（容纳 64K 静态堆）；裸机目标自动 --freestanding，axc run 拒绝交叉目标。find_cross_gcc 支持发行包前缀别名（xPack riscv-none-elf- 等）与 PATH 分号分割。实机执行需 QEMU/开发板（超出 A1 范围）。三个裸机目标（arm/riscv/aarch64）均已真实工具链验证；aarch64-linux-gnu 与 arm-linux（hosted Linux 交叉）仍待工具链。",
+          "notes": "0.0.32 前的 0.0.31 后批次落地。链接期 -lgcc 提供 __aeabi_* 除法助手；ARM/RISC-V 链接脚本 RAM 128K（容纳 64K 静态堆）；裸机目标自动 --freestanding，axc run 拒绝交叉目标。find_cross_gcc 支持发行包前缀别名（xPack riscv-none-elf- 等）与 PATH 分号分割。实机执行需 QEMU/开发板（超出 A1 范围）。裸机三目标（arm/riscv/aarch64）已真实工具链验证；龙芯 LoongArch hosted 通路（loongarch64-linux）亦打通——89/89 全量运行时 + LoongArch ELF64 产出（hosted POSIX 补课：_POSIX_C_SOURCE/_DEFAULT_SOURCE、socket 头、nanosleep；hosted 链接排除 axrt_bm.o）。裸机 loongarch64 待 newlib 前缀工具链；aarch64-linux-gnu/arm-linux hosted 待工具链。",
           "updatedAt": "2026-12-04",
           "changelog": [
             "2026-12-04：基建落地（3653e3ef）——目标三元组、交叉工具链发现、按目标缓存、裸机运行时子集与 axrt_bm.c",
             "2026-12-04：端到端验证完成（a66f3e65 + eca39697）——ARM ELF 产出成功，-lgcc/stderr/RAM 三修复，host 回归 263/263",
             "2026-12-04：工具链改由环境变量/PATH 提供（a49e717f，dist/gcc 与 ARM 工具链出库）+ PATH 分号分割修复",
             "2026-12-04：riscv 端到端打通（ab31f4e5）——xPack riscv-none-elf 前缀别名 + RISC-V ELF32 产出（73/73，rv32 默认）",
-            "2026-12-04：aarch64 端到端打通（xPack 15.2.1）——零代码改动，73/73 + AArch64 ELF64 产出"
+            "2026-12-04：aarch64 端到端打通（xPack 15.2.1）——零代码改动，73/73 + AArch64 ELF64 产出",
+            "2026-12-04：龙芯 LoongArch hosted 打通（2176f52c）——loongarch64-linux 89/89 + ELF64；hosted POSIX 补课与 axrt_bm 隔离修复"
           ]
         },
         {
