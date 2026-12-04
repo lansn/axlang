@@ -1,0 +1,215 @@
+{
+  "version": "1.0",
+  "created": "2026-12-04",
+  "lastUpdated": "2026-12-04",
+  "description": "axlang 系统级编程语言差距分析（基线版本 0.0.31，提交 7bfbd4f8）。status 取值：missing（完全缺失）/ partial（部分支持）/ done（已落地）；priority 取值：P0/P1/P2。后续完成某项时更新其 status 与 updatedAt，并在 changelog 数组追加记录。",
+  "summary": {
+    "total": 13,
+    "done": 0,
+    "partial": 0,
+    "missing": 13,
+    "byPriority": { "P0": 2, "P1": 3, "P2": 8 }
+  },
+  "categories": [
+    {
+      "id": "A",
+      "name": "C ABI / 硬件最后一公里",
+      "items": [
+        {
+          "id": "A1",
+          "title": "真交叉编译（arm / riscv 工具链接线）",
+          "status": "missing",
+          "priority": "P0",
+          "evidence": [
+            "--target=arm/riscv 仅影响 cfg 条件编译（rust/src/sema/mod.rs:1470）与 freestanding 链接脚本 MEMORY 地址（rust/src/backend/mod.rs:2736 起）",
+            "rust/src/ 中无 arm-none-eabi / riscv 工具链引用；dist/gcc/ 仅 x86_64-w64-mingw32 一套"
+          ],
+          "notes": "当前为『假交叉编译』：代码生成与链接仍用 host x86_64 gcc。需要工具链探测（arm-none-eabi-gcc / riscv64-unknown-elf-gcc）、--gcc-dir 覆盖、目标三元组到工具链前缀映射。@interrupt/@mmio/freestanding 链接脚本已就位，只差工具链接线。",
+          "updatedAt": "2026-12-04",
+          "changelog": []
+        },
+        {
+          "id": "A2",
+          "title": "外部库链接控制（-l / -L / --link-arg）",
+          "status": "missing",
+          "priority": "P0",
+          "evidence": [
+            "rust/src/cli.rs 无任何 -l/-L/link 选项（--help 仅 lang/stack-limit/target/freestanding/stack-check/debug-info 等）",
+            "axc.toml 无 link 配置段"
+          ],
+          "notes": "CLI 选项 + 链接命令拼装即可，工作量小。建议同时支持 axc.toml [link] libs/dirs/args，并考虑 --static / --shared 透传。",
+          "updatedAt": "2026-12-04",
+          "changelog": []
+        },
+        {
+          "id": "A3",
+          "title": "函数属性与符号控制（@inline/@noinline/@cold/@section/@weak/@alias）",
+          "status": "missing",
+          "priority": "P1",
+          "evidence": [
+            "rust/src/frontend/parser.rs 中 grep 不到 inline/noinline/cold/section/weak 属性处理",
+            "已有先例可复用：@interrupt 生成 .text.isr 节区、@mmio 生成宏左值、@packed/@align 布局属性"
+          ],
+          "notes": "接线模式照抄 @interrupt（attr 收集 → Sema 辅助容器 → codegen 前置 __attribute__ / #pragma）。注意 C11 铁律：gcc __attribute__ 生成在 C 层源码里属于『编译器产出』而非手写源码，与 alignof 用 _Alignof 的先例需统一裁决（_Alignof 是 C11，__attribute__((section)) 无 C11 对应——生成端可用 #pragma section 或按 target 降级）。",
+          "updatedAt": "2026-12-04",
+          "changelog": []
+        },
+        {
+          "id": "A4",
+          "title": "用户级 volatile 变量声明",
+          "status": "missing",
+          "priority": "P1",
+          "evidence": [
+            "@mmio(addr) 生成 #define (*(volatile T*)(addr))，但普通变量无 volatile 语法"
+          ],
+          "notes": "建议 @volatile 属性或 volatile 限定符；codegen 在类型后追加 volatile。与 A3 属性框架同批实现。",
+          "updatedAt": "2026-12-04",
+          "changelog": []
+        },
+        {
+          "id": "A5",
+          "title": "用户级 thread-local 变量",
+          "status": "missing",
+          "priority": "P1",
+          "evidence": [
+            "_Thread_local 仅编译器内部 stack-check 使用（ax_thread_proc 子线程基准重置），无用户语法"
+          ],
+          "notes": "建议 @threadLocal 属性 → 生成 C11 _Thread_local（C11 关键字，符合铁律）。注意与所有权系统交互（TLS 变量的 move/borrow 检查）。",
+          "updatedAt": "2026-12-04",
+          "changelog": []
+        },
+        {
+          "id": "A6",
+          "title": "原子内存序控制（acquire/release/acq_rel/relaxed）",
+          "status": "missing",
+          "priority": "P1",
+          "evidence": [
+            "axc/std/atomic.ax 仅 4 个原语：ax_atomic_add/load/store/compare_and_swap（全固定 seq_cst）"
+          ],
+          "notes": "扩展 ax_atomic_* 原语签名加 ordering 参数（C 层用 __atomic_*_n 内建——生成端 C 代码，允许）；ax 层 addInt(addr, delta) 兼容旧签名 + addIntOrd(addr, delta, order) 新签名。",
+          "updatedAt": "2026-12-04",
+          "changelog": []
+        }
+      ]
+    },
+    {
+      "id": "B",
+      "name": "语言表达力",
+      "items": [
+        {
+          "id": "B1",
+          "title": "const 泛型（数组长度参数化 Array<T, N>）",
+          "status": "missing",
+          "priority": "P2",
+          "evidence": [
+            "泛型仅类型参数：Member/FuncInfo.generics 为 (String, Vec<String>)；const eval（sema/member.rs eval_const）已可复用为 N 的求值器"
+          ],
+          "notes": "物化机制（inst_registry/materialize）可复用——实例键需含 const 值。注意与定长数组语法 T[N] 的兼容。",
+          "updatedAt": "2026-12-04",
+          "changelog": []
+        },
+        {
+          "id": "B2",
+          "title": "编译期执行（comptime / static_assert）",
+          "status": "missing",
+          "priority": "P2",
+          "evidence": [
+            "eval_const 仅字面量/常量路径折叠（sema/member.rs:2687 起）",
+            "宏 v2 是 AST 克隆 + 卫生化，非编译期求值"
+          ],
+          "notes": "两档方案：轻量档先补 static_assert(cond, msg)（复用 eval_const）；完整档做 comptime 函数执行（需解释器或『编译期直接调本编译器』策略）。",
+          "updatedAt": "2026-12-04",
+          "changelog": []
+        },
+        {
+          "id": "B3",
+          "title": "SIMD / 向量类型",
+          "status": "missing",
+          "priority": "P2",
+          "evidence": ["无 vector 类型支持（codegen 无 __m128 / vqdmulh 类生成）"],
+          "notes": "依赖 A1 交叉编译落地后才有真实价值（x86 SSE/NEON 分别处理）。低优先。",
+          "updatedAt": "2026-12-04",
+          "changelog": []
+        },
+        {
+          "id": "B4",
+          "title": "自定义分配器（全局分配器替换 / 容器级 allocator）",
+          "status": "missing",
+          "priority": "P2",
+          "evidence": [
+            "arena 在 axc/rt/core 内置，用户不可替换；ax_alloc/ax_calloc 全局单入口"
+          ],
+          "notes": "嵌入式（静态池）与游戏（帧 arena）场景需要。建议先做『按容器指定 arena』（map/slice 构造函数加 allocator 参数），全局替换后做。",
+          "updatedAt": "2026-12-04",
+          "changelog": []
+        },
+        {
+          "id": "B5",
+          "title": "C 头文件绑定（bindgen 式 import）",
+          "status": "missing",
+          "priority": "P2",
+          "evidence": [
+            "extern \"C\" 可声明函数（is_extern_c_lib 机制，codegen 不推前置声明避免与头文件冲突），但 struct/常量需手抄"
+          ],
+          "notes": "轻量方案：import C.header(\"stdio.h\") 声明式透传 #include + 允许在 ax 里声明对应结构；完整 bindgen 解析 C 头文件自动生成 ax 声明（工作量大，可用外部脚本先行）。",
+          "updatedAt": "2026-12-04",
+          "changelog": []
+        }
+      ]
+    },
+    {
+      "id": "C",
+      "name": "生态与工程化",
+      "items": [
+        {
+          "id": "C1",
+          "title": "包管理（依赖解析 / 版本锁定）",
+          "status": "missing",
+          "priority": "P2",
+          "evidence": [
+            "axc.toml 仅 lang/stack-limit 配置项；import 仅本地相对路径解析"
+          ],
+          "notes": "依赖 git 仓库即可起步（axc.toml [deps] repo/version → vendor 到 .ax_pkgs）。多文件编译（13_multi_main 示例）已支持。",
+          "updatedAt": "2026-12-04",
+          "changelog": []
+        },
+        {
+          "id": "C2",
+          "title": "内建测试框架（@test / axc test）",
+          "status": "missing",
+          "priority": "P2",
+          "evidence": [
+            "现有 261 用例全靠 tests/run_all_tests.sh bash 比对（.out 基线 / EXPECT 码）"
+          ],
+          "notes": "@test 属性 + 断言内建（assertEq 等）+ axc test 收集执行。可显著降低单文件开发者测试门槛；bash 脚本仍可保留做全量回归。",
+          "updatedAt": "2026-12-04",
+          "changelog": []
+        },
+        {
+          "id": "C3",
+          "title": "工具链三件套：axfmt / docgen / LSP",
+          "status": "missing",
+          "priority": "P2",
+          "evidence": [
+            "/** */ doc 注释已在 stdlib 大规模使用但无提取器",
+            "无格式化器、无 LSP server"
+          ],
+          "notes": "docgen 最先（parser 已有 AST + 注释位置，提取成本低）；fmt 次之（token 级重排，注意无括号风格）；LSP 最后（依赖 Sema 增量化）。",
+          "updatedAt": "2026-12-04",
+          "changelog": []
+        }
+      ]
+    }
+  ],
+  "verifiedOk": [
+    "varargs（Param.varargs 已支持 printf 式 extern 声明）",
+    "int 溢出 trap（tests/run/int_overflow.ax，rc=2）",
+    "panic/unreachable + 自定义消息",
+    "信号处理（std.signal）",
+    "压缩/加密/网络/文件/时间全套 stdlib（stdlib-plan.json 398 函数全部 implemented）",
+    "unsafe 块、defer、所有权/借用系统（E7001~E7012）",
+    "指针算术 / AddrOf / Deref / offsetof/alignof/sizeof",
+    "freestanding / cfg 条件编译 / @interrupt / @mmio / @packed/@align / union / bitfield / 内联汇编",
+    "线程 + Mutex/Semaphore/WaitGroup/Channel + --stack-check"
+  ]
+}
