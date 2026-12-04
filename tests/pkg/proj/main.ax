@@ -1,0 +1,6 @@
+import mymath.calc;
+
+int main() {
+    println(calc.add2(20, 22))
+    return 0
+}

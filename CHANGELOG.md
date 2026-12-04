@@ -9,6 +9,13 @@
 
 ## [0.0.31] — 2026-12
 
+### 落地：C1 包管理 v1——[deps] + axc get + .ax_pkgs.lock 版本锁定（GAP-ANALYSIS P2）
+
+- `axc.toml [deps]`：`<包名> = "<repo-url>@<tag|branch|sha>"`；包名 = import 首段。
+- `axc get` 子命令：git 浅克隆到 `.ax_pkgs/<包名>@<版本>/`，commit sha 写入 `.ax_pkgs.lock`；lock 版本一致且目录存在时不联网复用（`[locked]`），版本变更 fetch + checkout（`[updated]`）。
+- import 集成：常规搜索根未命中后按首段命中包名到 vendor 目录解析；已声明未拉取报 **E3064** 提示运行 `axc get`（递归子导入同样生效）。
+- 验证：本地 git 仓库端到端（get → lock → run 输出 42）；版本升级 v1.0.0 → v1.0.1 重新拉取；harness 新增 pkg-get 自测段（现场建库 + get + check）。
+
 ### 落地：C3 axfmt 行级规范化格式化器（工具链三件套 2/3，GAP-ANALYSIS P2）
 
 - 新增 `axc fmt <file1.ax> [...] [-o out]` 子命令：4 空格缩进重建、运算符/分隔符间距规范化、`}` 后注释同行衔接、单行 `{ ... }` 保持、顶层空行折叠、跨行块注释剥离公共前导空白后重排（文档注释对齐保真）、extern 块与括号内保留原换行。

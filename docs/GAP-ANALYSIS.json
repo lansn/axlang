@@ -5,9 +5,9 @@
   "description": "axlang 系统级编程语言差距分析（基线版本 0.0.31，提交 7bfbd4f8）。status 取值：missing（完全缺失）/ partial（部分支持）/ done（已落地）；priority 取值：P0/P1/P2。后续完成某项时更新其 status 与 updatedAt，并在 changelog 数组追加记录。",
   "summary": {
     "total": 14,
-    "done": 12,
+    "done": 13,
     "partial": 1,
-    "missing": 1,
+    "missing": 0,
     "byPriority": {
       "P0": 2,
       "P1": 3,
@@ -222,14 +222,19 @@
         {
           "id": "C1",
           "title": "包管理（依赖解析 / 版本锁定）",
-          "status": "missing",
+          "status": "done",
           "priority": "P2",
           "evidence": [
-            "axc.toml 仅 lang/stack-limit 配置项；import 仅本地相对路径解析"
+            "axc.toml [deps]：`<包名> = \"<repo-url>@<tag|branch|sha>\"`（cli.rs load_deps_cfg）",
+            "`axc get` 子命令：git 浅克隆 vendor 到 .ax_pkgs/<name>@<ver>/，commit sha 写 .ax_pkgs.lock；lock 版本一致不联网复用，版本变更 fetch+checkout",
+            "import 集成：搜索根未命中后按首段命中包名解析 vendor 目录；已声明未拉取报 E3064（diag_msg 注册）",
+            "端到端：本地 git 仓库 get→lock→run 输出 42；版本升级 v1.0.0→v1.0.1 重拉；tests/pkg fixture + harness pkg-get 自测段"
           ],
           "notes": "依赖 git 仓库即可起步（axc.toml [deps] repo/version → vendor 到 .ax_pkgs）。多文件编译（13_multi_main 示例）已支持。",
           "updatedAt": "2026-12-04",
-          "changelog": []
+          "changelog": [
+            "2026-12-04：C1 包管理 v1 落地（[deps] + axc get + .ax_pkgs.lock），missing→done"
+          ]
         },
         {
           "id": "C2",

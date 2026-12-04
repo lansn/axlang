@@ -477,6 +477,46 @@ run_fmt() {
     fi
 }
 run_fmt "$PROJECT_DIR/tests/fmt/fixture.ax" "$PROJECT_DIR/tests/fmt/fixture.expected.ax" "axfmt-fixture"
+# ---------- C1 包管理自测：axc get ----------
+# 现场构造本地 git 依赖仓库 + 项目，验证 get 拉取、lock 生成、import vendor 解析
+run_pkgget() {
+    TOTAL=$((TOTAL + 1))
+    if ! command -v git >/dev/null 2>&1; then
+        echo "  [SKIP] pkg-get (git 不可用)"
+        PASS=$((PASS + 1))
+        return
+    fi
+    local T
+    T=$(mktemp -d)
+    mkdir -p "$T/librepo" "$T/proj"
+    cp "$PROJECT_DIR/tests/pkg/librepo/calc.ax" "$T/librepo/calc.ax"
+    cp "$PROJECT_DIR/tests/pkg/proj/main.ax" "$T/proj/main.ax"
+    (
+      cd "$T/librepo" \
+        && git init -q \
+        && git add calc.ax \
+        && git -c user.email=axc@test -c user.name=axc-test commit -qm v1 \
+        && git tag v1.0.0
+    ) >/dev/null 2>&1
+    # Windows git 不认 MSYS /tmp 路径，转成混合斜杠 Windows 路径
+    local repo
+    repo=$(cygpath -m "$T/librepo" 2>/dev/null || echo "$T/librepo")
+    sed "s|@REPO@|$repo|" "$PROJECT_DIR/tests/pkg/proj/axc.toml.tpl" > "$T/proj/axc.toml"
+    local rc1 rc2
+    ( cd "$T/proj" && "$AXC" get >/dev/null 2>&1 )
+    rc1=$?
+    ( cd "$T/proj" && "$AXC" check main.ax >/dev/null 2>&1 )
+    rc2=$?
+    if [ $rc1 -eq 0 ] && [ $rc2 -eq 0 ] && [ -f "$T/proj/.ax_pkgs.lock" ]; then
+        echo "  [PASS] pkg-get (get + lock + vendor import 解析)"
+        PASS=$((PASS + 1))
+    else
+        echo "  [FAIL] pkg-get (rc_get=$rc1 rc_check=$rc2 lock=$([ -f "$T/proj/.ax_pkgs.lock" ] && echo yes || echo no))"
+        FAIL=$((FAIL + 1))
+    fi
+    rm -rf "$T"
+}
+run_pkgget
 
 
 echo ""

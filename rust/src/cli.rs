@@ -51,6 +51,7 @@ fn file_stem_canon(fpath: &str, used_prefixes: &mut std::collections::HashMap<St
 fn load_module_rec(
     joined: &str,
     roots: &[std::path::PathBuf],
+    deps_map: &std::collections::HashMap<String, Option<std::path::PathBuf>>,
     d: &mut Diags,
     arena: &mut Vec<(String, String, ast::Module)>,
     loaded: &mut std::collections::HashMap<String, usize>,
@@ -91,22 +92,60 @@ fn load_module_rec(
     } else {
         format!("{}.ax", joined.replace('.', "/"))
     };
-    // 按搜索根顺序找：入口文件目录在最前，其后是 `-I` 给的目录
+    // C1 包管理：搜索根未命中后，按 [deps] 首段映射到 .ax_pkgs/<name>@<ver>/ 下的 vendor 目录；
+    // 已声明但未 vendor（Some(None)）→ E3064 提示运行 `axc get`
     let file = match roots.iter().map(|r| r.join(&rel)).find(|f| f.is_file()) {
         Some(f) => f,
         None => {
-            let tried: Vec<String> = roots
-                .iter()
-                .map(|r| r.join(&rel).display().to_string())
-                .collect();
-            let msg = crate::diag_msg::tr(
-                d.lang,
-                "E3027",
-                "找不到模块 `{0}`（已在 {1} 下查找）",
-                &[&joined, &tried.join("、")],
-            );
-            d.error("E3027", msg, joined, 1, 1, 1, 2, "文稿 9.2");
-            return;
+            let first = joined.split('.').next().unwrap_or("");
+            match deps_map.get(first) {
+                Some(Some(dir)) => {
+                    let rest = &joined[first.len() + 1..];
+                    let dep_rel = format!("{}.ax", rest.replace('.', "/"));
+                    let cand = dir.join(&dep_rel);
+                    if cand.is_file() {
+                        cand
+                    } else {
+                        let tried: Vec<String> = roots
+                            .iter()
+                            .map(|r| r.join(&rel).display().to_string())
+                            .chain(std::iter::once(cand.display().to_string()))
+                            .collect();
+                        let msg = crate::diag_msg::tr(
+                            d.lang,
+                            "E3027",
+                            "找不到模块 `{0}`（已在 {1} 下查找）",
+                            &[&joined, &tried.join("、")],
+                        );
+                        d.error("E3027", msg, joined, 1, 1, 1, 2, "文稿 9.2");
+                        return;
+                    }
+                }
+                Some(None) => {
+                    let msg = crate::diag_msg::tr(
+                        d.lang,
+                        "E3064",
+                        "依赖 `{0}` 尚未拉取到 `.ax_pkgs/`（axc.toml [deps] 已声明）；请先运行 `axc get`",
+                        &[&first],
+                    );
+                    d.error("E3064", msg, joined, 1, 1, 1, 2, "文稿 9.2");
+                    return;
+                }
+                None => {
+                    let tried: Vec<String> = roots
+                        .iter()
+                        .map(|r| r.join(&rel).display().to_string())
+                        .collect();
+                    let msg = crate::diag_msg::tr(
+                        d.lang,
+                        "E3027",
+                        "找不到模块 `{0}`（已在 {1} 下查找）",
+                        &[&joined, &tried.join("、")],
+                    );
+                    d.error("E3027", msg, joined, 1, 1, 1, 2, "文稿 9.2");
+                    return;
+                }
+            }
         }
     };
     let raw = match fs::read(&file) {
@@ -154,6 +193,7 @@ fn load_module_rec(
                 load_module_rec(
                     &j,
                     roots,
+                    deps_map,
                     d,
                     arena,
                     loaded,
@@ -252,6 +292,22 @@ fn load_user_imports<'a>(
     if let Ok(cwd) = std::env::current_dir() {
         roots.push(cwd.join("axc"));
     }
+    // C1 包管理：解析 axc.toml [deps] + .ax_pkgs.lock，把已 vendor 的依赖目录
+    // （.ax_pkgs/<name>@<version>）挂为 import 首段搜索目标。依赖未拉取时，
+    // 模块解析报 E3064 提示运行 `axc get`。
+    let deps = load_deps_cfg();
+    let lock = load_pkg_lock();
+    let mut deps_map: std::collections::HashMap<String, Option<std::path::PathBuf>> =
+        std::collections::HashMap::new();
+    for dep in &deps {
+        let locked_ver = lock
+            .iter()
+            .find(|l| l.name == dep.name)
+            .map(|l| l.version.clone());
+        let ver = locked_ver.unwrap_or_else(|| dep.version.clone());
+        let dir = std::path::PathBuf::from(format!(".ax_pkgs/{}@{}", dep.name, ver));
+        deps_map.insert(dep.name.clone(), if dir.is_dir() { Some(dir) } else { None });
+    }
     for item in &entry.items {
         if let ast::Item::Import { path, c_header, .. } = &item.k {
             // B5：C.header 是 #include 透传，不是 ax 模块
@@ -261,6 +317,7 @@ fn load_user_imports<'a>(
                 load_module_rec(
                     &j,
                     &roots,
+                    &deps_map,
                     d,
                     arena,
                     &mut loaded,
@@ -691,6 +748,266 @@ fn parse_toml_string_list(v: &str) -> Vec<String> {
     items
 }
 
+// ============================================================================
+// C1 包管理（GAP-ANALYSIS P2）：
+//   axc.toml [deps] 段声明依赖 → `axc get` 从 git 仓库 vendor 到 .ax_pkgs/ →
+//   .ax_pkgs.lock 锁定版本（tag/branch + commit sha）→ import 首段命中包名时
+//   自动到 .ax_pkgs/<name>@<version>/ 下解析模块。
+//   无第三方库依赖，git 通过 std::process::Command 调用。
+// ============================================================================
+
+/// axc.toml `[deps]` 段的单条依赖。
+#[derive(Debug, Clone)]
+pub struct DepCfg {
+    /// 包名 = import 首段（如 `import mymath.utils` 的 `mymath`）
+    pub name: String,
+    /// git 仓库地址（https/ssh/file 均可，git 能处理的都行）
+    pub repo: String,
+    /// 版本：tag / branch / commit sha
+    pub version: String,
+}
+
+/// .ax_pkgs.lock 单行：`<name> <version> <sha>`
+#[derive(Debug, Clone)]
+pub struct PkgLockEntry {
+    pub name: String,
+    pub version: String,
+    pub rev: String,
+}
+
+/// 解析 axc.toml `[deps]` 段。键 = 包名，值 = `"repo@version"`（或 `"repo"`，version 空）。
+/// 解析失败或无该段时返回空（向后兼容旧 axc.toml，不报错）。
+pub fn load_deps_cfg() -> Vec<DepCfg> {
+    let mut deps = Vec::new();
+    let Ok(text) = std::fs::read_to_string("axc.toml") else {
+        return deps;
+    };
+    let mut in_deps = false;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if line.starts_with('[') {
+            in_deps = line == "[deps]";
+            continue;
+        }
+        if !in_deps {
+            continue;
+        }
+        if let Some((k, v)) = line.split_once('=') {
+            let v = v.trim().trim_matches('"').trim_matches('\'');
+            let name = k.trim().to_string();
+            if name.is_empty() || v.is_empty() {
+                continue;
+            }
+            // 值形如 repo@version：以最后一个 '@' 拆分（仓库 URL 里可能含 @）
+            let (repo, version) = match v.rfind('@') {
+                Some(pos) if pos > 0 && pos + 1 < v.len() => {
+                    (&v[..pos], &v[pos + 1..])
+                }
+                _ => (v, ""),
+            };
+            deps.push(DepCfg {
+                name,
+                repo: repo.to_string(),
+                version: version.to_string(),
+            });
+        }
+    }
+    deps
+}
+
+/// 读 .ax_pkgs.lock（每行 `name version sha`，# 注释）。无文件返回空。
+pub fn load_pkg_lock() -> Vec<PkgLockEntry> {
+    let mut out = Vec::new();
+    let Ok(text) = std::fs::read_to_string(".ax_pkgs.lock") else {
+        return out;
+    };
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        if parts.len() >= 3 {
+            out.push(PkgLockEntry {
+                name: parts[0].to_string(),
+                version: parts[1].to_string(),
+                rev: parts[2].to_string(),
+            });
+        }
+    }
+    out
+}
+
+/// 追加/更新 .ax_pkgs.lock 中的包条目（保留注释与其他行）。
+fn upsert_pkg_lock(name: &str, version: &str, rev: &str) -> std::io::Result<()> {
+    let existing = std::fs::read_to_string(".ax_pkgs.lock").unwrap_or_default();
+    let mut lines: Vec<String> = Vec::new();
+    let mut replaced = false;
+    for line in existing.lines() {
+        let t = line.trim();
+        if !t.is_empty() && !t.starts_with('#') {
+            let first = t.split_whitespace().next().unwrap_or("");
+            if first == name {
+                lines.push(format!("{} {} {}", name, version, rev));
+                replaced = true;
+                continue;
+            }
+        }
+        lines.push(line.to_string());
+    }
+    if !replaced {
+        lines.push(format!("{} {} {}", name, version, rev));
+    }
+    let mut body = lines.join("\n");
+    if !body.ends_with('\n') {
+        body.push('\n');
+    }
+    std::fs::write(".ax_pkgs.lock", body)
+}
+
+/// 在目录中执行 git 命令，返回 (成功?, 合并后的 stdout+stderr)。
+fn git_in(dir: &std::path::Path, args: &[&str]) -> (bool, String) {
+    match std::process::Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .output()
+    {
+        Ok(o) => {
+            let mut s = String::from_utf8_lossy(&o.stdout).to_string();
+            s.push_str(&String::from_utf8_lossy(&o.stderr));
+            (o.status.success(), s)
+        }
+        Err(e) => (false, e.to_string()),
+    }
+}
+
+/// 取 commit sha：优先 HEAD（--depth 1 克隆下足够锁定用）。
+fn git_head_rev(dir: &std::path::Path) -> String {
+    let (ok, out) = git_in(dir, &["rev-parse", "HEAD"]);
+    if ok {
+        out.trim().to_string()
+    } else {
+        String::new()
+    }
+}
+
+/// `axc get` 子命令：按 axc.toml [deps] 拉取/更新依赖并维护 .ax_pkgs.lock。
+/// 返回退出码：0 成功（含全部已锁定），1 有失败。
+pub fn run_get() -> i32 {
+    let deps = load_deps_cfg();
+    if deps.is_empty() {
+        println!("axc get: axc.toml 没有 [deps] 段，无依赖可拉取。");
+        return 0;
+    }
+    // git 可用性
+    if !git_in(&std::path::PathBuf::from("."), &["--version"]).0 {
+        eprintln!("axc get: 找不到 git 命令，请先安装 Git 并加入 PATH。");
+        return 1;
+    }
+    let lock = load_pkg_lock();
+    let mut fail = 0;
+    for dep in &deps {
+        let locked = lock.iter().find(|l| l.name == dep.name);
+        let ver = if dep.version.is_empty() {
+            match locked {
+                Some(l) => l.version.clone(),
+                None => {
+                    eprintln!(
+                        "axc get: 依赖 `{}` 缺少版本（值应为 \"repo@tag\"）",
+                        dep.name
+                    );
+                    fail += 1;
+                    continue;
+                }
+            }
+        } else {
+            dep.version.clone()
+        };
+        let dir = std::path::PathBuf::from(format!(".ax_pkgs/{}@{}", dep.name, ver));
+        // 版本锁定语义：lock 与 [deps] 版本一致且目录存在 → 不联网，直接复用
+        if let Some(l) = locked {
+            if l.version == ver && dir.is_dir() {
+                println!(
+                    "  [locked] {} @ {} ({})",
+                    dep.name,
+                    ver,
+                    if l.rev.len() >= 8 { &l.rev[..8] } else { &l.rev }
+                );
+                continue;
+            }
+        }
+        if dir.exists() {
+            // 目录在但 lock 缺失/版本变更：就地 fetch + checkout 目标版本
+            let target = if is_commit_sha(&ver) { ver.as_str() } else { "FETCH_HEAD" };
+            let ok = git_in(&dir, &["fetch", "--depth", "1", "origin", &ver]).0
+                && git_in(&dir, &["checkout", "--force", target]).0;
+            if ok {
+                let rev = git_head_rev(&dir);
+                match upsert_pkg_lock(&dep.name, &ver, &rev) {
+                    Ok(_) => println!("  [updated] {} @ {} ({})", dep.name, ver, &rev[..rev.len().min(8)]),
+                    Err(e) => {
+                        eprintln!("axc get: 写 .ax_pkgs.lock 失败：{}", e);
+                        fail += 1;
+                    }
+                }
+            } else {
+                eprintln!("axc get: 依赖 `{}` 更新失败（fetch/checkout {}）", dep.name, ver);
+                fail += 1;
+            }
+            continue;
+        }
+        // 全新克隆
+        let _ = std::fs::create_dir_all(std::path::Path::new(".ax_pkgs"));
+        let ver_arg: &str = if ver.is_empty() { "HEAD" } else { &ver };
+        let out = std::process::Command::new("git")
+            .args(["clone", "--depth", "1", "--branch", ver_arg, &dep.repo])
+            .arg(&dir)
+            .output();
+        let ok = match out {
+            Ok(o) if o.status.success() => true,
+            Ok(o) => {
+                eprintln!(
+                    "axc get: 克隆 {} 失败：{}",
+                    dep.repo,
+                    String::from_utf8_lossy(&o.stderr).trim()
+                );
+                false
+            }
+            Err(e) => {
+                eprintln!("axc get: 无法启动 git：{}", e);
+                false
+            }
+        };
+        if ok {
+            let rev = git_head_rev(&dir);
+            match upsert_pkg_lock(&dep.name, &ver, &rev) {
+                Ok(_) => println!("  [fetched] {} @ {} ({})", dep.name, ver, &rev[..rev.len().min(8)]),
+                Err(e) => {
+                    eprintln!("axc get: 写 .ax_pkgs.lock 失败：{}", e);
+                    fail += 1;
+                }
+            }
+        } else {
+            fail += 1;
+        }
+    }
+    if fail == 0 {
+        println!("axc get: {} 个依赖就绪。", deps.len());
+        0
+    } else {
+        eprintln!("axc get: {} 个依赖处理失败。", fail);
+        1
+    }
+}
+
+/// 版本是否是 40 位十六进制 commit sha。
+fn is_commit_sha(v: &str) -> bool {
+    v.len() == 40 && v.chars().all(|c| c.is_ascii_hexdigit())
+}
+
 pub fn parse_args(argv: &[String]) -> Opts {
     let mut o = Opts::default();
     let mut i = 0;
@@ -707,6 +1024,7 @@ pub fn parse_args(argv: &[String]) -> Opts {
             "test" => o.cmd = "test".to_string(),
             "doc" => o.cmd = "doc".to_string(),
             "fmt" => o.cmd = "fmt".to_string(),
+            "get" => o.cmd = "get".to_string(),
             "env" => o.env_cmd = true,
             "targets" => o.cmd = "targets".to_string(),
             "doctor" => o.cmd = "doctor".to_string(),
@@ -1298,6 +1616,12 @@ pub fn run(argv: &[String]) -> i32 {
             return 1;
         }
         return crate::frontend::fmt::run_fmt(&opts.files, opts.out.as_deref());
+    }
+
+    // `axc get` 子命令（C1 包管理）：按 axc.toml [deps] 拉取/更新依赖到 .ax_pkgs/
+    // 并维护 .ax_pkgs.lock 版本锁定。不需要 file 参数。
+    if opts.cmd == "get" {
+        return run_get();
     }
 
     // ---- 交叉编译目标解析（GAP-ANALYSIS A1） ----
