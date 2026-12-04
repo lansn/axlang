@@ -17,18 +17,18 @@
     ]
   },
   "summary": {
-    "total": 41,
-    "pass": 41,
+    "total": 56,
+    "pass": 56,
     "fail": 0,
     "skip": 0,
     "regression": {
-      "total": 266,
-      "pass": 266,
+      "total": 278,
+      "pass": 278,
       "fail": 0,
       "skip": 0
     },
-    "notes": "审计登记案例 41/41 通过；全量回归另计 266/266。F-1~F-4 已关闭，F-5（csv.write 文档契约）open。",
-    "updated_at": "2026-12-04T18:10:00+08:00"
+    "notes": "新增 S7 覆盖性补测套件：审计登记案例 56/56 通过；全量回归 278/278（原 266，+12）。F-1~F-4 已关闭，F-5 open。",
+    "updated_at": "2026-12-04T18:20:00+08:00"
   },
   "suites": [
     {
@@ -362,6 +362,128 @@
           "note": "初检发现：①子命令表缺 rtcompile/libcompile；②--dump 缺 hir；③--target 缺 loongarch64 两档；④--cc 过时且缺 --set。修复后复验：说明书 §1.3 四项均与 --help 一致"
         }
       ]
+    },
+    {
+      "id": "S7",
+      "name": "覆盖性补测：模块/错误码/CLI 盲区",
+      "cases": [
+        {
+          "id": "S7-M01",
+          "cmd": "axc run tests/run/bytes_test.ax",
+          "expect": "bytes 全 8 函数（contains/equal/index/split/trimSpace/toUpper/toLower/repeat）输出与 .out 一致",
+          "actual": "16 行输出全对，PASS",
+          "status": "pass",
+          "note": "新发现：bytes 元素为 uint8，itoa 须 int(x)（E4003）；按值传参触发 E7001，改用字面量直传"
+        },
+        {
+          "id": "S7-M02",
+          "cmd": "axc run tests/run/utf16_test.ax",
+          "expect": "utf16 encode/decode/runeCount，含补充平面代理对",
+          "actual": "10 行输出全对；U+1F600→[55357,56832]，runeCount=2",
+          "status": "pass",
+          "note": "字符串转义用 \\u{1F600}（非 \\U0001F600，E1004）"
+        },
+        {
+          "id": "S7-M03",
+          "cmd": "axc run tests/run/bufio_test.ax",
+          "expect": "bufio newReader/newWriter/scanner 往返",
+          "actual": "6 行输出全对",
+          "status": "pass",
+          "note": "bufio 仅返回带缓冲 File 句柄，读写仍走 std.file"
+        },
+        {
+          "id": "S7-M04",
+          "cmd": "axc run tests/run/std_rand_test.ax",
+          "expect": "std.rand seed/randInt/randFloat 范围与确定性",
+          "actual": "deterministic/in_range/float_range 全 1",
+          "status": "pass",
+          "note": "float 比较须用 math.compare（E4017）"
+        },
+        {
+          "id": "S7-M05",
+          "cmd": "axc run tests/run/std_errors_test.ax",
+          "expect": "std.errors newError/errorIs/errorAs",
+          "actual": "is_same=1 is_diff=0 as_ok=1 as_msg=1",
+          "status": "pass",
+          "note": "std.errors 是内建 errors 的模块别名层"
+        },
+        {
+          "id": "S7-E01",
+          "cmd": "axc --diag=json check tests/sema/StructCtor-neg.ax",
+          "expect": "E3033",
+          "actual": "E3033",
+          "status": "pass",
+          "note": "struct 内 constructor 被拦截"
+        },
+        {
+          "id": "S7-E02",
+          "cmd": "axc --diag=json check tests/sema/Uint8ToInt-neg.ax",
+          "expect": "E4003",
+          "actual": "E4003",
+          "status": "pass",
+          "note": "uint8 元素直接传 itoa(int) 触发"
+        },
+        {
+          "id": "S7-E03",
+          "cmd": "axc --diag=json check tests/sema/IterResize-neg.ax",
+          "expect": "E4026",
+          "actual": "E4026",
+          "status": "pass",
+          "note": "for 遍历期间 push 改长度被编译期拦截"
+        },
+        {
+          "id": "S7-C01",
+          "cmd": "axc -I tests -I tests/run check hello.ax",
+          "expect": "exit 0",
+          "actual": "PASS",
+          "status": "pass",
+          "note": "多 -I 搜索根"
+        },
+        {
+          "id": "S7-C02",
+          "cmd": "axc --dump=hir|types|c check hello.ax",
+          "expect": "exit 0",
+          "actual": "3 项全 PASS",
+          "status": "pass",
+          "note": "三种中间产物 dump"
+        },
+        {
+          "id": "S7-C03",
+          "cmd": "axc --diag=text check hello.ax",
+          "expect": "exit 0",
+          "actual": "PASS",
+          "status": "pass"
+        },
+        {
+          "id": "S7-C04",
+          "cmd": "axc --lang=zh check 负用例",
+          "expect": "非 0，中文诊断",
+          "actual": "PASS",
+          "status": "pass"
+        },
+        {
+          "id": "S7-C05",
+          "cmd": "axc build --kind=shared/static",
+          "expect": "exit 0 产出 dll/a",
+          "actual": "2 项全 PASS",
+          "status": "pass"
+        },
+        {
+          "id": "S7-C06",
+          "cmd": "axc build -k / --debug-info / --stack-check",
+          "expect": "exit 0",
+          "actual": "3 项全 PASS",
+          "status": "pass"
+        },
+        {
+          "id": "S7-C07",
+          "cmd": "axc -v / rtcompile / libcompile",
+          "expect": "exit 0",
+          "actual": "3 项全 PASS",
+          "status": "pass"
+        }
+      ],
+      "note": "模块覆盖盲区扫描发现 51 个 std 模块中 6 个无测试（bufio/bytes/errors/net-socket/rand/utf16），本轮补 5 个（net-socket 依赖网络不纳入自动化，errors/rand 在 std 别名层补测）；错误码 166 个中 104 个未覆盖，补 3 个高价值码；CLI 选项补 14 项全过。全量回归 278/278"
     }
   ],
   "findings": [
@@ -405,5 +527,23 @@
   "upstream": {
     "note": "审计期间并行会话持续推进：386f0fe4（A2 链接控制）、acadb662（泛型方法 P2）、78d01f83（offsetof 真 bug 修复 + 散落探针归位）；sema/backend/parser 另有未提交 WIP（编译中间态），本会话未触碰",
     "checked_at": "2026-12-04T12:50:00+08:00"
+  },
+  "coverage": {
+    "std_modules": {
+      "total": 51,
+      "covered_before": 45,
+      "covered_after": 50,
+      "note": "net/socket 依赖真实网络，不纳入自动化；errors/rand 原扫描误报（内建裸模块/crypto.rand 混淆），已在 std 别名层补测"
+    },
+    "error_codes": {
+      "total": 166,
+      "referenced_before": 63,
+      "referenced_after": 66,
+      "note": "本轮补 E3033/E4003/E4026；其余未覆盖码多为特定平台/复杂状态路径，按价值分批补"
+    },
+    "cli_options": {
+      "checked": 14,
+      "pass": 14
+    }
   }
 }
