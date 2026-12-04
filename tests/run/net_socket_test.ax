@@ -11,11 +11,11 @@ int main() {
     // 读取夹具写入的两个端口：可用端口 + 必然拒绝连接的端口
     File pf = file.open("socket_fixture.port")
     string portText = file.readAll(pf)
-    file.close(pf)
+    file.close(&pf)
 
     File cf = file.open("socket_fixture.closed.port")
     string closedText = file.readAll(cf)
-    file.close(cf)
+    file.close(&cf)
 
     int port = strconv.parseInt(portText, 10)
     int closedPort = strconv.parseInt(closedText, 10)

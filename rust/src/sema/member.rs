@@ -99,7 +99,8 @@ impl<'a> Sema<'a> {
             let file_member = tname == "File"
                 && matches!(
                     name.as_str(),
-                    "read" | "readLine" | "write" | "writeLine" | "close"
+                    // "close" 已移除（F-6 收口）：统一走模块形式 `file.close(&f)`
+                    "read" | "readLine" | "write" | "writeLine"
                 );
             if row_member || file_member {
                 self.sl(e.id).res = Some(Res::StaticBuiltin(tname.clone(), name.clone()));
@@ -653,7 +654,8 @@ impl<'a> Sema<'a> {
             ("Row", "getString") => Some((vec![t_string()], t_string())),
             ("Row", "getInt") => Some((vec![t_string()], t_int())),
             ("Row", "getDecimal") => Some((vec![t_string()], t_decimal())),
-            ("File", "close") => Some((vec![], t_void())),
+            // ("File", "close") 已移除（F-6 收口）：统一走模块形式 `file.close(&f)`，
+            // 成员形式无法把接收者置失效，会造成 double close UB 的绕过路径。
             ("File", "read") => Some((vec![], t_result(t_string()))),
             ("File", "readLine") => Some((vec![], t_nullable(t_string()))),
             ("File", "write") => Some((vec![t_string()], t_result(t_int()))),
@@ -750,7 +752,7 @@ impl<'a> Sema<'a> {
                 "getString" => (vec![t_string()], t_string()),
                 "getInt" => (vec![t_string()], t_int()),
                 "getDecimal" => (vec![t_string()], t_decimal()),
-                "close" => (vec![], t_void()),
+                // "close" 已移除（F-6 收口）：统一走模块形式 `file.close(&f)`
                 "read" => (vec![], t_result(t_string())),
                 "readLine" => (vec![], t_nullable(t_string())),
                 "write" => (vec![t_string()], t_result(t_int())),

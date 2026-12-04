@@ -172,6 +172,17 @@ void ax_file_close(ax_file* f) {
 }
 
 
+/* ref 语义关闭（供 ax std.file.close(ref File) 使用）：
+ * 关闭后把调用方句柄置 NULL，double close 与 close 后使用均为安全 no-op。 */
+void ax_file_close_ref(ax_file** f) {
+    if (f && *f) {
+        if ((*f)->fp) { fclose((*f)->fp); (*f)->fp = NULL; }
+        ax_free(*f);
+        *f = NULL;
+    }
+}
+
+
 int ax_file_remove(ax_str path) {
     /* ax_str 是 const uint8_t*，需要转为 const char* 传给 remove */
     return remove((const char*)path.p) == 0 ? 0 : 1;

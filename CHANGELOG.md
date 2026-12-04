@@ -9,6 +9,22 @@
 
 ## [0.0.31] — 2026-12
 
+### 修复：F-6 file.close 句柄消费语义（消除 double close UB）
+
+- **背景**：File 句柄为 copy 语义，`close(f)` 后变量仍可使用，double close
+  触发悬空指针 UB——实测进程崩溃（rc=127）且 stdout 缓冲丢失。
+- **`std.file.close` 改为 ref 语义**：签名 `close(ref File f)`，调用写法
+  `file.close(&f)`（所有调用点已同步）。C 层新增 `ax_file_close_ref(ax_file**)`：
+  关闭后把调用方句柄置 NULL，double close / 关闭后使用为安全 no-op（防御深度）。
+- **编译期拦截**：sema `mark_consumed_args`（call_func 末尾，`free(x)` 同型）
+  将 close 实参变量置 `Moved`，后续任何使用（读/写/再次 close）报 E7001；
+  重新赋值（重新 open）可复活。负例 `FileUseAfterClose-neg` / `FileDoubleClose-neg`。
+- **API 收口**：`f.close()` 成员形式从内建方法表与 codegen 移除（无法置失效
+  接收者，会造成绕过路径），统一走模块形式 `file.close(&f)`。
+- 注意：`File` 不可与 `null` 比较（E4001，非 nullable 类型）；open/create/append
+  失败返回失败句柄，`readAll` 得空串、`write` 得 -1、`close` 为 no-op。
+- 回归 **288/288**（286 + 2 负例）。
+
 ### 落地：A6 原子内存序控制（GAP-ANALYSIS P1）
 
 - `std.atomic` 新增 Ord 系列原语：`addIntOrd(addr, delta, order)` / `loadIntOrd(addr, order)` / `storeIntOrd(addr, val, order)` / `compareAndSwapIntOrd(addr, old, replacement, order)`；旧 `addInt` 等签名不变（固定 seq_cst）。

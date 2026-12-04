@@ -2376,10 +2376,8 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     tv, a
                 )
             }
-            "file.close" => {
-                self.emit(format!("ax_file_close({});", tv));
-                "0".to_string()
-            }
+            // "file.close" 成员形式已移除（F-6 收口）：统一走模块形式
+            // file.close(&f) → ax_file_close_ref，成员形式无法置失效接收者。
             "file.read" => {
                 let tyc = self.cg.ct(&self.ty_or_int(e.id));
                 format!(

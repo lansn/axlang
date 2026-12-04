@@ -1,0 +1,10 @@
+// EXPECT: E7001
+// F-6：double close 同样被拦截（close 后句柄已 Moved）
+import std.file
+
+int main() {
+    File f = file.create("fh_neg_dbl.txt")
+    file.close(&f)
+    file.close(&f)
+    return 0
+}

@@ -1,0 +1,12 @@
+// EXPECT: E7001
+// F-6：std.file.close(&f) 后句柄已失效，再次使用由所有权系统编译期拦截
+import std.io
+import std.file
+
+int main() {
+    File f = file.open("fh_neg_missing.txt")
+    file.close(&f)
+    string s = file.readAll(f)
+    io.writeLine(s)
+    return 0
+}

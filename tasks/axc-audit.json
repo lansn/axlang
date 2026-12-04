@@ -18,17 +18,17 @@
   },
   "summary": {
     "total": 61,
-    "pass": 60,
-    "fail": 1,
+    "pass": 61,
+    "fail": 0,
     "skip": 0,
     "regression": {
-      "total": 286,
-      "pass": 286,
+      "total": 288,
+      "pass": 288,
       "fail": 0,
       "skip": 0
     },
-    "notes": "新增 S9：std.file OS 句柄行为补测纳入自动化（file_handle_test.ax，19 行确定性输出）。登记案例 61 条（60 过 / 1 fail=S9-F02 File copy 语义防护缺失，已登记 F-6）；全量回归 286/286。F-6：close 后句柄不被所有权拦截、double close 实测进程崩溃。F-1~F-4 closed，F-5/F-6 open。",
-    "updated_at": "2026-12-04T19:00:00+08:00"
+    "notes": "S9 补测发现 F-6（File copy 语义 double close UB），已修复：close 改 ref 语义（file.close(&f)）、C 层 ax_file_close_ref 置 NULL 兜底、sema mark_consumed_args 编译期拦截（E7001）、成员 f.close() 形式移除。登记案例 61 条全过；回归 288/288（286 + 2 负例）。F-1~F-4/F-6 closed，F-5 open。",
+    "updated_at": "2026-12-04T19:40:00+08:00"
   },
   "suites": [
     {
@@ -531,11 +531,12 @@
           "id": "S9-F02",
           "cmd": "探针：file.close(f) 后再用 f / double close",
           "expect": "所有权系统拦截已关闭句柄的后续使用",
-          "actual": "close 后再用不报错（File 为 copy 语义句柄，所有权不追踪）；double close 实测 rc=127 进程崩溃且 stdout 缓冲丢失",
-          "status": "fail",
-          "note": "登记为 F-6：C 层 ax_file_close 已防 NULL 但 ax 层 copy 语义使 double close 无法拦截；修复需语言层决策（见 F-6），运行用例不含 double close（会崩）"
+          "actual": "close(&f) 后使用与 double close 均报 E7001（编译期拦截）；运行层 C 原语置 NULL 兜底（no-op 不崩溃）",
+          "status": "pass",
+          "note": "修复后复验（F-6 已关）：close 改 ref 语义 + sema mark_consumed_args 置 Moved，与 free(x) 同型；负例 FileUseAfterClose-neg / FileDoubleClose-neg"
         }
-      ]
+      ],
+      "note": "S9-F02 初测 fail 发现 F-6，修复后复验 pass"
     }
   ],
   "findings": [
@@ -578,7 +579,7 @@
     {
       "id": "F-6",
       "severity": "medium",
-      "status": "open",
+      "status": "fixed（file.close 改 ref 语义 + ax_file_close_ref 置 NULL 兜底 + sema Moved 拦截 + 成员 f.close() 形式移除）",
       "desc": "std.file 句柄生命周期防护缺失：File 为 copy 语义句柄，close(f) 后变量仍可继续使用（所有权系统不拦截），double close 触发悬空指针 UB——实测 fclose(已 free 指针) 进程崩溃（rc=127）且 stdout 缓冲丢失。C 层 ax_file_close 已防 NULL（fp 置空 + ax_free），但 ax 层按值传递使防护失效。对比 socket.close 返回错误码且句柄为 int 无此问题。",
       "evidence": "axc run 探针：create→write→close→close，rc=127 无输出；close 后 readAll/write 编译通过（check rc=0）",
       "owner": "axlang"

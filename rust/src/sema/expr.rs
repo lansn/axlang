@@ -1899,6 +1899,42 @@ impl<'a> Sema<'a> {
         t_void()
     }
 
+    /// 消费型调用（F-6）：`std.file.close(&f)` 关闭文件后把调用方句柄置 NULL
+    /// （C 层 ax_file_close_ref），ax 层同步将实参变量标记为 Moved——后续任何使用
+    /// （读、写、再次 close）都在使用点报 E7001，与 `free(x)` 的释放语义对齐。
+    /// 入口在 call_func（`mod.f(...)` 经 user_mod_call 到此）；仅识别模块形式，
+    /// `f.close()` 成员形式已随本次收口移除。
+    fn mark_consumed_args(&mut self, f: usize, args: &[ast::N<ast::Arg>]) {
+        let (is_file_close, ref_param) = {
+            let fi = &self.funcs[f];
+            (
+                // name 在联编模式下带模块前缀 mangle（"std.file__close"），
+                // 兼容裸名 "close" 两种注册形态
+                fi.module == "std.file" && (fi.name == "close" || fi.name == "std.file__close"),
+                fi.params.first().map(|p| p.2.is_some()).unwrap_or(false),
+            )
+        };
+        if !is_file_close || !ref_param {
+            return;
+        }
+        if let Some(a) = args.first() {
+            if !a.k.borrow {
+                // ref 形参签名下漏写 `&` 会在实参类型检查时报错，此处不重复
+                return;
+            }
+            if let Expr::Path { segs, .. } = &a.k.expr.k {
+                if segs.len() == 1 {
+                    let name = segs[0].clone();
+                    if let Some(v) = self.lookup_var(&name) {
+                        v.borrow_mut().state = VarState::Moved;
+                    } else if let Some(g) = self.globals.get(&name) {
+                        g.borrow_mut().state = VarState::Moved;
+                    }
+                }
+            }
+        }
+    }
+
     /// `panic(msg)`：运行时不可恢复错误（P1-2）。打印 trap 信息后以退出码 2 终止。
     /// C 层调 ax_trap(R_PANIC, ...)（_Noreturn）。实参必须是 string。
     fn call_panic(&mut self, e: &ast::EPtr, args: &[ast::N<ast::Arg>]) -> Ty {
@@ -2600,6 +2636,8 @@ impl<'a> Sema<'a> {
         let s = self.sl(e.id);
         s.ckind = Some("func");
         s.func = Some(target_f);
+        // 消费型调用（F-6）：`std.file.close(&f)` 关闭后实参变量置 Moved
+        self.mark_consumed_args(target_f, args);
         ret
     }
 

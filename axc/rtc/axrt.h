@@ -569,7 +569,8 @@ ax_str  ax_file_read_all_val(ax_file* f);             /* 返回 ax_str，供 ax 
 int     ax_file_read_line(ax_file* f, ax_str* out);  /* 0=读到一行 1=EOF 或失败 */
 int64_t ax_file_write(ax_file* f, ax_str s);         /* >=0 写入字节数，<0 失败 */
 int64_t ax_file_write_line(ax_file* f, ax_str s);    /* 同上，末尾补 '\n' */
-void    ax_file_close(ax_file* f);                   /* 幂等；之后句柄不可再用 */
+void    ax_file_close(ax_file* f);                   /* 内部用：按值关闭；调用后原指针不可再解引用 */
+void    ax_file_close_ref(ax_file** f);              /* ref 语义关闭：关闭后 *f=NULL，double close 安全 no-op */
 
 /* 文件/目录操作（对标 C <stdio.h>/<stdlib.h> remove/rename/mkdir） */
 int     ax_file_remove(ax_str path);                 /* 0=成功 1=失败 */
