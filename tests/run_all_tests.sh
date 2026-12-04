@@ -320,7 +320,7 @@ run_leak_scan() {
         fi
     done
     TOTAL=$((TOTAL + 1))
-    echo "  [INFO] 泄漏扫描：zero-leak $leak_ok / leaky $leaky（Phase 3 已知类：int[]/map/类字段）"
+    echo "  [INFO] 泄漏扫描：zero-leak $leak_ok / leaky $leaky（Phase 3 已落地：map/类字段/全局/int[]/语句级临时；leaky 余量如实报告）"
     if [ $crash -eq 0 ]; then
         echo "  [PASS] 追踪模式无崩溃（drop 语义无双重释放/UAF 回归）"
         PASS=$((PASS + 1))
@@ -429,6 +429,33 @@ run_axtest() {
 }
 run_axtest "$PROJECT_DIR/tests/run/axtest_demo.ax" "axc-test-demo" 0 "\[ok\]"
 run_axtest "$PROJECT_DIR/tests/framework/axtest_fail_demo.ax" "axc-test-fail" 1 "ASSERT FAILED"
+
+# ---------- C3 docgen 自测：axc doc ----------
+# fixture 覆盖函数/struct/enum/type 别名/const/class（含字段、实例/静态方法）的文档注释提取
+run_docgen() {
+    local fixture="$1" expected="$2" name="$3"
+    TOTAL=$((TOTAL + 1))
+    local actual rc
+    actual=$("$AXC" doc "$fixture" 2>&1)
+    rc=$?
+    if [ $rc -ne 0 ]; then
+        echo "  [FAIL] $name (axc doc 退出码 $rc)"
+        echo "$actual" | sed 's/^/      /'
+        FAIL=$((FAIL + 1))
+        return
+    fi
+    # 归一 CRLF 与行尾空白后逐行对比
+    if [ "$(printf '%s' "$actual" | tr -d '\r')" = "$(cat "$expected" | tr -d '\r')" ]; then
+        echo "  [PASS] $name"
+        PASS=$((PASS + 1))
+    else
+        echo "  [FAIL] $name (docgen 输出与基线不一致)"
+        diff <(printf '%s\n' "$actual" | tr -d '\r') "$expected" | head -10 | sed 's/^/      /'
+        FAIL=$((FAIL + 1))
+    fi
+}
+run_docgen "$PROJECT_DIR/tests/docgen/fixture.ax" "$PROJECT_DIR/tests/docgen/fixture.expected.md" "docgen-fixture"
+
 
 echo ""
 echo "========================================"

@@ -1,0 +1,33 @@
+/** 全局配置常量：默认池大小 */
+public const int DEFAULT_POOL = 65536
+
+/** 几何点：二维坐标 */
+public struct Point {
+    int x;
+    int y;
+}
+
+/** 颜色枚举：基础调色板 */
+public enum Color { Red, Green, Blue }
+
+/** 字节缓冲区：定长泛型容器 */
+public type Buffer<T, const N> = T[N]
+
+/** 数学助手：提供加法与倍增 */
+public class MathUtil {
+    /** 实例状态：基数 */
+    public int base;
+    /** 两数相加 */
+    public int add(int a, int b) {
+        return a + b;
+    }
+    /** 静态倍增 */
+    public static int twice(int v) {
+        return v * 2;
+    }
+}
+
+/** 主函数：入口 */
+public int main() {
+    return 0;
+}

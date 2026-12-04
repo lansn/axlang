@@ -9,6 +9,17 @@
 
 ## [0.0.31] — 2026-12
 
+### 落地：C3 docgen 文档生成器（工具链三件套 1/3，GAP-ANALYSIS P2）
+
+- 新增 `axc doc <file.ax> [...] [-o out.md]` 子命令：从 `/** */` 文档注释生成 Markdown
+  API 文档（函数/struct/class/interface/enum/type 别名/const 及类内 public 字段与方法）。
+- **零侵入设计**：不改 lexer/parser/AST——注释由独立扫描器直接从源码提取（支持多行
+  与 `*` 前缀对齐剥离），按行号与 AST 项就近关联（允许隔属性行与空行，窗口 8 行）。
+- 签名由 AST 重建（复用 `ex_ty` 类型渲染），支持泛型 `<T, const N>`、`ref`/`static`
+  修饰、可变参数 `...`。存在语法错误的文件跳过并报错（退出码 1）。
+- dogfood：stdlib 30 个顶层模块一次通过，提取 299 个 API 项。回归：`tests/docgen/`
+  fixture（全 item 形态）+ `run_all_tests.sh` docgen 自测段。
+
 ### 落地：B4 自定义分配器后端 + std.alloc bump 静态池（GAP-ANALYSIS P2）
 
 - **axrt 分配器后端钩子**：`ax_alloc_set_backend(alloc, calloc, free, ctx)` 可把全局

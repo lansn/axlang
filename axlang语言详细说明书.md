@@ -58,6 +58,7 @@ axc [check|build|run|env] <file1.ax> [file2.ax] ... [选项]
 | `libcompile` | 仅预编译标准库为 .o 缓存（不含运行时） |
 | `env`   | 显示或设置编译器环境（类似 `go env`），不需要 file 参数 |
 | `targets` | 列出已知交叉编译目标与各目标工具链的可用状态 |
+| `doc`   | 从 `/** */` 文档注释生成 Markdown API 文档（C3 工具链三件套之一）。`axc doc <file1.ax> [file2.ax ...] [-o out.md]`——无 `-o` 输出到 stdout，多文件 + `-o` 合并写出。只做词法/语法分析 + 源码注释扫描（零侵入，不改 lexer/parser/AST），按行号就近关联（允许隔属性行 `@xxx` 与空行）；只收录 `public` 项（函数/struct/class/interface/enum/type 别名/const 及类内 public 字段与方法），签名由 AST 重建。见 `tests/docgen/fixture.ax` |
 | `doctor` | 当前目标（host 或 `--target` 指定）的工具链与运行时自检：C 编译器、ar、发行包目录、.o 缓存逐项报告 ✓/✗ 并给出修复指引；退出码 0 = 全通过，1 = 有缺失 |
 
 通用选项：

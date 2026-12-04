@@ -705,6 +705,7 @@ pub fn parse_args(argv: &[String]) -> Opts {
         match a.as_str() {
             "check" | "build" | "run" => o.cmd = a.clone(),
             "test" => o.cmd = "test".to_string(),
+            "doc" => o.cmd = "doc".to_string(),
             "env" => o.env_cmd = true,
             "targets" => o.cmd = "targets".to_string(),
             "doctor" => o.cmd = "doctor".to_string(),
@@ -1278,6 +1279,15 @@ pub fn run(argv: &[String]) -> i32 {
     // `axc env` 子命令：显示或设置编译器环境，不需要 file 参数
     if opts.env_cmd {
         return run_env_cmd(&opts);
+    }
+    // `axc doc` 子命令（C3 工具链三件套之一）：/** */ 文档注释 → Markdown API 文档。
+    // 只做词法/语法分析 + 源码注释扫描，不需要语义分析与 C 工具链。
+    if opts.cmd == "doc" {
+        if opts.files.is_empty() {
+            eprintln!("axc doc: 缺少输入文件。用法: axc doc <file1.ax> [file2.ax ...] [-o out.md]");
+            return 1;
+        }
+        return crate::frontend::docgen::run_doc(&opts.files, opts.out.as_deref());
     }
 
     // ---- 交叉编译目标解析（GAP-ANALYSIS A1） ----
