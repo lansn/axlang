@@ -283,7 +283,7 @@
 
 | `E3059` | offsetof 的字段不存在于指定类型 | offsetof field does not exist on the given type |
 
-| `E3060` | `@{0}` 函数属性参数错误（@inline/@noinline/@cold/@weak 不接受参数；@section/@alias 需要恰好 1 个字符串参数） | bad argument for function attribute `@{0}` (@inline/@noinline/@cold/@weak take none; @section/@alias require exactly 1 string argument) |
+| `E3060` | `@{0}` 属性参数错误或用法不当（@inline/@noinline/@cold/@weak/@volatile 不接受参数；@section/@alias 需要恰好 1 个字符串参数；@volatile 只修饰变量） | bad argument or use of attribute `@{0}` (@inline/@noinline/@cold/@weak/@volatile take none; @section/@alias require exactly 1 string argument; @volatile only decorates variables) |
 
 ## E4（类型与表达式）
 

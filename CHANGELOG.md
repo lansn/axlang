@@ -9,6 +9,25 @@
 
 ## [0.0.31] — 2026-12
 
+### 落地：A4 用户级 volatile 变量声明（GAP-ANALYSIS P1）
+
+- 新增 `@volatile` 变量属性，支持全局与局部变量：
+  `@volatile int g = 0;`（模块级）/ `@volatile int x = 0;`（函数内）
+- 发射策略与 A3 的关键区别：`volatile` 是 **C11 标准关键字**而非 GNU
+  扩展，因此**不走 `AX_ATTR` 宏守卫**——直接在 C 类型前拼 `volatile `，
+  严格 C11 编译器同样生效，手写源码/运行时仍保持纯 C11
+  - 全局：`static volatile int64_t m__g = 0;`
+  - 局部：`volatile int64_t v_x = ...;`
+  - 语义作用于被指向数据/对象，与 `@mmio` 的 `(*(volatile T*)(addr))`
+    一致，适用于外设寄存器、中断/线程共享标志等禁止编译器缓存优化的场景
+- 实现：`backend/mod.rs` 新增 `var_volatile_qual(attrs)` 发射 helper；
+  全局复用 `Item::VarDecl.attrs` 管线（`gen_globals()`），局部为
+  `Stmt::VarDecl` 增 `attrs` 字段并在 `parse_stmt` 新增语句级属性解析
+- sema 校验复用 E3060（文案扩充为通用属性参数/用法错误）：`@volatile`
+  不接受参数、不可与 `@mmio` 叠加、不可用于函数/类型声明
+- 验证：正例 `volatile_test.ax`（10/6/18，`--emit=c` 确认两类声明均带
+  volatile 限定符）；负例 `Volatile-neg-1/2`（E3060）；回归 **270/270**
+
 ### 落地：A3 函数属性与符号控制（GAP-ANALYSIS P1）
 
 - 六个函数属性（可叠加）：`@inline` / `@noinline` / `@cold` /

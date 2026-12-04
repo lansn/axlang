@@ -1,0 +1,7 @@
+// EXPECT: E3060
+@volatile(1)
+int badParam = 0
+
+int main() {
+    return 0
+}

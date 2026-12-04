@@ -223,6 +223,8 @@ pub enum Stmt {
         is_var: bool,
         name: String,
         init: Option<EPtr>,
+        /// A4 语句级变量属性（如 @volatile）；顶层/局部共用。
+        attrs: Vec<Attr>,
     },
     VarTuple {
         names: Vec<String>,

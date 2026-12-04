@@ -542,10 +542,15 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 None => t_int(),
             },
         };
+        // A4 局部变量 @volatile：从语句属性读取，volatile 是 C11 关键字无需宏守卫。
+        let vol = match &s.k {
+            Stmt::VarDecl { attrs, .. } => crate::backend::var_volatile_qual(attrs),
+            _ => "",
+        };
         let expr = self.gen_to(init.as_ref().unwrap(), &ty);
         let lv = self.lv(name);
         let ct = self.cg.ct(&ty);
-        self.emit(format!("{} {} = {};", ct, lv, expr));
+        self.emit(format!("{}{} {} = {};", vol, ct, lv, expr));
         // O-20：区域变量离开作用域时整体释放。复用 defer 清理栈，
         // return / throw / break 的提前退出路径同样触发。
         if matches!(&*ty, TyS::Named(DefId::Name("Arena"), _)) {

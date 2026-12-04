@@ -112,6 +112,23 @@ pub fn fn_attr_prefix(attrs: Option<&crate::sema::FnAttrs>) -> String {
     out
 }
 
+/// A4 变量属性 `@volatile` → C 类型限定符前缀。
+/// `volatile` 是 C11 **标准关键字**（非 GNU 扩展），因此不走 `AX_ATTR` 宏守卫，
+/// 直接拼在 C 类型前。返回 `"volatile "`（含尾空格）或空串。
+/// 语义：加在被指向数据/对象上（与 `@mmio` 的 `(*(volatile T*)(addr))` 一致），
+/// 适用于外设寄存器、中断/线程共享标志等禁止编译器缓存优化的场景。
+/// 合法用法必须无参数（`@volatile`）；带参数由 sema 报错，这里保守忽略。
+pub fn var_volatile_qual(attrs: &[crate::frontend::ast::Attr]) -> &'static str {
+    if attrs
+        .iter()
+        .any(|a| a.name == "volatile" && a.args.is_empty())
+    {
+        "volatile "
+    } else {
+        ""
+    }
+}
+
 /// 把任意标识符/文件名压成合法的 C 标识符片段。
 /// C 标识符不能以数字开头（`01_hello.ax` → `01_hello__main`），以数字开头时补 `_`。
 pub fn san(s: &str) -> String {
@@ -1467,6 +1484,14 @@ void Reset_Handler(void) {
                 out.push(format!("#define {} (*(volatile {}*)({}))", cname, ctype, addr_c));
                 continue;
             }
+            // A4 用户级 volatile：@volatile 全局变量的 C 声明在类型前加 volatile 限定符。
+            // 从 Item::VarDecl.attrs 读取（与 @mmio 同源）；volatile 是 C11 标准关键字，
+            // 无需宏守卫。@mmio 已在上方 continue，二者不会叠加。
+            let vol = global_mod
+                .as_ref()
+                .and_then(|(_, attrs)| *attrs)
+                .map(|a| crate::backend::var_volatile_qual(a))
+                .unwrap_or("");
             // 查找初始化表达式
             let init_c = s
                 .decl_order
@@ -1480,8 +1505,8 @@ void Reset_Handler(void) {
                     _ => None,
                 });
             match init_c {
-                Some(init) => out.push(format!("static {} {} = {};", ctype, cname, init)),
-                None => out.push(format!("static {} {};", ctype, cname)),
+                Some(init) => out.push(format!("static {}{} {} = {};", vol, ctype, cname, init)),
+                None => out.push(format!("static {}{} {};", vol, ctype, cname)),
             }
         }
         out

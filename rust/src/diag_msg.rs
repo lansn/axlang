@@ -448,7 +448,7 @@ pub static CATALOG: &[(&str, &str, &str)] = &[
     ("E3057", "`@mmio` 变量不能有初始化表达式（寄存器映射到固定地址，无静态存储）", "`@mmio` variable cannot have an initializer (registers map to fixed addresses, no static storage)"),
     ("E3058", "内联汇编输出操作数必须是可写位置（变量、字段、下标）", "inline asm output operand must be a writable place (variable, field, index)"),
     ("E3059", "offsetof 的字段不存在于指定类型", "offsetof field does not exist on the given type"),
-    ("E3060", "`@{0}` 函数属性参数错误（@inline/@noinline/@cold/@weak 不接受参数；@section/@alias 需要恰好 1 个字符串参数）", "bad argument for function attribute `@{0}` (@inline/@noinline/@cold/@weak take none; @section/@alias require exactly 1 string argument)"),
+    ("E3060", "`@{0}` 属性参数错误或用法不当（@inline/@noinline/@cold/@weak/@volatile 不接受参数；@section/@alias 需要恰好 1 个字符串参数；@volatile 只修饰变量）", "bad argument or use of attribute `@{0}` (@inline/@noinline/@cold/@weak/@volatile take none; @section/@alias require exactly 1 string argument; @volatile only decorates variables)"),
     ("E4041", "定长数组过大（{0} × {1} 字节 > 8 MiB）", "fixed-size array too large ({0} x {1} bytes > 8 MiB)"),
     ("E4042", "`{0}` 没有 constructor，不能 new\n  = 它的静态方法请直接用类名调用：`{1}.xxx(...)`\n  = 如果确实需要实例，请先为 `{2}` 添加 constructor", "`{0}` has no constructor and cannot be new'd\n  = call its static methods directly on the class: `{1}.xxx(...)`\n  = if an instance is really needed, add a constructor to `{2}` first"),
     ("E4043", "匿名函数需要目标类型：先声明 `func(参数) 返回` 类型的变量或参数，再把匿名函数赋给它\n  = 例：`func(int) int f = (int x) { return x; }`", "an anonymous function needs a target type: declare a variable or parameter of type `func(params) ret` first, then assign the anonymous function to it\n  = e.g. `func(int) int f = (int x) { return x; }`"),

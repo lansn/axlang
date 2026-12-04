@@ -5,9 +5,9 @@
   "description": "axlang 系统级编程语言差距分析（基线版本 0.0.31，提交 7bfbd4f8）。status 取值：missing（完全缺失）/ partial（部分支持）/ done（已落地）；priority 取值：P0/P1/P2。后续完成某项时更新其 status 与 updatedAt，并在 changelog 数组追加记录。",
   "summary": {
     "total": 14,
-    "done": 3,
+    "done": 4,
     "partial": 0,
-    "missing": 11,
+    "missing": 10,
     "byPriority": {
       "P0": 2,
       "P1": 3,
@@ -74,14 +74,19 @@
         {
           "id": "A4",
           "title": "用户级 volatile 变量声明",
-          "status": "missing",
+          "status": "done",
           "priority": "P1",
           "evidence": [
-            "@mmio(addr) 生成 #define (*(volatile T*)(addr))，但普通变量无 volatile 语法"
+            "parser.rs 属性白名单加 volatile；parse_stmt 新增语句级 @volatile 解析（@volatile int x = 0;），Stmt::VarDecl 增 attrs 字段并同步所有构造点",
+            "backend/mod.rs 新增 var_volatile_qual(attrs)；gen_globals() 发射 `static volatile <ctype> g = ...;`，codegen_fn.rs::var_decl() 发射 `volatile <ctype> v_x = ...;`",
+            "volatile 是 C11 标准关键字（非 GNU 扩展），不走 AX_ATTR 宏守卫——手写源码/运行时纯 C11 铁律无需降级；-emit=c 实测两类声明均带 volatile 限定符",
+            "sema 校验复用 E3060：@volatile 不接受参数、不可与 @mmio 叠加、不可用于函数/类型声明；正例 volatile_test.ax（10/6/18），负例 Volatile-neg-1/2"
           ],
-          "notes": "建议 @volatile 属性或 volatile 限定符；codegen 在类型后追加 volatile。与 A3 属性框架同批实现。",
+          "notes": "0.0.31 后批次落地。复用 A3 属性框架但 volatile 走标准 C11 关键字路径（区别于 A3 的 GNU 属性宏守卫）：发射在 C 类型前加 `volatile `，语义作用于被指向数据/对象，与 @mmio 的 (*(volatile T*)(addr)) 一致，适用于外设寄存器、中断/线程共享标志。全局声明 attrs 管线现成（Item::VarDecl.attrs），局部声明新增语句级属性解析。回归基线 267→270。",
           "updatedAt": "2026-12-04",
-          "changelog": []
+          "changelog": [
+            "2026-12-04：落地完成——@volatile 全局+局部变量 + var_volatile_qual 发射 + E3060 校验 + 回归 270/270"
+          ]
         },
         {
           "id": "A5",

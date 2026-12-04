@@ -310,8 +310,8 @@ impl<'a> Parser<'a> {
         let mut attrs: Vec<Attr> = Vec::new();
         while self.at("ATTR") {
             let t = self.advance();
-            if t.text() != "os" && t.text() != "arch" && t.text() != "pure" && t.text() != "nothrow" && t.text() != "nogc" && t.text() != "deprecated" && t.text() != "packed" && t.text() != "align" && t.text() != "interrupt" && t.text() != "mmio" && t.text() != "inline" && t.text() != "noinline" && t.text() != "cold" && t.text() != "section" && t.text() != "weak" && t.text() != "alias" {
-                self.err("E3029", Some(&t), "L-23", "未知属性 `@{0}`（只支持 @os、@arch、@pure、@nothrow、@nogc、@deprecated、@packed、@align、@interrupt、@mmio、@inline、@noinline、@cold、@section、@weak、@alias）", &[&t.text()]);
+            if t.text() != "os" && t.text() != "arch" && t.text() != "pure" && t.text() != "nothrow" && t.text() != "nogc" && t.text() != "deprecated" && t.text() != "packed" && t.text() != "align" && t.text() != "interrupt" && t.text() != "mmio" && t.text() != "inline" && t.text() != "noinline" && t.text() != "cold" && t.text() != "section" && t.text() != "weak" && t.text() != "alias" && t.text() != "volatile" {
+                self.err("E3029", Some(&t), "L-23", "未知属性 `@{0}`（只支持 @os、@arch、@pure、@nothrow、@nogc、@deprecated、@packed、@align、@interrupt、@mmio、@inline、@noinline、@cold、@section、@weak、@alias、@volatile）", &[&t.text()]);
             }
             let mut args = Vec::new();
             if self.accept("(").is_some() {
@@ -1684,8 +1684,68 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_stmt(&mut self) -> PResult<Option<N<Stmt>>> {
+        // A4 语句级变量属性：@volatile int x = 0;（仅 @volatile 可用在语句级）。
+        // 精简单独解析——顶层属性解析（parse_top_item）不复用，避免触碰 cfg 交织逻辑。
+        let mut stmt_attrs: Vec<Attr> = Vec::new();
+        while self.at("ATTR") {
+            let at = self.advance();
+            if at.text() != "volatile" {
+                self.err("E3029", Some(&at), "L-23", "语句级只支持 `@volatile` 属性（`@{0}` 只能用于函数或模块级声明）", &[&at.text()]);
+            }
+            let mut args = Vec::new();
+            if self.accept("(").is_some() {
+                self.nl();
+                if !self.at(")") {
+                    loop {
+                        if self.at("STR") {
+                            let t0 = self.advance();
+                            let txt = match &t0.val {
+                                TokVal::Str(parts) => {
+                                    let mut s = String::new();
+                                    for p in parts {
+                                        if let StrPart::Text(x) = p {
+                                            s.push_str(x);
+                                        }
+                                    }
+                                    s
+                                }
+                                _ => t0.text().to_string(),
+                            };
+                            args.push(txt);
+                        } else if self.at("INT") {
+                            let t0 = self.advance();
+                            let txt = match &t0.val {
+                                TokVal::Int { raw, .. } => raw.clone(),
+                                _ => t0.text().to_string(),
+                            };
+                            args.push(txt);
+                        } else {
+                            args.push(self.expect_ident("属性参数")?.text().to_string());
+                        }
+                        if self.accept(",").is_none() {
+                            break;
+                        }
+                        self.nl();
+                        if self.at(")") {
+                            break;
+                        }
+                    }
+                }
+                self.expect(")", None)?;
+            }
+            stmt_attrs.push(Attr { tok: at.clone(), name: at.text().to_string(), args });
+            self.nl();
+        }
         let t = self.tok(0).clone();
         let k = t.kind.clone();
+        if !stmt_attrs.is_empty() {
+            // @volatile 只能修饰变量声明；走到这里说明后面不是 `ty name =` 声明。
+            // 变量声明的三种构造点会消费 stmt_attrs，其余语句在此拦截。
+            if !(self.at("IDENT") || k == "var") {
+                let at = &stmt_attrs[0].tok;
+                self.err("E3060", Some(at), "文稿 14", "`@volatile` 只能修饰变量声明", &[]);
+            }
+        }
         if k == "{" {
             let b = self.parse_block()?;
             return Ok(Some(self.nn(t, Stmt::Block(b))));
@@ -1802,6 +1862,7 @@ impl<'a> Parser<'a> {
                     is_var: true,
                     name: name.text().to_string(),
                     init: Some(init),
+                    attrs: stmt_attrs,
                 },
             )));
         }
@@ -1834,6 +1895,7 @@ impl<'a> Parser<'a> {
                                 is_var: false,
                                 name: name.text().to_string(),
                                 init: Some(init),
+                                attrs: stmt_attrs,
                             },
                         )));
                     }
@@ -1846,6 +1908,7 @@ impl<'a> Parser<'a> {
                                 is_var: false,
                                 name: name.text().to_string(),
                                 init: None,
+                                attrs: stmt_attrs,
                             },
                         )));
                     }
@@ -1853,6 +1916,11 @@ impl<'a> Parser<'a> {
                 self.reset(m);
             }
             Err(_) => self.reset(m),
+        }
+        // 兜底：属性未被引号声明消费（走到表达式路径）→ @volatile 误用
+        if !stmt_attrs.is_empty() {
+            let at = &stmt_attrs[0].tok;
+            self.err("E3060", Some(at), "文稿 14", "`@volatile` 只能修饰变量声明", &[]);
         }
         // 表达式语句 / 赋值
         self.allow_incdec = true;

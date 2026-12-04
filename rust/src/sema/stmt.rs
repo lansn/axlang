@@ -427,10 +427,16 @@ impl<'a> Sema<'a> {
     }
 
     fn check_var_decl(&mut self, s: &ast::SPtr) {
-        let (explicit_ty, is_var, name, init) = match &s.k {
-            Stmt::VarDecl { explicit_ty, is_var, name, init } => (explicit_ty, is_var, name, init),
+        let (explicit_ty, is_var, name, init, attrs) = match &s.k {
+            Stmt::VarDecl { explicit_ty, is_var, name, init, attrs } => (explicit_ty, is_var, name, init, attrs),
             _ => return,
         };
+        // A4 @volatile（局部变量属性）：不接受参数
+        if let Some(va) = attrs.iter().find(|a| a.name == "volatile") {
+            if !va.args.is_empty() {
+                self.err("E3060", &s.tok, "文稿 14", "`@volatile` 不接受参数", &[]);
+            }
+        }
         let mut ty: Option<Ty> = None;
         if let Some(t) = explicit_ty {
             ty = Some(self.resolve_type(t));

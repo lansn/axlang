@@ -1524,6 +1524,18 @@ impl<'a> Sema<'a> {
                         continue;
                     }
                 }
+                // A4 @volatile 只修饰变量声明：非 VarDecl 顶层项误用则诊断。
+                //（VarDecl 分支内部另有参数校验，避免重复报同类错误）
+                let top_attrs: &[crate::frontend::ast::Attr] = match &item.k {
+                    Item::FuncDecl { attrs, .. }
+                    | Item::ClassDecl { attrs, .. }
+                    | Item::StructDecl { attrs, .. } => attrs,
+                    _ => &[],
+                };
+                if top_attrs.iter().any(|a| a.name == "volatile") {
+                    self.err("E3060", &item.tok, "文稿 14",
+                        "`@volatile` 只能修饰变量声明，不能用于函数或类型声明", &[]);
+                }
                 match &item.k {
                     Item::Import { path, alias, names } => {
                         let joined = path.join(".");
@@ -1618,6 +1630,18 @@ impl<'a> Sema<'a> {
                                 self.err("E3057", &item.tok, "P1-4",
                                     "`@mmio` 变量不能有初始化表达式（寄存器映射到固定地址，无静态存储）",
                                     &[]);
+                            }
+                        }
+                        // A4 @volatile（变量属性）：不接受参数、不可与 @mmio 叠加
+                        //（@mmio 已是 volatile 指针宏，叠加无意义）。
+                        if let Some(va) = attrs.iter().find(|a| a.name == "volatile") {
+                            if !va.args.is_empty() {
+                                self.err("E3060", &item.tok, "文稿 14",
+                                    "`@volatile` 不接受参数", &[]);
+                            }
+                            if is_mmio {
+                                self.err("E3060", &item.tok, "文稿 14",
+                                    "`@volatile` 不能与 `@mmio` 叠加（@mmio 本身即 volatile 寄存器）", &[]);
                             }
                         }
                         // 若有初始化表达式，做类型检查（可能细化 resolved_ty）

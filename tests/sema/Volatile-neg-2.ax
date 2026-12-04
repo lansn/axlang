@@ -1,0 +1,9 @@
+// EXPECT: E3060
+@volatile
+int badUse() {
+    return 0
+}
+
+int main() {
+    return badUse()
+}
