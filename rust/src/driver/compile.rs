@@ -24,6 +24,42 @@ fn obj_platform() -> String {
         _ => "win".to_string(),
     }
 }
+
+/// 裸机（AX_FREESTANDING）运行时编译白名单：相对 axc/rtc 的路径。
+/// 仅收录不依赖 OS 头文件/原语的模块——baremetal 目标不编译
+/// sync/env/time/log/file/filepath/os/net/regexp/signal 等平台模块
+/// （它们引用 pthread/unistd/windows API，裸机无对应实现）。
+/// core/axrt_core.c 内的 OS 段由 AX_FREESTANDING 宏守卫为桩。
+pub const BAREMETAL_RTC_ALLOW: &[&str] = &[
+    "core/axrt_core.c",
+    "core/axrt_bm.c",
+    "atomic/axrt_atomic.c",
+    "axrt_uint.c",
+    "decimal/axrt_decimal.c",
+    "errors/axrt_errors.c",
+    "hash/axrt_hash.c",
+    "math/axrt_math.c",
+    "math/cmp/axrt_cmp.c",
+    "sort/axrt_sort.c",
+    "string/axrt_str.c",
+    "string/axrt_strconv.c",
+    "unicode/axrt_utf8.c",
+    "unicode/axrt_utf16.c",
+    "bytes/axrt_bytes.c",
+    "bytes/axrt_bufio.c",
+    "json/axrt_json.c",
+    "csv/axrt_csv.c",
+    "rand/axrt_rand.c",
+    "compress/tar/axrt_tar.c",
+    "compress/zip/axrt_zip.c",
+    "io/axrt_file.c",
+];
+
+/// 判断运行时源文件（相对 rt_dir 的路径）是否在裸机白名单内
+fn baremetal_rt_allowed(rel: &str) -> bool {
+    let norm = rel.replace('\\', "/");
+    BAREMETAL_RTC_ALLOW.iter().any(|a| *a == norm)
+}
 use std::process::Command;
 
 use crate::backend::CodeGen;
@@ -264,11 +300,15 @@ pub fn lib_c_files(lib_dir: &std::path::Path) -> Vec<PathBuf> {
 /// 用户编译时复用缓存，避免每次重新编译标准库 .c 源码。
 /// 查找顺序：1. AXC_OBJ_DIR 环境变量指定的目录下的 obj/<platform>/lib/；
 ///           2. axc.exe 所在位置上溯的首个候选目录（不自动创建，由调用方 create_dir_all）。
-pub fn lib_obj_dir() -> Option<PathBuf> {
+pub fn lib_obj_dir(target_sub: Option<&str>) -> Option<PathBuf> {
     let platform = obj_platform();
     // 优先使用环境变量显式指定的缓存目录
     if let Ok(obj_root) = std::env::var("AXC_OBJ_DIR") {
         let p = PathBuf::from(&obj_root).join("obj").join(&platform).join("lib");
+        let p = match target_sub {
+            Some(s) => p.parent().unwrap().join(s).join("lib"),
+            None => p,
+        };
         if p.exists() {
             return Some(p);
         }
@@ -281,8 +321,16 @@ pub fn lib_obj_dir() -> Option<PathBuf> {
                 Some(q) => q,
                 None => break,
             };
-            cands.push(q.join("obj").join(&platform).join("lib"));
-            cands.push(q.join("axc").join("obj").join(&platform).join("lib"));
+            let base = match target_sub {
+                Some(s) => q.join("obj").join(&platform).join(s),
+                None => q.join("obj").join(&platform),
+            };
+            cands.push(base.join("lib"));
+            // 旧发行包布局（axc/obj/<platform>/lib）仅 host 目标可复用——
+            // 交叉目标的 .o 是目标架构的，绝不能混入 host 缓存
+            if target_sub.is_none() {
+                cands.push(q.join("axc").join("obj").join(&platform).join("lib"));
+            }
             cur = q.parent().map(|x| x.to_path_buf());
         }
     }
@@ -302,11 +350,15 @@ pub fn lib_obj_dir() -> Option<PathBuf> {
 ///           2. axc.exe 所在位置上溯的已存在目录。
 /// 与 lib_obj_dir() 保持一致：若候选都不存在则返回第一个候选，
 /// 由调用方（rt_obj_files）create_dir_all，避免发行包缺目录导致预编译被静默跳过。
-pub fn rtc_obj_dir() -> Option<PathBuf> {
+pub fn rtc_obj_dir(target_sub: Option<&str>) -> Option<PathBuf> {
     let platform = obj_platform();
     // 优先使用环境变量显式指定的缓存目录
     if let Ok(obj_root) = std::env::var("AXC_OBJ_DIR") {
         let p = PathBuf::from(&obj_root).join("obj").join(&platform).join("rtc");
+        let p = match target_sub {
+            Some(s) => p.parent().unwrap().join(s).join("rtc"),
+            None => p,
+        };
         if p.exists() {
             return Some(p);
         }
@@ -319,8 +371,14 @@ pub fn rtc_obj_dir() -> Option<PathBuf> {
                 Some(q) => q,
                 None => break,
             };
-            cands.push(q.join("obj").join(&platform).join("rtc"));
-            cands.push(q.join("axc").join("obj").join(&platform).join("rtc"));
+            let base = match target_sub {
+                Some(s) => q.join("obj").join(&platform).join(s),
+                None => q.join("obj").join(&platform),
+            };
+            cands.push(base.join("rtc"));
+            if target_sub.is_none() {
+                cands.push(q.join("axc").join("obj").join(&platform).join("rtc"));
+            }
             cur = q.parent().map(|x| x.to_path_buf());
         }
     }
@@ -334,9 +392,12 @@ pub fn rtc_obj_dir() -> Option<PathBuf> {
 
 /// 用户项目文件 .o 目标文件缓存目录：存放用户源文件编译后的 *.o 文件及其 .hash 缓存。
 /// 缓存位于用户项目目录下的 `obj/` 子目录，不再写入编译器安装目录（dist/axc/），
-/// 避免扰乱发行包结构。
-pub fn user_obj_dir(project_dir: &std::path::Path) -> PathBuf {
-    project_dir.join("obj")
+/// 避免扰乱发行包结构。交叉目标写入 `obj/<triple>/` 防止与 host 缓存互串。
+pub fn user_obj_dir(project_dir: &std::path::Path, target_sub: Option<&str>) -> PathBuf {
+    match target_sub {
+        Some(s) => project_dir.join("obj").join(s),
+        None => project_dir.join("obj"),
+    }
 }
 
 /// 计算文件内容的 64 位哈希值，用于缓存失效判断。
@@ -380,6 +441,7 @@ pub fn lib_obj_files(
     cc: &str,
     rt_include: &std::path::Path,
     header_include: &std::path::Path,
+    freestanding: bool,
 ) -> CompileResult {
     let mut result = Vec::new();
     let mut fail_count = 0usize;
@@ -426,8 +488,11 @@ pub fn lib_obj_files(
                         .arg("-I")
                         .arg(rt_include)
                         .arg("-I")
-                        .arg(header_include)
-                        .arg("-c")
+                        .arg(header_include);
+                    if freestanding {
+                        cmd.arg("-DAX_FREESTANDING").arg("-ffreestanding");
+                    }
+                    cmd.arg("-c")
                         .arg(&path)
                         .arg("-o")
                         .arg(&obj_path);
@@ -474,10 +539,11 @@ pub fn rt_obj_files(
     rt_dir: &std::path::Path,
     obj_dir: &std::path::Path,
     cc: &str,
+    baremetal: bool,
 ) -> CompileResult {
     let mut result = Vec::new();
     let mut fail_count = 0usize;
-    rt_obj_files_recursive(rt_dir, obj_dir, cc, rt_dir, &mut result, &mut fail_count);
+    rt_obj_files_recursive(rt_dir, obj_dir, cc, rt_dir, baremetal, &mut result, &mut fail_count);
     result.sort();
     CompileResult {
         objs: result,
@@ -486,11 +552,13 @@ pub fn rt_obj_files(
 }
 
 /// 递归收集并预编译 axrt_*.c 文件。
+/// baremetal：只编译 BAREMETAL_RTC_ALLOW 白名单内的文件，并加 -DAX_FREESTANDING。
 fn rt_obj_files_recursive(
     dir: &std::path::Path,
     obj_dir: &std::path::Path,
     cc: &str,
     rt_include: &std::path::Path,
+    baremetal: bool,
     result: &mut Vec<PathBuf>,
     fail_count: &mut usize,
 ) {
@@ -498,9 +566,19 @@ fn rt_obj_files_recursive(
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {
-                rt_obj_files_recursive(&path, obj_dir, cc, rt_include, result, fail_count);
+                rt_obj_files_recursive(&path, obj_dir, cc, rt_include, baremetal, result, fail_count);
             } else if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
                 if name.starts_with("axrt_") && name.ends_with(".c") {
+                    // 裸机目标：按白名单过滤（相对 rt_dir 路径）
+                    if baremetal {
+                        let rel = match path.strip_prefix(rt_include) {
+                            Ok(r) => r.to_string_lossy().to_string(),
+                            Err(_) => name.to_string(),
+                        };
+                        if !baremetal_rt_allowed(&rel) {
+                            continue;
+                        }
+                    }
                     let stem = path.file_stem().unwrap().to_string_lossy().to_string();
                     let obj_path = obj_dir.join(format!("{}.o", stem));
 
@@ -538,8 +616,11 @@ fn rt_obj_files_recursive(
                             .arg("-Wno-unused-function")
                             .arg("-Wno-return-type")
                             .arg("-I")
-                            .arg(rt_include)
-                            .arg("-c")
+                            .arg(rt_include);
+                        if baremetal {
+                            cmd.arg("-DAX_FREESTANDING").arg("-ffreestanding");
+                        }
+                        cmd.arg("-c")
                             .arg(&path)
                             .arg("-o")
                             .arg(&obj_path);
@@ -579,7 +660,7 @@ fn rt_obj_files_recursive(
 /// 若缓存不完整（如首次运行尚未生成），返回 false，backend 将正常生成标准库代码。
 pub fn lib_obj_cache_complete() -> bool {
     let Some(sdir) = lib_gen_dir() else { return false; };
-    let Some(odir) = lib_obj_dir() else { return false; };
+    let Some(odir) = lib_obj_dir(None) else { return false; };
     let c_files: Vec<_> = lib_c_files(&sdir);
     if c_files.is_empty() {
         return false;
@@ -848,21 +929,15 @@ pub fn precompile_lib() -> (Vec<PathBuf>, usize) {
 /// entry 是复位处理程序符号名（如 "Reset_Handler"），path 是源文件路径（用于注释）。
 /// target 决定 MEMORY 区域的地址布局。
 fn gen_linker_script_content(entry: &str, path: &str, target: Option<&str>) -> String {
-    // 根据目标平台确定内存布局
-    let (flash_origin, flash_len, ram_origin, ram_len) = match target {
-        Some("arm") | Some("armv7") | Some("armv7m") | None => {
-            ("0x08000000", "256K", "0x20000000", "64K")
-        }
-        Some("x86_64") => {
-            ("0x100000", "1M", "0x200000", "4M")
-        }
-        Some("riscv") | Some("riscv64") => {
-            ("0x80000000", "256K", "0x80200000", "64K")
-        }
-        Some(other) => {
-            eprintln!("axc: 未知目标平台 `{}`，使用默认 ARM 内存布局", other);
-            ("0x08000000", "256K", "0x20000000", "64K")
-        }
+    // 根据目标平台确定内存布局（支持短名与完整三元组）
+    let t = target.unwrap_or("arm");
+    let (flash_origin, flash_len, ram_origin, ram_len) = if t.starts_with("riscv") {
+        ("0x80000000", "256K", "0x80200000", "64K")
+    } else if t.starts_with("x86_64") {
+        ("0x100000", "1M", "0x200000", "4M")
+    } else {
+        // arm / arm-none-eabi / aarch64-* 等默认 ARM 类布局
+        ("0x08000000", "256K", "0x20000000", "64K")
     };
     format!(
         r#"/* axlang freestanding linker script
@@ -973,6 +1048,9 @@ pub fn compile_multi_c_files(
     kind: &str,
     _skip_stdlib: bool,
 ) -> Option<()> {
+    // 目标信息：host 或交叉（决定缓存子目录、AX_FREESTANDING、链接库选择）
+    let tinfo = crate::driver::target::resolve(opts.target.as_deref());
+    let target_sub = tinfo.cache_subdir();
     let rt = match rt_dir() {
         Some(r) => r,
         None => {
@@ -1011,10 +1089,10 @@ pub fn compile_multi_c_files(
 
     // axrt 运行时 .o：直接复用预编译缓存，不 hash 检查、不重新编译
     let mut rt_objs: Vec<PathBuf> = Vec::new();
-    let rt_odir = match rtc_obj_dir() {
+    let rt_odir = match rtc_obj_dir(target_sub.as_deref()) {
         Some(d) if d.exists() => d,
         _ => {
-            eprintln!("axc: 找不到 axrt 运行时 .o 缓存目录（dist/obj/{}/rtc），请确保发行包完整或设置 AXC_OBJ_DIR", obj_platform());
+            eprintln!("axc: 找不到 axrt 运行时 .o 缓存目录（dist/obj/{}/{}），请先运行 axc librtcompile --target={} 或确保发行包完整", obj_platform(), target_sub.as_deref().unwrap_or("rtc"), tinfo.triple.as_deref().unwrap_or("host"));
             return None;
         }
     };
@@ -1079,10 +1157,10 @@ pub fn compile_multi_c_files(
 
     // 标准库 .o：仅复制被用户代码实际引用的模块（按需链接）
     let mut lib_objs: Vec<PathBuf> = Vec::new();
-    let lib_odir = match lib_obj_dir() {
+    let lib_odir = match lib_obj_dir(target_sub.as_deref()) {
         Some(d) if d.exists() => d,
         _ => {
-            eprintln!("axc: 找不到标准库 .o 缓存目录（dist/obj/{}/lib），请确保发行包完整或设置 AXC_OBJ_DIR", obj_platform());
+            eprintln!("axc: 找不到标准库 .o 缓存目录（dist/obj/{}/{}），请先运行 axc librtcompile --target={} 或确保发行包完整", obj_platform(), target_sub.as_deref().unwrap_or("lib"), tinfo.triple.as_deref().unwrap_or("host"));
             return None;
         }
     };
@@ -1276,9 +1354,7 @@ pub fn compile_multi_c_files(
         if let Some(ref ls_path) = linker_script_path {
             cmd.arg(format!("-T{}", ls_path.display()));
         }
-    }
-
-    // 添加所有用户 .o（独立编译的翻译单元）
+    }    // 添加所有用户 .o（独立编译的翻译单元）
     for obj in &user_objs {
         cmd.arg(obj);
     }
@@ -1291,7 +1367,10 @@ pub fn compile_multi_c_files(
 
     if !opts.freestanding {
         cmd.arg("-lm");
-        if cfg!(windows) {
+        // 线程/网络库按目标 OS 选择：Linux 交叉用 pthread，Windows host 用 winsock2
+        if tinfo.os == crate::driver::target::TargetOs::Linux {
+            cmd.arg("-lpthread");
+        } else if cfg!(windows) {
             cmd.arg("-lws2_32"); /* Winsock2：运行时 net.HTTP 实现所需 */
         }
     }
@@ -1359,8 +1438,18 @@ fn compile_user_file_to_obj(
 ) -> Option<PathBuf> {
     // 调试标志混入 hash：开/关 --debug-info 得到不同 hash 值，强制重编
     let debug_mix: u64 = if opts.debug_info { 0xDEB061F0 } else { 0 };
-    let src_hash = file_content_hash(cpath).map(|h| h ^ debug_mix);
-    let cache_dir = user_obj_dir(project_dir);
+    // 交叉目标混入 hash：防止不同目标的 .o 缓存互串（缓存目录已按 triple 分离，双保险）
+    let tinfo = crate::driver::target::resolve(opts.target.as_deref());
+    let target_mix: u64 = match tinfo.triple {
+        Some(ref tr) => {
+            let mut h = DefaultHasher::new();
+            tr.hash(&mut h);
+            h.finish()
+        }
+        None => 0,
+    };
+    let src_hash = file_content_hash(cpath).map(|h| h ^ debug_mix ^ target_mix);
+    let cache_dir = user_obj_dir(project_dir, tinfo.cache_subdir().as_deref());
     let obj_path = cache_dir.join(format!("{}.o", stem));
     let hash_path = cache_dir.join(format!("{}.hash", stem));
     let need_compile = match (
@@ -1395,6 +1484,10 @@ fn compile_user_file_to_obj(
         // freestanding 模式：不依赖标准 C 库，纯裸机环境
         if opts.freestanding {
             cc_cmd.arg("-ffreestanding").arg("-nostdlib");
+        }
+        // 裸机目标：AX_FREESTANDING 切换运行时裸机分支（axrt.h 头文件分支 / core OS 桩）
+        if tinfo.is_baremetal() {
+            cc_cmd.arg("-DAX_FREESTANDING");
         }
         // --debug-info：生成 DWARF 调试信息（P1-6）
         if opts.debug_info {

@@ -1,13 +1,15 @@
 /* axrt_core.c -- axlang 运行时模块 */
 #include "axrt.h"
 #include "axrt_internal.h"
+#if !defined(AX_FREESTANDING)
 #include <locale.h>
+#endif
 #include <string.h>   /* memcpy：math.big 大数运算所需，标准 C11 */
 #if defined(_WIN32)
 #include <ws2tcpip.h> /* getaddrinfo / addrinfo / freeaddrinfo：net.HTTP 实现所需 */
 #endif
 
-#if !defined(_WIN32)
+#if !defined(_WIN32) && !defined(AX_FREESTANDING)
 #include <sys/wait.h>   /* WIFEXITED / WEXITSTATUS */
 #endif
 
@@ -292,6 +294,10 @@ static int ax_alloc_count = 0;
 static SRWLOCK ax_alloc_lock = SRWLOCK_INIT;
 #define AX_TRACK_LOCK()   AcquireSRWLockExclusive(&ax_alloc_lock)
 #define AX_TRACK_UNLOCK() ReleaseSRWLockExclusive(&ax_alloc_lock)
+#elif defined(AX_FREESTANDING)
+/* 裸机：无 OS 锁原语。AX_TRACK_MEM 为调试设施，裸机泄漏追踪仅支持单线程。 */
+#define AX_TRACK_LOCK()   (void)0
+#define AX_TRACK_UNLOCK() (void)0
 #else
 static pthread_mutex_t ax_alloc_lock = PTHREAD_MUTEX_INITIALIZER;
 #define AX_TRACK_LOCK()   pthread_mutex_lock(&ax_alloc_lock)
@@ -1132,6 +1138,18 @@ ax_thread* ax_thread_create(void (*func)(void*), void* arg) {
     t->h = CreateThread(NULL, 0, ax_thread_proc, pack, 0, NULL);
     if (!t->h) ax_oom();
     return t;
+}
+#elif defined(AX_FREESTANDING)
+/* 裸机：无线程原语（ax_thread_create 仅 std.sync/thread 引用，
+ * 裸机运行时子集不含 sync 模块，此桩仅为链接兜底，返回 NULL 触发 R100）。 */
+struct ax_thread {
+    int unused;
+};
+
+ax_thread* ax_thread_create(void (*func)(void*), void* arg) {
+    (void)func;
+    (void)arg;
+    return (ax_thread*)0;
 }
 #endif
 
@@ -2693,6 +2711,9 @@ ax_str ax_os_user_current(void) {
         ax_sb_push_cstr(&sb, buf);
     }
     ax_free(buf);
+#elif defined(AX_FREESTANDING)
+    /* 裸机：无用户概念，返回空串 */
+    (void)sb;
 #else
     uid_t uid = getuid();
     struct passwd* pw = getpwuid(uid);
@@ -2706,7 +2727,9 @@ ax_str ax_os_user_current(void) {
 /* 根据用户名查询用户信息：返回用户名字符串，失败返回空串。 */
 ax_str ax_os_user_lookup(ax_str username) {
     ax_sb sb; ax_sb_init(&sb);
-#if !defined(_WIN32)
+#if defined(AX_FREESTANDING)
+    (void)username; /* 裸机：无用户概念，返回空串 */
+#elif !defined(_WIN32)
     char* name = (char*)ax_alloc(username.len + 1);
     if (!name) return ax_sb_finish(&sb);
     memcpy(name, username.p, username.len);
@@ -2958,6 +2981,11 @@ static int64_t rand_platform_read(uint8_t* buf, int64_t len) {
     int ok = CryptGenRandom(hProv, (DWORD)len, buf) ? 0 : -1;
     CryptReleaseContext(hProv, 0);
     return ok == 0 ? len : -1;
+#elif defined(AX_FREESTANDING)
+    /* 裸机：无平台安全随机源；硬件 RNG 可由目标板层另行接入 */
+    (void)buf;
+    (void)len;
+    return -1;
 #else
     FILE* f = fopen("/dev/urandom", "rb");
     if (!f) return -1;
@@ -3249,6 +3277,26 @@ ax_str ax_std_locale_localeconv(void) {
  * URL 格式：http://host[:port]/path
  * 默认端口：80
  * ================================================================ */
+
+#if defined(AX_FREESTANDING)
+/* 裸机：无 socket 原语，HTTP 公开函数返回失败（链接兜底桩） */
+ax_str ax_http_get(ax_str url) {
+    (void)url;
+    return ax_str_empty();
+}
+ax_str ax_http_post(ax_str url, ax_str content_type, ax_str body) {
+    (void)url; (void)content_type; (void)body;
+    return ax_str_empty();
+}
+int ax_http_get_status(ax_str url) {
+    (void)url;
+    return -1;
+}
+int ax_http_post_status(ax_str url, ax_str content_type, ax_str body) {
+    (void)url; (void)content_type; (void)body;
+    return -1;
+}
+#else /* !AX_FREESTANDING —— hosted 完整实现 */
 
 #if defined(_WIN32)
 #pragma comment(lib, "ws2_32.lib")
@@ -3567,6 +3615,8 @@ int ax_http_post_status(ax_str url, ax_str content_type, ax_str body) {
     ax_free((void*)resp.p);
     return status;
 }
+
+#endif /* !AX_FREESTANDING —— net/http hosted 完整实现结束 */
 
 
 

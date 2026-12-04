@@ -325,6 +325,11 @@ pub struct Opts {
     pub stack_check: bool,
     /// `--stack-limit=<bytes>`：栈使用量上限（字节，默认 0 = 运行时默认 1 MiB）
     pub stack_limit: Option<u64>,
+    /// `--gcc-prefix=<prefix>`：交叉工具链前缀覆盖（如 `arm-none-eabi-`），
+    /// 默认从目标三元组推导（`<triple>-gcc`）
+    pub gcc_prefix: Option<String>,
+    /// `--cc=` 是否被用户显式指定（显式指定时交叉目标不再走工具链自动发现）
+    pub cc_explicit: bool,
 }
 
 impl Default for Opts {
@@ -355,6 +360,8 @@ impl Default for Opts {
             debug_info: false,
             stack_check: false,
             stack_limit: None,
+            gcc_prefix: None,
+            cc_explicit: false,
         }
     }
 }
@@ -408,7 +415,7 @@ const CC_CACHE_FILE: &str = ".axc_cc_cache";
 const CC_CACHE_SUBDIR: &str = "tmp";
 
 /// 获取 axc 可执行文件所在目录。
-fn axc_exe_dir() -> Option<std::path::PathBuf> {
+pub fn axc_exe_dir() -> Option<std::path::PathBuf> {
     std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf()))
 }
 
@@ -502,7 +509,7 @@ fn write_cc_cache(key: &str, value: &str) {
 /// 5. 系统 `PATH` 环境变量中的编译器
 /// 6. Windows 特定：常见 VC++ 安装目录下的 cl.exe
 /// 7. 回退到裸 `"gcc"`
-fn default_cc() -> String {
+pub fn default_cc() -> String {
     // 1. AX_CC 环境变量（用户显式设置）
     if let Ok(v) = std::env::var("AX_CC") {
         if !v.is_empty() {
@@ -583,6 +590,7 @@ pub fn parse_args(argv: &[String]) -> Opts {
         match a.as_str() {
             "check" | "build" | "run" => o.cmd = a.clone(),
             "env" => o.env_cmd = true,
+            "targets" => o.cmd = "targets".to_string(),
             "librtcompile" => o.librtcompile = true,
             "rtcompile" => o.rtcompile = true,
             "libcompile" => o.libcompile = true,
@@ -614,7 +622,9 @@ pub fn parse_args(argv: &[String]) -> Opts {
                     o.dump = Some(v.to_string());
             } else if let Some(v) = a.strip_prefix("--cc=") {
                 o.cc = v.to_string();
+                o.cc_explicit = true;
                 // 用户显式指定的编译器路径持久化缓存，供后续启动复用
+                // （交叉目标下缓存无意义——cross cc 不会走 host 缓存链）
                 write_cc_cache("AX_CC", &v);
             } else if let Some(v) = a.strip_prefix("--set=") {
                 o.env_set = Some(v.to_string());
@@ -624,6 +634,8 @@ pub fn parse_args(argv: &[String]) -> Opts {
                     o.kind = v.to_string();
                 } else if let Some(v) = a.strip_prefix("--target=") {
                     o.target = Some(v.to_string());
+                } else if let Some(v) = a.strip_prefix("--gcc-prefix=") {
+                    o.gcc_prefix = Some(v.to_string());
                 } else if let Some(v) = a.strip_prefix("--stack-limit=") {
                     o.stack_limit = v.parse::<u64>().ok();
                 } else if a.starts_with('-') {
@@ -651,6 +663,7 @@ pub fn print_help() {
     println!("  build   生成 C11 源码并调用 cc 产出可执行文件");
     println!("  run     build 后立即执行（省略子命令时的默认行为）");
     println!("  env     显示或设置编译器环境（类似 go env）");
+    println!("  targets 列出已知目标与交叉工具链可用状态");
     println!("  librtcompile  预编译 axrt 运行时和标准库为 .o 缓存，");
     println!("            后续 axc run/build 将直接复用，无需重新编译库代码");
     println!("  rtcompile   仅预编译 axrt 运行时为 .o 缓存（不含标准库）");
@@ -674,6 +687,9 @@ pub fn print_help() {
     println!("  --stack-limit=<bytes>  栈使用量上限（字节，默认 1 MiB）");
     println!("  --kind=exe|shared|static   产物类型：exe（默认可执行文件）、shared（动态链接库 .dll/.so/.dylib）、static（静态链接库 .a/.lib）");
     println!("  --target=<platform>        目标平台：arm / x86_64 / riscv 等，决定 freestanding 链接器脚本的 MEMORY 地址");
+    println!("                      交叉目标（arm/riscv/aarch64 等）自动发现 <triple>-gcc，");
+    println!("                      裸机目标自动启用 freestanding 并按运行时子集白名单编译");
+    println!("  --gcc-prefix=<prefix>      交叉工具链前缀覆盖（默认 <triple>-，如 arm-none-eabi-）");
     println!("  -v, -V, --version   打印版本号后退出");
 }
 
@@ -751,13 +767,19 @@ fn run_librtcompile(opts: &Opts) -> i32 {
     let cc = &opts.cc;
     let mut total_objs = 0usize;
     let mut total_fails = 0usize;
+    let tinfo = crate::driver::target::resolve(opts.target.as_deref());
+    let target_sub = tinfo.cache_subdir();
+    let baremetal = tinfo.is_baremetal();
+    if baremetal {
+        println!("axc: 目标 {} 为裸机模式：运行时按 AX_FREESTANDING 子集白名单编译", tinfo.triple.as_deref().unwrap_or("?"));
+    }
 
     // 1. 预编译 axrt 运行时（19 个 axrt_*.c 文件）
     if let (Some(rt), Some(odir)) = (
         crate::driver::compile::rt_dir(),
-        crate::driver::compile::rtc_obj_dir(),
+        crate::driver::compile::rtc_obj_dir(target_sub.as_deref()),
     ) {
-        let result = crate::driver::compile::rt_obj_files(&rt, &odir, cc);
+        let result = crate::driver::compile::rt_obj_files(&rt, &odir, cc, baremetal);
         total_objs += result.objs.len();
         total_fails += result.fail_count;
         println!(
@@ -774,7 +796,7 @@ fn run_librtcompile(opts: &Opts) -> i32 {
     // 2. 预编译标准库（16 个 lib 模块）
     if let (Some(sdir), Some(odir)) = (
         crate::driver::compile::lib_gen_dir(),
-        crate::driver::compile::lib_obj_dir(),
+        crate::driver::compile::lib_obj_dir(target_sub.as_deref()),
     ) {
         // 先确保标准库 .c 已预转译生成
         if !crate::driver::compile::lib_src_complete() {
@@ -789,7 +811,7 @@ fn run_librtcompile(opts: &Opts) -> i32 {
             crate::driver::compile::rt_dir(),
             crate::driver::compile::lib_header_dir(),
         ) {
-            let result = crate::driver::compile::lib_obj_files(&sdir, &odir, cc, &rt, &hdir);
+            let result = crate::driver::compile::lib_obj_files(&sdir, &odir, cc, &rt, &hdir, opts.freestanding);
             total_objs += result.objs.len();
             total_fails += result.fail_count;
             println!(
@@ -814,12 +836,14 @@ fn run_rtcompile(opts: &Opts) -> i32 {
     let cc = &opts.cc;
     let mut total_objs = 0usize;
     let mut total_fails = 0usize;
+    let tinfo = crate::driver::target::resolve(opts.target.as_deref());
+    let target_sub = tinfo.cache_subdir();
 
     if let (Some(rt), Some(odir)) = (
         crate::driver::compile::rt_dir(),
-        crate::driver::compile::rtc_obj_dir(),
+        crate::driver::compile::rtc_obj_dir(target_sub.as_deref()),
     ) {
-        let result = crate::driver::compile::rt_obj_files(&rt, &odir, cc);
+        let result = crate::driver::compile::rt_obj_files(&rt, &odir, cc, tinfo.is_baremetal());
         total_objs += result.objs.len();
         total_fails += result.fail_count;
         println!(
@@ -846,10 +870,12 @@ fn run_libcompile(opts: &Opts) -> i32 {
     let cc = &opts.cc;
     let mut total_objs = 0usize;
     let mut total_fails = 0usize;
+    let tinfo = crate::driver::target::resolve(opts.target.as_deref());
+    let target_sub = tinfo.cache_subdir();
 
     if let (Some(sdir), Some(odir)) = (
         crate::driver::compile::lib_gen_dir(),
-        crate::driver::compile::lib_obj_dir(),
+        crate::driver::compile::lib_obj_dir(target_sub.as_deref()),
     ) {
         // 先确保标准库 .c 已预转译生成
         if !crate::driver::compile::lib_src_complete() {
@@ -864,7 +890,7 @@ fn run_libcompile(opts: &Opts) -> i32 {
             crate::driver::compile::rt_dir(),
             crate::driver::compile::lib_header_dir(),
         ) {
-            let result = crate::driver::compile::lib_obj_files(&sdir, &odir, cc, &rt, &hdir);
+            let result = crate::driver::compile::lib_obj_files(&sdir, &odir, cc, &rt, &hdir, opts.freestanding);
             total_objs += result.objs.len();
             total_fails += result.fail_count;
             println!(
@@ -887,17 +913,63 @@ fn run_libcompile(opts: &Opts) -> i32 {
 }
 
 pub fn run(argv: &[String]) -> i32 {
-    let opts = parse_args(argv);
+    let mut opts = parse_args(argv);
     if opts.version {
         // 版本号单一来源是 rust/Cargo.toml 的 version（雏形期 0.0.x 每里程碑 +1；
         // 1.0 及以上永远保留给语法冻结，进位规则见 ARCHITECTURE.md §8）
         println!("axc {} (axlang compiler)", env!("CARGO_PKG_VERSION"));
         return 0;
     }
+    // `axc targets`：列出已知目标与交叉工具链可用状态（A1 交叉编译）
+    if opts.cmd == "targets" {
+        return crate::driver::target::print_targets(opts.gcc_prefix.as_deref());
+    }
     // `axc env` 子命令：显示或设置编译器环境，不需要 file 参数
     if opts.env_cmd {
         return run_env_cmd(&opts);
     }
+
+    // ---- 交叉编译目标解析（GAP-ANALYSIS A1） ----
+    // 1) 裸机目标自动启用 freestanding（裸机上 hosted main 无意义）
+    // 2) 交叉目标解析交叉 gcc（--cc= 显式指定时跳过自动发现）
+    // 3) axc run 拒绝交叉目标（产物为本机不可执行的目标架构二进制）
+    let tinfo = crate::driver::target::resolve(opts.target.as_deref());
+    if !tinfo.is_host() {
+        if tinfo.is_baremetal() && !opts.freestanding {
+            eprintln!(
+                "axc: 裸机目标 {} 自动启用 --freestanding（无 OS 的 hosted main 无意义）",
+                tinfo.triple.as_deref().unwrap_or("?")
+            );
+            opts.freestanding = true;
+        }
+        if opts.cmd == "run" {
+            eprintln!(
+                "axc: axc run 不支持交叉目标 {}（产物为本机不可执行的目标架构二进制）",
+                tinfo.triple.as_deref().unwrap_or("?")
+            );
+            eprintln!("axc: 请改用 axc build，并在目标机器/模拟器（qemu 等）上运行产物");
+            return 1;
+        }
+        // 编译类子命令（build/librtcompile/rtcompile/libcompile）需要交叉 gcc；
+        // check 只做语义分析不调 C 编译器，无需解析工具链
+        let need_cc = matches!(opts.cmd.as_str(), "build" | "librtcompile" | "rtcompile" | "libcompile")
+            || (!opts.files.is_empty() && opts.cmd != "check");
+        if need_cc && !opts.cc_explicit {
+            match crate::driver::target::find_cross_gcc(&tinfo, opts.gcc_prefix.as_deref()) {
+                Some(p) => {
+                    opts.cc = p.to_string_lossy().to_string();
+                }
+                None => {
+                    eprintln!(
+                        "{}",
+                        crate::driver::target::cross_gcc_missing_error(&tinfo, opts.gcc_prefix.as_deref())
+                    );
+                    return 1;
+                }
+            }
+        }
+    }
+
     // `axc librtcompile`：预编译 axrt 运行时和标准库为 .o 缓存
     if opts.librtcompile {
         return run_librtcompile(&opts);

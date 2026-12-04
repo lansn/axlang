@@ -55,6 +55,10 @@
 #include <direct.h>
 #include <process.h>   /* _environ */
 #include <sys/utime.h> /* _utimbuf, _utime */
+#elif defined(AX_FREESTANDING)
+/* 裸机（GAP-ANALYSIS A1）：无 OS 头文件。线程/信号量/文件系统原语由
+ * axrt_bm.c（静态堆 + 最小 C 库桩）与 AX_FREESTANDING 桩实现提供；
+ * 依赖 pthread/unistd/windows 的运行时模块不参与裸机编译（编译驱动白名单）。 */
 #else
 #include <sys/time.h>
 #include <pthread.h>
