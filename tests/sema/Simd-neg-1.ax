@@ -1,0 +1,9 @@
+// EXPECT: E3060
+// @simd 不接受参数
+@simd(1)
+int f() {
+    return 0
+}
+int main() {
+    return 0
+}

@@ -9,6 +9,13 @@
 
 ## [0.0.31] — 2026-12
 
+### 落地：B3 SIMD 自动向量化轻量档 @simd（GAP-ANALYSIS P2）
+
+- 新增函数属性 `@simd`：`FnAttrs.simd`，不接受参数（E3060）。标记函数体内数值运算发射裸 C 运算符，绕过 `ax_add_i64`/`ax_fadd` 等溢出检查包装，使 GCC -O2 自动向量化定长数组循环。
+- 跨 ISA 通用：x86 SSE / ARM NEON / LoongArch LSX，零 intrinsic、零 GNU 扩展，符合 C11 铁律。语义取舍：@simd 函数内算术不产生溢出陷阱。
+- x86 技术验证：纯 C11 数组循环 `-O2` 生成 16 条 `movdqa`/`paddd`；定长数组 `axfix` 裸索引形态可被向量化；`ax_arr_at()`/常量折叠会阻断。
+- 用例 `simd_test.ax`（int + float @simd，输出 187/12）+ `Simd-neg-1`（E3060）；回归 303→305；x86/loongarch64-linux/ARM 裸机三目标验证通过。GAP done 10→11/14。
+
 ### 落地：内存泄漏检测贯穿 + 代码生成自动 drop（Phase 1/2）
 
 - **`--track-mem` / 环境变量 `AXC_TRACK_MEM=1`**：axrt 运行时以 `-DAX_TRACK_MEM`

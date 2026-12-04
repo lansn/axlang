@@ -386,6 +386,10 @@ impl std::fmt::Debug for ConstCell {
         pub alias: Option<String>,
         /// @test：测试用例函数（axc test 收集执行；无参、void 返回）
         pub test: bool,
+        /// @simd：向量化友好函数（B3）——函数体内数值运算发射裸 C 运算符，
+        /// 绕过 ax_add_i64 等溢出检查包装，使 GCC -O2 能自动向量化定长数组循环。
+        /// 语义取舍：@simd 函数内的算术不产生溢出陷阱。
+        pub simd: bool,
     }
 
     pub struct FuncInfo<'a> {
@@ -1896,6 +1900,19 @@ impl<'a> Sema<'a> {
                     }
                     has_fn_attr = true;
                     fn_attrs.test = true;
+                }
+                "simd" => {
+                    if !a.args.is_empty() {
+                        self.err(
+                            "E3060",
+                            &item.tok,
+                            "B3",
+                            "`@simd` 不接受参数",
+                            &[],
+                        );
+                    }
+                    has_fn_attr = true;
+                    fn_attrs.simd = true;
                 }
                 "section" | "alias" => {
                     if a.args.len() != 1 {

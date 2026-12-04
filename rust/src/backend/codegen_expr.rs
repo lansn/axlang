@@ -1214,6 +1214,11 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         rt: Option<&Ty>,
     ) -> String {
         let _rt = rt.unwrap_or(ty);
+        // B3 @simd：向量化友好模式下，数值运算发射裸 C 运算符（绕过 ax_add_i64
+        // 等带位置参数的溢出检查包装），使 GCC -O2 能自动向量化定长数组循环。
+        // 语义取舍：@simd 函数内算术不产生溢出陷阱。仅作用于 Int/Float 算术，
+        // 字符串/decimal/容器/比较等分支保持原样。
+        let simd = self.f.fn_attrs.as_ref().is_some_and(|a| a.simd);
         // decimal 与整数混算（文稿 §12 `this.price * count`）：整数在运行期精确升为 decimal
         let (mut a, mut b) = (a, b);
         if let Some(conv) = node.dec_conv {
@@ -1305,16 +1310,21 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 "%" => format!("ax_dec_rem({}, {})", a, b),
                 _ => format!("({} {} {})", a, op, b),
             },
-            TyS::Float => match op {
-                "+" => format!("ax_fadd({}, {})", a, b),
-                "-" => format!("ax_fsub({}, {})", a, b),
-                "*" => format!("ax_fmul({}, {})", a, b),
-                "/" => {
-                    let pa = self.pos_args(node.tok);
-                    format!("ax_fdiv({}, {}, {})", a, b, pa)
+            TyS::Float => {
+                if simd && matches!(op, "+" | "-" | "*" | "/") {
+                    return format!("({} {} {})", a, op, b);
                 }
-                _ => format!("({} {} {})", a, op, b),
-            },
+                match op {
+                    "+" => format!("ax_fadd({}, {})", a, b),
+                    "-" => format!("ax_fsub({}, {})", a, b),
+                    "*" => format!("ax_fmul({}, {})", a, b),
+                    "/" => {
+                        let pa = self.pos_args(node.tok);
+                        format!("ax_fdiv({}, {}, {})", a, b, pa)
+                    }
+                    _ => format!("({} {} {})", a, op, b),
+                }
+            }
             TyS::Bool => {
                 if op == "==" {
                     return format!("({} == {})", a, b);
@@ -1326,6 +1336,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             }
             TyS::Int(bits, signed) => {
                 let is64 = *bits == 64;
+                if simd && matches!(op, "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^" | "<<" | ">>") {
+                    // B3 @simd：裸 C 运算符，绕过溢出检查/包装函数
+                    return format!("({} {} {})", a, op, b);
+                }
                 if is64 && !*signed {
                     // uint64：无溢出陷阱，使用 ax_add_u64 / ax_sub_u64 等包装语义原语
                     match op {

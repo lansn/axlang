@@ -5,13 +5,13 @@
   "description": "axlang 系统级编程语言差距分析（基线版本 0.0.31，提交 7bfbd4f8）。status 取值：missing（完全缺失）/ partial（部分支持）/ done（已落地）；priority 取值：P0/P1/P2。后续完成某项时更新其 status 与 updatedAt，并在 changelog 数组追加记录。",
   "summary": {
     "total": 14,
-    "done": 10,
+    "done": 11,
     "partial": 0,
-    "missing": 4,
+    "missing": 3,
     "byPriority": {
       "P0": 2,
       "P1": 3,
-      "P2": 5
+      "P2": 4
     }
   },
   "categories": [
@@ -166,14 +166,18 @@
         {
           "id": "B3",
           "title": "SIMD / 向量类型",
-          "status": "missing",
+          "status": "done",
           "priority": "P2",
           "evidence": [
-            "无 vector 类型支持（codegen 无 __m128 / vqdmulh 类生成）"
+            "@simd 函数属性（FnAttrs.simd）+ binop_c 数值运算走裸 C 运算符（绕过 ax_add_i64/ax_fadd 溢出检查包装）",
+            "定长数组 T[N] 发射裸 .v[i] 索引（向量化友好）；GCC/Clang -O2 自动向量化 → x86 SSE/ARM NEON/LSX，零 intrinsic/零 GNU 扩展",
+            "x86 验证：纯 C11 数组循环 -O2 生成 16 条 movdqa/paddd；@simd C 发射 (a+b) 裸运算"
           ],
-          "notes": "依赖 A1 交叉编译落地后才有真实价值（x86 SSE/NEON 分别处理）。低优先。",
+          "notes": "轻量档落地：不新增向量类型，靠 @simd 标记 + 编译器自动向量化（跨 ISA 通用，符合 C11 铁律）。语义取舍：@simd 函数内算术不产生溢出陷阱。未覆盖：显式向量类型 f32x4/intrinsic 级控制（完整档）。",
           "updatedAt": "2026-12-04",
-          "changelog": []
+          "changelog": [
+            "2026-12-04: @simd 函数属性落地；simd_test.ax + Simd-neg-1；回归 303→305；x86/loongarch/ARM 三目标验证通过"
+          ]
         },
         {
           "id": "B4",

@@ -281,6 +281,23 @@ func map Self range Rounding Arena ArenaRef
 
 原子内存序（`std.atomic`）：除固定 seq_cst 的 `addInt`/`loadInt`/`storeInt`/`compareAndSwapInt` 外，Ord 系列原语接受显式内存序参数：`addIntOrd(addr, delta, order)`、`loadIntOrd(addr, order)`、`storeIntOrd(addr, val, order)`、`compareAndSwapIntOrd(addr, old, replacement, order)`。内存序常量为 `atomic.ordRelaxed`/`ordAcquire`/`ordRelease`/`ordAcqRel`/`ordSeqCst`（对应 C11 memory_order 枚举值）。典型用法：生产者 `storeIntOrd(&flag, 1, atomic.ordRelease)` 发布写入，消费者 `loadIntOrd(&flag, atomic.ordAcquire)` 同步后可见全部前置写入；仅计数场景可用 `ordRelaxed` 降低开销。非法 order 值运行时归一化为 seq_cst。
 
+内建测试框架：函数前加 `@test` 属性即标记为测试用例（签名必须 `void()`，否则 `E3060`）。用 `axc test 文件.ax` 运行——编译器生成测试 runner 顺序执行所有 `@test` 函数，每个先打印 `[RUN] 名字`、通过后打印 `[ok] 名字`；断言失败即停并以退出码 1 结束。断言用 `std.assert` 模块：`assertTrue(cond, msg)`、`assertFalse(cond, msg)`、`assertEqInt(actual, expected, msg)`、`assertEqStr(actual, expected, msg)`，失败打印 `ASSERT FAILED` 详情（含期望值/实际值）。文件可以同时包含 `main`（`axc run` 按普通程序执行）与其他函数。
+
+函数属性 `@simd`（B3，向量化友好）：标记该函数体内的数值运算发射**裸 C 运算符**（绕过 `ax_add_i64` / `ax_fadd` 等带溢出检查/位置参数的包装函数），使编译器在 `-O2` 下能自动向量化定长数组循环——x86 生成 SSE（`paddd`/`addps`）、ARM 生成 NEON、LoongArch 生成 LSX，无需 intrinsic、无 GNU 扩展、跨 ISA 通用。典型用法：
+
+```
+@simd
+int vadd(int n) {
+    int[16] a = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+    int[16] b = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160]
+    int[16] c = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    for i in 0..n { c[i] = a[i] + b[i] }
+    return c[0] + c[n-1]
+}
+```
+
+要点：循环边界应为运行时值（`vadd(16)` 这类常量调用会被 GCC 折叠，不体现向量化）；使用定长数组 `T[N]`（发射裸 `.v[i]` 索引，可变长数组 `T[]` 走 `ax_arr_at()` 检查会阻断向量化）。`@simd` 不接受参数（`E3060`）；**语义取舍**：函数内整数/浮点算术不产生溢出陷阱，仅用于确认无溢出的热循环。
+
 ---
 
 ## 3. 语法结构
