@@ -5,9 +5,9 @@
   "description": "axlang 系统级编程语言差距分析（基线版本 0.0.31，提交 7bfbd4f8）。status 取值：missing（完全缺失）/ partial（部分支持）/ done（已落地）；priority 取值：P0/P1/P2。后续完成某项时更新其 status 与 updatedAt，并在 changelog 数组追加记录。",
   "summary": {
     "total": 14,
-    "done": 11,
+    "done": 12,
     "partial": 0,
-    "missing": 3,
+    "missing": 2,
     "byPriority": {
       "P0": 2,
       "P1": 3,
@@ -182,14 +182,19 @@
         {
           "id": "B4",
           "title": "自定义分配器（全局分配器替换 / 容器级 allocator）",
-          "status": "missing",
+          "status": "done",
           "priority": "P2",
           "evidence": [
-            "arena 在 axc/rt/core 内置，用户不可替换；ax_alloc/ax_calloc 全局单入口"
+            "axc/rtc/axrt.h + axc/rtc/core/axrt_core.c：ax_alloc_set_backend 三回调钩子（全 NULL 恢复 malloc/free，含 AX_TRACK_MEM 追踪版统一走钩子）",
+            "内置 bump 静态池 ax_bump_init/alloc/reset/use(buffer,size)/use_malloc(size)/reset_global/release（纯 C11，8 字节对齐，耗尽→R100 OOM）",
+            "std.alloc 模块（STDLIB_MODULES 51→52）：use/reset/release；释放路径按池区间识别跳过 free，release 后自动 drop 池上对象安全",
+            "tests/run/alloc_test.ax（map/string 拼接走池 + reset + release）；librtcompile 53 模块全绿"
           ],
           "notes": "嵌入式（静态池）与游戏（帧 arena）场景需要。建议先做『按容器指定 arena』（map/slice 构造函数加 allocator 参数），全局替换后做。",
           "updatedAt": "2026-12-04",
-          "changelog": []
+          "changelog": [
+            "2026-12-04：B4 落地 —— 全局分配后端替换 + bump 静态池 + std.alloc 三函数，GAP 11→12/14"
+          ]
         },
         {
           "id": "B5",

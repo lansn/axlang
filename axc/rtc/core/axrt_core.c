@@ -266,13 +266,72 @@ _Noreturn void ax_oom(void) {
     exit(2);
 }
 
+/* ---- B4 自定义分配器后端：默认 NULL = malloc/calloc/free ---- */
+static ax_alloc_fn   ax_backend_alloc  = NULL;
+static ax_calloc_fn  ax_backend_calloc = NULL;
+static ax_free_fn    ax_backend_free   = NULL;
+static void*         ax_backend_ctx    = NULL;
+
+void ax_alloc_set_backend(ax_alloc_fn alloc, ax_calloc_fn calloc_fn,
+                          ax_free_fn free_fn, void* ctx) {
+    /* 三者全 NULL 表示恢复默认；否则要求三者齐备（避免 alloc/free 不成对） */
+    if (!alloc && !calloc_fn && !free_fn) {
+        ax_backend_alloc = NULL;
+        ax_backend_calloc = NULL;
+        ax_backend_free = NULL;
+        ax_backend_ctx = NULL;
+        return;
+    }
+    if (!alloc || !calloc_fn || !free_fn) ax_trap(R_PANIC, __FILE__, __LINE__, 0,
+        "allocator backend requires all three callbacks");
+    ax_backend_alloc = alloc;
+    ax_backend_calloc = calloc_fn;
+    ax_backend_free = free_fn;
+    ax_backend_ctx = ctx;
+}
+
+/* 底层实际内存来源：钩子非空走钩子，否则 malloc/calloc/free */
+static void* ax_mem_alloc(int64_t size) {
+    void* p;
+    if (ax_backend_alloc) {
+        p = ax_backend_alloc(size, ax_backend_ctx);
+    } else {
+        p = malloc(size <= 0 ? 1 : (size_t)size);
+    }
+    if (!p) ax_oom();
+    return p;
+}
+static void* ax_mem_calloc(int64_t n, int64_t size) {
+    void* p;
+    if (ax_backend_calloc) {
+        p = ax_backend_calloc(n, size, ax_backend_ctx);
+    } else {
+        p = calloc(n <= 0 ? 1 : (size_t)n, size <= 0 ? 1 : (size_t)size);
+    }
+    if (!p) ax_oom();
+    return p;
+}
+/* 全局 bump 池范围：release() 恢复默认后端后，池上对象（含 axlang 自动 drop
+ * 传来的指针）绝不能交给系统 free() —— 按区间识别并跳过，杜绝悬垂释放。 */
+static unsigned char* ax_pool_range_base = NULL;
+static int64_t        ax_pool_range_size = 0;
+static int ax_ptr_in_pool(const void* p) {
+    if (!ax_pool_range_base || !p) return 0;
+    const unsigned char* u = (const unsigned char*)p;
+    return u >= ax_pool_range_base && u < ax_pool_range_base + ax_pool_range_size;
+}
+static void ax_mem_free(void* p) {
+    if (!p) return;
+    if (ax_ptr_in_pool(p)) return;  /* 池内存不交给 free：bump 按池整体归还 */
+    if (ax_backend_free) ax_backend_free(p, ax_backend_ctx);
+    else free(p);
+}
+
 void* ax_alloc(int64_t size) {
 #ifdef AX_TRACK_MEM
     return ax_alloc_tracked(size, __FILE__, __LINE__);
 #else
-    void* p = malloc(size <= 0 ? 1 : (size_t)size);
-    if (!p) ax_oom();
-    return p;
+    return ax_mem_alloc(size);
 #endif
 }
 
@@ -280,9 +339,7 @@ void* ax_calloc(int64_t n, int64_t size) {
 #ifdef AX_TRACK_MEM
     return ax_calloc_tracked(n, size, __FILE__, __LINE__);
 #else
-    void* p = calloc(n <= 0 ? 1 : (size_t)n, size <= 0 ? 1 : (size_t)size);
-    if (!p) ax_oom();
-    return p;
+    return ax_mem_calloc(n, size);
 #endif
 }
 
@@ -293,8 +350,73 @@ void ax_free(void* p) {
 #ifdef AX_TRACK_MEM
     ax_free_tracked(p);
 #else
-    free(p);
+    ax_mem_free(p);
 #endif
+}
+
+/* ---- 内置 bump 静态池（纯 C11） ---- */
+void ax_bump_init(ax_bump_pool* pool, void* buffer, int64_t size) {
+    if (!pool || !buffer || size <= 0) ax_trap(R_PANIC, __FILE__, __LINE__, 0,
+        "bump pool init requires valid buffer and positive size");
+    pool->base = (unsigned char*)buffer;
+    pool->size = size;
+    pool->used = 0;
+}
+void* ax_bump_alloc(ax_bump_pool* pool, int64_t size) {
+    if (!pool || !pool->base) return NULL;
+    if (size <= 0) size = 1;
+    /* 8 字节对齐，保证 int64/double/pointer 对齐要求 */
+    int64_t align = (int64_t)sizeof(void*);
+    int64_t padded = (size + align - 1) / align * align;
+    if (pool->used + padded > pool->size) return NULL;  /* 耗尽 → ax_mem_alloc 触发 R100 */
+    void* p = pool->base + pool->used;
+    pool->used += padded;
+    return p;
+}
+void ax_bump_reset(ax_bump_pool* pool) {
+    if (pool) pool->used = 0;
+}
+
+/* 全局单池 + 后端回调（B4） */
+static ax_bump_pool ax_g_pool = { NULL, 0, 0 };
+static void* ax_bp_alloc(int64_t size, void* ctx) {
+    (void)ctx;
+    return ax_bump_alloc(&ax_g_pool, size);
+}
+static void* ax_bp_calloc(int64_t n, int64_t size, void* ctx) {
+    (void)ctx;
+    int64_t total = n * size;
+    void* p = ax_bump_alloc(&ax_g_pool, total);
+    if (p && total > 0) memset(p, 0, (size_t)total);
+    return p;
+}
+static void ax_bp_free(void* p, void* ctx) {
+    (void)p; (void)ctx;  /* bump 池：按池 reset 整体归还，单次 free 为空操作 */
+}
+void ax_bump_use(void* buffer, int64_t size) {
+    ax_bump_init(&ax_g_pool, buffer, size);
+    ax_pool_range_base = ax_g_pool.base;
+    ax_pool_range_size = ax_g_pool.size;
+    ax_alloc_set_backend(ax_bp_alloc, ax_bp_calloc, ax_bp_free, NULL);
+}
+/* malloc 建池版：池内存来自一次 malloc（axlang 包装层 use(size) 走这里），
+ * 之后池内所有分配不再触碰 malloc。注意：池内存不随 release() 释放 ——
+ * bump 语义是"整体归还"，池上对象的生命周期由用户通过 reset() 管理，
+ * release 后池内存随进程退出回收（与嵌入式静态池 ax_bump_use 同形态）；
+ * 释放路径按池区间识别并跳过 free，release 后自动 drop 传入的池指针安全。 */
+void ax_bump_use_malloc(int64_t size) {
+    void* buf = malloc(size <= 0 ? 1 : (size_t)size);
+    if (!buf) ax_oom();
+    ax_bump_init(&ax_g_pool, buf, size);
+    ax_pool_range_base = ax_g_pool.base;
+    ax_pool_range_size = ax_g_pool.size;
+    ax_alloc_set_backend(ax_bp_alloc, ax_bp_calloc, ax_bp_free, NULL);
+}
+void ax_bump_reset_global(void) {
+    ax_bump_reset(&ax_g_pool);
+}
+void ax_bump_release(void) {
+    ax_alloc_set_backend(NULL, NULL, NULL, NULL);
 }
 
 #ifdef AX_TRACK_MEM
@@ -320,8 +442,7 @@ static pthread_mutex_t ax_alloc_lock = PTHREAD_MUTEX_INITIALIZER;
 #endif
 
 void* ax_alloc_tracked(int64_t size, const char* file, int line) {
-    void* p = malloc(size <= 0 ? 1 : (size_t)size);
-    if (!p) ax_oom();
+    void* p = ax_mem_alloc(size);
     AX_TRACK_LOCK();
     if (ax_alloc_count < AX_MAX_ALLOC_RECORDS) {
         ax_alloc_table[ax_alloc_count].ptr = p;
@@ -335,8 +456,7 @@ void* ax_alloc_tracked(int64_t size, const char* file, int line) {
 }
 
 void* ax_calloc_tracked(int64_t n, int64_t size, const char* file, int line) {
-    void* p = calloc(n <= 0 ? 1 : (size_t)n, size <= 0 ? 1 : (size_t)size);
-    if (!p) ax_oom();
+    void* p = ax_mem_calloc(n, size);
     AX_TRACK_LOCK();
     if (ax_alloc_count < AX_MAX_ALLOC_RECORDS) {
         ax_alloc_table[ax_alloc_count].ptr = p;
@@ -360,7 +480,7 @@ void ax_free_tracked(void* p) {
         }
     }
     AX_TRACK_UNLOCK();
-    free(p);
+    ax_mem_free(p);
 }
 #endif /* AX_TRACK_MEM */
 

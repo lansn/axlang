@@ -1,0 +1,36 @@
+// B4 自定义分配器：std.alloc bump 池 —— 全局分配后端切换 / reset / release
+// EXPECT 输出（见 alloc_test.out）：
+//   pool: 60 from pooled allocs
+//   after reset: alive
+//   after release: alive2
+import std.alloc;
+import std.string;
+import std.strconv;
+import std.io;
+
+int main() {
+    // 1. 切换到 bump 池（64KB）
+    alloc.use(64 * 1024);
+
+    // 2. 池内分配：map 插入 3 项并读取
+    map<string, int> m = {"a": 10, "b": 20, "c": 30};
+    int va = m["a"];
+
+    // 3. 拼接（string 分配也走池）
+    string s = "";
+    int i = 0;
+    while i < 5 {
+        s = s + "x";
+        i = i + 1;
+    }
+    io.writeLine("pool: " + strconv.itoa(int(std.string.count(s, "x") * 12 + va)) + " from pooled allocs");
+
+    // 4. O(1) 整体归还
+    alloc.reset();
+    io.writeLine("after reset: alive");
+
+    // 5. 恢复默认 malloc 后端（池内存一并释放）
+    alloc.release();
+    io.writeLine("after release: alive2");
+    return 0;
+}

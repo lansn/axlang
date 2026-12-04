@@ -140,6 +140,37 @@ void* ax_alloc(int64_t size);
 void* ax_calloc(int64_t n, int64_t size);
 void  ax_free(void* p);
 
+/* ---------------- 自定义分配器后端（B4） ----------------
+ * ax_alloc/ax_calloc/ax_free 默认转发 malloc/calloc/free（或 AX_TRACK_MEM 追踪版）。
+ * 通过 ax_alloc_set_backend 可把底层内存来源整体替换为静态池 / 帧 arena / 自定义实现。
+ * 典型用法：程序初始化期设置一次，运行期不更换（全局状态，非线程局部）。
+ * alloc/calloc/free 三个回调全部非空才生效；传全 NULL 恢复默认 malloc/free。
+ * ctx 为不透传用户上下文（如静态池指针），由回调自行解释。
+ */
+typedef void* (*ax_alloc_fn)(int64_t size, void* ctx);
+typedef void* (*ax_calloc_fn)(int64_t n, int64_t size, void* ctx);
+typedef void  (*ax_free_fn)(void* p, void* ctx);
+void ax_alloc_set_backend(ax_alloc_fn alloc, ax_calloc_fn calloc_fn,
+                          ax_free_fn free_fn, void* ctx);
+
+/* 内置 bump 静态池（纯 C11，无 malloc）：用户自备缓冲区，初始化后 ax_alloc 从中
+ * 线性分配；pool_reset 一次性归还全部（O(1)）。适合嵌入式固定内存 / 帧循环。
+ * 全局单池（嵌入式常见形态），`ax_bump_use` 同时把全局分配后端切到该池：
+ * 池耗尽时返回 NULL → ax_alloc 触发 ax_oom（R100），不会退回 malloc。
+ * `ax_bump_release` 恢复默认 malloc/free 后端。 */
+typedef struct {
+    unsigned char* base;
+    int64_t        size;
+    int64_t        used;
+} ax_bump_pool;
+void  ax_bump_init(ax_bump_pool* pool, void* buffer, int64_t size);
+void* ax_bump_alloc(ax_bump_pool* pool, int64_t size);
+void  ax_bump_reset(ax_bump_pool* pool);
+void  ax_bump_use(void* buffer, int64_t size);  /* 全局单池 + 切换后端 */
+void  ax_bump_use_malloc(int64_t size);         /* 内部 malloc 建池 + 切换后端（池随进程退出回收） */
+void  ax_bump_reset_global(void);               /* 重置全局池 used=0 */
+void  ax_bump_release(void);                    /* 恢复默认后端（不释放池内存，池上对象仍有效） */
+
 /* ---------------- 内存泄漏检测（仅调试构建） ----------------
  * 定义 AX_TRACK_MEM 启用分配追踪。axc run 生成的 main 包装器会在
  * 退出前调用 ax_rt_dump_leaks() 打印未释放的分配记录。生产构建

@@ -1,0 +1,59 @@
+// axc/std/alloc.ax —— axlang 标准库 alloc 模块（B4 自定义分配器）
+//
+// 包装 axrt 自定义分配器后端：可把全局 ax_alloc/ax_calloc/ax_free 的底层
+// 从 malloc/free 替换为静态 bump 池 —— 嵌入式固定内存 / 帧循环批量回收场景。
+// 纯 C11 实现，无 GNU 扩展。
+//
+// 语义约束：
+//   - use() 设置全局后端，进程级状态，应在程序初始化期调用一次，运行期不更换；
+//   - use() 的池内存由运行时一次性 malloc 建立，池内所有分配不再触碰 malloc；
+//   - 池耗尽时分配触发 R100（OOM），不会退回 malloc；
+//   - bump 池下单次 free 为空操作，必须靠 reset() 整体归还；
+//   - release() 恢复默认 malloc/free 后端；池内存不随 release 释放（池上对象
+//     仍有效，随进程退出回收），再次 use() 前应先 reset()。
+
+extern "C" {
+    void ax_bump_use_malloc(int size);
+    void ax_bump_reset_global();
+    void ax_bump_release();
+}
+
+/**
+ * 函数名：use
+ * 功能：以指定字节数建立全局 bump 静态池，并把分配后端切到该池
+ *       （池内存由运行时一次性 malloc，之后池内分配零 malloc）
+ * 输入参数：size (int) - 池大小（字节）
+ * 输出参数：无
+ * 修订日期：2026-12-04
+ */
+public void use(int size) {
+    unsafe {
+        ax_bump_use_malloc(size)
+    }
+}
+
+/**
+ * 函数名：reset
+ * 功能：一次性归还全局 bump 池全部分配（O(1)，把 used 指针置零）
+ * 输入参数：无
+ * 输出参数：无
+ * 修订日期：2026-12-04
+ */
+public void reset() {
+    unsafe {
+        ax_bump_reset_global()
+    }
+}
+
+/**
+ * 函数名：release
+ * 功能：恢复默认分配后端（malloc/free），停用 bump 池
+ * 输入参数：无
+ * 输出参数：无
+ * 修订日期：2026-12-04
+ */
+public void release() {
+    unsafe {
+        ax_bump_release()
+    }
+}

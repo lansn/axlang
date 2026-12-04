@@ -55,7 +55,7 @@ pub const INTERNAL_BUILTINS: [&str; 8] = [
 /// 不引入 ax 编译器内建能力。codegen 将模块方法调用映射为 ax_std_* 标准库 C 接口调用。
 /// 模块名统一以 `std.` 前缀开头，如 `std.string`、`std.file`、`std.sync`、`std.atomic`，
 /// 与用户库 import/use 方式一致。每个模块对应 axc/std/ 下的同名 .ax 文件。
-pub const STDLIB_MODULES: [&str; 50] = ["std.string", "std.file", "std.sync", "std.atomic", "std.io", "std.json", "std.os", "std.strconv", "std.math", "std.errors", "std.flag", "std.env", "std.time", "std.rand", "std.bytes", "std.bufio", "std.csv", "std.filepath", "std.slices", "std.base64", "std.hex", "std.crypto.sha1", "std.crypto.sha256", "std.hash", "std.log", "std.unicode.utf8", "std.unicode.utf16", "std.signal", "std.regexp", "std.compress.gzip", "std.compress.zlib", "std.compress.bzip2", "std.compress.flate", "std.compress.zip", "std.compress.tar", "std.crypto.md5", "std.crypto.aes", "std.crypto.hmac", "std.math.cmp", "std.encoding.base32", "std.path", "std.locale", "std.encoding.xml", "std.math.big", "os.exec", "os.user", "std.iter", "std.net.http", "std.net.socket", "std.assert"];
+pub const STDLIB_MODULES: [&str; 51] = ["std.string", "std.file", "std.sync", "std.atomic", "std.io", "std.json", "std.os", "std.strconv", "std.math", "std.errors", "std.flag", "std.env", "std.time", "std.rand", "std.bytes", "std.bufio", "std.csv", "std.filepath", "std.slices", "std.base64", "std.hex", "std.crypto.sha1", "std.crypto.sha256", "std.hash", "std.log", "std.unicode.utf8", "std.unicode.utf16", "std.signal", "std.regexp", "std.compress.gzip", "std.compress.zlib", "std.compress.bzip2", "std.compress.flate", "std.compress.zip", "std.compress.tar", "std.crypto.md5", "std.crypto.aes", "std.crypto.hmac", "std.math.cmp", "std.encoding.base32", "std.path", "std.locale", "std.encoding.xml", "std.math.big", "os.exec", "os.user", "std.iter", "std.net.http", "std.net.socket", "std.assert", "std.alloc"];
 
 /// 兼容别名列表（现已清空）。编译器处于剧烈变动阶段，不保留单段兼容名：
 /// 用户必须统一使用 `std.*` 多段名导入标准库模块（如 `import std.file` 而非 `import file`）。
@@ -2371,6 +2371,13 @@ impl<'a> Sema<'a> {
                 self.err("E3003", &ast.tok, "N-7", "未定义的类型 `{0}`", &[&path.join(".")]);
                 t_object()
             }
+            ast::Ty::ConstArg { value } => {
+                if *value > i64::MAX as i128 || *value < i64::MIN as i128 {
+                    self.err("E4035", &ast.tok, "B1", "const 泛型实参超出 int64 范围", &[]);
+                    return Rc::new(TyS::ConstArg(0));
+                }
+                Rc::new(TyS::ConstArg(*value as i64))
+            }
             ast::Ty::Array { elem, len } => {
                 let elem = self.resolve_type_g(elem, env);
                 let len = match len {
@@ -2451,10 +2458,13 @@ impl<'a> Sema<'a> {
             }
         }
         let target = self.typedefs[d as usize].alias_node.clone();
+        let saved_env = self.generic_env.clone();
+        self.generic_env = env.clone();
         let ty = match target {
             Some(t) => self.resolve_type_g(&t, &env),
             None => t_object(),
         };
+        self.generic_env = saved_env;
         self.typedefs[d as usize].expanding = false;
         self.typedefs[d as usize].alias_target = Some(ty.clone());
         ty
@@ -2600,6 +2610,12 @@ impl<'a> Sema<'a> {
         // expand_alias）
         if let Item::TypeAlias { target, generics, .. } = &item.k {
             self.typedefs[d as usize].alias_node = Some(target.clone());
+            // B1：含 const 泛型参数的别名（如 `type Buffer<T, const N> = T[N]`）
+            // 在声明期 N 无具体值，target 的定长数组长度不可折叠——跳过此处
+            // 校验，真正展开在使用处 expand_alias 完成。
+            if generics.iter().any(|g| g.is_const) {
+                return;
+            }
             let old = self.generic_env.clone();
             self.generic_env = generics
                 .iter()

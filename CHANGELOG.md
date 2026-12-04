@@ -9,6 +9,23 @@
 
 ## [0.0.31] — 2026-12
 
+### 落地：B4 自定义分配器后端 + std.alloc bump 静态池（GAP-ANALYSIS P2）
+
+- **axrt 分配器后端钩子**：`ax_alloc_set_backend(alloc, calloc, free, ctx)` 可把全局
+  `ax_alloc/ax_calloc/ax_free`（含 `AX_TRACK_MEM` 追踪版）的底层内存来源整体替换；
+  三回调全 NULL 恢复默认 malloc/free，不齐备触发 R_PANIC。
+- **内置 bump 静态池**：`ax_bump_init/alloc/reset`（纯 C11，8 字节对齐，耗尽返回 NULL
+  → ax_alloc 触发 R100 OOM，不退回 malloc）；全局单池入口 `ax_bump_use(buffer,size)`
+  （用户自备缓冲，嵌入式无 malloc 场景）与 `ax_bump_use_malloc(size)`（运行时一次性
+  malloc 建池，axlang 包装层走此入口，池内分配零 malloc）。
+- **std.alloc 模块**（STDLIB_MODULES 51→52）：`use(size)` / `reset()`（O(1) 整体归还，
+  bump 下单次 free 为空操作）/ `release()`（恢复默认后端）。
+- **悬垂释放防护**：释放路径按池区间识别，池指针绝不交给系统 free()——release() 后
+  作用域退出自动 drop（string/map）持有池上对象安全；池内存随进程退出回收，
+  `--track-mem` 如实报告（预期行为）。
+- 用例 `alloc_test.ax`（map/string 拼接走池 + reset + release 全链路）；回归 305→306；
+  librtcompile 53 模块全绿。GAP done 11→12/14。
+
 ### 落地：B3 SIMD 自动向量化轻量档 @simd（GAP-ANALYSIS P2）
 
 - 新增函数属性 `@simd`：`FnAttrs.simd`，不接受参数（E3060）。标记函数体内数值运算发射裸 C 运算符，绕过 `ax_add_i64`/`ax_fadd` 等溢出检查包装，使 GCC -O2 自动向量化定长数组循环。

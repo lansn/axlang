@@ -30,6 +30,7 @@ axlang 标准库共 **16 个模块**，全部位于 `axc/std/*.ax`，通过 `imp
 | `std.csv` | `axc/std/csv.ax` | 2 | CSV 读写（readAll/write） |
 | `std.filepath` | `axc/std/filepath.ax` | 12 | 路径操作（rel/join/dir/base/ext/split/clean/abs 等） |
 | `std.atomic` | `axc/std/atomic.ax` | 4 | 原子操作（addInt/loadInt/storeInt/compareAndSwapInt） |
+| `std.alloc` | `axc/std/alloc.ax` | 3 | 自定义分配器（use/reset/release：bump 静态池切换全局分配后端） |
 
 **合计：16 个模块，约 149 个 public 函数**
 
@@ -379,6 +380,30 @@ axlang 标准库共 **16 个模块**，全部位于 `axc/std/*.ax`，通过 `imp
 | `loadInt` | `loadInt(addr: ref int) -> int` | 原子地读取 *addr 的值 | `addr` (ref int) - 目标整数变量的引用 | `int` - *addr 的当前值 |
 | `storeInt` | `storeInt(addr: ref int, val: int) -> void` | 原子地将 val 存入 *addr | `addr` (ref int) - 目标整数变量的引用；`val` (int) - 要存储的值 | 无 |
 | `compareAndSwapInt` | `compareAndSwapInt(addr: ref int, old: int, replacement: int) -> bool` | 原子比较并交换，*addr 等于 old 时替换为 replacement | `addr` (ref int) - 目标整数变量的引用；`old` (int) - 期望的旧值；`replacement` (int) - 新值 | `bool` - true 表示交换成功，false 表示失败 |
+
+### 2.18 std.alloc —— 自定义分配器（B4）
+
+源文件：`axc/std/alloc.ax`
+
+> 把全局 `ax_alloc/ax_calloc/ax_free` 的底层从 malloc/free 整体切换为静态 bump 池。
+> 适合嵌入式固定内存 / 帧循环批量回收场景：use 后池内分配零 malloc，reset 一次性 O(1) 归还。
+> C 层另有 `ax_alloc_set_backend`（自定义三回调）与 `ax_bump_use`（用户自备缓冲区，纯嵌入式无 malloc 场景）。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `use` | `use(size: int) -> void` | 建立全局 bump 静态池并切换分配后端（池内存由运行时一次性 malloc） | `size` (int) - 池大小（字节） | 无 |
+| `reset` | `reset() -> void` | 一次性归还全局池全部分配（O(1)，bump 下单次 free 为空操作，必须靠 reset 整体归还） | 无 | 无 |
+| `release` | `release() -> void` | 恢复默认 malloc/free 后端（池内存不随 release 释放，池上对象仍有效） | 无 | 无 |
+
+语义约束：
+
+- use() 是进程级状态，应在程序初始化期调用一次，运行期不更换；
+- 池耗尽时分配触发 R100（OOM），不会退回 malloc；
+- bump 池下单次 free 为空操作（内存按池整体归还），必须靠 reset() 回收；
+- release() 后作用域退出时自动 drop 持有的池上对象安全（释放路径按池区间识别并跳过 free）；
+- `--track-mem` 泄漏扫描会把池内存与池上未 reset 的分配如实报告为泄漏（预期行为，池随进程退出回收）。
+
+示例：见 `tests/run/alloc_test.ax`。
 
 ---
 

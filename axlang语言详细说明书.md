@@ -298,6 +298,19 @@ int vadd(int n) {
 
 要点：循环边界应为运行时值（`vadd(16)` 这类常量调用会被 GCC 折叠，不体现向量化）；使用定长数组 `T[N]`（发射裸 `.v[i]` 索引，可变长数组 `T[]` 走 `ax_arr_at()` 检查会阻断向量化）。`@simd` 不接受参数（`E3060`）；**语义取舍**：函数内整数/浮点算术不产生溢出陷阱，仅用于确认无溢出的热循环。
 
+自定义分配器（B4，`std.alloc`）：把全局 `ax_alloc/ax_calloc/ax_free` 的底层从 malloc/free 整体切换为静态 bump 池——适合嵌入式固定内存 / 帧循环批量回收场景。`use(size)`（池内存由运行时一次性 malloc 建池，之后池内分配零 malloc）、`reset()`（O(1) 整体归还，bump 池下单次 free 为空操作）、`release()`（恢复默认 malloc/free 后端，池上对象仍有效）。池耗尽触发 R100（OOM），不会退回 malloc；`release()` 后作用域退出自动 drop 持有池上对象安全（释放路径按池区间识别跳过 free）。典型用法：
+
+```ax
+import std.alloc;
+
+alloc.use(64 * 1024);        // 64KB 池，此后 map/string/数组分配全走池
+var m = ...;                  // 池内分配
+alloc.reset();                // 帧结束 O(1) 归还，池可复用
+alloc.release();              // 恢复 malloc/free（可选）
+```
+
+C 层另有 `ax_alloc_set_backend`（自定义 alloc/calloc/free 三回调 + ctx）与 `ax_bump_use(buffer, size)`（用户自备缓冲区，纯嵌入式无 malloc 场景）。注意 `use()` 是进程级状态，应在初始化期调用一次；`--track-mem` 会把池内存如实报告为泄漏（预期行为）。
+
 ---
 
 ## 3. 语法结构
