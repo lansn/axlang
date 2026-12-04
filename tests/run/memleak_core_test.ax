@@ -1,0 +1,54 @@
+// tests/run/memleak_core_test.ax —— 内存泄漏治理核心语义守门
+// 覆盖自动 drop 的关键路径：拼接临时、覆盖释放、作用域退出、
+// 数组深拷贝与 drop、值块出口深拷贝。追踪模式下必须零泄漏。
+import std.io
+import std.strconv
+
+string makeLabel(string base, int n) {
+    return base + "-" + strconv.itoa(n)
+}
+
+int main() {
+    // 1. 拼接临时链：itoa/嵌套拼接的操作数临时均即时释放
+    int acc = 0
+    for i in 0..50 {
+        string t = "iter-" + strconv.itoa(i)
+        acc = acc + t.byteLen()
+    }
+    io.writeLine("acc=" + strconv.itoa(acc))
+
+    // 2. copy 语义：赋值后互不影响（深拷贝）
+    string a = "shared" + "-src"
+    string b = a
+    b = b + "-mod"
+    io.writeLine("same=" + strconv.itoa(a == "shared-src" ? 1 : 0))
+    io.writeLine("mod=" + strconv.itoa(b == "shared-src-mod" ? 1 : 0))
+
+    // 3. 作用域退出：内层块声明的 string/数组离开即释放
+    {
+        string inner = "inner-" + "block"
+        string[] parts = []
+        parts.push(inner)
+        io.writeLine("inner=" + inner)
+    }
+
+    // 4. 数组 move 语义与容器持有独立缓冲
+    //    （数组赋值是 move：所有权转移 + 源置零，drop 不双释放）
+    string[] src = ["one", "two"]
+    string[] dst = src
+    dst[0] = "ONE"
+    string[] src2 = ["x", "y"]
+    string first = src2[0]
+    io.writeLine("dst0=" + dst[0])
+    io.writeLine("first=" + first)
+
+    // 5. 值块出口：if 表达式返回的 string 深拷贝进变量
+    string pick = "p1"
+    string got = pick == "p1" ? "first" + "-val" : "other"
+    io.writeLine("got=" + got)
+
+    // 6. 函数返回的拼接串赋值接管
+    string label = makeLabel("lab", 7)
+    io.writeLine("label=" + label)
+    return 0
+}

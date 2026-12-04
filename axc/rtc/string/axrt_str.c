@@ -183,6 +183,13 @@ ax_str ax_str_from_bytes(const uint8_t* p, int64_t n) {
     return s;
 }
 
+/* 深拷贝字符串（copy 语义赋值/容器元素入存用）：新缓冲登记在册，
+   源与目标各持独立缓冲，作用域 drop 互不影响。空串/空视图原样返回。*/
+ax_str ax_str_dup(ax_str s) {
+    if (s.len <= 0 || !s.p) return ax_str_empty();
+    return ax_str_from_bytes(s.p, s.len);
+}
+
 
 ax_str ax_str_from_cstr(const char* s) {
     if (!s) return ax_str_empty();

@@ -346,17 +346,20 @@ pub fn lib_obj_dir(target_sub: Option<&str>) -> Option<PathBuf> {
 
 /// axrt 运行时 .o 目标文件缓存目录（dist/obj/<platform>/rtc/）：存放预编译后的 *.o 文件，
 /// 用户编译时复用缓存，避免每次重新编译 axrt 运行时 C 源码。
+/// tracked=true 时使用 rtc-tracked/ 子目录：-DAX_TRACK_MEM 编译的泄漏追踪变体，
+/// 与生产缓存完全隔离，两种模式可共存。
 /// 查找顺序：1. AXC_OBJ_DIR 环境变量指定的目录下的 obj/<platform>/rtc/；
 ///           2. axc.exe 所在位置上溯的已存在目录。
 /// 与 lib_obj_dir() 保持一致：若候选都不存在则返回第一个候选，
 /// 由调用方（rt_obj_files）create_dir_all，避免发行包缺目录导致预编译被静默跳过。
-pub fn rtc_obj_dir(target_sub: Option<&str>) -> Option<PathBuf> {
+pub fn rtc_obj_dir(target_sub: Option<&str>, tracked: bool) -> Option<PathBuf> {
     let platform = obj_platform();
+    let leaf = if tracked { "rtc-tracked" } else { "rtc" };
     // 优先使用环境变量显式指定的缓存目录
     if let Ok(obj_root) = std::env::var("AXC_OBJ_DIR") {
-        let p = PathBuf::from(&obj_root).join("obj").join(&platform).join("rtc");
+        let p = PathBuf::from(&obj_root).join("obj").join(&platform).join(leaf);
         let p = match target_sub {
-            Some(s) => p.parent().unwrap().join(s).join("rtc"),
+            Some(s) => p.parent().unwrap().join(s).join(leaf),
             None => p,
         };
         if p.exists() {
@@ -375,9 +378,9 @@ pub fn rtc_obj_dir(target_sub: Option<&str>) -> Option<PathBuf> {
                 Some(s) => q.join("obj").join(&platform).join(s),
                 None => q.join("obj").join(&platform),
             };
-            cands.push(base.join("rtc"));
+            cands.push(base.join(leaf));
             if target_sub.is_none() {
-                cands.push(q.join("axc").join("obj").join(&platform).join("rtc"));
+                cands.push(q.join("axc").join("obj").join(&platform).join(leaf));
             }
             cur = q.parent().map(|x| x.to_path_buf());
         }
@@ -540,10 +543,11 @@ pub fn rt_obj_files(
     obj_dir: &std::path::Path,
     cc: &str,
     baremetal: bool,
+    tracked: bool,
 ) -> CompileResult {
     let mut result = Vec::new();
     let mut fail_count = 0usize;
-    rt_obj_files_recursive(rt_dir, obj_dir, cc, rt_dir, baremetal, &mut result, &mut fail_count);
+    rt_obj_files_recursive(rt_dir, obj_dir, cc, rt_dir, baremetal, tracked, &mut result, &mut fail_count);
     result.sort();
     CompileResult {
         objs: result,
@@ -553,12 +557,14 @@ pub fn rt_obj_files(
 
 /// 递归收集并预编译 axrt_*.c 文件。
 /// baremetal：只编译 BAREMETAL_RTC_ALLOW 白名单内的文件，并加 -DAX_FREESTANDING。
+/// tracked：加 -DAX_TRACK_MEM（泄漏追踪变体），标志混入 hash 防止两种模式缓存互串。
 fn rt_obj_files_recursive(
     dir: &std::path::Path,
     obj_dir: &std::path::Path,
     cc: &str,
     rt_include: &std::path::Path,
     baremetal: bool,
+    tracked: bool,
     result: &mut Vec<PathBuf>,
     fail_count: &mut usize,
 ) {
@@ -566,7 +572,7 @@ fn rt_obj_files_recursive(
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {
-                rt_obj_files_recursive(&path, obj_dir, cc, rt_include, baremetal, result, fail_count);
+                rt_obj_files_recursive(&path, obj_dir, cc, rt_include, baremetal, tracked, result, fail_count);
             } else if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
                 if name.starts_with("axrt_") && name.ends_with(".c") {
                     // axrt_bm.c 是裸机专用基础层（静态堆/mem 家族/mini printf 桩），
@@ -589,11 +595,13 @@ fn rt_obj_files_recursive(
 
                     // 运行时预编译采用内容 hash 缓存：源 .c 内容与 .hash 记录一致且
                     // .o 存在时复用，否则重编译并更新 .hash。与用户项目文件同一套判据。
+                    // track-mem 标志混入 hash：追踪/生产两种模式缓存不互串。
+                    let track_mix: u64 = if tracked { 0x7B03DA1E } else { 0 };
                     let hash_path = obj_dir.join(format!("{}.hash", stem));
                     let need_compile = match (
                         obj_path.exists(),
                         hash_path.exists(),
-                        file_content_hash(&path),
+                        file_content_hash(&path).map(|h| h ^ track_mix),
                     ) {
                         (true, true, Some(current_hash)) => match read_cached_hash(&hash_path) {
                             Some(cached_hash) => cached_hash != current_hash,
@@ -625,6 +633,11 @@ fn rt_obj_files_recursive(
                         if baremetal {
                             cmd.arg("-DAX_FREESTANDING").arg("-ffreestanding");
                         }
+                        // 泄漏追踪变体（F-审计）：AX_TRACK_MEM 开启分配记录表，
+                        // 生成的 main 退出前 ax_rt_dump_leaks() 报告未释放分配
+                        if tracked {
+                            cmd.arg("-DAX_TRACK_MEM");
+                        }
                         cmd.arg("-c")
                             .arg(&path)
                             .arg("-o")
@@ -633,7 +646,7 @@ fn rt_obj_files_recursive(
                         match out {
                             Ok(o) if o.status.success() => {
                                 if let Some(h) = file_content_hash(&path) {
-                                    write_cached_hash(&hash_path, h);
+                                    write_cached_hash(&hash_path, h ^ track_mix);
                                 }
                             }
                             Ok(o) => {
@@ -1099,14 +1112,34 @@ pub fn compile_multi_c_files(
     };
 
     // axrt 运行时 .o：直接复用预编译缓存，不 hash 检查、不重新编译
-    let mut rt_objs: Vec<PathBuf> = Vec::new();
-    let rt_odir = match rtc_obj_dir(target_sub.as_deref()) {
-        Some(d) if d.exists() => d,
+    // --track-mem：使用 rtc-tracked 缓存（-DAX_TRACK_MEM 变体）；缺失或为空时自动补编
+    let use_tracked = opts.track_mem && !tinfo.is_baremetal();
+    let rt_odir = match rtc_obj_dir(target_sub.as_deref(), use_tracked) {
+        Some(d) if d.exists() && dir_has_objects(&d) => d,
+        _ if use_tracked => {
+            // 追踪缓存缺失/为空：立即按追踪模式预编译（成功后重取目录）
+            if let (Some(rt), Some(odir)) = (
+                rt_dir(),
+                rtc_obj_dir(target_sub.as_deref(), true),
+            ) {
+                let res = rt_obj_files(&rt, &odir, &opts.cc, false, true);
+                if res.fail_count == 0 {
+                    odir
+                } else {
+                    eprintln!("axc: --track-mem 运行时预编译失败 {} 个模块", res.fail_count);
+                    return None;
+                }
+            } else {
+                eprintln!("axc: --track-mem 找不到运行时目录 axc/rtc");
+                return None;
+            }
+        }
         _ => {
             eprintln!("axc: 找不到 axrt 运行时 .o 缓存目录（dist/obj/{}/{}），请先运行 axc librtcompile --target={} 或确保发行包完整", obj_platform(), target_sub.as_deref().unwrap_or("rtc"), tinfo.triple.as_deref().unwrap_or("host"));
             return None;
         }
     };
+    let mut rt_objs: Vec<PathBuf> = Vec::new();
     if let Ok(entries) = fs::read_dir(&rt_odir) {
         for entry in entries.flatten() {
             let path = entry.path();
@@ -1554,9 +1587,15 @@ fn compile_user_file_to_obj(
     }
 }
 
+/// 目录中是否存在至少一个 .o（空缓存目录视为缺失，触发自动补编）
+fn dir_has_objects(d: &std::path::Path) -> bool {
+    fs::read_dir(d)
+        .map(|mut rd| rd.any(|e| e.ok().map_or(false, |e| e.path().extension().map_or(false, |x| x == "o"))))
+        .unwrap_or(false)
+}
+
 fn now_nanos() -> u128 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0)
+        .map(|d| d.as_nanos())        .unwrap_or(0)
 }

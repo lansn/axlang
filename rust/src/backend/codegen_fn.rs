@@ -40,6 +40,10 @@ pub struct TryCtx<'a> {
 pub enum DeferAction<'a> {
     Call(&'a ast::EPtr),
     ArenaFree(String),
+    /// 局部 string 变量离开作用域自动释放（内存泄漏治理 Phase 1）
+    StrFree(String),
+    /// 局部数组变量离开作用域自动释放（Phase 2：drop_helper 名 + C 左值）
+    DropHelper(String, String),
 }
 
 /// 单个函数的 C 生成器。`defers` / `loop_labels` / `try_stack` 三个栈分别
@@ -466,7 +470,19 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         _ => unreachable!(),
                     };
                     let v = self.gen(lhs, want_value, false, false);
-                    self.emit(format!("{} = {};", out_var.unwrap(), v));
+                    // 值块出口：string/数组结果若是活变量的视图，深拷贝进 out_var——
+                    // 块退出会 drop 局部变量，浅拷贝会让 out_var 悬垂
+                    let out_dup = want_value
+                        .filter(|t| {
+                            matches!(&***t, TyS::Str)
+                                || (matches!(&***t, TyS::Array(..))
+                                    && FnGen::array_drop_safe(t))
+                        })
+                        .and_then(|t| self.container_elem_dup(t, lhs, &v));
+                    match out_dup {
+                        Some(dup) => self.emit(format!("{} = {};", out_var.unwrap(), dup)),
+                        None => self.emit(format!("{} = {};", out_var.unwrap(), v)),
+                    }
                     continue;
                 }
                 if matches!(&sp.k, Stmt::If(_) | Stmt::Match(_)) {
@@ -568,6 +584,25 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             self.emit(format!("static {}{}{} {} = {};", tl, vol, ct, lv, const_init));
         } else {
             let expr = self.gen_to(init.as_ref().unwrap(), &ty);
+            // copy 语义落实：string/数组声明初值为活变量的视图（路径/索引/字段）时
+            // 深拷贝，目标独占缓冲——作用域 drop 互不影响。字面量（AX_S 静态
+            // 存储，free 空操作）与调用/拼接产生的堆临时（所有权随值转移）直取。
+            let expr = if !self.is_move(init.as_ref().unwrap().id)
+                && Self::str_view_src(init.as_ref().unwrap())
+            {
+                match &*ty {
+                    TyS::Str => format!("ax_str_dup({})", expr),
+                    TyS::Array(..) if Self::array_drop_safe(&ty) => {
+                        match self.cg.dup_helper(&ty) {
+                            Some(h) => format!("{}(&({}))", h, expr),
+                            None => expr,
+                        }
+                    }
+                    _ => expr,
+                }
+            } else {
+                expr
+            };
             self.emit(format!("{}{} {} = {};", vol, ct, lv, expr));
         }
         // O-20：区域变量离开作用域时整体释放。复用 defer 清理栈，
@@ -577,6 +612,30 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 .last_mut()
                 .unwrap()
                 .push(DeferAction::ArenaFree(lv.clone()));
+        }
+        // 内存泄漏治理：局部 string（Phase 1）/数组（Phase 2）离开作用域自动释放。
+        // 走 defer 清理栈：块正常出口、break/continue（emit_defers）都会触发；
+        // return 后的 drop 是死代码不执行（所有权随返回值转移）。
+        // moved 变量已被 emit_zero 置零，free 退化为空操作。
+        // threadLocal（static 存储，跨调用存活）不参与作用域释放。
+        if tl.is_empty() {
+            match &*ty {
+                TyS::Str => {
+                    self.defers
+                        .last_mut()
+                        .unwrap()
+                        .push(DeferAction::StrFree(lv.clone()));
+                }
+                TyS::Array(..) if Self::array_drop_safe(&ty) => {
+                    if let Some(h) = self.cg.drop_helper(&ty) {
+                        self.defers
+                            .last_mut()
+                            .unwrap()
+                            .push(DeferAction::DropHelper(h, lv.clone()));
+                    }
+                }
+                _ => {}
+            }
         }
         if let Some(i) = init {
             if self.is_move(i.id) && matches!(&i.k, Expr::Path { .. }) {
@@ -597,6 +656,11 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 self.lv(&segs[0])
             };
             match &**ty {
+                TyS::Str => {
+                    // moved string 置空：消除 move 后源变量仍持指针、
+                    // 作用域 drop 与新所有者双重释放的隐患
+                    self.emit(format!("{0}.p = NULL; {0}.len = 0;", name));
+                }
                 TyS::Array(..) => {
                     self.emit(format!(
                         "{0}.len = 0; {0}.cap = 0; {0}.data = NULL;",
@@ -629,6 +693,17 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 _ => {}
             }
         }
+    }
+
+    /// 数组是否可安全自动 drop：仅"元素可释放"的变长数组（string/嵌套数组）。
+    /// 元素为纯标量（int[]/float[]…）的数组可能是 extern "C" 原语返回的
+    /// opaque 句柄（如 regexp.compile 的 int[] 包装内部指针）——自动 drop
+    /// 会与显式 regexp.free() 双重释放，维持旧语义不 drop。
+    fn array_drop_safe(ty: &Ty) -> bool {
+        matches!(
+            &**ty,
+            TyS::Array(elem, None) if matches!(&**elem, TyS::Str | TyS::Array(..))
+        )
     }
 
     fn var_tuple(&mut self, s: &'a ast::N<Stmt>) {
@@ -681,8 +756,51 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         let opc = op.as_ref().unwrap().as_bytes()[0] as char;
         if opc == '=' && op.as_ref().unwrap().len() == 1 {
             let r = rhs.as_ref().unwrap();
+            // 内存泄漏治理：string（Phase 1）/数组（Phase 2）变量赋值——先释放
+            // 旧缓冲（登记表/容量归零判定，视图/字面量/已置零均为空操作），
+            // 视图源深拷贝、堆临时接管。纯标量元素数组可能是 opaque 句柄，
+            // 不参与（见 array_drop_safe）。
+            // 豁免：模块全局（Phase 3）、被 move 的源（emit_zero 随后置零）。
+            // 形参也是豁免对象：形参缓冲归调用方所有，覆盖时只换指针不释放。
+            let droppable = matches!(&*lty, TyS::Str)
+                || (matches!(&*lty, TyS::Array(..)) && Self::array_drop_safe(&lty));
+            if droppable && !self.is_move(r.id) {
+                if let Expr::Path { segs, .. } = &lhs.k {
+                    let is_global = matches!(
+                        self.res_of(lhs.id),
+                        Some(crate::sema::Res::Global(_))
+                    );
+                    if !is_global {
+                        let (_, vh) = self.var_c(lhs);
+                        let is_param = vh
+                            .as_ref()
+                            .map(|v| v.borrow().is_param)
+                            .unwrap_or(false);
+                        let lv_c = self.lv(&segs[0]);
+                        let rv = self.gen(r, Some(&lty), false, false);
+                        if !is_param {
+                            match &*lty {
+                                TyS::Str => {
+                                    self.emit(format!("ax_str_free(&{});", lv_c))
+                                }
+                                TyS::Array(..) => {
+                                    if let Some(h) = self.cg.drop_helper(&lty) {
+                                        self.emit(format!("{}(&{});", h, lv_c));
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                        // 视图源深拷贝（string → ax_str_dup，数组 → adup 助手）
+                        let assign_rhs =
+                            self.container_elem_dup(&lty, r, &rv).unwrap_or(rv);
+                        self.emit(format!("{} = {};", lv_c, assign_rhs));
+                        return;
+                    }
+                }
+            }
             let rv = self.gen(r, Some(&lty), false, false);
-            self.assign(lhs, rv, &lty);
+            self.assign_ast(lhs, rv, &lty, Some(r));
             if self.is_move(r.id) && matches!(&r.k, Expr::Path { .. }) {
                 self.emit_zero(r, &lty);
             }
@@ -693,7 +811,29 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             let r = rhs.as_ref().unwrap();
             let rv = self.gen(r, None, false, false);
             let concat = format!("ax_str_concat({}, {})", cur, rv);
-            self.assign(lhs, concat, &lty);
+            // 拼接结果先物化，再释放旧值、赋新值——`s += ...` 的旧缓冲由
+            // 本变量独占（声明时深拷贝保证），释放安全。
+            if let Expr::Path { segs, .. } = &lhs.k {
+                let is_global = matches!(
+                    self.res_of(lhs.id),
+                    Some(crate::sema::Res::Global(_))
+                );
+                if !is_global {
+                    let (_, vh) = self.var_c(lhs);
+                    let is_param = vh
+                        .as_ref()
+                        .map(|v| v.borrow().is_param)
+                        .unwrap_or(false);
+                    let lv_c = self.lv(&segs[0]);
+                    let t = self.declare(&t_string(), &concat);
+                    if !is_param {
+                        self.emit(format!("ax_str_free(&{});", lv_c));
+                    }
+                    self.emit(format!("{} = {};", lv_c, t));
+                    return;
+                }
+            }
+            self.assign_ast(lhs, concat, &lty, Some(r));
             return;
         }
         let cur = self.gen(lhs, None, false, false);
@@ -701,7 +841,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         let rv = self.gen(r, Some(&lty), false, false);
         let info = self.bin_info(s.id, &s.tok, Some(lhs), Some(r));
         let val = self.binop_c(&opc.to_string(), cur, rv, &lty, &info, None);
-        self.assign(lhs, val, &lty);
+        self.assign_ast(lhs, val, &lty, Some(r));
     }
 
     /// 汇总 binop_c 需要的节点信息（dec_conv 槽 + NullLit 判断）。
@@ -747,6 +887,19 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
     }
 
     fn assign(&mut self, lhs: &'a ast::EPtr, rhs: String, lty: &Ty) {
+        self.assign_ast(lhs, rhs, lty, None)
+    }
+
+    /// `rhs_ast`：赋值右侧的 AST 节点（可选）。string 值进入 map/数组容器时
+    /// 需要判断源是否为活变量的视图——是则 ax_str_dup 深拷贝（容器持独立
+    /// 缓冲，源变量作用域 drop 不影响容器内容）。
+    fn assign_ast(
+        &mut self,
+        lhs: &'a ast::EPtr,
+        rhs: String,
+        lty: &Ty,
+        rhs_ast: Option<&'a ast::EPtr>,
+    ) {
         match &lhs.k {
             Expr::Path { segs, .. } => {
                 let res = self.res_of(lhs.id);
@@ -815,7 +968,12 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         let m = self.hoist(recv, &rt);
                         let k = self.gen(index, None, false, false);
                         let kv = self.declare(&kt, &k);
-                        let vt_v = self.declare(&vt, &rhs);
+                        // string/数组值入 map 深拷贝：容器持有独立缓冲，
+                        // 源变量作用域 drop 不影响容器内容
+                        let dup_expr = rhs_ast
+                            .and_then(|r| self.container_elem_dup(&vt, r, &rhs));
+                        let rhs_expr = dup_expr.unwrap_or(rhs);
+                        let vt_v = self.declare(&vt, &rhs_expr);
                         self.emit(format!("ax_map_put(&{}, &{}, &{});", m, kv, vt_v));
                     }
                     TyS::Array(_, len) => {
@@ -824,7 +982,15 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                             // 不 hoist 中间层，确保修改作用于原数组（值语义）
                             let base = self.array_index_lhs(recv);
                             let idx = self.gen(index, None, false, false);
-                            self.emit(format!("{}.v[{}] = {};", base, idx, rhs));
+                            // string/数组元素入数组深拷贝（同 map put）
+                            let et = match &*rt {
+                                TyS::Array(et, _) => et.clone(),
+                                _ => t_int(),
+                            };
+                            let dup_expr = rhs_ast
+                                .and_then(|r| self.container_elem_dup(&et, r, &rhs));
+                            let rhs_expr = dup_expr.unwrap_or(rhs);
+                            self.emit(format!("{}.v[{}] = {};", base, idx, rhs_expr));
                             return;
                         }
                         let m = self.hoist(recv, &rt);
@@ -834,11 +1000,15 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                             TyS::Array(e, _) => e.clone(),
                             _ => t_int(),
                         };
+                        // string/数组元素入运行期数组深拷贝（同 map put）
+                        let dup_expr = rhs_ast
+                            .and_then(|r| self.container_elem_dup(&et, r, &rhs));
+                        let rhs_expr = dup_expr.unwrap_or(rhs);
                         let etc = self.cg.ct(&et);
                         let pa = self.pos_args(&lhs.tok);
                         self.emit(format!(
                             "*({0}*)ax_arr_at(&{1}, {2}, (int64_t)sizeof({0}), {3}) = {4};",
-                            etc, m, iv, pa, rhs
+                            etc, m, iv, pa, rhs_expr
                         ));
                     }
                     _ => {
@@ -1620,6 +1790,12 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             DeferAction::Call(c) => self.emit_defer_call(c),
             DeferAction::ArenaFree(v) => {
                 self.emit(format!("ax_arena_free({});", v));
+            }
+            DeferAction::StrFree(v) => {
+                self.emit(format!("ax_str_free(&{});", v));
+            }
+            DeferAction::DropHelper(h, v) => {
+                self.emit(format!("{}(&{});", h, v));
             }
         }
     }

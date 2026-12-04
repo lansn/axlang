@@ -15,7 +15,7 @@ int main() {
     int r1 = csv.write(w, ["name", "qty", "price"])
     int r2 = csv.write(w, ["apple", "3", "1.5"])
     int r3 = csv.write(w, ["banana", "12", "0.8"])
-    file.close(w)
+    file.close(&w)
     io.writeLine("write1=" + strconv.itoa(r1))
     io.writeLine("write2=" + strconv.itoa(r2))
     io.writeLine("write3=" + strconv.itoa(r3))
@@ -24,7 +24,7 @@ int main() {
     // ---------- 读 ----------
     File r = file.open(p)
     string[][] recs = csv.readAll(r)
-    file.close(r)
+    file.close(&r)
 
     io.writeLine("rows=" + strconv.itoa(recs.len()))
     io.writeLine("r0=" + recs[0][0] + "," + recs[0][1] + "," + recs[0][2])

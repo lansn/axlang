@@ -267,13 +267,13 @@ ax_res_map ax_json_parse_result(ax_str s) {
     jskip_ws(&j);
     if (j.i != j.n) {
         r.tag = 0;
-        r.u.err = ax_err_new(1, ax_str_from_cstr("trailing characters after value"));
+        r.u.err = ax_err_new(1, AX_S("trailing characters after value"));
         return r;
     }
     /* 解出来的顶层必须是 object（文稿 11.3：Parse 返回 map<string, object>） */
     if (v == NULL || v->size != (int64_t)sizeof(ax_map)) {
         r.tag = 0;
-        r.u.err = ax_err_new(1, ax_str_from_cstr("top-level value must be an object"));
+        r.u.err = ax_err_new(1, AX_S("top-level value must be an object"));
         return r;
     }
     r.tag = 1;

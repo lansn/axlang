@@ -20,7 +20,7 @@ int main() {
     io.writeLine(strconv.itoa(r2))
     io.writeLine("tar.write2 end")
 
-    file.close(f)
+    file.close(&f)
 
     // ---------- 读取阶段 ----------
     f = file.open("tar_test.tar")
@@ -40,7 +40,7 @@ int main() {
     io.writeLine(strconv.itoa(d3.len()))  // 应为 0（TAR 结束标记）
     io.writeLine("tar.read3 end")
 
-    file.close(f)
+    file.close(&f)
 
     // 清理临时文件
     io.writeLine("ok")

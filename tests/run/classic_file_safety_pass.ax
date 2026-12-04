@@ -20,7 +20,7 @@ int main() {
     File f = std.file.open("nonexistent_file_xyz.txt")
     io.writeLine("file_open_nonexistent_done")
 
-    std.file.close(f)
+    std.file.close(&f)
 
     io.writeLine("file_safety_ok")
     return 0

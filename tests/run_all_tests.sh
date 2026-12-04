@@ -281,6 +281,79 @@ run_socket_test
 
 echo ""
 
+# ---- 内存泄漏检测（AX_TRACK_MEM，始终贯穿）----
+# 1) 核心语义守门：memleak_core_test 追踪模式运行，必须零泄漏且输出一致；
+# 2) 全量扫描：run/ 全部用例以 AXC_TRACK_MEM=1 重跑——
+#    硬门禁：追踪模式 rc 与常规模式不一致（崩溃）→ 记 FAIL（双重释放/UAF 回归）；
+#    泄漏报告：stderr 出现 "leaked allocation" 记 LEAKY（已知 Phase 3 类：
+#    int[] 数据数组/map/类字段等），只报告计数与趋势，不作为硬失败。
+echo "--- 内存泄漏检测（AX_TRACK_MEM 追踪模式）---"
+run_leak_scan() {
+    local d="$PROJECT_DIR/tests/run"
+    local leak_ok=0 leaky=0 crash=0
+    local leaky_list=""
+    for f in "$d"/*.ax; do
+        local name
+        name=$(basename "$f")
+        case "$name" in
+            # 需夹具/外部环境的用例不进泄漏扫描（由专项节覆盖）
+            net_socket_test.ax|link_control_test.ax) continue ;;
+        esac
+        local err rc
+        err=$(cd "$d" && AXC_TRACK_MEM=1 "$AXC" run "$name" 2>&1 >/dev/null | tr -d '\r')
+        rc=$?
+        if [ $rc -ne 0 ]; then
+            # 部分用例故意触发 trap（越界/除零等，期望非零退出码）：
+            # 追踪模式 rc 与常规模式不一致才判定为 drop 语义崩溃回归
+            local rc0
+            (cd "$d" && "$AXC" run "$name" >/dev/null 2>&1)
+            rc0=$?
+            if [ $rc -ne $rc0 ]; then
+                crash=$((crash + 1))
+                echo "    [CRASH] $name (追踪模式 rc=$rc / 常规 rc=$rc0)"
+            fi
+        elif echo "$err" | grep -q "leaked allocation"; then
+            leaky=$((leaky + 1))
+            leaky_list="$leaky_list $name"
+        else
+            leak_ok=$((leak_ok + 1))
+        fi
+    done
+    TOTAL=$((TOTAL + 1))
+    echo "  [INFO] 泄漏扫描：zero-leak $leak_ok / leaky $leaky（Phase 3 已知类：int[]/map/类字段）"
+    if [ $crash -eq 0 ]; then
+        echo "  [PASS] 追踪模式无崩溃（drop 语义无双重释放/UAF 回归）"
+        PASS=$((PASS + 1))
+    else
+        echo "  [FAIL] 追踪模式崩溃 $crash 例"
+        FAIL=$((FAIL + 1))
+    fi
+}
+# 核心守门：追踪模式跑 memleak_core_test，零泄漏 + 输出一致
+run_leak_core() {
+    TOTAL=$((TOTAL + 1))
+    local d="$PROJECT_DIR/tests/run"
+    local out_file="$d/memleak_core_test.out"
+    local actual rc err
+    actual=$(cd "$d" && AXC_TRACK_MEM=1 "$AXC" run memleak_core_test.ax 2>/tmp/axleak.err)
+    rc=$?
+    err=$(tr -d '\r' < /tmp/axleak.err | grep -c "leaked allocation" || true)
+    local expected
+    expected=$(tr -d '\r' < "$out_file" | sed '/^[[:space:]]*$/d')
+    actual=$(printf '%s' "$actual" | tr -d '\r' | sed '/^[[:space:]]*$/d')
+    if [ $rc -eq 0 ] && [ "$err" = "0" ] && [ "$actual" = "$expected" ]; then
+        echo "  [PASS] memleak_core_test.ax (追踪模式零泄漏，drop 语义 8 断言全对)"
+        PASS=$((PASS + 1))
+    else
+        echo "  [FAIL] memleak_core_test.ax (rc=$rc leaked=$err 或输出不一致)"
+        FAIL=$((FAIL + 1))
+    fi
+}
+run_leak_core
+run_leak_scan
+
+echo ""
+
 # ---- 语义/语法/词法/所有权 负用例 ----
 echo "--- Lex 负用例（E1xxx）---"
 for f in "$PROJECT_DIR"/tests/lex/*.ax; do check_case "$f"; done

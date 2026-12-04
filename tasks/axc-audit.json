@@ -17,18 +17,18 @@
     ]
   },
   "summary": {
-    "total": 61,
-    "pass": 61,
+    "total": 66,
+    "pass": 66,
     "fail": 0,
     "skip": 0,
     "regression": {
-      "total": 288,
-      "pass": 288,
+      "total": 303,
+      "pass": 303,
       "fail": 0,
       "skip": 0
     },
-    "notes": "S9 补测发现 F-6（File copy 语义 double close UB），已修复：close 改 ref 语义（file.close(&f)）、C 层 ax_file_close_ref 置 NULL 兜底、sema mark_consumed_args 编译期拦截（E7001）、成员 f.close() 形式移除。登记案例 61 条全过；回归 288/288（286 + 2 负例）。F-1~F-4/F-6 closed，F-5 open。",
-    "updated_at": "2026-12-04T19:40:00+08:00"
+    "notes": "新增 S10：内存泄漏检测贯穿——--track-mem 开关（rtc-tracked 缓存隔离）+ 代码生成自动 drop（Phase 1 string 全链路 / Phase 2 string·嵌套数组容器），main 包装器 argv 回收，字面量错误消息改静态视图。memleak_core_test 守门零泄漏；全 run/ 追踪扫描无崩溃（trap 退出用例按常规模式 rc 对照豁免），泄漏量 zero-leak 107/leaky 55 如实报告（Phase 3 已知类）。F-1~F-4/F-6 closed，F-5 open。",
+    "updated_at": "2026-12-04T21:00:00+08:00"
   },
   "suites": [
     {
@@ -537,6 +537,52 @@
         }
       ],
       "note": "S9-F02 初测 fail 发现 F-6，修复后复验 pass"
+    },
+    {
+      "id": "S10",
+      "name": "内存泄漏检测贯穿（AX_TRACK_MEM + 代码生成自动 drop）",
+      "cases": [
+        {
+          "id": "S10-M01",
+          "cmd": "AXC_TRACK_MEM=1 axc run 探针（拼接/itoa 循环）",
+          "expect": "字符串临时全链路零泄漏",
+          "actual": "修复前 200 leaked（变量覆盖/作用域退出/拼接与 itoa 临时均无人释放）；Phase 1 后 no leaks detected",
+          "status": "pass",
+          "note": "根因：无 GC 但无自动释放。用户选「代码生成自动 drop」治本路线（AskUserQuestion 确认）"
+        },
+        {
+          "id": "S10-M02",
+          "cmd": "别名/容器/失败句柄行为探针（alias_probe）",
+          "expect": "copy 语义互不影响、容器持独立缓冲、语义输出与追踪模式一致",
+          "actual": "b/a 修改互不影响、arr0 不随源变化、f 失败句柄空串；追踪模式 rc=0 零泄漏",
+          "status": "pass",
+          "note": "核心原语 ax_str_dup；赋值深拷贝对语义透明（string 不可变）"
+        },
+        {
+          "id": "S10-M03",
+          "cmd": "tests/run/memleak_core_test.ax 追踪模式",
+          "expect": "8 断言（拼接临时链/覆盖释放/作用域退出/容器持有/值块出口/函数返回）输出一致且零泄漏",
+          "actual": "PASS：no leaks detected，8 行输出与 .out 一致",
+          "status": "pass",
+          "note": "纳入 run_all_tests.sh 泄漏专项节，作为 drop 语义守门用例"
+        },
+        {
+          "id": "S10-M04",
+          "cmd": "run_all_tests.sh 全量 + 泄漏扫描专项节",
+          "expect": "追踪模式无崩溃（硬门禁：drop 双重释放/UAF 回归即 FAIL）；泄漏量报告",
+          "actual": "回归 303/303；泄漏扫描 zero-leak 107 / leaky 55 / trap 退出 7（对照跳过）；追踪模式无崩溃 PASS",
+          "status": "pass",
+          "note": "leaky 55 例均为 Phase 3 已知类（int[] 数据数组/map/类字段/未消费表达式临时），专项节如实报告不隐藏；opaque 句柄（regexp.compile 返回 int[]）经 array_drop_safe 白名单排除，避免与显式 free 双重释放"
+        },
+        {
+          "id": "S10-M05",
+          "cmd": "定长数组 [N]T 与 opaque 句柄回归（const_array_* / regexp_test 等）",
+          "expect": "定长数组不 drop（内嵌存储无堆缓冲）、opaque 句柄维持旧语义",
+          "actual": "初测 10 例失败（定长数组 drop 编译错 + regexp double free rc=127），修复后全部通过",
+          "status": "pass",
+          "note": "教训：TyS::Array(elem, Some(n)) 定长数组是值语义内嵌存储；int[] 可能是句柄不是数据"
+        }
+      ]
     }
   ],
   "findings": [

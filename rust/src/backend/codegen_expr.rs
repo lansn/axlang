@@ -842,6 +842,30 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         }
     }
 
+    /// 该字符串表达式是否为"活变量的视图"（路径/索引/字段）——copy 语义赋值
+    /// 目标需 ax_str_dup 深拷贝以独占缓冲。字面量是静态存储（free 空操作，
+    /// 无需复制），调用/拼接/插值是堆临时（所有权随值转移，无需复制）。
+    pub(crate) fn str_view_src(e: &ast::EPtr) -> bool {
+        matches!(
+            &e.k,
+            Expr::Path { .. } | Expr::Index { .. } | Expr::FieldAccess { .. }
+        )
+    }
+
+    /// 容器元素入存的深拷贝包装：string → ax_str_dup；数组 → 生成的
+    /// ax_adup_N 深拷贝助手。仅"视图源"需要复制（堆临时所有权随值转移，
+    /// 字面量为静态存储）。不匹配返回 None（调用方沿用原表达式）。
+    pub(crate) fn container_elem_dup(&mut self, et: &Ty, src: &ast::EPtr, expr: &str) -> Option<String> {
+        if !Self::str_view_src(src) {
+            return None;
+        }
+        match &**et {
+            TyS::Str => Some(format!("ax_str_dup({})", expr)),
+            TyS::Array(..) => self.cg.dup_helper(et).map(|h| format!("{}(&({}))", h, expr)),
+            _ => None,
+        }
+    }
+
     /// 数组默认显示：`[e0, e1, ...]`
     fn push_arr_interp(&mut self, sb: &str, val: &str, elem: &Ty) {
         let etc = self.cg.ct(elem);
@@ -1041,6 +1065,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 let klit = format!("AX_S({})", cstr(kk));
                 let kc = self.declare(&t_string(), &klit);
                 let vc = self.gen(v, Some(&vt), false, false);
+                // string/数组值入 map 深拷贝（视图源才需；临时/字面量直接入存）
+                let vc = self
+                    .container_elem_dup(&vt, v, &vc)
+                    .unwrap_or(vc);
                 let vc = self.declare(&vt, &vc);
                 self.emit(format!("ax_map_put(&{}, &{}, &{});", n, kc, vc));
             }
@@ -1136,6 +1164,37 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         }
         let a = self.gen(lhs, None, false, false);
         let b = self.gen(rhs, None, true, false);
+        // 内存泄漏治理 Phase 1：string 拼接的操作数若是堆临时（itoa/调用返回/
+        // 嵌套拼接/插值），先物化、拼接后立即释放——否则每次拼接漏一份缓冲。
+        // 视图与字面量原样传入（concat 只读拷贝字节，不持有实参）。
+        if op == "+" && matches!(&*lt, TyS::Str) {
+            let ta = if self.str_temp_owned(lhs) {
+                Some(self.declare(&t_string(), &a))
+            } else {
+                None
+            };
+            let tb = if self.str_temp_owned(rhs) {
+                Some(self.declare(&t_string(), &b))
+            } else {
+                None
+            };
+            let concat = format!(
+                "ax_str_concat({}, {})",
+                ta.clone().unwrap_or(a),
+                tb.clone().unwrap_or(b)
+            );
+            let tr = self.declare(&t_string(), &concat);
+            if let Some(x) = ta {
+                self.emit(format!("ax_str_free(&{});", x));
+            }
+            if let Some(x) = tb {
+                self.emit(format!("ax_str_free(&{});", x));
+            }
+            // 结果 tr 是堆临时，由上层消费者处置：赋值/声明直接接管（struct
+            // 拷贝共享、随后本临时死亡）；入串路径（sb/push_one_to_sb）按
+            // str_temp_owned 物化后释放；作为未消费实参的泄漏属 Phase 2。
+            return tr;
+        }
         let info = BinInfo {
             tok: &e.tok,
             dec_conv: self.cg.slot(&e.id).and_then(|s| s.dec_conv),
@@ -2397,14 +2456,24 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             "file.write" | "file.writeLine" => {
                 let tyc = self.cg.ct(&self.ty_or_int(e.id));
                 let a = self.gen(&args[0].k.expr, Some(&t_string()), false, false);
+                // string 实参若是堆临时（拼接/插值/调用返回），物化后写入、
+                // 语句表达式内释放——否则每次写入漏一份缓冲
+                let (a, free_line) = if self.str_temp_owned(&args[0].k.expr) {
+                    let t = self.declare(&t_string(), &a);
+                    let fl = format!("ax_str_free(&{});", t);
+                    (t, fl)
+                } else {
+                    (a, String::new())
+                };
                 let call = if b == "file.write" {
                     format!("ax_file_write({}, {})", tv, a)
                 } else {
                     format!("ax_file_write_line({}, {})", tv, a)
                 };
                 format!(
-                    "({{ int64_t n_ = {call}; {tyc} r_; if (n_ >= 0) {{ r_.tag = 1; r_.u.ok = n_; }} else {{ r_.tag = 0; r_.u.err = ax_err_new(4, AX_S(\"write failed\")); }} r_; }})",
+                    "({{ int64_t n_ = {call}; {free} {tyc} r_; if (n_ >= 0) {{ r_.tag = 1; r_.u.ok = n_; }} else {{ r_.tag = 0; r_.u.err = ax_err_new(4, AX_S(\"write failed\")); }} r_; }})",
                     call = call,
+                    free = free_line,
                     tyc = tyc
                 )
             }
@@ -2619,12 +2688,40 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 )
             }
             ("io", "write") => {
-                self.emit(format!("ax_write_stdout({});", a[0]));
+                // string 实参若是堆临时，写完即释放（否则每次写漏一份）
+                let temp_str = args
+                    .first()
+                    .map(|x| {
+                        matches!(&*self.ty_or_int(x.k.expr.id), TyS::Str)
+                            && self.str_temp_owned(&x.k.expr)
+                    })
+                    .unwrap_or(false);
+                if temp_str {
+                    let t = self.declare(&t_string(), &a[0]);
+                    self.emit(format!("ax_write_stdout({});", t));
+                    self.emit(format!("ax_str_free(&{});", t));
+                } else {
+                    self.emit(format!("ax_write_stdout({});", a[0]));
+                }
                 "0".to_string()
             }
             ("io", "writeLine") => {
-                self.emit(format!("ax_write_stdout({});", a[0]));
-                self.emit("ax_write_stdout(AX_S(\"\\n\"));".to_string());
+                let temp_str = args
+                    .first()
+                    .map(|x| {
+                        matches!(&*self.ty_or_int(x.k.expr.id), TyS::Str)
+                            && self.str_temp_owned(&x.k.expr)
+                    })
+                    .unwrap_or(false);
+                if temp_str {
+                    let t = self.declare(&t_string(), &a[0]);
+                    self.emit(format!("ax_write_stdout({});", t));
+                    self.emit("ax_write_stdout(AX_S(\"\\n\"));".to_string());
+                    self.emit(format!("ax_str_free(&{});", t));
+                } else {
+                    self.emit(format!("ax_write_stdout({});", a[0]));
+                    self.emit("ax_write_stdout(AX_S(\"\\n\"));".to_string());
+                }
                 "0".to_string()
             }
             ("math", "equals") => {
@@ -3804,7 +3901,14 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         _ => format!("{}.len", tv),
                     },
                     "push" => {
-                        let v = self.declare(&et, &a[0]);
+                        // string/数组元素 push 深拷贝：容器持有独立缓冲，
+                        // 源变量作用域 drop 不影响容器内容（视图源才需复制，
+                        // 堆临时/字面量直接入存）
+                        let arg_expr = args.first().map(|x| &x.k.expr);
+                        let a0 = arg_expr
+                            .and_then(|x| self.container_elem_dup(&et, x, &a[0]))
+                            .unwrap_or_else(|| a[0].clone());
+                        let v = self.declare(&et, &a0);
                         let etc = self.cg.ct(&et);
                         self.emit(format!(
                             "ax_arr_push(&{}, &{}, (int64_t)sizeof({}));",
@@ -3929,10 +4033,14 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         n
                     }
                     "insert" => {
-                        // 在索引 i 处插入元素 v，后续元素后移
+                        // 在索引 i 处插入元素 v，后续元素后移（深拷贝同 push）
                         let etc = self.cg.ct(&et);
                         let pa = self.pos_args(&e.tok);
-                        let v = self.declare(&et, &a[1]);
+                        let a1 = args
+                            .get(1)
+                            .and_then(|x| self.container_elem_dup(&et, &x.k.expr, &a[1]))
+                            .unwrap_or_else(|| a[1].clone());
+                        let v = self.declare(&et, &a1);
                         self.emit(format!(
                             "ax_arr_insert(&{}, {}, &{}, (int64_t)sizeof({}), {});",
                             tv, a[0], v, etc, pa
@@ -5197,6 +5305,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
 /// 不依赖 `types::TyS`，避免在 codegen 阶段调用需要 `&mut Sema` 的 `resolve_type`。
 fn ast_ty_to_c(ast_ty: &ast::TPtr) -> String {
     match &ast_ty.k {
+        ast::Ty::ConstArg { .. } => "int64_t".to_string(), // B1：const 泛型实参不是真实 C 类型
         ast::Ty::Named { path, args } => {
             if !args.is_empty() {
                 // 泛型实例化类型：按基名映射（如 `Box<int>` → `void*`）

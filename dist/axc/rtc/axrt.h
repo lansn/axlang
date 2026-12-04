@@ -177,6 +177,9 @@ typedef struct { const uint8_t* p; int64_t len; } ax_str;
 
 ax_str  ax_str_from_bytes(const uint8_t* p, int64_t n);
 ax_str  ax_str_from_cstr(const char* s);
+/* ax_str_dup：深拷贝——copy 语义赋值与容器元素入存用，源与目标各持独立缓冲，
+   作用域 drop 互不影响。空串/空视图原样返回。 */
+ax_str  ax_str_dup(ax_str s);
 ax_str  ax_env_utf8(const char* name);      /* 环境变量 → UTF-8（Windows 走宽字符） */
 void    ax_console_utf8(void);              /* main 入口调用：Windows 控制台切 UTF-8 */
 ax_str  ax_str_empty(void);
@@ -184,7 +187,8 @@ ax_str  ax_str_empty(void);
  * ax_str_free：释放 s 当前持有的堆缓冲区——仅当该缓冲区由运行时分配且在册；
  * 字面量（AX_S）与指向他人缓冲区的视图不在册，调用为空操作，绝不会 free 错内存。
  * 释放后把 s 置空，重复 free 与同一缓冲区的其他视图再 free 都是空操作。
- * 注意契约：string 赋值是浅拷贝（视图共享），free 后同一缓冲区的其他引用不可再用。 */
+ * 契约（0.0.32 起）：codegen 对变量赋值/容器元素入存发 ax_str_dup 深拷贝，
+ * 局部 string 离开作用域自动 ax_str_free——语言层 copy 语义由运行时落实。 */
 void    ax_str_free(ax_str* s);
 /* 登记表维护（一般由运行时自动调用；ax_arena_adopt 收养块时注销，
  * 使该块改由 arena 统一释放，free() 对它退化为空操作） */
@@ -569,7 +573,8 @@ ax_str  ax_file_read_all_val(ax_file* f);             /* 返回 ax_str，供 ax 
 int     ax_file_read_line(ax_file* f, ax_str* out);  /* 0=读到一行 1=EOF 或失败 */
 int64_t ax_file_write(ax_file* f, ax_str s);         /* >=0 写入字节数，<0 失败 */
 int64_t ax_file_write_line(ax_file* f, ax_str s);    /* 同上，末尾补 '\n' */
-void    ax_file_close(ax_file* f);                   /* 幂等；之后句柄不可再用 */
+void    ax_file_close(ax_file* f);                   /* 内部用：按值关闭；调用后原指针不可再解引用 */
+void    ax_file_close_ref(ax_file** f);              /* ref 语义关闭：关闭后 *f=NULL，double close 安全 no-op */
 
 /* 文件/目录操作（对标 C <stdio.h>/<stdlib.h> remove/rename/mkdir） */
 int     ax_file_remove(ax_str path);                 /* 0=成功 1=失败 */

@@ -394,6 +394,10 @@ impl<'s, 'a> CodeGen<'s, 'a> {
         if !self.drop_supported(ty) {
             return None;
         }
+        // 定长数组（[N]T）内嵌存储、无堆缓冲，不需要 drop
+        if matches!(&**ty, TyS::Array(_, Some(_))) {
+            return None;
+        }
         let key = format!("{:?}", &**ty);
         if let Some(n) = self.drop_names.get(&key) {
             return Some(n.clone());
@@ -408,6 +412,47 @@ impl<'s, 'a> CodeGen<'s, 'a> {
         let body = self.drop_body(ty);
         self.drop_fns
             .push(format!("static void {}({}* v) {{\n{}}}", name, ct, body));
+        Some(name)
+    }
+
+    /// 按类型生成（并缓存）深拷贝函数，返回其 C 名；Phase 2 仅覆盖 array。
+    /// 生成的签名 `static ax_arr ax_adup_N(const ax_arr* v)`：复制数据缓冲，
+    /// string 元素逐个 ax_str_dup、嵌套数组递归深拷贝——目标数组独有全部
+    /// 缓冲，源数组 drop 不影响副本。map 的内部哈希存储克隆留给 Phase 3。
+    pub fn dup_helper(&mut self, ty: &Ty) -> Option<String> {
+        let elem = match &**ty {
+            // 仅变长数组需要深拷贝；定长数组（[N]T）内嵌存储，
+            // struct 拷贝本身即是深拷贝，无需助手
+            TyS::Array(elem, None) => elem.clone(),
+            _ => return None,
+        };
+        let key = format!("dup:{:?}", &**ty);
+        if let Some(n) = self.drop_names.get(&key) {
+            return Some(n.clone());
+        }
+        let name = format!("ax_adup_{}", self.drop_names.len() + 1);
+        self.drop_names.insert(key, name.clone());
+        let etc = self.ct(&elem);
+        // 元素深拷贝语句：string / 嵌套数组递归；其余按值类型已随 memcpy 复制
+        let elem_dup = if matches!(&*elem, TyS::Str) {
+            Some(format!(
+                "    (({0}*)r.data)[i] = ax_str_dup((({0}*)r.data)[i]);",
+                etc
+            ))
+        } else if matches!(&*elem, TyS::Array(..)) {
+            self.dup_helper(&elem).map(|h| {
+                format!("    (({0}*)r.data)[i] = {1}(&((({0}*)r.data)[i]));", etc, h)
+            })
+        } else {
+            None
+        };
+        let elem_dup = elem_dup.unwrap_or_default();
+        let decl = format!("static ax_arr {}(const ax_arr* v);", name);
+        let body = format!(
+            "static ax_arr {name}(const ax_arr* v) {{\n  ax_arr r; r.len = v->len; r.cap = v->len; r.data = NULL;\n  if (v->len > 0) {{\n    r.data = ax_alloc((int64_t)(v->len * (int64_t)sizeof({etc})));\n    memcpy(r.data, v->data, (size_t)(v->len * (int64_t)sizeof({etc})));\n    for (int64_t i = 0; i < v->len; i++) {{\n{elem_dup}\n    }}\n  }}\n  return r;\n}}",
+        );
+        self.fn_decls.push(decl);
+        self.drop_fns.push(body);
         Some(name)
     }
 
@@ -681,6 +726,8 @@ impl<'s, 'a> CodeGen<'s, 'a> {
         let k: &TyS = ty;
         self.emitted.insert(ty.clone());
         match k {
+            // B1：const 泛型实参仅存在于类型层，不生成 C 类型定义
+            TyS::ConstArg(_) => {}
             TyS::Bool
             | TyS::Int(..)
             | TyS::Float
@@ -1240,7 +1287,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
         ));
         body.push("#include \"axrt.h\"".to_string());
         body.push("#include \"axc_stdlib.h\"".to_string());
-        // B5：`import C.header(\"h\")` 声明式透传（去重在 sema 完成）
+        // B5：`import C.header("h")` 声明式透传（去重在 sema 完成）
         for h in &s.c_headers {
             body.push(format!("#include <{}>", h));
         }
@@ -2858,6 +2905,9 @@ void Reset_Handler(void) {
             format!("  int64_t rc = {};", call),
             "  if (rc < 0) rc = 1;".to_string(),
             "  if (rc > 255) rc = 255;".to_string(),
+            "  /* 程序终点统一回收 argv 注册表字符串与数组缓冲，泄漏报告只反映真实遗漏 */".to_string(),
+            "  for (int64_t i_ = 0; i_ < args.len; i_++) ax_str_free(&((ax_str*)args.data)[i_]);".to_string(),
+            "  ax_free(args.data); args.data = NULL; args.len = 0; args.cap = 0;".to_string(),
             "  ax_rt_dump_leaks();".to_string(),
             "  return (int)rc;".to_string(),
             "}".to_string(),

@@ -66,7 +66,7 @@ ax_res_file ax_file_open_result(ax_str path, int mode) {
     if (ax_path_cstr(path, name, (int)sizeof name)) fp = fopen(name, m);
     if (!fp) {
         r.tag = 0;
-        r.u.err = ax_err_new(4, ax_str_from_cstr("cannot open file"));
+        r.u.err = ax_err_new(4, AX_S("cannot open file"));
         return r;
     }
     ax_file* f = (ax_file*)ax_alloc((int64_t)sizeof(ax_file));
@@ -168,6 +168,17 @@ void ax_file_close(ax_file* f) {
     if (f) {
         if (f->fp) { fclose(f->fp); f->fp = NULL; }
         ax_free(f);
+    }
+}
+
+
+/* ref 语义关闭（供 ax std.file.close(ref File) 使用）：
+ * 关闭后把调用方句柄置 NULL，double close 与 close 后使用均为安全 no-op。 */
+void ax_file_close_ref(ax_file** f) {
+    if (f && *f) {
+        if ((*f)->fp) { fclose((*f)->fp); (*f)->fp = NULL; }
+        ax_free(*f);
+        *f = NULL;
     }
 }
 
@@ -316,6 +327,10 @@ int ax_file_chtimes(ax_str path, int64_t atime, int64_t mtime) {
     times.actime = (time_t)(atime / 1000);
     times.modtime = (time_t)(mtime / 1000);
     return _utime(name, &times) == 0 ? 0 : 1;
+#elif defined(AX_FREESTANDING)
+    /* 裸机无文件系统时间戳接口：统一返回失败（1）。 */
+    (void)atime; (void)mtime;
+    return 1;
 #else
     struct timeval times[2];
     times[0].tv_sec = (time_t)(atime / 1000);
@@ -353,14 +368,14 @@ ax_res_file ax_file_tempfile(ax_str dir, ax_str prefix) {
                     (long long)now, counter);
     if (len < 0 || len >= (int)sizeof name) {
         r.tag = 0;
-        r.u.err = ax_err_new(4, ax_str_from_cstr("tempfile name too long"));
+        r.u.err = ax_err_new(4, AX_S("tempfile name too long"));
         return r;
     }
     name[len] = 0;
     FILE* fp = fopen(name, "wb+");
     if (!fp) {
         r.tag = 0;
-        r.u.err = ax_err_new(4, ax_str_from_cstr("cannot create temp file"));
+        r.u.err = ax_err_new(4, AX_S("cannot create temp file"));
         return r;
     }
     ax_file* f = (ax_file*)ax_alloc((int64_t)sizeof(ax_file));

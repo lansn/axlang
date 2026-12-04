@@ -9,6 +9,35 @@
 
 ## [0.0.31] — 2026-12
 
+### 落地：内存泄漏检测贯穿 + 代码生成自动 drop（Phase 1/2）
+
+- **`--track-mem` / 环境变量 `AXC_TRACK_MEM=1`**：axrt 运行时以 `-DAX_TRACK_MEM`
+  编译进独立缓存目录（`obj/<platform>/rtc-tracked/`，与生产缓存完全隔离，缺失自动
+  补编）；生成的 main 退出前 `ax_rt_dump_leaks()` 在 stderr 报告未释放分配；生产构建
+  零开销不受影响。裸机目标不支持（axrt_bm 静态堆无追踪设施）。
+- **string 自动管理（Phase 1）**：局部 string 离开作用域自动 `ax_str_free`（走 defer
+  清理栈：块正常出口、break/continue 触发；return 后为死代码不执行——所有权随返回值
+  转移）；赋值覆盖先释放旧值；声明/赋值对"活变量视图"源（路径/索引/字段）深拷贝
+  （新原语 `ax_str_dup`），字面量（静态存储）与堆临时直取；`+=` 物化后释放旧值；
+  Binary `+` 拼接的操作数堆临时（itoa/调用返回/嵌套拼接）物化后即时释放；
+  `io.write/writeLine`、`file.write/writeLine` 的 string 堆临时实参写入后释放；
+  move 源 emit_zero 置零，free 退化为空操作。形参缓冲归调用方，覆盖豁免释放。
+- **数组自动管理（Phase 2）**：局部变长数组（元素为 string/嵌套数组）离开作用域自动
+  drop；赋值覆盖先释放旧缓冲、视图源深拷贝（生成的 `ax_adup_N` 助手：数据 memcpy +
+  string 元素逐个 dup + 嵌套数组递归）；`push`/`insert`/`map.put`/下标赋值对
+  string/数组视图源元素深拷贝，容器持有独立缓冲。**纯标量元素数组（int[] 等）不参与
+  自动 drop/dup**——它们可能是 extern "C" 原语返回的 opaque 句柄（如 regexp.compile
+  的 int[] 包装内部指针），自动 drop 会与显式 `regexp.free()` 双重释放。
+- **main 包装器**：退出前统一回收 argv 注册表字符串与数组缓冲；rtc 字面量错误消息
+  改 AX_S 静态视图（Result err 消息不再逐次泄漏）。
+- **回归集成**：`run_all_tests.sh` 新增「内存泄漏检测」专项节——`memleak_core_test`
+  （8 断言：拼接临时链/覆盖释放/作用域退出/容器持有/值块出口/函数返回）追踪模式必须
+  零泄漏；全 run/ 用例追踪扫描，硬门禁=追踪模式崩溃（drop 双重释放/UAF 回归即 FAIL），
+  泄漏量如实报告（zero-leak 114 / leaky 55，Phase 3 已知类：int[] 数据数组、map、
+  类字段——后续里程碑继续收敛）。
+- **已知边界（Phase 3 待办）**：map 深拷贝与作用域 drop、类/record 字段内引用型
+  堆块、全局变量终值、未消费的表达式临时（比较/未接管调用返回）暂未自动管理。
+
 ### 落地：B5 C 头文件绑定轻量档（GAP-ANALYSIS P2）
 
 - 新增 `import C.header("stdio.h")`：声明式透传 `#include <header>`，可写在入口文件或被导入模块中，重复头自动去重；不参与 ax 模块解析。
@@ -23,6 +52,22 @@
 - 不生成任何运行期 C 代码——编译期断言在 axc check 阶段裁决；完整 `comptime` 函数执行留待后续。
 - 正例 `tests/run/static_assert_test.ax`（顶层 + 块级 + const/alignof + 无消息形式），负例 `tests/sema/StaticAssert-neg-1/2/3.ax`（E6016/E3061/E3061）；回归 291→295；loongarch64-linux ELF64 与 ARM 裸机 ELF32 交叉冒烟通过。
 - 文档：`docs/ERRORS.md`（E3061）、`axlang语言详细说明书.md` §5.3.1、`docs/GAP-ANALYSIS.json`（B2 done，8/14）。
+
+### 修复：F-6 file.close 句柄消费语义（消除 double close UB）
+
+- **背景**：File 句柄为 copy 语义，`close(f)` 后变量仍可使用，double close
+  触发悬空指针 UB——实测进程崩溃（rc=127）且 stdout 缓冲丢失。
+- **`std.file.close` 改为 ref 语义**：签名 `close(ref File f)`，调用写法
+  `file.close(&f)`（所有调用点已同步）。C 层新增 `ax_file_close_ref(ax_file**)`：
+  关闭后把调用方句柄置 NULL，double close / 关闭后使用为安全 no-op（防御深度）。
+- **编译期拦截**：sema `mark_consumed_args`（call_func 末尾，`free(x)` 同型）
+  将 close 实参变量置 `Moved`，后续任何使用（读/写/再次 close）报 E7001；
+  重新赋值（重新 open）可复活。负例 `FileUseAfterClose-neg` / `FileDoubleClose-neg`。
+- **API 收口**：`f.close()` 成员形式从内建方法表与 codegen 移除（无法置失效
+  接收者，会造成绕过路径），统一走模块形式 `file.close(&f)`。
+- 注意：`File` 不可与 `null` 比较（E4001，非 nullable 类型）；open/create/append
+  失败返回失败句柄，`readAll` 得空串、`write` 得 -1、`close` 为 no-op。
+- 回归 **288/288**（286 + 2 负例）。
 
 ### 落地：C2 内建测试框架第一档（GAP-ANALYSIS P2）
 

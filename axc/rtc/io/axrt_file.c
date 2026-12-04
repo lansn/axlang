@@ -66,7 +66,7 @@ ax_res_file ax_file_open_result(ax_str path, int mode) {
     if (ax_path_cstr(path, name, (int)sizeof name)) fp = fopen(name, m);
     if (!fp) {
         r.tag = 0;
-        r.u.err = ax_err_new(4, ax_str_from_cstr("cannot open file"));
+        r.u.err = ax_err_new(4, AX_S("cannot open file"));
         return r;
     }
     ax_file* f = (ax_file*)ax_alloc((int64_t)sizeof(ax_file));
@@ -368,14 +368,14 @@ ax_res_file ax_file_tempfile(ax_str dir, ax_str prefix) {
                     (long long)now, counter);
     if (len < 0 || len >= (int)sizeof name) {
         r.tag = 0;
-        r.u.err = ax_err_new(4, ax_str_from_cstr("tempfile name too long"));
+        r.u.err = ax_err_new(4, AX_S("tempfile name too long"));
         return r;
     }
     name[len] = 0;
     FILE* fp = fopen(name, "wb+");
     if (!fp) {
         r.tag = 0;
-        r.u.err = ax_err_new(4, ax_str_from_cstr("cannot create temp file"));
+        r.u.err = ax_err_new(4, AX_S("cannot create temp file"));
         return r;
     }
     ax_file* f = (ax_file*)ax_alloc((int64_t)sizeof(ax_file));
