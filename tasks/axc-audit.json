@@ -17,18 +17,18 @@
     ]
   },
   "summary": {
-    "total": 56,
-    "pass": 56,
+    "total": 59,
+    "pass": 59,
     "fail": 0,
     "skip": 0,
     "regression": {
-      "total": 278,
-      "pass": 278,
+      "total": 284,
+      "pass": 284,
       "fail": 0,
       "skip": 0
     },
-    "notes": "新增 S7 覆盖性补测套件：审计登记案例 56/56 通过；全量回归 278/278（原 266，+12）。F-1~F-4 已关闭，F-5 open。",
-    "updated_at": "2026-12-04T18:20:00+08:00"
+    "notes": "新增 S8：std.net.socket 端到端补测纳入自动化（本地回环 TCP 夹具，动态端口，不依赖外网）。审计登记案例 59/59 通过；全量回归 284/284（278 + threadlocal 5 例 + socket 1 例）。F-1~F-4 已关闭，F-5 open。",
+    "updated_at": "2026-12-04T18:45:00+08:00"
   },
   "suites": [
     {
@@ -484,6 +484,36 @@
         }
       ],
       "note": "模块覆盖盲区扫描发现 51 个 std 模块中 6 个无测试（bufio/bytes/errors/net-socket/rand/utf16），本轮补 5 个（net-socket 依赖网络不纳入自动化，errors/rand 在 std 别名层补测）；错误码 166 个中 104 个未覆盖，补 3 个高价值码；CLI 选项补 14 项全过。全量回归 278/278"
+    },
+    {
+      "id": "S8",
+      "name": "std.net.socket 端到端补测（本地 TCP 夹具）",
+      "cases": [
+        {
+          "id": "S8-N01",
+          "cmd": "bash tests/run_all_tests.sh → std.net.socket 专项节",
+          "expect": "本地回环 TCP 成功链路 connect/send/recv/EOF/close 输出与 .out 一致",
+          "actual": "connect=1 send=4 recv=11 reply=PONG:AXLANG eof=0 close=0",
+          "status": "pass",
+          "note": "夹具 tests/fixtures/tcp_echo_server.py 动态分配端口并回显固定响应；EOF 路径由夹具 shutdown(SHUT_WR) 触发第二次 recv 返回 0"
+        },
+        {
+          "id": "S8-N02",
+          "cmd": "同上（失败链路）",
+          "expect": "连接未监听端口，connect 返回 -1",
+          "actual": "connect_refused=1",
+          "status": "pass",
+          "note": "夹具额外提供一个绑定但未 listen 的端口，连接确定性被拒绝，全程不依赖外网"
+        },
+        {
+          "id": "S8-N03",
+          "cmd": "bash tests/run_all_tests.sh（自动化集成）",
+          "expect": "net_socket_test.ax 纳入回归：python 不可用或夹具未就绪时 SKIP，否则逐字节比对 .out",
+          "actual": "PASS；回归 278→284（另 5 例为并发会话 threadlocal）",
+          "status": "pass",
+          "note": "run/ 循环跳过该用例改由专项节执行（启动夹具→等端口文件→axc run→清理进程与端口文件）；axc 对 string 的 & 传参提示 W1003 冗余但行为正确，与 std.net.http 写法一致"
+        }
+      ]
     }
   ],
   "findings": [

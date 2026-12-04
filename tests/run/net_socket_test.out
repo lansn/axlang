@@ -1,0 +1,7 @@
+connect=1
+send=4
+recv=11
+reply=PONG:AXLANG
+eof=0
+close=0
+connect_refused=1

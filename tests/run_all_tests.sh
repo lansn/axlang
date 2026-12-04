@@ -164,6 +164,8 @@ for f in "$PROJECT_DIR"/tests/run/*.ax; do
         classic_robustness_pass.ax) run_case "$f" 2 ;;
         # A2 链接控制：需外部 C 库，由下方专门节执行
         link_control_test.ax) continue ;;
+        # std.net.socket：需本地 TCP 夹具，由下方专门节执行
+        net_socket_test.ax) continue ;;
         *) run_case "$f" 0 ;;
     esac
 done
@@ -200,6 +202,82 @@ run_link_control() {
     fi
 }
 run_link_control
+
+echo ""
+
+# ---- std.net.socket 端到端（本地回环 TCP 夹具，不依赖外网）----
+# Python 夹具绑定 127.0.0.1 的临时端口并回显固定响应，端口写入本地文件供 ax 用例读取；
+# 另提供一个绑定但未监听的端口，验证 connect 失败返回 -1。
+echo "--- std.net.socket（本地 TCP 夹具）---"
+run_socket_test() {
+    TOTAL=$((TOTAL + 1))
+    local d="$PROJECT_DIR/tests/run"
+    local probe="$d/net_socket_test.ax"
+    local out_file="$d/net_socket_test.out"
+    local fixture="$PROJECT_DIR/tests/fixtures/tcp_echo_server.py"
+    local port_file="$d/socket_fixture.port"
+    local closed_file="$d/socket_fixture.closed.port"
+    local python_bin=""
+
+    if command -v python >/dev/null 2>&1; then
+        python_bin="python"
+    elif command -v py >/dev/null 2>&1; then
+        python_bin="py"
+    fi
+
+    if [ -z "$python_bin" ] || [ ! -f "$fixture" ] || [ ! -f "$out_file" ]; then
+        echo "  [SKIP] net_socket_test.ax (python/夹具/.out 缺失)"
+        SKIP=$((SKIP + 1))
+        return
+    fi
+
+    rm -f "$port_file" "$closed_file"
+    "$python_bin" "$fixture" "$port_file" "$closed_file" >/dev/null 2>&1 &
+    local fixture_pid=$!
+    # 等待夹具写好动态端口，最多 5 秒
+    for _ in $(seq 1 100); do
+        [ -f "$port_file" ] && [ -f "$closed_file" ] && break
+        sleep 0.05
+    done
+
+    if [ ! -f "$port_file" ] || [ ! -f "$closed_file" ]; then
+        echo "  [SKIP] net_socket_test.ax (TCP 夹具未就绪)"
+        kill "$fixture_pid" 2>/dev/null
+        rm -f "$port_file" "$closed_file"
+        SKIP=$((SKIP + 1))
+        return
+    fi
+
+    local actual rc
+    actual=$(cd "$d" && "$AXC" run "$(basename "$probe")" 2>/dev/null)
+    rc=$?
+    kill "$fixture_pid" 2>/dev/null
+    wait "$fixture_pid" 2>/dev/null
+    rm -f "$port_file" "$closed_file"
+
+    if [ $rc -ne 0 ]; then
+        echo "  [FAIL] net_socket_test.ax (axc run exited with code $rc)"
+        FAIL=$((FAIL + 1))
+        return
+    fi
+
+    local expected
+    expected=$(cat "$out_file")
+    actual=$(printf '%s' "$actual" | tr -d '\r' | sed '/^[[:space:]]*$/d')
+    expected=$(printf '%s' "$expected" | tr -d '\r' | sed '/^[[:space:]]*$/d')
+    if [ "$actual" = "$expected" ]; then
+        echo "  [PASS] net_socket_test.ax (本地回环 TCP：connect/send/recv/EOF/close/refused)"
+        PASS=$((PASS + 1))
+    else
+        echo "  [FAIL] net_socket_test.ax (output mismatch)"
+        echo "    expected:" | sed 's/^/      /'
+        echo "$expected" | sed 's/^/      /'
+        echo "    actual:" | sed 's/^/      /'
+        echo "$actual" | sed 's/^/      /'
+        FAIL=$((FAIL + 1))
+    fi
+}
+run_socket_test
 
 echo ""
 
