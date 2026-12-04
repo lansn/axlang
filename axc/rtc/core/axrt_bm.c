@@ -42,6 +42,12 @@ static void bm_emit(const char* s, unsigned n) {
     if (g_bm_write) g_bm_write(s, n);
 }
 
+/* 公共输出入口：axrt_core.c 的 ax_write_stdout/ax_write_stderr 裸机分支
+ * 经此走控制台钩子（与 printf/fprintf 桩同一路径）。钩子未注册时静默丢弃。 */
+void ax_bm_write_console(const char* s, unsigned n) {
+    bm_emit(s, n);
+}
+
 static void bm_emit_cstr(const char* s) {
     if (!s) return;
     unsigned n = 0;

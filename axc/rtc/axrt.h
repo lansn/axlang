@@ -266,6 +266,10 @@ ax_str  ax_str_of_dec(double v);
 void    ax_write_stdout(ax_str s);
 void    ax_write_stderr(ax_str s);
 
+/* 裸机（AX_FREESTANDING）公共控制台输出：axrt_bm.c 实现，经控制台钩子
+ * （ax_bm_set_console_write）发出；hosted 构建不引用。 */
+void    ax_bm_write_console(const char* s, unsigned n);
+
 /* 字符串构建器（B-13） */
 typedef struct { uint8_t* buf; int64_t len, cap; } ax_sb;
 void   ax_sb_init(ax_sb* b);

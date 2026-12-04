@@ -1,14 +1,31 @@
 /* axrt_core.c -- axlang 运行时模块 */
 #include "axrt.h"
 #include "axrt_internal.h"
+#include <stdarg.h>   /* va_list/va_start：ax_trap 格式化 detail 所需（newlib 的 stdio.h 不带 va_list） */
+#if !defined(AX_FREESTANDING)
 #include <locale.h>
+#endif
 #include <string.h>   /* memcpy：math.big 大数运算所需，标准 C11 */
 #if defined(_WIN32)
 #include <ws2tcpip.h> /* getaddrinfo / addrinfo / freeaddrinfo：net.HTTP 实现所需 */
 #endif
 
-#if !defined(_WIN32)
+#if !defined(_WIN32) && !defined(AX_FREESTANDING)
 #include <sys/wait.h>   /* WIFEXITED / WEXITSTATUS */
+#include <sys/socket.h> /* net.HTTP POSIX 实现：socket/connect/send/recv */
+#include <sys/select.h>
+#include <netdb.h>      /* getaddrinfo / freeaddrinfo / struct addrinfo */
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <arpa/inet.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <errno.h>
+/* Winsock 习惯用法兼容层：POSIX 下 SOCKET 即 int，closesocket 即 close */
+typedef int SOCKET;
+#define INVALID_SOCKET (-1)
+#define SOCKET_ERROR (-1)
+#define closesocket(s) close(s)
 #endif
 
 
@@ -292,6 +309,10 @@ static int ax_alloc_count = 0;
 static SRWLOCK ax_alloc_lock = SRWLOCK_INIT;
 #define AX_TRACK_LOCK()   AcquireSRWLockExclusive(&ax_alloc_lock)
 #define AX_TRACK_UNLOCK() ReleaseSRWLockExclusive(&ax_alloc_lock)
+#elif defined(AX_FREESTANDING)
+/* 裸机：无 OS 锁原语。AX_TRACK_MEM 为调试设施，裸机泄漏追踪仅支持单线程。 */
+#define AX_TRACK_LOCK()   (void)0
+#define AX_TRACK_UNLOCK() (void)0
 #else
 static pthread_mutex_t ax_alloc_lock = PTHREAD_MUTEX_INITIALIZER;
 #define AX_TRACK_LOCK()   pthread_mutex_lock(&ax_alloc_lock)
@@ -377,6 +398,17 @@ void ax_rt_dump_leaks(void) {
 }
 
 /* ================================================================ UTF-8 */
+#if defined(AX_FREESTANDING)
+/* 裸机：无 libc stdio（fwrite/stdout 宏展开引用 _impure_ptr，-nostdlib
+ * 下无法解析）。统一走 axrt_bm.c 的控制台钩子（与 printf/fprintf 桩同路）。 */
+void ax_write_stdout(ax_str s) {
+    if (s.len > 0) ax_bm_write_console((const char*)s.p, (unsigned)s.len);
+}
+
+void ax_write_stderr(ax_str s) {
+    if (s.len > 0) ax_bm_write_console((const char*)s.p, (unsigned)s.len);
+}
+#else
 void ax_write_stdout(ax_str s) {
     if (s.len > 0) fwrite(s.p, 1, (size_t)s.len, stdout);
 }
@@ -384,6 +416,7 @@ void ax_write_stdout(ax_str s) {
 void ax_write_stderr(ax_str s) {
     if (s.len > 0) fwrite(s.p, 1, (size_t)s.len, stderr);
 }
+#endif
 
 /* ================================================================ builder */
 
@@ -1132,6 +1165,18 @@ ax_thread* ax_thread_create(void (*func)(void*), void* arg) {
     t->h = CreateThread(NULL, 0, ax_thread_proc, pack, 0, NULL);
     if (!t->h) ax_oom();
     return t;
+}
+#elif defined(AX_FREESTANDING)
+/* 裸机：无线程原语（ax_thread_create 仅 std.sync/thread 引用，
+ * 裸机运行时子集不含 sync 模块，此桩仅为链接兜底，返回 NULL 触发 R100）。 */
+struct ax_thread {
+    int unused;
+};
+
+ax_thread* ax_thread_create(void (*func)(void*), void* arg) {
+    (void)func;
+    (void)arg;
+    return (ax_thread*)0;
 }
 #endif
 
@@ -2693,6 +2738,9 @@ ax_str ax_os_user_current(void) {
         ax_sb_push_cstr(&sb, buf);
     }
     ax_free(buf);
+#elif defined(AX_FREESTANDING)
+    /* 裸机：无用户概念，返回空串 */
+    (void)sb;
 #else
     uid_t uid = getuid();
     struct passwd* pw = getpwuid(uid);
@@ -2706,7 +2754,9 @@ ax_str ax_os_user_current(void) {
 /* 根据用户名查询用户信息：返回用户名字符串，失败返回空串。 */
 ax_str ax_os_user_lookup(ax_str username) {
     ax_sb sb; ax_sb_init(&sb);
-#if !defined(_WIN32)
+#if defined(AX_FREESTANDING)
+    (void)username; /* 裸机：无用户概念，返回空串 */
+#elif !defined(_WIN32)
     char* name = (char*)ax_alloc(username.len + 1);
     if (!name) return ax_sb_finish(&sb);
     memcpy(name, username.p, username.len);
@@ -2958,6 +3008,11 @@ static int64_t rand_platform_read(uint8_t* buf, int64_t len) {
     int ok = CryptGenRandom(hProv, (DWORD)len, buf) ? 0 : -1;
     CryptReleaseContext(hProv, 0);
     return ok == 0 ? len : -1;
+#elif defined(AX_FREESTANDING)
+    /* 裸机：无平台安全随机源；硬件 RNG 可由目标板层另行接入 */
+    (void)buf;
+    (void)len;
+    return -1;
 #else
     FILE* f = fopen("/dev/urandom", "rb");
     if (!f) return -1;
@@ -3188,6 +3243,12 @@ int ax_std_path_is_abs(ax_str path) {
 /* setlocale：设置或查询本地化类别。
  * 成功返回当前本地化名称字符串，失败返回空字符串。 */
 ax_str ax_std_locale_setlocale(int category, ax_str locale) {
+#if defined(AX_FREESTANDING)
+    /* 裸机：无本地化设施，返回空串 */
+    (void)category;
+    (void)locale;
+    return ax_str_empty();
+#else
     const char* loc = (locale.len > 0 && locale.p != NULL)
         ? (const char*)locale.p
         : NULL;
@@ -3198,11 +3259,16 @@ ax_str ax_std_locale_setlocale(int category, ax_str locale) {
     }
     ax_str s; s.p = (const uint8_t*)result; s.len = (int64_t)strlen(result);
     return s;
+#endif
 }
 
 /* localeconv：获取本地化数字/货币格式信息。
  * 将 struct lconv 的字段格式化为分号分隔的字符串返回。 */
 ax_str ax_std_locale_localeconv(void) {
+#if defined(AX_FREESTANDING)
+    /* 裸机：无本地化设施，返回空串 */
+    return ax_str_empty();
+#else
     struct lconv* lc = localeconv();
     if (lc == NULL) {
         ax_str s; s.p = (const uint8_t*)""; s.len = 0;
@@ -3237,6 +3303,7 @@ ax_str ax_std_locale_localeconv(void) {
     ax_str_owned_remember(buf);
     ax_str s; s.p = (const uint8_t*)buf; s.len = (int64_t)pos;
     return s;
+#endif /* AX_FREESTANDING —— locale 裸机桩结束 */
 }
 
 /* ================================================================
@@ -3249,6 +3316,26 @@ ax_str ax_std_locale_localeconv(void) {
  * URL 格式：http://host[:port]/path
  * 默认端口：80
  * ================================================================ */
+
+#if defined(AX_FREESTANDING)
+/* 裸机：无 socket 原语，HTTP 公开函数返回失败（链接兜底桩） */
+ax_str ax_http_get(ax_str url) {
+    (void)url;
+    return ax_str_empty();
+}
+ax_str ax_http_post(ax_str url, ax_str content_type, ax_str body) {
+    (void)url; (void)content_type; (void)body;
+    return ax_str_empty();
+}
+int ax_http_get_status(ax_str url) {
+    (void)url;
+    return -1;
+}
+int ax_http_post_status(ax_str url, ax_str content_type, ax_str body) {
+    (void)url; (void)content_type; (void)body;
+    return -1;
+}
+#else /* !AX_FREESTANDING —— hosted 完整实现 */
 
 #if defined(_WIN32)
 #pragma comment(lib, "ws2_32.lib")
@@ -3567,6 +3654,8 @@ int ax_http_post_status(ax_str url, ax_str content_type, ax_str body) {
     ax_free((void*)resp.p);
     return status;
 }
+
+#endif /* !AX_FREESTANDING —— net/http hosted 完整实现结束 */
 
 
 

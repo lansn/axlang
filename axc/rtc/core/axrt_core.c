@@ -398,6 +398,17 @@ void ax_rt_dump_leaks(void) {
 }
 
 /* ================================================================ UTF-8 */
+#if defined(AX_FREESTANDING)
+/* 裸机：无 libc stdio（fwrite/stdout 宏展开引用 _impure_ptr，-nostdlib
+ * 下无法解析）。统一走 axrt_bm.c 的控制台钩子（与 printf/fprintf 桩同路）。 */
+void ax_write_stdout(ax_str s) {
+    if (s.len > 0) ax_bm_write_console((const char*)s.p, (unsigned)s.len);
+}
+
+void ax_write_stderr(ax_str s) {
+    if (s.len > 0) ax_bm_write_console((const char*)s.p, (unsigned)s.len);
+}
+#else
 void ax_write_stdout(ax_str s) {
     if (s.len > 0) fwrite(s.p, 1, (size_t)s.len, stdout);
 }
@@ -405,6 +416,7 @@ void ax_write_stdout(ax_str s) {
 void ax_write_stderr(ax_str s) {
     if (s.len > 0) fwrite(s.p, 1, (size_t)s.len, stderr);
 }
+#endif
 
 /* ================================================================ builder */
 

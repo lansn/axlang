@@ -58,6 +58,25 @@
   （否则与 axrt_sync 等真实实现多重定义冲突；host 缓存此前恰好未含此
   .o 才未踩中）
 
+### 修复：裸机 print 通路——ax_write_stdout/stderr 裸机分支走控制台钩子
+
+历史缺口而非回归：`ax_write_stdout/stderr` 无条件 `fwrite(..., stdout)`，
+而 newlib 的 `stdout` 宏展开引用 `_impure_ptr`（reent 结构）、`fwrite` 属
+libc——`-nostdlib` 下均无法解析。A1 端到端当年用的是**退出码模式探针
+（无打印输出）**，`-Wl,--gc-sections` 把含未解析符号的死段裁掉，链接侥幸
+通过，掩盖了「任何带 print 的裸机程序都链不过」的事实。修复：
+
+- `axrt_bm.c` 新增公共输出入口 `ax_bm_write_console(s, n)`——经控制台
+  钩子（`ax_bm_set_console_write`）发出，与 printf/fprintf 桩同一路径；
+- `axrt_core.c` 的 `ax_write_stdout/ax_write_stderr` 增加 `AX_FREESTANDING`
+  分支改走该入口（hosted 保持 fwrite 版不变）；
+- `axrt.h` 补声明。
+
+端到端：arm（ELF32/ARM）、aarch64（ELF64/AArch64）、riscv（ELF32/RISC-V）
+三目标 `build tests/run/hello.ax` 全部链接通过；host 回归 263/263。
+注意：rtc 源码变更后须重跑 `axc librtcompile --target=<spec>` 刷新缓存
+（build 直接链接缓存 .o，不自动重编译）。
+
 ### 新增：`axc doctor` 工具链与运行时自检
 
 - host 模式检测：C 编译器（可用性 + 版本首行）、归档工具 ar（查找规则与链接期一致）、发行包目录（axc/rtc、axc/lib/axc_stdlib.h）、运行时/标准库 .o 缓存（逐目录统计 .o 数量）
