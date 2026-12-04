@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>axlang 标准库计划表</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif; background: #ffffff; color: #1e293b; line-height: 1.5; padding: 24px; }
+  .container { max-width: 1400px; margin: 0 auto; }
+
+  header { margin-bottom: 28px; padding-bottom: 16px; border-bottom: 0px solid #1d4ed8; }
+  header h1 { font-size: 22px; color: #1d4ed8; margin-bottom: 6px; font-weight: 700; letter-spacing: 0.2px; }
+  header .subtitle { font-size: 13px; color: #64748b; margin-bottom: 4px; }
+  header .meta { font-size: 12px; color: #94a3b8; }
+
+  .stats { display: flex; gap: 24px; margin-bottom: 24px; }
+  .stat-card { flex: 1; min-width: 130px; padding: 16px 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; text-align: center; border-top: 2px solid #1d4ed8; }
+  .stat-card .value { font-size: 22px; font-weight: 700; color: #1e293b; display: block; margin-bottom: 4px; }
+  .stat-card .label { font-size: 12px; color: #64748b; display: block; }
+
+  .toolbar { display: flex; gap: 12px; margin-bottom: 20px; flex-wrap: wrap; align-items: center; background: #f1f5f9; padding: 14px 16px; border: 1px solid #e2e8f0; border-radius: 6px; }
+  .toolbar input[type="search"] { flex: 1; min-width: 220px; padding: 7px 12px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 13px; background: #fff; color: #1e293b; }
+  .toolbar input[type="search"]:focus { outline: none; border-color: #1d4ed8; }
+  .toolbar select { padding: 7px 12px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 13px; background: #fff; color: #1e293b; min-width: 130px; }
+  .toolbar select:focus { outline: none; border-color: #1d4ed8; }
+  .toolbar button { padding: 7px 16px; border: 1px solid #1d4ed8; background: #1d4ed8; color: #fff; border-radius: 4px; cursor: pointer; font-size: 13px; font-weight: 500; }
+  .toolbar button:hover { background: #1e40af; }
+
+  table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid #e2e8f0; }
+  th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid #f1f5f9; font-size: 13px; vertical-align: middle; }
+  th { background: #f8fafc; font-weight: 700; color: #1d4ed8; font-size: 12px; border-bottom: 2px solid #e2e8f0; }
+  tr:nth-child(even) { background: #fafbfc; }
+  tr:hover { background: #eff6ff; }
+
+  tr.module-row { cursor: pointer; }
+  tr.module-row.selected { background: #dbeafe; border-left: 3px solid #1d4ed8; }
+
+  /* 进度条 */
+  .progress-wrap { display: flex; align-items: center; gap: 6px; }
+  .progress-bar { width: 70px; height: 6px; background: #e2e8f0; border-radius: 3px; overflow: hidden; }
+  .progress-fill { height: 100%; border-radius: 3px; background: #1d4ed8; transition: width 0.3s; }
+  .progress-fill.progress-full { background: #16a34a; }
+
+  /* 状态标记（保留颜色标识） */
+  .status { font-size: 11px; font-weight: 700; letter-spacing: 0.3px; padding: 2px 8px; border-radius: 10px; }
+  .status-impl { color: #166534; background: #dcfce7; border: 1px solid #86efac; }
+  .status-plan { color: #d97706; background: #fef3c7; border: 1px solid #fcd34d; }
+
+  /* 参考来源：小字深灰色 */
+  .ref { font-size: 11px; color: #64748b; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+
+  /* 函数详情行 */
+  .functions-section { display: none; }
+  .functions-section.visible { display: table-row; }
+  .functions-table { width: 100%; border-collapse: collapse; }
+  .functions-table th { background: #fff; font-size: 12px; font-weight: 700; color: #1d4ed8; }
+  .functions-table td { padding: 7px 10px; font-size: 13px; border-bottom: 1px solid #f1f5f9; }
+  .functions-table tr:hover { background: #fafbfc; }
+
+  code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; color: #1e293b; background: transparent; padding: 0; }
+
+  .empty { text-align: center; padding: 40px; color: #64748b; }
+
+  .legend { display: flex; gap: 20px; margin-bottom: 16px; font-size: 12px; color: #64748b; }
+  .legend-item { display: flex; align-items: center; gap: 6px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; }
+  .dot-impl { background: #16a34a; }
+  .dot-plan { background: #d97706; }
+
+  .note { font-size: 11px; color: #64748b; margin-top: 3px; }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>axlang 标准库计划表</h1>
+    <div class="subtitle">参考 GNU C Library (docs/libc.pdf) 和 Go 标准库 (docs/libgo.pdf)，所有函数命名采用 camelCase，C 代码严格遵循 C11 标准</div>
+    <div class="meta">版本: <span id="planVersion">-</span> &nbsp;|&nbsp; 更新: <span id="planUpdated">-</span> &nbsp;|&nbsp; 数据文件: <a href="../stdlib-plan.json" style="color:#1d4ed8;text-decoration:none">../stdlib-plan.json</a> &nbsp;|&nbsp; <a href="index.html" style="color:#1d4ed8;text-decoration:none">← 报告导航</a></div>
+  </header>
+
+  <div class="stats">
+    <div class="stat-card"><span class="value" id="statTotalModules">-</span><span class="label">总模块数</span></div>
+    <div class="stat-card"><span class="value" id="statImplModules">-</span><span class="label">已实现模块</span></div>
+    <div class="stat-card"><span class="value" id="statPlanModules">-</span><span class="label">计划中模块</span></div>
+    <div class="stat-card"><span class="value" id="statTotalFuncs">-</span><span class="label">总函数数</span></div>
+    <div class="stat-card"><span class="value" id="statImplFuncs">-</span><span class="label">已实现函数</span></div>
+    <div class="stat-card"><span class="value" id="statPlanFuncs">-</span><span class="label">计划中函数</span></div>
+  </div>
+
+  <div class="legend">
+    <div class="legend-item"><div class="dot dot-impl"></div><span>已实现</span></div>
+    <div class="legend-item"><div class="dot dot-plan"></div><span>计划中</span></div>
+  </div>
+
+  <div class="toolbar">
+    <input type="search" id="searchInput" placeholder="搜索模块、函数、参考来源...">
+    <select id="categoryFilter"><option value="">全部分类</option></select>
+    <select id="statusFilter"><option value="">全部状态</option><option value="implemented">已实现</option><option value="planned">计划中</option></select>
+    <button onclick="clearFilters()">重置筛选</button>
+  </div>
+
+  <table id="moduleTable">
+    <thead>
+      <tr>
+        <th style="width:16%">模块 ID</th>
+        <th style="width:13%">分类</th>
+        <th style="width:14%">源文件</th>
+        <th style="width:10%">进度</th>
+        <th style="width:11%">状态</th>
+        <th style="width:14%">参考来源</th>
+        <th style="width:22%">描述</th>
+        <th style="width:10%">操作</th>
+      </tr>
+    </thead>
+    <tbody id="tableBody"></tbody>
+  </table>
+
+  <div class="empty" id="emptyMsg" style="display:none;">未找到匹配的模块</div>
+</div>
+
+<script>
+let planData = null;
+let selectedModuleId = null;
+
+async function loadPlan() {
+  try {
+    const resp = await fetch('../stdlib-plan.json', {cache:'no-store'});
+    if (!resp.ok) throw new Error('无法加载 ../stdlib-plan.json: ' + resp.status);
+    planData = await resp.json();
+    render();
+  } catch (e) {
+    document.getElementById('tableBody').innerHTML = '<tr><td colspan="8" style="text-align:center;color:#dc2626;padding:40px;">加载失败：' + e.message + '</td></tr>';
+    console.error(e);
+  }
+}
+
+function render() {
+  if (!planData) return;
+
+  document.getElementById('planVersion').textContent = planData.version;
+  document.getElementById('planUpdated').textContent = planData.lastUpdated;
+
+  const summary = planData.summary;
+  document.getElementById('statTotalModules').textContent = summary.totalModules;
+  document.getElementById('statImplModules').textContent = summary.implementedModules;
+  document.getElementById('statPlanModules').textContent = summary.plannedModules;
+  document.getElementById('statTotalFuncs').textContent = summary.totalFunctions;
+  document.getElementById('statImplFuncs').textContent = summary.implementedFunctions;
+  document.getElementById('statPlanFuncs').textContent = summary.plannedFunctions;
+
+  const catFilter = document.getElementById('categoryFilter');
+  const categories = [...new Set(planData.modules.map(m => m.category))];
+  categories.forEach(cat => {
+    const opt = document.createElement('option');
+    opt.value = cat;
+    opt.textContent = cat;
+    catFilter.appendChild(opt);
+  });
+
+  renderTable();
+}
+
+function renderTable() {
+  const tbody = document.getElementById('tableBody');
+  const emptyMsg = document.getElementById('emptyMsg');
+  const search = document.getElementById('searchInput').value.toLowerCase();
+  const catFilter = document.getElementById('categoryFilter').value;
+  const statusFilter = document.getElementById('statusFilter').value;
+
+  let rows = planData.modules.filter(m => {
+    const matchSearch = !search ||
+      m.id.toLowerCase().includes(search) ||
+      m.description.toLowerCase().includes(search) ||
+      m.sourceFile.toLowerCase().includes(search) ||
+      m.reference.join(' ').toLowerCase().includes(search) ||
+      m.functions.some(f => f.name.toLowerCase().includes(search) || f.desc.toLowerCase().includes(search) || f.ref.toLowerCase().includes(search));
+    const matchCat = !catFilter || m.category === catFilter;
+    const matchStatus = !statusFilter || m.status === statusFilter;
+    return matchSearch && matchCat && matchStatus;
+  });
+
+  tbody.innerHTML = '';
+  if (rows.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:#64748b;padding:40px;">未找到匹配的模块</td></tr>';
+    emptyMsg.style.display = 'block';
+    return;
+  }
+  emptyMsg.style.display = 'none';
+
+  rows.forEach(m => {
+    const implCount = m.functions.filter(f => f.status === 'implemented').length;
+    const totalCount = m.functions.length;
+    const pct = totalCount > 0 ? Math.round(implCount / totalCount * 100) : 0;
+    const isSelected = selectedModuleId === m.id;
+
+    const tr = document.createElement('tr');
+    tr.className = 'module-row' + (isSelected ? ' selected' : '');
+    tr.onclick = () => toggleModule(m.id);
+    tr.innerHTML = `
+      <td style="font-weight:700;color:#1d4ed8;">${m.id}</td>
+      <td style="color:#334155;">${m.category}</td>
+      <td><span class="ref">${m.sourceFile}</span></td>
+        <td>
+        <div class="progress-wrap">
+          <div class="progress-bar"><div class="progress-fill ${pct === 100 ? 'progress-full' : ''}" style="width:${pct}%"></div></div>
+          <span style="font-size:11px;color:#64748b;">${pct}%</span>
+        </div>
+      </td>
+      <td><span class="status ${m.status === 'implemented' ? 'status-impl' : 'status-plan'}">${m.status === 'implemented' ? '已实现' : '计划中'}</span></td>
+      <td><span class="ref">${m.reference.join(', ')}</span></td>
+      <td>${m.description}${m.note ? ' <br><span class="note">注：' + m.note + '</span>' : ''}</td>
+      <td><button style="padding:5px 12px;border:1px solid #1d4ed8;background:#1d4ed8;color:#fff;border-radius:4px;cursor:pointer;font-size:12px;font-weight:500;" onclick="event.stopPropagation();toggleModule('${m.id}')">${isSelected ? '收起' : '展开'}</button></td>
+    `;
+    tbody.appendChild(tr);
+
+    // 函数详情行
+    const funcTr = document.createElement('tr');
+    funcTr.className = 'functions-section ' + (isSelected ? 'visible' : '');
+    funcTr.id = 'funcs-' + m.id;
+    funcTr.innerHTML = `
+      <td colspan="8">
+        <table class="functions-table">
+          <thead>
+            <tr><th style="width:14%">函数名</th><th style="width:24%">签名</th><th style="width:34%">功能描述</th><th style="width:12%">状态</th><th style="width:16%">参考来源</th></tr>
+          </thead>
+          <tbody>
+            ${m.functions.map(f => `
+              <tr>
+                <td><code>${f.name}</code></td>
+                <td><code style="font-size:11px;">${f.sig}</code></td>
+                <td style="color:#334155;">${f.desc}</td>
+                <td><span class="status ${f.status === 'implemented' ? 'status-impl' : 'status-plan'}">${f.status === 'implemented' ? '已实现' : '计划中'}</span></td>
+                <td><span class="ref">${f.ref}</span></td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </td>
+    `;
+    tbody.appendChild(funcTr);
+  });
+}
+
+function toggleModule(id) {
+  if (selectedModuleId === id) {
+    selectedModuleId = null;
+  } else {
+    selectedModuleId = id;
+  }
+  renderTable();
+}
+
+function clearFilters() {
+  document.getElementById('searchInput').value = '';
+  document.getElementById('categoryFilter').value = '';
+  document.getElementById('statusFilter').value = '';
+  selectedModuleId = null;
+  renderTable();
+}
+
+document.getElementById('searchInput').addEventListener('input', renderTable);
+document.getElementById('categoryFilter').addEventListener('change', renderTable);
+document.getElementById('statusFilter').addEventListener('change', renderTable);
+
+loadPlan();
+</script>
+</body>
+</html>

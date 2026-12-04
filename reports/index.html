@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>axlang 报告导航</title>
+<style>
+  :root{--bg:#f4f6fa;--card:#fff;--text:#1f2937;--muted:#6b7280;--border:#e5e7eb;--accent:#2563eb;--accent-soft:#eff6ff;--shadow:0 1px 3px rgba(16,24,40,.08),0 8px 24px rgba(16,24,40,.05)}
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;line-height:1.6;padding-bottom:48px}
+  .wrap{max-width:980px;margin:0 auto;padding:0 20px}
+  header{background:linear-gradient(135deg,#1e3a8a,#2563eb 60%,#3b82f6);color:#fff;padding:34px 0 28px;margin-bottom:26px;box-shadow:var(--shadow)}
+  header h1{font-size:25px;font-weight:700}
+  header .sub{margin-top:6px;color:#dbeafe;font-size:14px}
+  h2{font-size:17px;margin:26px 0 12px;padding-left:10px;border-left:4px solid var(--accent)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow);padding:20px 22px;display:block;text-decoration:none;color:inherit;transition:transform .15s,box-shadow .15s,border-color .15s}
+  .card:hover{transform:translateY(-3px);box-shadow:0 10px 28px rgba(16,24,40,.14);border-color:var(--accent)}
+  .card .tag{font-size:11px;font-weight:700;color:#fff;background:var(--accent);border-radius:6px;padding:2px 9px;display:inline-block;margin-bottom:10px}
+  .card h3{font-size:17px;margin-bottom:8px}
+  .card p{font-size:13px;color:var(--muted);margin-bottom:12px}
+  .card .row{font-size:12px;color:var(--muted);margin-top:4px;display:flex;gap:6px}
+  .card .row b{color:var(--text);font-weight:600;white-space:nowrap}
+  code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;background:#f3f4f6;border-radius:4px;padding:1px 6px;font-size:12px;word-break:break-all}
+  .note{background:var(--accent-soft);border-left:3px solid var(--accent);border-radius:6px;padding:12px 16px;font-size:13px;color:var(--muted);margin-top:18px}
+  .note b{color:var(--text)}
+  footer{text-align:center;color:var(--muted);font-size:12px;margin-top:36px}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>axlang 报告导航</h1>
+    <div class="sub">汇集检测监控、标准库计划等可视化报告；所有页面实时读取同级目录上方的 JSON 数据源，修改 JSON 后刷新页面即见最新结果</div>
+  </div>
+</header>
+<div class="wrap">
+
+  <h2>可视化报告</h2>
+  <div class="grid">
+    <a class="card" href="audit-dashboard.html">
+      <span class="tag">AUDIT · 0.0.31</span>
+      <h3>全方位检测监控面板</h3>
+      <p>语法 / 工具 / 命令行 6 套件检测的方案、逐条案例结果、进度总览与问题清单。支持状态筛选、文本搜索、30 秒自动刷新。</p>
+      <div class="row"><b>页面</b><code>reports/audit-dashboard.html</code></div>
+      <div class="row"><b>数据</b><code>tests/audit/audit-2026-12-04.json</code></div>
+    </a>
+
+    <a class="card" href="stdlib-plan.html">
+      <span class="tag">STDLIB · PLAN</span>
+      <h3>标准库计划表</h3>
+      <p>对照 glibc / Go 标准库规划的函数清单与实现状态，按分类筛选、展开函数详情、查看实现模式（pure_ax / c_wrapper）。</p>
+      <div class="row"><b>页面</b><code>reports/stdlib-plan.html</code></div>
+      <div class="row"><b>数据</b><code>stdlib-plan.json</code></div>
+    </a>
+  </div>
+
+  <h2>数据源（JSON）</h2>
+  <div class="grid">
+    <a class="card" href="../tests/audit/audit-2026-12-04.json">
+      <span class="tag">DATA · RAW</span>
+      <h3>检测结果原始数据</h3>
+      <p>6 套件、逐条案例的 cmd / expect / actual / status / note，以及 findings 清单。面板以此文件为唯一数据源。</p>
+      <div class="row"><b>路径</b><code>tests/audit/audit-2026-12-04.json</code></div>
+    </a>
+
+    <a class="card" href="../stdlib-plan.json">
+      <span class="tag">DATA · RAW</span>
+      <h3>标准库计划原始数据</h3>
+      <p>版本、模块、函数签名与 impl 字段真相源，编译器实现与文档核对的依据。</p>
+      <div class="row"><b>路径</b><code>stdlib-plan.json</code></div>
+    </a>
+  </div>
+
+  <div class="note">
+    <b>访问方式：</b>通过本地 HTTP 服务打开 <code>http://localhost:8000/reports/index.html</code>（项目根目录为服务根）。
+    页面用 <code>fetch('../xxx.json')</code> 实时读取上方数据文件；若直接双击以 <code>file://</code> 打开，浏览器安全策略会阻止 fetch，检测面板会自动回退到内嵌快照并标注「未连上本地服务」，标准库计划表则会提示加载失败——此时请改用 HTTP 方式访问。
+  </div>
+
+  <footer>axlang · 报告目录 reports/ · 数据源保留在各自原位，HTML 不内嵌副本（检测面板内嵌快照仅作离线兜底）</footer>
+</div>
+</body>
+</html>

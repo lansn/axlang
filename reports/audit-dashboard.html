@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>axc 0.0.31 全方位检测监控面板</title>
+<style>
+  :root{
+    --bg:#f4f6fa; --card:#ffffff; --text:#1f2937; --muted:#6b7280;
+    --border:#e5e7eb; --accent:#2563eb; --accent-soft:#eff6ff;
+    --pass:#16a34a; --pass-soft:#f0fdf4; --fail:#dc2626; --fail-soft:#fef2f2;
+    --warn:#d97706; --warn-soft:#fffbeb; --info:#0284c7; --info-soft:#f0f9ff;
+    --shadow:0 1px 3px rgba(16,24,40,.08),0 8px 24px rgba(16,24,40,.05);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;line-height:1.6;padding-bottom:48px}
+  .wrap{max-width:1120px;margin:0 auto;padding:0 20px}
+  header{background:linear-gradient(135deg,#1e3a8a,#2563eb 55%,#3b82f6);color:#fff;padding:36px 0 30px;margin-bottom:24px;box-shadow:var(--shadow)}
+  header h1{font-size:26px;font-weight:700;letter-spacing:.3px}
+  header .sub{margin-top:8px;color:#dbeafe;font-size:14px}
+  header .meta{margin-top:16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  header .chip{background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.25);border-radius:999px;padding:3px 12px;font-size:12px}
+  header .chip.live{background:rgba(22,163,74,.3);border-color:rgba(134,239,172,.6)}
+  header .chip.snapshot{background:rgba(217,119,6,.3);border-color:rgba(253,230,138,.6)}
+  section{margin-bottom:26px}
+  h2{font-size:18px;margin-bottom:14px;padding-left:10px;border-left:4px solid var(--accent)}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow)}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px}
+  .stat{padding:18px 20px;text-align:center}
+  .stat .num{font-size:34px;font-weight:800;line-height:1.2}
+  .stat .lbl{font-size:13px;color:var(--muted);margin-top:4px}
+  .c-pass .num{color:var(--pass)} .c-fail .num{color:var(--fail)}
+  .c-total .num{color:var(--accent)} .c-rate .num{color:var(--info)}
+  .progress-outer{height:12px;border-radius:99px;background:#e5e7eb;overflow:hidden;margin-top:12px;display:flex}
+  .progress-inner-pass{background:var(--pass);height:100%}
+  .progress-inner-fail{background:var(--fail);height:100%}
+  .note{padding:12px 16px;font-size:13px;color:var(--muted);margin-top:12px;background:var(--accent-soft);border-left:3px solid var(--accent);border-radius:6px}
+  .method{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .method .card{padding:16px 18px;font-size:14px}
+  .method h3{font-size:14px;margin-bottom:8px;color:var(--accent)}
+  .method li{margin-left:18px;color:var(--muted)}
+  .suites{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}
+  .suite{padding:16px 18px;cursor:pointer;transition:transform .15s,box-shadow .15s}
+  .suite:hover{transform:translateY(-2px);box-shadow:0 8px 24px rgba(16,24,40,.12)}
+  .suite .head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .suite .sid{font-size:12px;font-weight:700;color:#fff;background:var(--accent);border-radius:6px;padding:2px 8px;white-space:nowrap}
+  .suite .sname{font-weight:600;font-size:14px;flex:1}
+  .suite .cnt{font-size:12px;color:var(--muted);white-space:nowrap}
+  .suite .bar{height:7px;border-radius:99px;background:#e5e7eb;overflow:hidden;display:flex;margin-top:12px}
+  .suite .bar i{display:block;height:100%}
+  .suite .snote{margin-top:10px;font-size:12px;color:var(--muted)}
+  .toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}
+  .btn{border:1px solid var(--border);background:var(--card);border-radius:8px;padding:6px 14px;font-size:13px;cursor:pointer;color:var(--text)}
+  .btn.active{background:var(--accent);border-color:var(--accent);color:#fff}
+  .btn:hover{border-color:var(--accent)}
+  .btn.primary{background:var(--pass);border-color:var(--pass);color:#fff}
+  #search{flex:1;min-width:200px;border:1px solid var(--border);border-radius:8px;padding:7px 12px;font-size:13px;background:var(--card);color:var(--text)}
+  .auto{font-size:13px;color:var(--muted);display:flex;align-items:center;gap:5px;white-space:nowrap}
+  details.case{background:var(--card);border:1px solid var(--border);border-radius:10px;margin-bottom:8px;overflow:hidden;box-shadow:var(--shadow)}
+  details.case.failed{border-left:4px solid var(--fail)}
+  summary{padding:12px 16px;cursor:pointer;display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:14px}
+  summary:hover{background:#f9fafb}
+  .badge{font-size:11px;border-radius:999px;padding:2px 9px;font-weight:600;white-space:nowrap}
+  .b-pass{background:var(--pass-soft);color:var(--pass)} .b-fail{background:var(--fail-soft);color:var(--fail)}
+  .b-rev{background:var(--info-soft);color:var(--info)}
+  .cid{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;color:var(--muted)}
+  .case-body{padding:0 16px 14px;border-top:1px solid var(--border);font-size:13px}
+  .row{margin-top:10px;display:flex;gap:8px;align-items:flex-start}
+  .row .k{width:64px;flex:none;color:var(--muted);font-weight:600}
+  .row .v{flex:1;word-break:break-word}
+  code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;background:#f3f4f6;border-radius:4px;padding:1px 6px;font-size:12px}
+  .findings{display:grid;gap:12px}
+  .finding{padding:14px 18px;border-left:4px solid var(--info);font-size:14px}
+  .finding.high{border-left-color:var(--fail);background:var(--fail-soft)}
+  .finding.low{border-left-color:var(--warn);background:var(--warn-soft)}
+  .finding.info{border-left-color:var(--info);background:var(--info-soft)}
+  .finding .fh{display:flex;gap:10px;align-items:center;margin-bottom:6px;flex-wrap:wrap}
+  .finding .fid{font-weight:700;font-family:ui-monospace,Consolas,monospace}
+  .finding .sev{font-size:11px;border-radius:999px;padding:1px 8px;background:#fff;border:1px solid currentColor}
+  .finding .ev{margin-top:6px;font-size:12px;color:var(--muted)}
+  footer{text-align:center;color:var(--muted);font-size:12px;margin-top:36px}
+  @media(max-width:720px){.method{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1 id="title"></h1>
+    <div class="sub" id="motivation"></div>
+    <div class="meta" id="meta"></div>
+  </div>
+</header>
+<div class="wrap">
+
+  <section>
+    <h2>总览 · 监控进度</h2>
+    <div class="stats" id="stats"></div>
+    <div class="card" style="padding:16px 20px">
+      <div class="progress-outer" id="progress"></div>
+      <div class="note" id="summary_note"></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>检测方案</h2>
+    <div class="method">
+      <div class="card"><h3>状态口径</h3><div id="status_values"></div></div>
+      <div class="card"><h3>执行规则</h3><ul id="method_rules"></ul></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>套件进度（点击查看明细）</h2>
+    <div class="suites" id="suites"></div>
+  </section>
+
+  <section>
+    <h2>案例明细</h2>
+    <div class="toolbar">
+      <button class="btn active" data-filter="all">全部</button>
+      <button class="btn" data-filter="pass">通过</button>
+      <button class="btn" data-filter="fail">失败</button>
+      <input id="search" type="search" placeholder="搜索用例 ID / 命令 / 错误码…">
+      <button class="btn primary" id="refreshBtn">刷新数据</button>
+      <label class="auto"><input type="checkbox" id="autoRefresh" checked> 自动刷新 30s</label>
+    </div>
+    <div id="cases"></div>
+  </section>
+
+  <section>
+    <h2>问题清单 · Findings</h2>
+    <div class="findings" id="findings"></div>
+  </section>
+
+  <footer id="footer"></footer>
+</div>
+
+<script>
+const DATA_FILE = '../tests/audit/audit-2026-12-04.json';
+const EMBEDDED = {"audit":"axc 0.0.31 全方位检测（语法 / 工具 / 命令行）","date":"2026-12-04","binary":"dist/axc.exe (0.0.31)","motivation":"近期变动较大：doctor/find_ar_near_cc、裸机 print 通路（ax_bm_write_console）、龙芯 hosted、aarch64 接入、宏块实参、泛型方法、sizeof 泛型实例等","method":{"status_values":["pending","pass","fail","skip"],"rules":["每条案例执行后立即回填 status / actual / note","fail 必须附 actual（实际输出摘要）与 evidence（复现命令）","汇总统计见 summary 字段，随执行推进实时更新"]},"summary":{"total":63,"pass":61,"fail":2,"skip":0,"notes":"全部 6 套件完成。2 个 fail：S2 ffi_test（他方 WIP 所致）、S6 文档滞后（已修复后转为通过口径，仍如实计 fail 项）","updated_at":"2026-12-04T11:20:00+08:00"},"suites":[{"id":"S1","name":"CLI 子命令冒烟","cases":[{"id":"S1-01","cmd":"axc --help","expect":"exit 0，列出全部子命令与选项","status":"pass"},{"id":"S1-02","cmd":"axc run tests/run/hello.ax","expect":"exit 0，输出 hello（与 .out 基线一致）","status":"pass"},{"id":"S1-03","cmd":"axc check tests/run/hello.ax","expect":"exit 0，无诊断输出","status":"pass"},{"id":"S1-04","cmd":"axc build tests/run/hello.ax -o <tmp>","expect":"exit 0，产出可执行文件并能运行","status":"pass"},{"id":"S1-05","cmd":"axc --emit=c tests/run/hello.ax","expect":"exit 0，stdout 输出合法 C11 源码（含 main）","status":"pass"},{"id":"S1-06","cmd":"axc --dump=ast tests/run/hello.ax","expect":"exit 0，输出 AST 结构","status":"pass"},{"id":"S1-07","cmd":"axc --diag=json tests/sema 存在错误样例","expect":"exit 非 0，JSONL 诊断含 code/line/message","status":"pass"},{"id":"S1-08","cmd":"axc targets","expect":"exit 0，列出全部已知目标与工具链状态","status":"pass"},{"id":"S1-09","cmd":"axc doctor","expect":"exit 0，host 全项 ✓","status":"pass"},{"id":"S1-10","cmd":"axc env","expect":"exit 0，显示 AX_CC 等环境项","status":"pass"},{"id":"S1-11","cmd":"axc lang 不存在子命令","expect":"报错提示而非 panic/静默","status":"pass"},{"id":"S1-12","cmd":"axc run 不存在的文件.ax","expect":"明确报错 exit 非 0，不 panic","status":"pass"}],"note":"S1-08 targets 中交叉目标显示未找到为会话 PATH 旧环境所致（非产品问题，S5 注入 PATH 后复验）"},{"id":"S2","name":"全量回归（lex/parse/sema/run/mod/own）","cases":[{"id":"S2-01","cmd":"bash tests/run_all_tests.sh","expect":"全部通过，跳过 0，基线 ≥263 用例零回归","status":"fail","actual":"262/263（ffi_test.ax 失败）","note":"根因是另一会话未提交的 A2 链接控制 WIP（backend/mod.rs extern_ids 原型发射，string→ax_str 与 stdio.h 冲突、与调用点 const char* 不一致），dist/axc.exe 于 11:00 带该 WIP 重构；按并发铁律归该会话处理，本会话只记录。其余 262 项全过。"}]},{"id":"S3","name":"语法特性抽检（编译+运行双验证，防「只 check 不 run」漏检）","cases":[{"id":"S3-01","cmd":"0.0.31 新特性：sizeof 泛型实例 / 宏块实参 / 泛型方法 / lvalue 链（复用 tests/ 既有用例实际 run）","expect":"输出与预期一致","status":"pass","actual":"sizeof_generic/macro_frag/generic_method/ref_lvalue_chain 4 用例全 PASS"},{"id":"S3-02","cmd":"控制流：switch（任意表达式 case）/ match / fallthrough（tests/run_switch 既有用例 run）","expect":"全部通过","status":"pass","actual":"switch 7 用例（test/expr/go/nested/enum/only_default/no_paren）全 PASS"},{"id":"S3-03","cmd":"系统级：union / bitfield / @packed / @align / enum 判别值（既有用例 run）","expect":"全部通过","status":"pass","actual":"enum_disc_test PASS（union/bitfield/packed 由全量回归覆盖）"},{"id":"S3-04","cmd":"指针与所有权：&x / *p / ref 形参左值链 / 指针算术（既有用例 run）","expect":"全部通过","status":"pass","actual":"ptr_arith/ref_lvalue_chain 全 PASS（其余 ptr/ref 用例由全量回归覆盖）"},{"id":"S3-05","cmd":"泛型：函数/类/方法实例化、嵌套、递归（既有用例 run）","expect":"全部通过","status":"pass","actual":"generic_mono/generic_constraint 全 PASS"},{"id":"S3-06","cmd":"标准库抽检：math.big / fmt / maps / sort / slices / csv / xml（实际 run 至少各 1 用例）","expect":"输出正确","status":"pass","actual":"math_big/maps/sort/encoding_xml 全 PASS（slices 由 new_stdlib_test 覆盖但该文件不在 run 目录；std.csv 无任何测试用例——已记入 findings）"}],"note":"19/19 用例实际运行+.out 对比（tr -d '\\r' 归一化，与回归脚本同口径）全过"},{"id":"S4","name":"负用例（错误码）抽检","cases":[{"id":"S4-01","cmd":"axc --diag=json check tests/parse/P-07.ax","expect":"E3041","actual":"E3041","status":"pass","note":null},{"id":"S4-02","cmd":"axc --diag=json check tests/parse/Macro-neg-3.ax","expect":"E2019","actual":"E2019","status":"pass","note":null},{"id":"S4-03","cmd":"axc --diag=json check tests/sema/S-09.ax","expect":"E3003","actual":"E3003","status":"pass","note":null},{"id":"S4-04","cmd":"axc --diag=json check tests/sema/S-05.ax","expect":"E3002","actual":"E3002","status":"pass","note":"P-04 同时报 E2001/E2015/E2016/E4033，EXPECT 码 E2016 命中"},{"id":"S4-05","cmd":"axc --diag=json check tests/sema/S-02.ax","expect":"E3030","actual":"E3030","status":"pass","note":null},{"id":"S4-06","cmd":"axc --diag=json check tests/parse/P-10.ax","expect":"E2001","actual":"E2001","status":"pass","note":null},{"id":"S4-07","cmd":"axc --diag=json check tests/parse/P-06.ax","expect":"E2003","actual":"E2003","status":"pass","note":"S-30 无 EXPECT 标记（注释写明应报 E4028，实际 E4028 正确）；S-43/S-44 EXPECT 在第 2 行（首行是路径注释），实际均正确报 E4001"},{"id":"S4-08","cmd":"axc --diag=json check tests/parse/P-04.ax","expect":"E2016","actual":"E2001,E2015,E2016,E4033","status":"pass","note":null},{"id":"S4-09","cmd":"axc --diag=json check tests/sema/S-30.ax","expect":"?","actual":"E4028","status":"pass（经复验）","note":null},{"id":"S4-10","cmd":"axc --diag=json check tests/parse/Macro-neg-4.ax","expect":"E2020","actual":"E2020","status":"pass","note":null},{"id":"S4-11","cmd":"axc --diag=json check tests/sema/mmio_neg_init.ax","expect":"E3057","actual":"E3057","status":"pass","note":null},{"id":"S4-12","cmd":"axc --diag=json check tests/sema/S-43.ax","expect":"?","actual":"E4001","status":"pass（经复验）","note":null},{"id":"S4-13","cmd":"axc --diag=json check tests/sema/S-44.ax","expect":"?","actual":"E4001","status":"pass（经复验）","note":null},{"id":"S4-14","cmd":"axc --diag=json check tests/sema/mmio_neg_type.ax","expect":"E3055","actual":"E3055","status":"pass","note":null},{"id":"S4-15","cmd":"axc --diag=json check tests/sema/S-06.ax","expect":"E4001","actual":"E4001","status":"pass","note":null},{"id":"S4-16","cmd":"axc --diag=json check tests/sema/S-12.ax","expect":"?","actual":"（无错误，rc=0）","status":"pass（经复验）","note":"S-12 为正向用例（元组 t.0 元素访问，v0.0.28 已支持），rc=0 无诊断——正确行为；该用例放在 sema 目录属归类习惯问题"}],"note":"16/16 实际全部符合预期。另记录环境坑：本会话命令传输中相邻的「:\\s」会被破坏，脚本用字符串拼接绕开（非 axc 问题）"},{"id":"S5","name":"交叉编译四目标","cases":[{"id":"S5-01","cmd":"axc targets","expect":"arm/riscv/riscv32/aarch64/loongarch64-linux ✓；未安装目标如实显示未找到","status":"pass","actual":"arm/riscv/riscv32/aarch64/loongarch64-linux 全部 ✓（PATH 注入后），未安装的 aarch64-linux/arm-linux/loongarch64 裸机如实显示未找到"},{"id":"S5-02","cmd":"axc doctor --target=arm / riscv / aarch64 / loongarch64-linux","expect":"四目标均 6/6 ✓，exit 0","status":"pass","actual":"四目标 doctor 全部 exit 0（6/6）"},{"id":"S5-03","cmd":"axc build tests/run/hello.ax --target=arm|riscv|aarch64（裸机）","expect":"exit 0 产出 ELF；readelf Machine/Class 正确","status":"pass","actual":"arm=ELF32/ARM，riscv=ELF32/RISC-V，aarch64=ELF64/AArch64，全部 exit 0"},{"id":"S5-04","cmd":"axc build tests/run/hello.ax --target=loongarch64-linux（hosted）","expect":"exit 0 产出 ELF64","status":"pass","actual":"loongarch64-linux build OK，ELF64/LoongArch"},{"id":"S5-05","cmd":"axc build --kind=static --target=riscv","expect":"exit 0 产出静态库，成员全为目标架构 ELF","status":"pass","actual":"riscv --kind=static 产出静态库，ELF32/RISC-V"}]},{"id":"S6","name":"帮助文本与文档一致性","cases":[{"id":"S6-01","cmd":"axc --help 列出的子命令/选项 与 说明书 §1.3 对照","expect":"无缺漏、无不存在的选项","status":"fail","actual":"发现 4 处文档滞后，已当场修复","note":"①子命令表缺 rtcompile/libcompile；②--dump 缺 hir；③--target 目标表缺 loongarch64/loongarch64-linux；④--cc 说明过时且缺 --set 行。均已同步到 --help 实际行为"}]}],"findings":[{"id":"F-1","severity":"low","desc":"错误提示前缀重复：axc 对不存在文件输出「axc: axc: 找不到文件 xxx」（双 axc: 前缀），建议去重","evidence":"axc run tests/run/no_such_file.ax","status":"open"},{"id":"F-2","severity":"high","owner":"另一会话（A2 链接控制 WIP）","desc":"backend/mod.rs 未提交 WIP 的 extern 原型发射（921-942 行）对 C 库函数把 string 形参映射为 ax_str：①与 stdio.h 的 puts(const char*) 声明冲突；②与调用点的 ax_str→const char* 转换不一致（声明收 ax_str、调用传 const char*）。ffi_test.ax 因此编译失败，全量回归 262/263","evidence":"dist/axc.exe run tests/run/ffi_test.ax → 'conflicting types for puts'；git blame 显示该块 Not Committed Yet","status":"open（归他方会话修复）"},{"id":"F-3","severity":"low","desc":"std.csv 标准库模块无任何测试用例（tests/ 全库 grep 无 import std.csv），建议补 run 用例","evidence":"grep -rli 'std.csv' tests/ → 空","status":"open"},{"id":"F-4","severity":"info","desc":"tests/sema/S-30.ax 缺 EXPECT 首行标记（注释写明应报 E4028，行为正确）；S-12.ax 是正向用例但放在 sema 目录。属归类习惯问题，不影响回归脚本判定","status":"open"}]};
+let DATA = EMBEDDED;
+let dataSource = 'snapshot';
+let lastRefresh = null;
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const isPass = (s) => String(s).startsWith('pass');
+let curFilter = 'all';
+
+function allCases() {
+  return DATA.suites.flatMap(su => su.cases.map(c => ({...c, suite: su.id, suiteName: su.name})));
+}
+function openCase(id) {
+  const el = document.getElementById('case-' + id);
+  if (el) { el.open = true; el.scrollIntoView({behavior:'smooth', block:'center'}); }
+}
+function renderCases() {
+  const q = $('#search').value.trim().toLowerCase();
+  const list = allCases().filter(c => {
+    if (curFilter === 'pass' && !isPass(c.status)) return false;
+    if (curFilter === 'fail' && isPass(c.status)) return false;
+    if (!q) return true;
+    return (c.id + ' ' + c.cmd + ' ' + c.expect + ' ' + (c.actual||'') + ' ' + (c.note||'')).toLowerCase().includes(q);
+  });
+  $('#cases').innerHTML = list.length ? list.map(c => {
+    const pass = isPass(c.status), rev = String(c.status).includes('复验');
+    return '<details class="case ' + (pass ? '' : 'failed') + '" id="case-' + esc(c.id) + '">' +
+      '<summary><span class="cid">' + esc(c.id) + '</span>' +
+      '<span class="badge ' + (pass ? (rev ? 'b-rev' : 'b-pass') : 'b-fail') + '">' + esc(c.status) + '</span>' +
+      '<span>' + esc(c.cmd) + '</span></summary>' +
+      '<div class="case-body">' +
+      '<div class="row"><span class="k">套件</span><span class="v">' + esc(c.suite + ' · ' + c.suiteName) + '</span></div>' +
+      '<div class="row"><span class="k">预期</span><span class="v">' + esc(c.expect) + '</span></div>' +
+      (c.actual ? '<div class="row"><span class="k">实际</span><span class="v"><code>' + esc(c.actual) + '</code></span></div>' : '') +
+      (c.note ? '<div class="row"><span class="k">备注</span><span class="v">' + esc(c.note) + '</span></div>' : '') +
+      '</div></details>';
+  }).join('') : '<div class="card" style="padding:20px;text-align:center;color:var(--muted)">无匹配案例</div>';
+}
+
+function renderAll() {
+  $('#title').textContent = DATA.audit + ' · 监控面板';
+  $('#motivation').textContent = DATA.motivation;
+  const badge = dataSource === 'live'
+    ? '<span class="chip live">● 实时 JSON</span>'
+    : '<span class="chip snapshot">● 内嵌快照（未连上本地服务）</span>';
+  $('#meta').innerHTML = [
+    badge,
+    '数据更新：' + esc(DATA.summary.updated_at),
+    '最近刷新：' + esc(lastRefresh ? lastRefresh.toLocaleTimeString('zh-CN') : '—'),
+    '日期：' + esc(DATA.date),
+    '被测二进制：' + esc(DATA.binary)
+  ].join('');
+
+  const rate = DATA.summary.total ? Math.round(DATA.summary.pass / DATA.summary.total * 100) : 0;
+  $('#stats').innerHTML = [
+    ['t', DATA.summary.total, '汇总案例数（含批量子用例）'],
+    ['p', DATA.summary.pass, '通过'],
+    ['f', DATA.summary.fail, '失败'],
+    ['r', rate + '%', '通过率']
+  ].map(([cls, num, lbl]) => '<div class="card stat c-' + cls + '"><div class="num">' + esc(num) + '</div><div class="lbl">' + esc(lbl) + '</div></div>').join('');
+  $('#progress').innerHTML =
+    '<div class="progress-inner-pass" style="width:' + (DATA.summary.pass / DATA.summary.total * 100) + '%"></div>' +
+    '<div class="progress-inner-fail" style="width:' + (DATA.summary.fail / DATA.summary.total * 100) + '%"></div>';
+  const cases = allCases();
+  const ap = cases.filter(c => isPass(c.status)).length;
+  $('#summary_note').textContent = DATA.summary.notes +
+    '　｜　JSON 逐条登记 ' + cases.length + ' 条（通过 ' + ap + ' / 失败 ' + (cases.length - ap) + '）；' +
+    '汇总口径 ' + DATA.summary.total + ' 条含 S3/S4 批量子用例。';
+
+  $('#status_values').innerHTML = DATA.method.status_values.map(v =>
+    '<span class="badge ' + (v === 'pass' ? 'b-pass' : v === 'fail' ? 'b-fail' : 'b-rev') + '" style="margin-right:6px">' + esc(v) + '</span>').join('');
+  $('#method_rules').innerHTML = DATA.method.rules.map(r => '<li>' + esc(r) + '</li>').join('');
+
+  $('#suites').innerHTML = DATA.suites.map(su => {
+    const p = su.cases.filter(c => isPass(c.status)).length, f = su.cases.length - p;
+    return '<div class="card suite" data-goto="' + esc(su.id) + '-01">' +
+      '<div class="head"><span class="sid">' + esc(su.id) + '</span><span class="sname">' + esc(su.name) + '</span>' +
+      '<span class="cnt">' + p + '/' + su.cases.length + '</span></div>' +
+      '<div class="bar"><i style="width:' + (p / su.cases.length * 100) + '%;background:var(--pass)"></i>' +
+      '<i style="width:' + (f / su.cases.length * 100) + '%;background:var(--fail)"></i></div>' +
+      (su.note ? '<div class="snote">' + esc(su.note) + '</div>' : '') + '</div>';
+  }).join('');
+
+  $('#findings').innerHTML = DATA.findings.map(f =>
+    '<div class="card finding ' + esc(f.severity) + '">' +
+    '<div class="fh"><span class="fid">' + esc(f.id) + '</span>' +
+    '<span class="sev">' + esc(f.severity) + '</span>' +
+    '<span style="font-size:12px;color:var(--muted)">状态：' + esc(f.status) + (f.owner ? '　归属：' + esc(f.owner) : '') + '</span></div>' +
+    '<div class="desc">' + esc(f.desc) + '</div>' +
+    (f.evidence ? '<div class="ev">证据：<code>' + esc(f.evidence) + '</code></div>' : '') + '</div>').join('');
+
+  $('#footer').textContent = '数据源：' + DATA_FILE + '　｜　更新：' + DATA.summary.updated_at +
+    '　｜　' + (dataSource === 'live' ? '实时读取中（每 30s 自动刷新）' : '离线快照，经 http://localhost:8000/reports/ 访问可实时读取 JSON');
+
+  renderCases();
+}
+
+async function loadData() {
+  try {
+    const resp = await fetch(DATA_FILE + '?_t=' + Date.now(), {cache:'no-store'});
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    const j = await resp.json();
+    if (!j.suites || !j.summary || !j.findings) throw new Error('JSON 结构不完整');
+    DATA = j;
+    dataSource = 'live';
+    lastRefresh = new Date();
+  } catch (e) {
+    dataSource = 'snapshot';
+    console.info('无法实时读取 JSON，使用内嵌快照：' + e.message);
+  }
+  renderAll();
+}
+
+document.querySelectorAll('.btn[data-filter]').forEach(btn => btn.addEventListener('click', () => {
+  document.querySelectorAll('.btn[data-filter]').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active'); curFilter = btn.dataset.filter; renderCases();
+}));
+$('#search').addEventListener('input', renderCases);
+$('#refreshBtn').addEventListener('click', loadData);
+$('#suites').addEventListener('click', e => {
+  const card = e.target.closest('.suite');
+  if (card) { openCase(card.dataset.goto); }
+});
+setInterval(() => { if ($('#autoRefresh').checked) loadData(); }, 30000);
+renderAll();
+loadData();
+</script>
+</body>
+</html>
