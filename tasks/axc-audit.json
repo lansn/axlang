@@ -17,12 +17,18 @@
     ]
   },
   "summary": {
-    "total": 63,
-    "pass": 66,
+    "total": 41,
+    "pass": 41,
     "fail": 0,
     "skip": 0,
-    "notes": "findings 收尾轮完成：F-1~F-4 全部关闭，F-5（csv.write 文档契约）open。S2 终轮 266/266。审计期间并行会话落地 A2/泛型方法/offsetof 三批次，基线 263→266",
-    "updated_at": "2026-12-04T13:01:00+08:00"
+    "regression": {
+      "total": 266,
+      "pass": 266,
+      "fail": 0,
+      "skip": 0
+    },
+    "notes": "审计登记案例 41/41 通过；全量回归另计 266/266。F-1~F-4 已关闭，F-5（csv.write 文档契约）open。",
+    "updated_at": "2026-12-04T18:10:00+08:00"
   },
   "suites": [
     {
@@ -162,7 +168,7 @@
           "cmd": "标准库抽检：math.big / fmt / maps / sort / slices / csv / xml（实际 run 至少各 1 用例）",
           "expect": "输出正确",
           "status": "pass",
-          "actual": "math_big/maps/sort/encoding_xml 全 PASS（slices 由 new_stdlib_test 覆盖但该文件不在 run 目录；std.csv 无任何测试用例——已记入 findings）"
+          "actual": "math_big/maps/sort/encoding_xml 全 PASS；slices 由 new_stdlib_test 覆盖；std.csv 已补 tests/run/csv_test.ax 并通过"
         }
       ],
       "note": "19/19 用例实际运行+.out 对比（tr -d '\\r' 归一化，与回归脚本同口径）全过"
@@ -351,9 +357,9 @@
           "id": "S6-01",
           "cmd": "axc --help 列出的子命令/选项 与 说明书 §1.3 对照",
           "expect": "无缺漏、无不存在的选项",
-          "status": "fail",
-          "actual": "发现 4 处文档滞后，已当场修复",
-          "note": "①子命令表缺 rtcompile/libcompile；②--dump 缺 hir；③--target 目标表缺 loongarch64/loongarch64-linux；④--cc 说明过时且缺 --set 行。均已同步到 --help 实际行为"
+          "status": "pass（修复后复验）",
+          "actual": "4 处文档滞后均已补齐，并逐项复验通过",
+          "note": "初检发现：①子命令表缺 rtcompile/libcompile；②--dump 缺 hir；③--target 缺 loongarch64 两档；④--cc 过时且缺 --set。修复后复验：说明书 §1.3 四项均与 --help 一致"
         }
       ]
     }
