@@ -29,7 +29,7 @@ extern "C" {
     string ax_file_read_all_val(File f);
     int ax_file_write(File f, string s);
     int ax_file_write_line(File f, string s);
-    void ax_file_close(File f);
+    void ax_file_close_ref(File* f);
 }
 
 // 文件打开模式（与 axrt 保持一致）
@@ -273,13 +273,14 @@ public int writeLine(File f, string s) {
 
 /**
  * 函数名：close
- * 功能：关闭文件 f
- * 输入参数：f (File) - 文件句柄
+ * 功能：关闭文件 f，并将调用方句柄置为失效
+ * 输入参数：f (ref File) - 文件句柄引用；关闭后 f 失效，再次使用或重复 close
+ *          为编译期错误（所有权 E7xxx）或安全 no-op（置 NULL 兜底）
  * 输出参数：无
- * 修订日期：2026-11-27
+ * 修订日期：2026-12-04（F-6：由按值改为 ref 语义，消除 double close UB）
  */
-public void close(File f) {
+public void close(ref File f) {
     unsafe {
-        ax_file_close(f)
+        ax_file_close_ref(&f)
     }
 }

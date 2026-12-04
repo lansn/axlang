@@ -226,8 +226,11 @@ int64_t ax_str_byte_len(ax_str s) { return s.len; }
 
 
 ax_str ax_str_concat(ax_str a, ax_str b) {
-    if (a.len == 0) return b;
-    if (b.len == 0) return a;
+    /* 契约：返回独立持有的新缓冲（或静态空串）。空操作数不能别名返回
+       另一侧——调用方（含 codegen 释放模式）随后会释放操作数临时，
+       别名会变悬垂（math_big 数字拼接非确定错乱即此因）。 */
+    if (a.len == 0) return ax_str_dup(b);
+    if (b.len == 0) return ax_str_dup(a);
     uint8_t* q = (uint8_t*)ax_alloc(a.len + b.len + 1);
     memcpy(q, a.p, (size_t)a.len);
     memcpy(q + a.len, b.p, (size_t)b.len);
@@ -957,8 +960,14 @@ ax_str ax_str_of_uint(uint64_t v) {
 }
 
 
+/* 返回静态只读视图（AX_S 同款）：bool 只有两种字面形态，堆分配纯属
+   泄漏源——print/println/插值/formatBool 全部调用点从未接管所有权，
+   字符串不可变使视图对语义完全透明（ax_str_free 对未登记指针退化为空操作）。*/
 ax_str ax_str_of_bool(int v) {
-    return v ? ax_str_from_cstr("true") : ax_str_from_cstr("false");
+    ax_str s;
+    if (v) { s.p = (const uint8_t*)"true";  s.len = 4; }
+    else   { s.p = (const uint8_t*)"false"; s.len = 5; }
+    return s;
 }
 
 

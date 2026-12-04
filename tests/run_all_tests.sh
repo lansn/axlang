@@ -342,7 +342,7 @@ run_leak_core() {
     expected=$(tr -d '\r' < "$out_file" | sed '/^[[:space:]]*$/d')
     actual=$(printf '%s' "$actual" | tr -d '\r' | sed '/^[[:space:]]*$/d')
     if [ $rc -eq 0 ] && [ "$err" = "0" ] && [ "$actual" = "$expected" ]; then
-        echo "  [PASS] memleak_core_test.ax (追踪模式零泄漏，drop 语义 8 断言全对)"
+        echo "  [PASS] memleak_core_test.ax (追踪模式零泄漏，drop 语义 11 断言全对)"
         PASS=$((PASS + 1))
     else
         echo "  [FAIL] memleak_core_test.ax (rc=$rc leaked=$err 或输出不一致)"
@@ -455,7 +455,6 @@ run_docgen() {
     fi
 }
 run_docgen "$PROJECT_DIR/tests/docgen/fixture.ax" "$PROJECT_DIR/tests/docgen/fixture.expected.md" "docgen-fixture"
-
 run_fmt() {
     local fixture="$1" expected="$2" name="$3"
     TOTAL=$((TOTAL + 1))

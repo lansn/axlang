@@ -9,8 +9,11 @@
 #include <regex.h>
 #endif
 
-/* 正则表达式句柄：ax_arr.data 指向 regex_t*，ax_arr.len=1 表示有效 */
-#define RE_HANDLE(re) ((regex_t*)((re).data))
+/* 正则表达式句柄（Phase 3 内存治理）：ax_arr.data 指向一个 1 元素包装块，
+   块内才是 regex_t*。这样句柄数组是"真数组"——作用域自动 drop 只释放
+   包装块，ax_regexp_free 只释放 regex_t，两者释放不同的分配，可安全共存。
+   ax_arr.len=1 表示有效。 */
+#define RE_HANDLE(re) (*(regex_t**)((re).data))
 
 /* 编译正则表达式 */
 ax_arr ax_regexp_compile(ax_str pattern) {
@@ -29,7 +32,9 @@ ax_arr ax_regexp_compile(ax_str pattern) {
         return empty;
     }
 
-    ax_arr h; h.len = 1; h.cap = 1; h.data = re;
+    void** wrap = (void**)ax_alloc(sizeof(void*));
+    wrap[0] = (void*)re;
+    ax_arr h; h.len = 1; h.cap = 1; h.data = wrap;
     return h;
 #else
     (void)pattern;
@@ -85,19 +90,22 @@ ax_arr ax_regexp_find_index(ax_arr re, ax_str s) {
 
     ax_arr r2;
     if (rc != 0) {
-        static int64_t not_found[2] = {-1, -1};
-        r2.len = 2; r2.cap = 2; r2.data = not_found;
+        /* Phase 3：结果改为堆分配（原静态缓冲会被作用域自动 drop 误 free） */
+        int64_t* nf = (int64_t*)ax_alloc(2 * (int64_t)sizeof(int64_t));
+        nf[0] = -1; nf[1] = -1;
+        r2.len = 2; r2.cap = 2; r2.data = nf;
         return r2;
     }
-    static int64_t found[2];
-    found[0] = (int64_t)pm[0].rm_so;
-    found[1] = (int64_t)pm[0].rm_eo;
-    r2.len = 2; r2.cap = 2; r2.data = found;
+    int64_t* fd = (int64_t*)ax_alloc(2 * (int64_t)sizeof(int64_t));
+    fd[0] = (int64_t)pm[0].rm_so;
+    fd[1] = (int64_t)pm[0].rm_eo;
+    r2.len = 2; r2.cap = 2; r2.data = fd;
     return r2;
 #else
     (void)re; (void)s;
-    static int64_t not_found[2] = {-1, -1};
-    ax_arr r2; r2.len = 2; r2.cap = 2; r2.data = not_found;
+    int64_t* nf = (int64_t*)ax_alloc(2 * (int64_t)sizeof(int64_t));
+    nf[0] = -1; nf[1] = -1;
+    ax_arr r2; r2.len = 2; r2.cap = 2; r2.data = nf;
     return r2;
 #endif
 }
@@ -184,12 +192,17 @@ ax_arr ax_regexp_split(ax_arr re, ax_str s) {
 #endif
 }
 
+/* 显式释放：只释放 regex_t 本体（regfree + ax_free）。句柄包装块由
+   作用域自动 drop 释放（Phase 3：标量元素数组可安全 drop）——两者
+   释放不同的分配，显式 free 与自动 drop 共存不双重释放。 */
 void ax_regexp_free(ax_arr re) {
 #ifdef HAVE_REGEX_H
     if (re.data != NULL) {
-        regex_t* r = (regex_t*)re.data;
-        regfree(r);
-        ax_free(r);
+        regex_t* r = RE_HANDLE(re);
+        if (r != NULL) {
+            regfree(r);
+            ax_free(r);
+        }
     }
 #else
     (void)re;

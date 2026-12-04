@@ -1608,7 +1608,10 @@ impl<'a> Sema<'a> {
     }
 
     pub fn moves(&self, t: &Ty) -> bool {
-        matches!(&**t, TyS::Object)
+        // Phase 3 内存治理：map 与数组同为引用型容器——赋值/传参/返回一律 move，
+        // 杜绝 struct 浅拷贝共享 entries/idx 堆块带来的双重释放。需要副本的用户
+        // 显式调 maps.clone（ax_map_clone 深拷贝）。
+        matches!(&**t, TyS::Object | TyS::Map(..))
             || matches!(&**t, TyS::Named(DefId::Name("Arena"), _))
             || self.is_ref(t)
     }

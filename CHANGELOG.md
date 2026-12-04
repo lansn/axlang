@@ -79,6 +79,52 @@
 - **已知边界（Phase 3 待办）**：map 深拷贝与作用域 drop、类/record 字段内引用型
   堆块、全局变量终值、未消费的表达式临时（比较/未接管调用返回）暂未自动管理。
 
+### 落地：自动 drop Phase 3——map/类字段/全局/int[]/语句级临时全类别清零
+
+- **map 自动管理**：`moves()` 纳入 Map（赋值/传参/返回与数组一致的 move 语义，杜绝
+  struct 浅拷贝共享 entries/idx 堆块；需要副本显式 `maps.clone`）；局部 map 离开作用域
+  整体释放（键/值副本 + entries/idx，生成的 drop helper）；覆盖赋值先释放旧堆块；
+  **put 键深拷贝**——ax_map_put 只复制 ax_str 结构体（视图），键为堆临时字符串变量时
+  源 drop 后键悬垂（潜伏正确性 bug，与泄漏一并修复）；move 源 emit_zero 置零全部堆字段。
+- **regexp 句柄治理（int[] drop 放开的前提）**：`ax_regexp_compile` 的句柄由
+  「`data` 直接是 `regex_t*`」改为**真包装数组**（data 指向 1 元素块内含 `regex_t*`）——
+  作用域自动 drop 只释放包装块，`regexp.free` 只释放 regex_t（regfree + ax_free），
+  两者释放不同分配可安全共存；`findIndex` 的静态缓冲改堆分配（auto drop 误 free
+  静态内存会崩）。由此 **array_drop_safe 放开到全部变长数组**（标量元素豁免不再需要），
+  int[] 数据数组（sha1/flate/compress/csv 等）变量持有不再泄漏。
+- **数组切片深拷贝**：`m[lo..hi]` 动态数组切片由浅层共享底层数据改为 memcpy 深拷贝——
+  原数组与切片各持 ax_arr 结构共享同一 data，双方 drop 双重释放（Phase 3 放开后必崩）；
+  写穿透别名语义随之消失，与数组值语义一致。
+- **类实例字段递归 drop**：局部 class 实例离开作用域先逐字段 drop（string/数组/map/
+  嵌套类/object），再整块释放对象；**字段赋值先释放旧值 + 视图源深拷贝**（与容器元素
+  入存同款，否则源变量 drop 后字段悬垂）。多态场景按静态类型 drop（子类自有堆字段
+  留待 vtable 析构特性），对象块总是整块释放。
+- **全局变量终值回收**：main 包装器退出前统一 drop 入口模块的引用型全局（@mmio 寄存器
+  宏与 @threadLocal 跳过）；全局覆盖赋值/`+=` 先释放旧值；drop helper 在 drop_fns 拼接
+  前预热（main 包装器生成晚于拼接，否则孤儿符号——ptr_ops_pass 暴露）。
+- **语句级未消费临时**：调用返回 string/数组/map 且结果被丢弃（单独成句）时立即释放。
+- **return 求值顺序修复（重要正确性 bug）**：return 的 defer 展开原先先于返回值求值——
+  `return "-" + bigAddAbs(aAbs, bAbs)` 引用的局部已被 defer 释放，返回空串/悬垂。
+  统一改为「先求值落临时（视图源深拷贝、move 源 emit_zero）→ finally/defer → return」。
+- **break/continue defer 展开方向修复（重要正确性 bug）**：原实现展开 `[0..loop_entry)`
+  （外层帧），方向反了——continue 会把函数级 string/array/map 局部提前 drop
+  （path.clean 的 parts 被清零后越界；bytes/utf16/net.http 同因）。改为
+  `emit_defers_from(loop_entry)` 只展开循环内帧。
+- **赋值 RHS 物化顺序修复（重要正确性 bug）**：droppable 赋值的 RHS 是内联调用
+  （未物化临时，引用旧值）时，释放旧值在赋值前执行 → RHS 读已释放内存
+  （bigDivAbs 的 `r = bigSubAbs(r, b)` 循环暴露）。改为先物化 RHS 到临时再释放旧值。
+- **ax_str_concat 空操作数别名修复**：空串操作数原直接 `return a/b`（别名），
+  调用方随后释放操作数临时 → 结果悬垂（math_big 数字拼接非确定错乱即此因）。
+  改为 `ax_str_dup` 返回独立缓冲。**ax_str_of_bool 改静态视图**（"true"/"false"
+  堆分配纯泄漏源，print/println/插值/formatBool 全部调用点未接管所有权）。
+- **Str 形参初值指针守卫**：形参重赋值（`a = b` 交换类代码）走守卫释放——初值归
+  调用方（指针 ≠ 初值才释放），视图源深拷贝独占（否则块出口 defer 释放局部源缓冲后
+  形参悬垂——bigAddAbs 交换 a/b 暴露）；TCO 参数重绑同款守卫。形参 C 名修正
+  （lv() 对形参生成未声明的 v_x——math_big 编译失败暴露，曾被 lib 缓存掩盖）。
+- **回归**：memleak_core_test 扩至 11 断言（+map 键深拷贝/int[] 持有/切片深拷贝）；
+  泄漏扫描 leaky 由 55 收敛（余量如实报告）；全量回归 307 项。已知边界：多态子类
+  自有堆字段、接口包装、形参堆临时退出不释放（如实泄漏）。
+
 ### 落地：B1 const 泛型轻量档（GAP-ANALYSIS P2）
 
 - `type Buffer<T, const N> = T[N]`：泛型参数表支持 `const N`，类型实参位置的整数字面量作为编译期常量（ast::Ty::ConstArg → sema TyS::ConstArg），在别名展开时填入泛型环境。

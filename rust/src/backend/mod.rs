@@ -495,8 +495,30 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                 s
             }
             TyS::Object => "  if (*v) { ax_box_free(*v); *v = NULL; }\n".to_string(),
-            // class 实例：单块 calloc 出来的对象，字段内的引用型堆块不递归释放
-            // （字段可能被外部变量别名持有，递归会二次释放）。
+            // class 实例（Phase 3）：先递归 drop 引用型字段（string/数组/map/
+            // 嵌套类实例/object——字段缓冲由赋值时深拷贝独占，见 assign_ast
+            // 字段分支），再整块释放对象。多态场景（父类引用持子类对象）按
+            // 静态类型 drop：子类自有堆字段不在静态字段集内（留待 vtable
+            // 析构特性），对象块本身总是整块释放，不泄漏主体。
+            TyS::Named(DefId::Id(id), _) => {
+                let mut s = String::new();
+                let td = self.s.typedefs.get(*id as usize).cloned();
+                if let Some(td) = td {
+                    if td.kind == "class" {
+                        for (fname, ft) in self.flat_fields(&td) {
+                            if let Some(h) = self.drop_helper(&ft) {
+                                s.push_str(&format!(
+                                    "  if (*v) {{ {0}(&((*v)->f_{1})); }}\n",
+                                    h,
+                                    san(&fname)
+                                ));
+                            }
+                        }
+                    }
+                }
+                s.push_str("  if (*v) { ax_free(*v); *v = NULL; }\n");
+                s
+            }
             _ => "  if (*v) { ax_free(*v); *v = NULL; }\n".to_string(),
         }
     }
@@ -1293,6 +1315,11 @@ impl<'s, 'a> CodeGen<'s, 'a> {
         }
         body.push(String::new());
         // 历史行为（v0.9 起测试钉死）：forward 为空时也占一行，保持输出逐字节稳定
+        body.push(String::new());
+        // Phase 3：先预热全局清理用到的 drop helper——main 包装器在 drop_fns
+        // 拼接之后才生成，若此时才创建 helper 会成为孤儿符号（ptr_ops_pass
+        // 暴露：ax_drop_1 隐式声明）。提前调用 drop_helper 让 decl/body 落位。
+        let _ = self.entry_global_cleanup_lines();
         body.push(self.forward.join("\n"));
         body.push(String::new());
         body.extend(self.type_defs.iter().cloned());
@@ -2868,6 +2895,61 @@ void Reset_Handler(void) {
         d.id
     }
 
+    /// 入口模块引用型全局变量的程序终点清理行（Phase 3）。
+    /// 同时起到预热 drop helper 缓存的作用（main 包装器生成晚于 drop_fns
+    /// 拼接，helper 必须在此之前创建——见 run() 内的预热调用）。
+    pub fn entry_global_cleanup_lines(&mut self) -> Vec<String> {
+        let mut cleanup: Vec<String> = Vec::new();
+        let s = self.s;
+        let global_mods: Vec<(String, Option<&String>, Option<&Vec<crate::frontend::ast::Attr>>)> = s
+            .decl_order
+            .iter()
+            .zip(s.decl_mod.iter())
+            .filter_map(|(item, modc)| match &item.k {
+                ast::Item::VarDecl { name, attrs, .. } => {
+                    Some((name.clone(), modc.as_ref(), Some(attrs)))
+                }
+                _ => None,
+            })
+            .collect();
+        let mut names: Vec<&String> = s.globals.keys().collect();
+        names.sort();
+        let mut tys: Vec<(String, Ty)> = Vec::new();
+        for n in names {
+            let gm = global_mods
+                .iter()
+                .find(|(name, _, _)| name.as_str() == n.as_str())
+                .map(|(_, modc, attrs)| (modc.map(|m| m.as_str()), *attrs));
+            let should_skip = match &gm {
+                None => true,
+                Some((mod_opt, _)) => mod_opt.is_some(),
+            };
+            if should_skip {
+                continue;
+            }
+            let attrs = gm.and_then(|(_, a)| a);
+            // @mmio（宏解引用寄存器）与 @threadLocal（每线程静态存储）跳过
+            let is_mmio = attrs
+                .map(|a| a.iter().any(|at| at.name == "mmio"))
+                .unwrap_or(false);
+            let is_tl = attrs
+                .map(|a| !crate::backend::var_thread_local_prefix(a).is_empty())
+                .unwrap_or(false);
+            if is_mmio || is_tl {
+                continue;
+            }
+            let v = s.globals[n].borrow();
+            tys.push((n.clone(), v.ty.clone()));
+            drop(v);
+        }
+        for (name, ty) in tys {
+            if let Some(h) = self.drop_helper(&ty) {
+                cleanup.push(format!("  {}(&{});", h, self.global_name(&name)));
+            }
+        }
+        cleanup
+    }
+
     pub fn gen_main_wrapper(&mut self) -> String {
         // C2：axc test 模式——生成测试 runner（顺序执行 @test 函数），忽略用户 main。
         if self.test_mode {
@@ -2892,7 +2974,11 @@ void Reset_Handler(void) {
         } else {
             format!("{}(args)", nm)
         };
-        [
+        // Phase 3 内存治理：程序终点回收入口模块的引用型全局变量
+        // （string/array/map/class 实例/object 装箱）。@mmio 是寄存器宏、
+        // @threadLocal 是静态存储，均不参与；导入模块的全局由其自身 TU 管。
+        let cleanup = self.entry_global_cleanup_lines();
+        let mut lines: Vec<String> = vec![
             "int main(int argc, char** argv) {".to_string(),
             "  ax_console_utf8();".to_string(),
             "  ax_arr args;".to_string(),
@@ -2905,14 +2991,22 @@ void Reset_Handler(void) {
             format!("  int64_t rc = {};", call),
             "  if (rc < 0) rc = 1;".to_string(),
             "  if (rc > 255) rc = 255;".to_string(),
+        ];
+        if !cleanup.is_empty() {
+            lines.push(
+                "  /* 程序终点回收引用型全局变量，泄漏报告只反映运行期真实遗漏 */".to_string(),
+            );
+            lines.extend(cleanup);
+        }
+        lines.extend([
             "  /* 程序终点统一回收 argv 注册表字符串与数组缓冲，泄漏报告只反映真实遗漏 */".to_string(),
             "  for (int64_t i_ = 0; i_ < args.len; i_++) ax_str_free(&((ax_str*)args.data)[i_]);".to_string(),
             "  ax_free(args.data); args.data = NULL; args.len = 0; args.cap = 0;".to_string(),
             "  ax_rt_dump_leaks();".to_string(),
             "  return (int)rc;".to_string(),
             "}".to_string(),
-        ]
-        .join("\n")
+        ]);
+        lines.join("\n")
     }
 
     /// C2：生成测试 runner main。顺序执行所有 @test 函数：

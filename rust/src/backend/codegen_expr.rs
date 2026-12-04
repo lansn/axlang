@@ -832,7 +832,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
     /// 该字符串表达式是否为"本次调用新产生的堆临时"（可安全入串后释放）。
     /// 路径/索引/字段是别人的视图，不动；其余（调用、拼接、带插值字面量）
     /// 恒为新分配。即便误判，ax_str_free 的登记表也会让释放退化为空操作。
-    fn str_temp_owned(&self, e: &ast::EPtr) -> bool {
+    pub(crate) fn str_temp_owned(&self, e: &ast::EPtr) -> bool {
         match &e.k {
             Expr::Path { .. } | Expr::Index { .. } | Expr::FieldAccess { .. } => false,
             Expr::Binary { op, .. } => op == "+",
@@ -4671,18 +4671,26 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                                 slice_len, etc, slice_var, m, lo_var
                             ));
                         } else {
-                            // 动态数组 T[]：浅层共享底层数据（零复制）
+                            // 动态数组 T[]：Phase 3 内存治理——切片改为深拷贝。
+                            // 原先浅层共享底层数据，作用域自动 drop 会把共享块
+                            // 双重释放（原数组与切片各持 ax_arr 结构、同一 data）。
+                            // 深拷贝使切片独有缓冲，drop 安全；写穿透别名语义
+                            // 随之消失，与 axlang 数组值语义一致。
                             self.emit(format!(
                                 "ax_arr {}; ax_arr_init(&{});",
                                 slice_var, slice_var
                             ));
                             self.emit(format!(
-                                "{}.data = (uint8_t*)({}).data + (int64_t){} * (int64_t)sizeof({});",
-                                slice_var, m, lo_var, etc
+                                "{}.data = ax_alloc((int64_t)({}) * (int64_t)sizeof({}));",
+                                slice_var, slice_len, etc
                             ));
                             self.emit(format!(
                                 "{}.len = {}; {}.cap = {};",
                                 slice_var, slice_len, slice_var, slice_len
+                            ));
+                            self.emit(format!(
+                                "memcpy({}.data, (const uint8_t*)({}).data + (int64_t){} * (int64_t)sizeof({}), (size_t)(({}) * (int64_t)sizeof({})));",
+                                slice_var, m, lo_var, etc, slice_len, etc
                             ));
                         }
                         return format!("{}", slice_var);

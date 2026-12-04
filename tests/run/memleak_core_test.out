@@ -6,3 +6,6 @@ dst0=ONE
 first=x
 got=first-val
 label=lab-7
+map=175/90
+arr=7
+slice=10/23
