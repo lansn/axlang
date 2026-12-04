@@ -337,6 +337,26 @@ run_mod_ok "$PROJECT_DIR/tests/mod/Mod-Cfg" "Mod-Cfg"
 run_mod_err "$PROJECT_DIR/tests/mod/Mod-Cycle" "Mod-Cycle" "E3026"
 run_mod_err "$PROJECT_DIR/tests/mod/Mod-NegImport" "Mod-NegImport" "E3027"
 
+# ---------- C2 内建测试框架自测：axc test ----------
+# 正例：@test 函数全部通过（rc=0，输出含 [ok]）；负例：断言失败（rc=1，输出含 ASSERT FAILED）
+run_axtest() {
+    local ax_file="$1" name="$2" expect_rc="$3" expect_pat="$4"
+    TOTAL=$((TOTAL + 1))
+    local output rc
+    output=$("$AXC" test "$ax_file" 2>&1)
+    rc=$?
+    if [ $rc -eq $expect_rc ] && echo "$output" | grep -q "$expect_pat"; then
+        echo "  [PASS] $name (axc test rc=$expect_rc)"
+        PASS=$((PASS + 1))
+    else
+        echo "  [FAIL] $name (axc test rc=$rc, 期望 $expect_rc；输出未含 '$expect_pat')"
+        echo "$output" | sed 's/^/      /'
+        FAIL=$((FAIL + 1))
+    fi
+}
+run_axtest "$PROJECT_DIR/tests/run/axtest_demo.ax" "axc-test-demo" 0 "\[ok\]"
+run_axtest "$PROJECT_DIR/tests/framework/axtest_fail_demo.ax" "axc-test-fail" 1 "ASSERT FAILED"
+
 echo ""
 echo "========================================"
 echo "  结果: $PASS / $TOTAL 通过 (跳过 $SKIP)"

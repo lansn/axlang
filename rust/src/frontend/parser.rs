@@ -310,8 +310,8 @@ impl<'a> Parser<'a> {
         let mut attrs: Vec<Attr> = Vec::new();
         while self.at("ATTR") {
             let t = self.advance();
-            if t.text() != "os" && t.text() != "arch" && t.text() != "pure" && t.text() != "nothrow" && t.text() != "nogc" && t.text() != "deprecated" && t.text() != "packed" && t.text() != "align" && t.text() != "interrupt" && t.text() != "mmio" && t.text() != "inline" && t.text() != "noinline" && t.text() != "cold" && t.text() != "section" && t.text() != "weak" && t.text() != "alias" && t.text() != "volatile" && t.text() != "threadLocal" {
-                self.err("E3029", Some(&t), "L-23", "未知属性 `@{0}`（只支持 @os、@arch、@pure、@nothrow、@nogc、@deprecated、@packed、@align、@interrupt、@mmio、@inline、@noinline、@cold、@section、@weak、@alias、@volatile、@threadLocal）", &[&t.text()]);
+            if t.text() != "os" && t.text() != "arch" && t.text() != "pure" && t.text() != "nothrow" && t.text() != "nogc" && t.text() != "deprecated" && t.text() != "packed" && t.text() != "align" && t.text() != "interrupt" && t.text() != "mmio" && t.text() != "inline" && t.text() != "noinline" && t.text() != "cold" && t.text() != "section" && t.text() != "weak" && t.text() != "alias" && t.text() != "volatile" && t.text() != "threadLocal" && t.text() != "test" {
+                self.err("E3029", Some(&t), "L-23", "未知属性 `@{0}`（只支持 @os、@arch、@pure、@nothrow、@nogc、@deprecated、@packed、@align、@interrupt、@mmio、@inline、@noinline、@cold、@section、@weak、@alias、@volatile、@threadLocal、@test）", &[&t.text()]);
             }
             let mut args = Vec::new();
             if self.accept("(").is_some() {

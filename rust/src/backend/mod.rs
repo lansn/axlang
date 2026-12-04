@@ -312,6 +312,8 @@ pub struct CodeGen<'s, 'a> {
     pub stack_check: bool,
     /// 栈使用量上限（字节，0 = 运行时默认 1 MiB）
     pub stack_limit: u64,
+    /// C2 测试框架：axc test 模式——生成测试 runner 替代用户 main
+    pub test_mode: bool,
 }
 
 impl<'s, 'a> CodeGen<'s, 'a> {
@@ -351,6 +353,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             target: None,
             stack_check: false,
             stack_limit: 0,
+            test_mode: false,
         }
     }
 
@@ -2813,6 +2816,10 @@ void Reset_Handler(void) {
     }
 
     pub fn gen_main_wrapper(&mut self) -> String {
+        // C2：axc test 模式——生成测试 runner（顺序执行 @test 函数），忽略用户 main。
+        if self.test_mode {
+            return self.gen_test_runner();
+        }
         // 入口文件的 main 始终是裸名（无 package 前缀）。
         let main_fid = match self
             .s
@@ -2850,6 +2857,43 @@ void Reset_Handler(void) {
             "}".to_string(),
         ]
         .join("\n")
+    }
+
+    /// C2：生成测试 runner main。顺序执行所有 @test 函数：
+    /// 每个 [RUN] 提示后调用，断言失败由 std.assert 打印详情并 exit(1)（失败即停），
+    /// 全部通过则逐个打印 [ok] 并返回 0。
+    fn gen_test_runner(&self) -> String {
+        let mut lines: Vec<String> = vec![
+            "int main(int argc, char** argv) {".to_string(),
+            "  (void)argc; (void)argv;".to_string(),
+            "  ax_console_utf8();".to_string(),
+        ];
+        let mut n_tests = 0usize;
+        for (i, f) in self.s.funcs.iter().enumerate() {
+            if !f.fn_attrs.as_ref().is_some_and(|a| a.test) {
+                continue;
+            }
+            if !self.should_gen_func(i) {
+                continue;
+            }
+            n_tests += 1;
+            let nm = self.fn_name_idx(i);
+            let disp = &f.name;
+            lines.push(format!("  printf(\"[RUN] {}\\n\");", disp));
+            lines.push(format!("  {}();", nm));
+            lines.push(format!("  printf(\"[ok] {}\\n\");", disp));
+        }
+        if n_tests == 0 {
+            // 无 @test 函数：runner 报错退出（cli 层据此给非零退出码）
+            lines.push("  printf(\"axc test: no @test functions found\\n\");".to_string());
+            lines.push("  return 1;".to_string());
+            lines.push("}".to_string());
+            return lines.join("\n");
+        }
+        lines.push("  ax_rt_dump_leaks();".to_string());
+        lines.push("  return 0;".to_string());
+        lines.push("}".to_string());
+        lines.join("\n")
     }
 
     /// 判断给定函数 fid 是否应生成 C 定义。
@@ -2895,7 +2939,8 @@ void Reset_Handler(void) {
     }
 
     /// 栈检测变体（P2-2）：--stack-check 时由 driver 调用，用户 TU 函数插桩。
-    pub fn build_c_stack_check(s: &'s Sema<'a>, path: &str, kind: &str, skip_stdlib: bool, compile_stdlib_mod: Option<&str>, freestanding: bool, target: Option<&str>, stack_check: bool, stack_limit: u64) -> String {
+    /// `test_mode`（C2）：axc test 子命令——生成测试 runner 替代用户 main。
+    pub fn build_c_stack_check(s: &'s Sema<'a>, path: &str, kind: &str, skip_stdlib: bool, compile_stdlib_mod: Option<&str>, freestanding: bool, target: Option<&str>, stack_check: bool, stack_limit: u64, test_mode: bool) -> String {
         let mut cg = CodeGen::new(s, path, kind);
         cg.skip_stdlib = skip_stdlib;
         cg.compile_stdlib_mod = compile_stdlib_mod.map(|m| m.to_string());
@@ -2903,6 +2948,7 @@ void Reset_Handler(void) {
         cg.target = target.map(|t| t.to_string());
         cg.stack_check = stack_check;
         cg.stack_limit = stack_limit;
+        cg.test_mode = test_mode;
         cg.run()
     }
 

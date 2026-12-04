@@ -5,9 +5,9 @@
   "description": "axlang 系统级编程语言差距分析（基线版本 0.0.31，提交 7bfbd4f8）。status 取值：missing（完全缺失）/ partial（部分支持）/ done（已落地）；priority 取值：P0/P1/P2。后续完成某项时更新其 status 与 updatedAt，并在 changelog 数组追加记录。",
   "summary": {
     "total": 14,
-    "done": 6,
+    "done": 7,
     "partial": 0,
-    "missing": 8,
+    "missing": 7,
     "byPriority": {
       "P0": 2,
       "P1": 3,
@@ -211,14 +211,20 @@
         {
           "id": "C2",
           "title": "内建测试框架（@test / axc test）",
-          "status": "missing",
+          "status": "done",
           "priority": "P2",
           "evidence": [
-            "现有 261 用例全靠 tests/run_all_tests.sh bash 比对（.out 基线 / EXPECT 码）"
+            "@test 函数属性：无参、void 返回（E3060 校验），复用 A3 属性框架",
+            "axc test 子命令：逐文件编译（codegen 生成测试 runner 替代用户 main，顺序执行 @test 并打印 [RUN]/[ok]），失败即停、退出码反映成败；产物落临时目录跑完即删",
+            "std.assert 断言模块（纯 ax）：assertTrue/assertFalse/assertEqInt/assertEqStr，失败打印 ASSERT FAILED 详情并 exit(1)",
+            "run_all_tests.sh 新增 axc test 自测段（正例 rc=0 含 [ok]；负例 tests/framework/axtest_fail_demo.ax rc=1 含 ASSERT FAILED）",
+            "无 @test 函数的文件经 axc test 报 'no @test functions found' 并以退出码 1 结束"
           ],
-          "notes": "@test 属性 + 断言内建（assertEq 等）+ axc test 收集执行。可显著降低单文件开发者测试门槛；bash 脚本仍可保留做全量回归。",
+          "notes": "第一档实现：runner 顺序执行、断言失败 exit(1) 即停（未用 setjmp/longjmp 多用例续跑，避免跨 longjmp 的 arena/GC 状态风险）。axc test 与 bash 全量回归并存。后续可加：-v 计时输出、目录扫描、按测试函数独立子进程续跑。",
           "updatedAt": "2026-12-04",
-          "changelog": []
+          "changelog": [
+            "0.0.31: C2 第一档落地——@test 属性 + std.assert + axc test 子命令 + 回归自测段"
+          ]
         },
         {
           "id": "C3",

@@ -323,6 +323,10 @@ pub struct Opts {
     pub debug_info: bool,
     /// `--stack-check`：用户函数 prologue 插桩栈溢出检测（P2-2）
     pub stack_check: bool,
+    /// `--track-mem` / 环境变量 AXC_TRACK_MEM=1：启用 AX_TRACK_MEM 内存泄漏追踪。
+    /// axrt 运行时以 -DAX_TRACK_MEM 编译进独立缓存目录（rtc-tracked），生成的 main
+    /// 退出前 ax_rt_dump_leaks() 在 stderr 报告未释放分配；生产构建零开销不受影响。
+    pub track_mem: bool,
     /// `--stack-limit=<bytes>`：栈使用量上限（字节，默认 0 = 运行时默认 1 MiB）
     pub stack_limit: Option<u64>,
     /// `--gcc-prefix=<prefix>`：交叉工具链前缀覆盖（如 `arm-none-eabi-`），
@@ -365,6 +369,7 @@ impl Default for Opts {
             target: None,
             debug_info: false,
             stack_check: false,
+            track_mem: std::env::var("AXC_TRACK_MEM").map(|v| v == "1").unwrap_or(false),
             stack_limit: None,
             gcc_prefix: None,
             cc_explicit: false,
@@ -695,6 +700,7 @@ pub fn parse_args(argv: &[String]) -> Opts {
         }
         match a.as_str() {
             "check" | "build" | "run" => o.cmd = a.clone(),
+            "test" => o.cmd = "test".to_string(),
             "env" => o.env_cmd = true,
             "targets" => o.cmd = "targets".to_string(),
             "doctor" => o.cmd = "doctor".to_string(),
@@ -721,6 +727,7 @@ pub fn parse_args(argv: &[String]) -> Opts {
             "-k" | "--keep" => o.keep = true,
             "--debug-info" => o.debug_info = true,
             "--stack-check" => o.stack_check = true,
+            "--track-mem" => o.track_mem = true,
             "-l" | "--link-lib" => {
                 i += 1;
                 if i < argv.len() {
@@ -1044,7 +1051,7 @@ fn run_doctor(opts: &Opts) -> i32 {
     };
     for (name, kind) in [("运行时缓存", "rtc"), ("标准库缓存", "lib")] {
         let dir = if kind == "rtc" {
-            crate::driver::compile::rtc_obj_dir(target_sub.as_deref())
+            crate::driver::compile::rtc_obj_dir(target_sub.as_deref(), false)
         } else {
             crate::driver::compile::lib_obj_dir(target_sub.as_deref())
         };
@@ -1103,13 +1110,17 @@ fn run_librtcompile(opts: &Opts) -> i32 {
     if baremetal {
         println!("axc: 目标 {} 为裸机模式：运行时按 AX_FREESTANDING 子集白名单编译", tinfo.triple.as_deref().unwrap_or("?"));
     }
+    if opts.track_mem && baremetal {
+        eprintln!("axc: 裸机目标不支持 --track-mem（axrt_bm 静态堆无追踪设施），忽略该开关");
+    }
+    let tracked = opts.track_mem && !baremetal;
 
     // 1. 预编译 axrt 运行时（19 个 axrt_*.c 文件）
     if let (Some(rt), Some(odir)) = (
         crate::driver::compile::rt_dir(),
-        crate::driver::compile::rtc_obj_dir(target_sub.as_deref()),
+        crate::driver::compile::rtc_obj_dir(target_sub.as_deref(), tracked),
     ) {
-        let result = crate::driver::compile::rt_obj_files(&rt, &odir, cc, baremetal);
+        let result = crate::driver::compile::rt_obj_files(&rt, &odir, cc, baremetal, tracked);
         total_objs += result.objs.len();
         total_fails += result.fail_count;
         println!(
@@ -1168,12 +1179,13 @@ fn run_rtcompile(opts: &Opts) -> i32 {
     let mut total_fails = 0usize;
     let tinfo = crate::driver::target::resolve(opts.target.as_deref());
     let target_sub = tinfo.cache_subdir();
+    let tracked = opts.track_mem && !tinfo.is_baremetal();
 
     if let (Some(rt), Some(odir)) = (
         crate::driver::compile::rt_dir(),
-        crate::driver::compile::rtc_obj_dir(target_sub.as_deref()),
+        crate::driver::compile::rtc_obj_dir(target_sub.as_deref(), tracked),
     ) {
-        let result = crate::driver::compile::rt_obj_files(&rt, &odir, cc, tinfo.is_baremetal());
+        let result = crate::driver::compile::rt_obj_files(&rt, &odir, cc, tinfo.is_baremetal(), tracked);
         total_objs += result.objs.len();
         total_fails += result.fail_count;
         println!(
@@ -1334,7 +1346,8 @@ pub fn run(argv: &[String]) -> i32 {
 
     let lang = crate::diag_msg::Lang::resolve(opts.lang.as_deref());
 
-    // check 阶段不要求 main；shared 模式生成动态库，也不需要 main 入口
+    // check 阶段不要求 main；shared 模式生成动态库，也不需要 main 入口；
+    // test 模式由生成的 runner main 替代，同样不要求用户 main
     let need_main = matches!(opts.cmd.as_str(), "build" | "run")
         && opts.kind != "shared"
         && opts.kind != "static";
@@ -1434,8 +1447,9 @@ pub fn run(argv: &[String]) -> i32 {
         }
         report(&*s.d, &opts.diag); // 只剩 warning
 
-        // 生成该文件的 C 源码（skip_stdlib=true，标准库 .o 由预编译缓存提供）
-        let csrc = backend::CodeGen::build_c_stack_check(&s, path, &opts.kind, true, None, opts.freestanding, opts.target.as_deref(), opts.stack_check, opts.stack_limit.unwrap_or(0));
+        // 生成该文件的 C 源码（skip_stdlib=true，标准库 .o 由预编译缓存提供）；
+        // test 模式生成测试 runner 替代用户 main
+        let csrc = backend::CodeGen::build_c_stack_check(&s, path, &opts.kind, true, None, opts.freestanding, opts.target.as_deref(), opts.stack_check, opts.stack_limit.unwrap_or(0), opts.cmd == "test");
         srcs.push((csrc, path.clone()));
     }
 
@@ -1471,9 +1485,9 @@ fn finish_multi(
         .map(|x| x.to_string_lossy().to_string())
         .unwrap_or_else(|| "a".to_string());
 
-    // run 的产物是临时的：落到临时目录，跑完即删
+    // run/test 的产物是临时的：落到临时目录，跑完即删
     let mut tmpdir: Option<std::path::PathBuf> = None;
-    let out: std::path::PathBuf = if opts.cmd == "run" && opts.out.is_none() {
+    let out: std::path::PathBuf = if (opts.cmd == "run" || opts.cmd == "test") && opts.out.is_none() {
         let d = std::env::temp_dir().join(format!(
             "axc-bin-{}-{}",
             std::process::id(),

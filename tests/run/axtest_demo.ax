@@ -1,0 +1,32 @@
+import std.io
+import std.strconv
+import std.assert
+
+// C2 内建测试框架示例：@test 函数由 `axc test` 收集执行（无参、void 返回）。
+// 本文件同时含 main——`axc run` 时按普通程序执行，`axc test` 时 runner 逐个跑 @test。
+
+int add(int a, int b) {
+    return a + b
+}
+
+@test
+void addWorks() {
+    std.assert.assertEqInt(add(2, 3), 5, "2+3 应为 5")
+    std.assert.assertEqInt(add(-1, 1), 0, "-1+1 应为 0")
+}
+
+@test
+void strWorks() {
+    std.assert.assertEqStr(strconv.formatInt(42, 10), "42", "formatInt(42) 应为 \"42\"")
+}
+
+@test
+void boolWorks() {
+    std.assert.assertTrue(2 > 1, "2 应大于 1")
+    std.assert.assertFalse(2 < 1, "2 不应小于 1")
+}
+
+int main() {
+    io.writeLine("demo: 2+3=" + strconv.formatInt(add(2, 3), 10))
+    return 0
+}

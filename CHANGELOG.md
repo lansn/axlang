@@ -9,21 +9,13 @@
 
 ## [0.0.31] — 2026-12
 
-### 修复：F-6 file.close 句柄消费语义（消除 double close UB）
+### 落地：C2 内建测试框架第一档（GAP-ANALYSIS P2）
 
-- **背景**：File 句柄为 copy 语义，`close(f)` 后变量仍可使用，double close
-  触发悬空指针 UB——实测进程崩溃（rc=127）且 stdout 缓冲丢失。
-- **`std.file.close` 改为 ref 语义**：签名 `close(ref File f)`，调用写法
-  `file.close(&f)`（所有调用点已同步）。C 层新增 `ax_file_close_ref(ax_file**)`：
-  关闭后把调用方句柄置 NULL，double close / 关闭后使用为安全 no-op（防御深度）。
-- **编译期拦截**：sema `mark_consumed_args`（call_func 末尾，`free(x)` 同型）
-  将 close 实参变量置 `Moved`，后续任何使用（读/写/再次 close）报 E7001；
-  重新赋值（重新 open）可复活。负例 `FileUseAfterClose-neg` / `FileDoubleClose-neg`。
-- **API 收口**：`f.close()` 成员形式从内建方法表与 codegen 移除（无法置失效
-  接收者，会造成绕过路径），统一走模块形式 `file.close(&f)`。
-- 注意：`File` 不可与 `null` 比较（E4001，非 nullable 类型）；open/create/append
-  失败返回失败句柄，`readAll` 得空串、`write` 得 -1、`close` 为 no-op。
-- 回归 **288/288**（286 + 2 负例）。
+- 新增 `@test` 函数属性：标记测试用例函数（签名必须 `void(void)`，否则 E3060）。
+- 新增 `axc test <file.ax...>` 子命令：逐文件编译并运行——codegen 生成测试 runner 替代用户 main，顺序执行所有 `@test` 函数，每个先打印 `[RUN] 名字`、通过后打印 `[ok] 名字`；断言失败即停、进程退出码 1；产物落临时目录跑完即删；无 `@test` 函数的文件报 `no @test functions found` 并以退出码 1 结束。
+- 新增 `std.assert` 断言模块（纯 ax 实现）：`assertTrue` / `assertFalse` / `assertEqInt` / `assertEqStr`——失败打印 `ASSERT FAILED` 详情（含期望值/实际值）并 `exit(1)`。
+- `run_all_tests.sh` 新增 axc test 自测段：正例 `tests/run/axtest_demo.ax`（rc=0 含 `[ok]`）+ 负例 `tests/framework/axtest_fail_demo.ax`（rc=1 含 `ASSERT FAILED`）。
+- 第一档边界：runner 顺序执行、失败即停（未用 setjmp/longjmp 多用例续跑，避免跨 longjmp 的 arena/GC 状态风险）；bash 全量回归脚本保留并存。
 
 ### 落地：A6 原子内存序控制（GAP-ANALYSIS P1）
 

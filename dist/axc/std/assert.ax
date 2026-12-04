@@ -1,0 +1,78 @@
+// axc/std/assert.ax —— axlang 标准库 assert 模块（纯 ax 实现）
+//
+// C2 内建测试框架的断言库：配合 @test 函数与 `axc test` 子命令使用。
+// 断言失败时打印 ASSERT FAILED 详情（含期望值/实际值）并 exit(1)——
+// 测试 runner（codegen 生成）因此失败即停，输出停在出错的测试上。
+//
+// 导出函数命名采用 camelCase 风格：assertTrue / assertFalse / assertEqInt / assertEqStr。
+// ax 代码中通过 std.assert.assertEqInt(...) 调用。
+
+import std.io
+import std.strconv
+import std.os
+
+// ---------- 断言函数（camelCase 命名） ----------
+
+/**
+ * 函数名：assertTrue
+ * 功能：断言条件为真；失败打印消息并以退出码 1 终止
+ * 输入参数：cond (bool) - 断言条件；msg (string) - 失败时的说明
+ * 输出参数：无
+ * 修订日期：2026-12-04
+ */
+public void assertTrue(bool cond, string msg) {
+    if !cond {
+        io.writeLine("ASSERT FAILED: " + msg)
+        io.writeLine("  expected: true")
+        io.writeLine("  actual:   false")
+        os.exit(1)
+    }
+}
+
+/**
+ * 函数名：assertFalse
+ * 功能：断言条件为假；失败打印消息并以退出码 1 终止
+ * 输入参数：cond (bool) - 断言条件；msg (string) - 失败时的说明
+ * 输出参数：无
+ * 修订日期：2026-12-04
+ */
+public void assertFalse(bool cond, string msg) {
+    if cond {
+        io.writeLine("ASSERT FAILED: " + msg)
+        io.writeLine("  expected: false")
+        io.writeLine("  actual:   true")
+        os.exit(1)
+    }
+}
+
+/**
+ * 函数名：assertEqInt
+ * 功能：断言两个整数相等；失败打印期望值与实际值并以退出码 1 终止
+ * 输入参数：actual (int) - 实际值；expected (int) - 期望值；msg (string) - 失败时的说明
+ * 输出参数：无
+ * 修订日期：2026-12-04
+ */
+public void assertEqInt(int actual, int expected, string msg) {
+    if actual != expected {
+        io.writeLine("ASSERT FAILED: " + msg)
+        io.writeLine("  expected: " + strconv.formatInt(expected, 10))
+        io.writeLine("  actual:   " + strconv.formatInt(actual, 10))
+        os.exit(1)
+    }
+}
+
+/**
+ * 函数名：assertEqStr
+ * 功能：断言两个字符串相等；失败打印期望值与实际值并以退出码 1 终止
+ * 输入参数：actual (string) - 实际值；expected (string) - 期望值；msg (string) - 失败时的说明
+ * 输出参数：无
+ * 修订日期：2026-12-04
+ */
+public void assertEqStr(string actual, string expected, string msg) {
+    if actual != expected {
+        io.writeLine("ASSERT FAILED: " + msg)
+        io.writeLine("  expected: \"" + expected + "\"")
+        io.writeLine("  actual:   \"" + actual + "\"")
+        os.exit(1)
+    }
+}

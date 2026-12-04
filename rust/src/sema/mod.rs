@@ -55,7 +55,7 @@ pub const INTERNAL_BUILTINS: [&str; 8] = [
 /// 不引入 ax 编译器内建能力。codegen 将模块方法调用映射为 ax_std_* 标准库 C 接口调用。
 /// 模块名统一以 `std.` 前缀开头，如 `std.string`、`std.file`、`std.sync`、`std.atomic`，
 /// 与用户库 import/use 方式一致。每个模块对应 axc/std/ 下的同名 .ax 文件。
-pub const STDLIB_MODULES: [&str; 49] = ["std.string", "std.file", "std.sync", "std.atomic", "std.io", "std.json", "std.os", "std.strconv", "std.math", "std.errors", "std.flag", "std.env", "std.time", "std.rand", "std.bytes", "std.bufio", "std.csv", "std.filepath", "std.slices", "std.base64", "std.hex", "std.crypto.sha1", "std.crypto.sha256", "std.hash", "std.log", "std.unicode.utf8", "std.unicode.utf16", "std.signal", "std.regexp", "std.compress.gzip", "std.compress.zlib", "std.compress.bzip2", "std.compress.flate", "std.compress.zip", "std.compress.tar", "std.crypto.md5", "std.crypto.aes", "std.crypto.hmac", "std.math.cmp", "std.encoding.base32", "std.path", "std.locale", "std.encoding.xml", "std.math.big", "os.exec", "os.user", "std.iter", "std.net.http", "std.net.socket"];
+pub const STDLIB_MODULES: [&str; 50] = ["std.string", "std.file", "std.sync", "std.atomic", "std.io", "std.json", "std.os", "std.strconv", "std.math", "std.errors", "std.flag", "std.env", "std.time", "std.rand", "std.bytes", "std.bufio", "std.csv", "std.filepath", "std.slices", "std.base64", "std.hex", "std.crypto.sha1", "std.crypto.sha256", "std.hash", "std.log", "std.unicode.utf8", "std.unicode.utf16", "std.signal", "std.regexp", "std.compress.gzip", "std.compress.zlib", "std.compress.bzip2", "std.compress.flate", "std.compress.zip", "std.compress.tar", "std.crypto.md5", "std.crypto.aes", "std.crypto.hmac", "std.math.cmp", "std.encoding.base32", "std.path", "std.locale", "std.encoding.xml", "std.math.big", "os.exec", "os.user", "std.iter", "std.net.http", "std.net.socket", "std.assert"];
 
 /// 兼容别名列表（现已清空）。编译器处于剧烈变动阶段，不保留单段兼容名：
 /// 用户必须统一使用 `std.*` 多段名导入标准库模块（如 `import std.file` 而非 `import file`）。
@@ -384,6 +384,8 @@ impl std::fmt::Debug for ConstCell {
         pub weak: bool,
         /// @alias("name")：额外导出别名符号指向本函数（符号兼容层）
         pub alias: Option<String>,
+        /// @test：测试用例函数（axc test 收集执行；无参、void 返回）
+        pub test: bool,
     }
 
     pub struct FuncInfo<'a> {
@@ -1861,6 +1863,19 @@ impl<'a> Sema<'a> {
                         _ => {}
                     }
                 }
+                "test" => {
+                    if !a.args.is_empty() {
+                        self.err(
+                            "E3060",
+                            &item.tok,
+                            "文稿 14",
+                            "`@test` 不接受参数",
+                            &[],
+                        );
+                    }
+                    has_fn_attr = true;
+                    fn_attrs.test = true;
+                }
                 "section" | "alias" => {
                     if a.args.len() != 1 {
                         self.err(
@@ -1913,6 +1928,34 @@ impl<'a> Sema<'a> {
                     &item.tok,
                     "文稿 14",
                     "`@interrupt` 函数返回类型必须是 void（中断服务程序签名必须是 void(void)）",
+                    &[],
+                );
+            }
+        }
+        // C2：@test 测试用例——签名必须是 void(void)（axc test runner 顺序调用）
+        if fn_attrs.as_ref().is_some_and(|a| a.test) {
+            let (np, is_void_ret) = match &item.k {
+                Item::FuncDecl { params, ret, .. } => (
+                    params.len(),
+                    matches!(&ret.k, crate::frontend::ast::Ty::Named { path, args } if args.is_empty() && path.len() == 1 && path[0] == "void"),
+                ),
+                _ => (0, false),
+            };
+            if np != 0 {
+                self.err(
+                    "E3060",
+                    &item.tok,
+                    "文稿 14",
+                    "`@test` 函数不能有参数（测试用例签名必须是 void(void)）",
+                    &[],
+                );
+            }
+            if !is_void_ret {
+                self.err(
+                    "E3060",
+                    &item.tok,
+                    "文稿 14",
+                    "`@test` 函数返回类型必须是 void（测试用例签名必须是 void(void)）",
                     &[],
                 );
             }
