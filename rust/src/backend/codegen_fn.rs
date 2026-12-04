@@ -543,14 +543,31 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             },
         };
         // A4 局部变量 @volatile：从语句属性读取，volatile 是 C11 关键字无需宏守卫。
-        let vol = match &s.k {
-            Stmt::VarDecl { attrs, .. } => crate::backend::var_volatile_qual(attrs),
-            _ => "",
+        let (vol, tl) = match &s.k {
+            Stmt::VarDecl { attrs, .. } => (
+                crate::backend::var_volatile_qual(attrs),
+                crate::backend::var_thread_local_prefix(attrs),
+            ),
+            _ => ("", ""),
         };
-        let expr = self.gen_to(init.as_ref().unwrap(), &ty);
         let lv = self.lv(name);
         let ct = self.cg.ct(&ty);
-        self.emit(format!("{}{} {} = {};", vol, ct, lv, expr));
+        if !tl.is_empty() {
+            // A5 局部 threadLocal：C11 块作用域 `_Thread_local` 必须带 static，
+            // 且静态存储期初始化器须为常量表达式。sema 已校验初值必须常量，
+            // 这里用 folding 后的常量发成 C 字面量（INT64_C(0) 等），
+            // 语义=每线程首次执行到声明时初始化一次、各线程独立副本。
+            let const_init = init
+                .as_ref()
+                .and_then(|i| self.slot(i.id))
+                .and_then(|sl| sl.folded.clone())
+                .map(|v| self.cg.const_c(&v, &ty))
+                .unwrap_or_else(|| self.gen_to(init.as_ref().unwrap(), &ty));
+            self.emit(format!("static {}{}{} {} = {};", tl, vol, ct, lv, const_init));
+        } else {
+            let expr = self.gen_to(init.as_ref().unwrap(), &ty);
+            self.emit(format!("{}{} {} = {};", vol, ct, lv, expr));
+        }
         // O-20：区域变量离开作用域时整体释放。复用 defer 清理栈，
         // return / throw / break 的提前退出路径同样触发。
         if matches!(&*ty, TyS::Named(DefId::Name("Arena"), _)) {

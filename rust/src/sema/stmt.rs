@@ -437,6 +437,16 @@ impl<'a> Sema<'a> {
                 self.err("E3060", &s.tok, "文稿 14", "`@volatile` 不接受参数", &[]);
             }
         }
+        // A5 @threadLocal（局部变量属性）：不接受参数；不可与 @volatile 叠加
+        let is_tl = attrs.iter().any(|a| a.name == "threadLocal");
+        if let Some(ta) = attrs.iter().find(|a| a.name == "threadLocal") {
+            if !ta.args.is_empty() {
+                self.err("E3060", &s.tok, "文稿 14", "`@threadLocal` 不接受参数", &[]);
+            }
+            if attrs.iter().any(|a| a.name == "volatile") {
+                self.err("E3060", &s.tok, "文稿 14", "`@threadLocal` 不能与 `@volatile` 叠加", &[]);
+            }
+        }
         let mut ty: Option<Ty> = None;
         if let Some(t) = explicit_ty {
             ty = Some(self.resolve_type(t));
@@ -525,6 +535,21 @@ impl<'a> Sema<'a> {
         // 已报 void 错误：声明类型降级为 object，避免后端生成 `void v_x;`；
         // 错误已在上面报过，这里不再重复诊断。
         let ty = if void_bad { t_object() } else { ty };
+        // A5 局部 @threadLocal：C11 要求块作用域 `_Thread_local` 为静态存储期，
+        // 初始化器必须是常量表达式，且只支持标量常量（int/bool/float）。
+        // string/decimal/array 等的常量表示是函数调用（AX_S/ax_dec_lit），非法。
+        if is_tl {
+            let const_ok = matches!(
+                self.eval_const(init),
+                Some(crate::sema::ConstVal::Int(_))
+                    | Some(crate::sema::ConstVal::Bool(_))
+                    | Some(crate::sema::ConstVal::Float(_))
+            );
+            if !const_ok {
+                self.err("E3060", &s.tok, "文稿 14",
+                    "`@threadLocal` 局部变量的初值必须是标量编译期常量（int/bool/float 字面量或其常量表达式）", &[]);
+            }
+        }
         if *is_var && self.current_func.is_none() {
             self.err("E3006", &s.tok, "T-13", "`var` 只能用于局部变量", &[]);
         }

@@ -9,6 +9,28 @@
 
 ## [0.0.31] — 2026-12
 
+### 落地：A5 用户级 thread-local 变量声明（GAP-ANALYSIS P1）
+
+- 新增 `@threadLocal` 变量属性，支持全局与局部变量：
+  `@threadLocal int g = 0;`（模块级）/ `@threadLocal int x = 0;`（函数内）
+- 发射策略与 A4 同类：`_Thread_local` 是 **C11 标准关键字**而非 GNU
+  扩展，**不走 `AX_ATTR` 宏守卫**，直接发射 `static _Thread_local`
+- C11 语义要点：
+  - 块作用域 `_Thread_local` 必须带 `static`（静态存储期），每线程首次
+    执行到声明时初始化一次、各线程独立副本
+  - 静态存储期初始化器须为常量表达式 → 局部 `@threadLocal` 初值限制为
+    标量编译期常量（int/bool/float）；string/decimal 的常量 repr 是函数
+    调用（`AX_S`/`ax_dec_lit`），非法，由 sema 拦截
+  - 全局初值走 `global_init_c`（字面量），无初值时 C 静态零初始化
+- 实现：`backend/mod.rs` 新增 `var_thread_local_prefix(attrs)`；复用 A4
+  的 `Stmt::VarDecl.attrs` 与语句级属性解析框架；sema 校验复用 E3060
+  （不接受参数、不可与 `@volatile`/`@mmio` 叠加、不可用于函数/类型）
+- 所有权交互：TLS 是静态存储期、每线程独立副本，move/borrow 按普通
+  变量路径检查，无需特殊规则
+- 验证：正例 `threadlocal_test.ax`（8 线程各自 TLS 累加：24/856/0，
+  证明线程间隔离）；负例 `ThreadLocal-neg-1/2/3/4`（E3060）；
+  loongarch64-linux ELF64 + ARM 裸机 link 均通过；回归 **283/283**
+
 ### 落地：A4 用户级 volatile 变量声明（GAP-ANALYSIS P1）
 
 - 新增 `@volatile` 变量属性，支持全局与局部变量：

@@ -277,6 +277,8 @@ func map Self range Rounding Arena ArenaRef
 
 变量属性 `@volatile`：修饰全局或局部变量，在生成的 C 类型前加 `volatile` 限定符（C11 标准关键字，所有编译器生效），适用于外设寄存器、中断/线程共享标志等禁止编译器缓存优化的场景。可写为模块级 `@volatile int g = 0;` 或函数内 `@volatile int x = 0;`。`@volatile` 不接受参数、不可与 `@mmio` 叠加、不可用于函数/类型声明（`E3060`）。内存映射寄存器请用 `@mmio(addr)`——它本身就生成 `(*(volatile T*)(addr))`。
 
+变量属性 `@threadLocal`：修饰全局或局部变量，生成 C11 `_Thread_local`——每个线程持有独立副本，互不干扰，适用于每线程独立的计数器、缓存、错误状态等场景。块作用域的 TLS 变量每线程首次执行到声明时初始化一次，因此局部 `@threadLocal` 初值必须是标量编译期常量（int/bool/float 字面量或常量表达式，`E3060`）。`@threadLocal` 不接受参数、不可与 `@volatile`/`@mmio` 叠加、不可用于函数/类型声明。
+
 ---
 
 ## 3. 语法结构

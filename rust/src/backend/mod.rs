@@ -129,6 +129,24 @@ pub fn var_volatile_qual(attrs: &[crate::frontend::ast::Attr]) -> &'static str {
     }
 }
 
+/// A5 变量属性 `@threadLocal` → C 存储类前缀。
+/// `_Thread_local` 是 C11 **标准关键字**（非 GNU 扩展），不走 `AX_ATTR` 宏守卫。
+/// 返回 `"_Thread_local "`（含尾空格）或空串。
+/// C11 规则：`_Thread_local` 可与 static 组合用于文件作用域与块作用域；
+/// 块作用域的每个线程首次执行到声明时初始化一次、各线程独立副本。
+/// 发射方负责补 `static`（文件作用域本就 static；块作用域必须 static）。
+/// 合法用法必须无参数（`@threadLocal`）；带参数由 sema 报错，这里保守忽略。
+pub fn var_thread_local_prefix(attrs: &[crate::frontend::ast::Attr]) -> &'static str {
+    if attrs
+        .iter()
+        .any(|a| a.name == "threadLocal" && a.args.is_empty())
+    {
+        "_Thread_local "
+    } else {
+        ""
+    }
+}
+
 /// 把任意标识符/文件名压成合法的 C 标识符片段。
 /// C 标识符不能以数字开头（`01_hello.ax` → `01_hello__main`），以数字开头时补 `_`。
 pub fn san(s: &str) -> String {
@@ -1487,10 +1505,13 @@ void Reset_Handler(void) {
             // A4 用户级 volatile：@volatile 全局变量的 C 声明在类型前加 volatile 限定符。
             // 从 Item::VarDecl.attrs 读取（与 @mmio 同源）；volatile 是 C11 标准关键字，
             // 无需宏守卫。@mmio 已在上方 continue，二者不会叠加。
-            let vol = global_mod
-                .as_ref()
-                .and_then(|(_, attrs)| *attrs)
+            let attrs_ref = global_mod.as_ref().and_then(|(_, attrs)| *attrs);
+            let vol = attrs_ref
                 .map(|a| crate::backend::var_volatile_qual(a))
+                .unwrap_or("");
+            // A5 用户级 threadLocal：static _Thread_local <ctype>（C11 关键字，无需宏守卫）
+            let tl = attrs_ref
+                .map(|a| crate::backend::var_thread_local_prefix(a))
                 .unwrap_or("");
             // 查找初始化表达式
             let init_c = s
@@ -1505,8 +1526,8 @@ void Reset_Handler(void) {
                     _ => None,
                 });
             match init_c {
-                Some(init) => out.push(format!("static {}{} {} = {};", vol, ctype, cname, init)),
-                None => out.push(format!("static {}{} {};", vol, ctype, cname)),
+                Some(init) => out.push(format!("static {}{}{} {} = {};", tl, vol, ctype, cname, init)),
+                None => out.push(format!("static {}{}{} {};", tl, vol, ctype, cname)),
             }
         }
         out

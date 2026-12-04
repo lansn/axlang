@@ -1536,6 +1536,10 @@ impl<'a> Sema<'a> {
                     self.err("E3060", &item.tok, "文稿 14",
                         "`@volatile` 只能修饰变量声明，不能用于函数或类型声明", &[]);
                 }
+                if top_attrs.iter().any(|a| a.name == "threadLocal") {
+                    self.err("E3060", &item.tok, "文稿 14",
+                        "`@threadLocal` 只能修饰变量声明，不能用于函数或类型声明", &[]);
+                }
                 match &item.k {
                     Item::Import { path, alias, names } => {
                         let joined = path.join(".");
@@ -1642,6 +1646,22 @@ impl<'a> Sema<'a> {
                             if is_mmio {
                                 self.err("E3060", &item.tok, "文稿 14",
                                     "`@volatile` 不能与 `@mmio` 叠加（@mmio 本身即 volatile 寄存器）", &[]);
+                            }
+                        }
+                        // A5 @threadLocal（变量属性）：不接受参数；不可与 @volatile/@mmio 叠加
+                        //（存储类语义互斥：TLS 是独立存储期，volatile 是类型限定，二者叠加无意义）。
+                        if let Some(ta) = attrs.iter().find(|a| a.name == "threadLocal") {
+                            if !ta.args.is_empty() {
+                                self.err("E3060", &item.tok, "文稿 14",
+                                    "`@threadLocal` 不接受参数", &[]);
+                            }
+                            if attrs.iter().any(|a| a.name == "volatile") {
+                                self.err("E3060", &item.tok, "文稿 14",
+                                    "`@threadLocal` 不能与 `@volatile` 叠加", &[]);
+                            }
+                            if is_mmio {
+                                self.err("E3060", &item.tok, "文稿 14",
+                                    "`@threadLocal` 不能与 `@mmio` 叠加", &[]);
                             }
                         }
                         // 若有初始化表达式，做类型检查（可能细化 resolved_ty）

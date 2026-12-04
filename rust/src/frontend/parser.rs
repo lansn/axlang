@@ -310,8 +310,8 @@ impl<'a> Parser<'a> {
         let mut attrs: Vec<Attr> = Vec::new();
         while self.at("ATTR") {
             let t = self.advance();
-            if t.text() != "os" && t.text() != "arch" && t.text() != "pure" && t.text() != "nothrow" && t.text() != "nogc" && t.text() != "deprecated" && t.text() != "packed" && t.text() != "align" && t.text() != "interrupt" && t.text() != "mmio" && t.text() != "inline" && t.text() != "noinline" && t.text() != "cold" && t.text() != "section" && t.text() != "weak" && t.text() != "alias" && t.text() != "volatile" {
-                self.err("E3029", Some(&t), "L-23", "未知属性 `@{0}`（只支持 @os、@arch、@pure、@nothrow、@nogc、@deprecated、@packed、@align、@interrupt、@mmio、@inline、@noinline、@cold、@section、@weak、@alias、@volatile）", &[&t.text()]);
+            if t.text() != "os" && t.text() != "arch" && t.text() != "pure" && t.text() != "nothrow" && t.text() != "nogc" && t.text() != "deprecated" && t.text() != "packed" && t.text() != "align" && t.text() != "interrupt" && t.text() != "mmio" && t.text() != "inline" && t.text() != "noinline" && t.text() != "cold" && t.text() != "section" && t.text() != "weak" && t.text() != "alias" && t.text() != "volatile" && t.text() != "threadLocal" {
+                self.err("E3029", Some(&t), "L-23", "未知属性 `@{0}`（只支持 @os、@arch、@pure、@nothrow、@nogc、@deprecated、@packed、@align、@interrupt、@mmio、@inline、@noinline、@cold、@section、@weak、@alias、@volatile、@threadLocal）", &[&t.text()]);
             }
             let mut args = Vec::new();
             if self.accept("(").is_some() {
@@ -1689,8 +1689,8 @@ impl<'a> Parser<'a> {
         let mut stmt_attrs: Vec<Attr> = Vec::new();
         while self.at("ATTR") {
             let at = self.advance();
-            if at.text() != "volatile" {
-                self.err("E3029", Some(&at), "L-23", "语句级只支持 `@volatile` 属性（`@{0}` 只能用于函数或模块级声明）", &[&at.text()]);
+            if at.text() != "volatile" && at.text() != "threadLocal" {
+                self.err("E3029", Some(&at), "L-23", "语句级只支持 `@volatile` / `@threadLocal` 属性（`@{0}` 只能用于函数或模块级声明）", &[&at.text()]);
             }
             let mut args = Vec::new();
             if self.accept("(").is_some() {
@@ -1739,11 +1739,11 @@ impl<'a> Parser<'a> {
         let t = self.tok(0).clone();
         let k = t.kind.clone();
         if !stmt_attrs.is_empty() {
-            // @volatile 只能修饰变量声明；走到这里说明后面不是 `ty name =` 声明。
+            // @volatile/@threadLocal 只能修饰变量声明；走到这里说明后面不是 `ty name =` 声明。
             // 变量声明的三种构造点会消费 stmt_attrs，其余语句在此拦截。
             if !(self.at("IDENT") || k == "var") {
                 let at = &stmt_attrs[0].tok;
-                self.err("E3060", Some(at), "文稿 14", "`@volatile` 只能修饰变量声明", &[]);
+                self.err("E3060", Some(at), "文稿 14", "`@volatile` / `@threadLocal` 只能修饰变量声明", &[]);
             }
         }
         if k == "{" {
@@ -1917,10 +1917,10 @@ impl<'a> Parser<'a> {
             }
             Err(_) => self.reset(m),
         }
-        // 兜底：属性未被引号声明消费（走到表达式路径）→ @volatile 误用
+        // 兜底：属性未被声明消费（走到表达式路径）→ @volatile/@threadLocal 误用
         if !stmt_attrs.is_empty() {
             let at = &stmt_attrs[0].tok;
-            self.err("E3060", Some(at), "文稿 14", "`@volatile` 只能修饰变量声明", &[]);
+            self.err("E3060", Some(at), "文稿 14", "`@volatile` / `@threadLocal` 只能修饰变量声明", &[]);
         }
         // 表达式语句 / 赋值
         self.allow_incdec = true;

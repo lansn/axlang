@@ -5,9 +5,9 @@
   "description": "axlang 系统级编程语言差距分析（基线版本 0.0.31，提交 7bfbd4f8）。status 取值：missing（完全缺失）/ partial（部分支持）/ done（已落地）；priority 取值：P0/P1/P2。后续完成某项时更新其 status 与 updatedAt，并在 changelog 数组追加记录。",
   "summary": {
     "total": 14,
-    "done": 4,
+    "done": 5,
     "partial": 0,
-    "missing": 10,
+    "missing": 9,
     "byPriority": {
       "P0": 2,
       "P1": 3,
@@ -91,14 +91,19 @@
         {
           "id": "A5",
           "title": "用户级 thread-local 变量",
-          "status": "missing",
+          "status": "done",
           "priority": "P1",
           "evidence": [
-            "_Thread_local 仅编译器内部 stack-check 使用（ax_thread_proc 子线程基准重置），无用户语法"
+            "parser.rs 属性白名单加 threadLocal；语句级属性解析复用 A4 框架接受 @threadLocal；Stmt::VarDecl.attrs 复用无需新增字段",
+            "backend/mod.rs 新增 var_thread_local_prefix(attrs)；全局 gen_globals() 发射 `static _Thread_local <ctype> g = ...;`，codegen_fn.rs::var_decl() 发射 `static _Thread_local <ctype> v_x = <const>;`（块作用域必须 static；初值用 slot folded 常量发射）",
+            "_Thread_local 是 C11 标准关键字，不走 AX_ATTR 宏守卫——与 A4 volatile 同类路径；全局仅字面量初值（global_init_c），局部要求标量编译期常量（int/bool/float）",
+            "sema 校验复用 E3060：不接受参数、不可与 @volatile/@mmio 叠加、不可用于函数/类型声明、局部初值必须标量常量；正例 threadlocal_test.ax（24/856/0，8 线程各自独立 TLS 副本），负例 ThreadLocal-neg-1/2/3/4。"
           ],
-          "notes": "建议 @threadLocal 属性 → 生成 C11 _Thread_local（C11 关键字，符合铁律）。注意与所有权系统交互（TLS 变量的 move/borrow 检查）。",
+          "notes": "0.0.31 后批次落地。复用 A4 变量属性框架（同构：C11 标准关键字直接发射，非 GNU 扩展不走宏守卫）。C11 语义要点：块作用域 `_Thread_local` 必须带 static（静态存储期），初值须常量表达式且每线程首次执行到声明时初始化一次；因此局部 TLS 限制初值为标量编译期常量（int/bool/float），string/decimal 的常量 repr 是函数调用（AX_S/ax_dec_lit）非法。所有权交互：TLS 变量是静态存储期、每线程独立副本，move/borrow 检查按普通变量路径即可，无需特殊规则。交叉验证：loongarch64-linux ELF64 + ARM 裸机 link 均通过（_Thread_local in newlib OK）。回归基线 278→283（含并发会话 8 个补测用例 + 本项 5 个）。",
           "updatedAt": "2026-12-04",
-          "changelog": []
+          "changelog": [
+            "2026-12-04：落地完成——@threadLocal 全局+局部变量 + var_thread_local_prefix 发射 + E3060 校验 + 回归 283/283"
+          ]
         },
         {
           "id": "A6",
