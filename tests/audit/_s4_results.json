@@ -1,0 +1,147 @@
+[
+  {
+    "file": "tests/parse/P-07.ax",
+    "expect": "E3041",
+    "actual": [
+      "E3041"
+    ],
+    "rc": 1,
+    "ok": true
+  },
+  {
+    "file": "tests/parse/Macro-neg-3.ax",
+    "expect": "E2019",
+    "actual": [
+      "E2019"
+    ],
+    "rc": 1,
+    "ok": true
+  },
+  {
+    "file": "tests/sema/S-09.ax",
+    "expect": "E3003",
+    "actual": [
+      "E3003"
+    ],
+    "rc": 1,
+    "ok": true
+  },
+  {
+    "file": "tests/sema/S-05.ax",
+    "expect": "E3002",
+    "actual": [
+      "E3002"
+    ],
+    "rc": 1,
+    "ok": true
+  },
+  {
+    "file": "tests/sema/S-02.ax",
+    "expect": "E3030",
+    "actual": [
+      "E3030"
+    ],
+    "rc": 1,
+    "ok": true
+  },
+  {
+    "file": "tests/parse/P-10.ax",
+    "expect": "E2001",
+    "actual": [
+      "E2001"
+    ],
+    "rc": 1,
+    "ok": true
+  },
+  {
+    "file": "tests/parse/P-06.ax",
+    "expect": "E2003",
+    "actual": [
+      "E2003"
+    ],
+    "rc": 1,
+    "ok": true
+  },
+  {
+    "file": "tests/parse/P-04.ax",
+    "expect": "E2016",
+    "actual": [
+      "E2001",
+      "E2015",
+      "E2016",
+      "E4033"
+    ],
+    "rc": 1,
+    "ok": true
+  },
+  {
+    "file": "tests/sema/S-30.ax",
+    "expect": "?",
+    "actual": [
+      "E4028"
+    ],
+    "rc": 1,
+    "ok": false
+  },
+  {
+    "file": "tests/parse/Macro-neg-4.ax",
+    "expect": "E2020",
+    "actual": [
+      "E2020"
+    ],
+    "rc": 1,
+    "ok": true
+  },
+  {
+    "file": "tests/sema/mmio_neg_init.ax",
+    "expect": "E3057",
+    "actual": [
+      "E3057"
+    ],
+    "rc": 1,
+    "ok": true
+  },
+  {
+    "file": "tests/sema/S-43.ax",
+    "expect": "?",
+    "actual": [
+      "E4001"
+    ],
+    "rc": 1,
+    "ok": false
+  },
+  {
+    "file": "tests/sema/S-44.ax",
+    "expect": "?",
+    "actual": [
+      "E4001"
+    ],
+    "rc": 1,
+    "ok": false
+  },
+  {
+    "file": "tests/sema/mmio_neg_type.ax",
+    "expect": "E3055",
+    "actual": [
+      "E3055"
+    ],
+    "rc": 1,
+    "ok": true
+  },
+  {
+    "file": "tests/sema/S-06.ax",
+    "expect": "E4001",
+    "actual": [
+      "E4001"
+    ],
+    "rc": 1,
+    "ok": true
+  },
+  {
+    "file": "tests/sema/S-12.ax",
+    "expect": "?",
+    "actual": [],
+    "rc": 0,
+    "ok": false
+  }
+]

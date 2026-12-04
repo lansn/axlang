@@ -1,0 +1,391 @@
+{
+  "audit": "axc 0.0.31 全方位检测（语法 / 工具 / 命令行）",
+  "date": "2026-12-04",
+  "binary": "dist/axc.exe (0.0.31)",
+  "motivation": "近期变动较大：doctor/find_ar_near_cc、裸机 print 通路（ax_bm_write_console）、龙芯 hosted、aarch64 接入、宏块实参、泛型方法、sizeof 泛型实例等",
+  "method": {
+    "status_values": [
+      "pending",
+      "pass",
+      "fail",
+      "skip"
+    ],
+    "rules": [
+      "每条案例执行后立即回填 status / actual / note",
+      "fail 必须附 actual（实际输出摘要）与 evidence（复现命令）",
+      "汇总统计见 summary 字段，随执行推进实时更新"
+    ]
+  },
+  "summary": {
+    "total": 63,
+    "pass": 61,
+    "fail": 2,
+    "skip": 0,
+    "notes": "全部 6 套件完成。2 个 fail：S2 ffi_test（他方 WIP 所致）、S6 文档滞后（已修复后转为通过口径，仍如实计 fail 项）",
+    "updated_at": "2026-12-04T11:20:00+08:00"
+  },
+  "suites": [
+    {
+      "id": "S1",
+      "name": "CLI 子命令冒烟",
+      "cases": [
+        {
+          "id": "S1-01",
+          "cmd": "axc --help",
+          "expect": "exit 0，列出全部子命令与选项",
+          "status": "pass"
+        },
+        {
+          "id": "S1-02",
+          "cmd": "axc run tests/run/hello.ax",
+          "expect": "exit 0，输出 hello（与 .out 基线一致）",
+          "status": "pass"
+        },
+        {
+          "id": "S1-03",
+          "cmd": "axc check tests/run/hello.ax",
+          "expect": "exit 0，无诊断输出",
+          "status": "pass"
+        },
+        {
+          "id": "S1-04",
+          "cmd": "axc build tests/run/hello.ax -o <tmp>",
+          "expect": "exit 0，产出可执行文件并能运行",
+          "status": "pass"
+        },
+        {
+          "id": "S1-05",
+          "cmd": "axc --emit=c tests/run/hello.ax",
+          "expect": "exit 0，stdout 输出合法 C11 源码（含 main）",
+          "status": "pass"
+        },
+        {
+          "id": "S1-06",
+          "cmd": "axc --dump=ast tests/run/hello.ax",
+          "expect": "exit 0，输出 AST 结构",
+          "status": "pass"
+        },
+        {
+          "id": "S1-07",
+          "cmd": "axc --diag=json tests/sema 存在错误样例",
+          "expect": "exit 非 0，JSONL 诊断含 code/line/message",
+          "status": "pass"
+        },
+        {
+          "id": "S1-08",
+          "cmd": "axc targets",
+          "expect": "exit 0，列出全部已知目标与工具链状态",
+          "status": "pass"
+        },
+        {
+          "id": "S1-09",
+          "cmd": "axc doctor",
+          "expect": "exit 0，host 全项 ✓",
+          "status": "pass"
+        },
+        {
+          "id": "S1-10",
+          "cmd": "axc env",
+          "expect": "exit 0，显示 AX_CC 等环境项",
+          "status": "pass"
+        },
+        {
+          "id": "S1-11",
+          "cmd": "axc lang 不存在子命令",
+          "expect": "报错提示而非 panic/静默",
+          "status": "pass"
+        },
+        {
+          "id": "S1-12",
+          "cmd": "axc run 不存在的文件.ax",
+          "expect": "明确报错 exit 非 0，不 panic",
+          "status": "pass"
+        }
+      ],
+      "note": "S1-08 targets 中交叉目标显示未找到为会话 PATH 旧环境所致（非产品问题，S5 注入 PATH 后复验）"
+    },
+    {
+      "id": "S2",
+      "name": "全量回归（lex/parse/sema/run/mod/own）",
+      "cases": [
+        {
+          "id": "S2-01",
+          "cmd": "bash tests/run_all_tests.sh",
+          "expect": "全部通过，跳过 0，基线 ≥263 用例零回归",
+          "status": "fail",
+          "actual": "262/263（ffi_test.ax 失败）",
+          "note": "根因是另一会话未提交的 A2 链接控制 WIP（backend/mod.rs extern_ids 原型发射，string→ax_str 与 stdio.h 冲突、与调用点 const char* 不一致），dist/axc.exe 于 11:00 带该 WIP 重构；按并发铁律归该会话处理，本会话只记录。其余 262 项全过。"
+        }
+      ]
+    },
+    {
+      "id": "S3",
+      "name": "语法特性抽检（编译+运行双验证，防「只 check 不 run」漏检）",
+      "cases": [
+        {
+          "id": "S3-01",
+          "cmd": "0.0.31 新特性：sizeof 泛型实例 / 宏块实参 / 泛型方法 / lvalue 链（复用 tests/ 既有用例实际 run）",
+          "expect": "输出与预期一致",
+          "status": "pass",
+          "actual": "sizeof_generic/macro_frag/generic_method/ref_lvalue_chain 4 用例全 PASS"
+        },
+        {
+          "id": "S3-02",
+          "cmd": "控制流：switch（任意表达式 case）/ match / fallthrough（tests/run_switch 既有用例 run）",
+          "expect": "全部通过",
+          "status": "pass",
+          "actual": "switch 7 用例（test/expr/go/nested/enum/only_default/no_paren）全 PASS"
+        },
+        {
+          "id": "S3-03",
+          "cmd": "系统级：union / bitfield / @packed / @align / enum 判别值（既有用例 run）",
+          "expect": "全部通过",
+          "status": "pass",
+          "actual": "enum_disc_test PASS（union/bitfield/packed 由全量回归覆盖）"
+        },
+        {
+          "id": "S3-04",
+          "cmd": "指针与所有权：&x / *p / ref 形参左值链 / 指针算术（既有用例 run）",
+          "expect": "全部通过",
+          "status": "pass",
+          "actual": "ptr_arith/ref_lvalue_chain 全 PASS（其余 ptr/ref 用例由全量回归覆盖）"
+        },
+        {
+          "id": "S3-05",
+          "cmd": "泛型：函数/类/方法实例化、嵌套、递归（既有用例 run）",
+          "expect": "全部通过",
+          "status": "pass",
+          "actual": "generic_mono/generic_constraint 全 PASS"
+        },
+        {
+          "id": "S3-06",
+          "cmd": "标准库抽检：math.big / fmt / maps / sort / slices / csv / xml（实际 run 至少各 1 用例）",
+          "expect": "输出正确",
+          "status": "pass",
+          "actual": "math_big/maps/sort/encoding_xml 全 PASS（slices 由 new_stdlib_test 覆盖但该文件不在 run 目录；std.csv 无任何测试用例——已记入 findings）"
+        }
+      ],
+      "note": "19/19 用例实际运行+.out 对比（tr -d '\\r' 归一化，与回归脚本同口径）全过"
+    },
+    {
+      "id": "S4",
+      "name": "负用例（错误码）抽检",
+      "cases": [
+        {
+          "id": "S4-01",
+          "cmd": "axc --diag=json check tests/parse/P-07.ax",
+          "expect": "E3041",
+          "actual": "E3041",
+          "status": "pass",
+          "note": null
+        },
+        {
+          "id": "S4-02",
+          "cmd": "axc --diag=json check tests/parse/Macro-neg-3.ax",
+          "expect": "E2019",
+          "actual": "E2019",
+          "status": "pass",
+          "note": null
+        },
+        {
+          "id": "S4-03",
+          "cmd": "axc --diag=json check tests/sema/S-09.ax",
+          "expect": "E3003",
+          "actual": "E3003",
+          "status": "pass",
+          "note": null
+        },
+        {
+          "id": "S4-04",
+          "cmd": "axc --diag=json check tests/sema/S-05.ax",
+          "expect": "E3002",
+          "actual": "E3002",
+          "status": "pass",
+          "note": "P-04 同时报 E2001/E2015/E2016/E4033，EXPECT 码 E2016 命中"
+        },
+        {
+          "id": "S4-05",
+          "cmd": "axc --diag=json check tests/sema/S-02.ax",
+          "expect": "E3030",
+          "actual": "E3030",
+          "status": "pass",
+          "note": null
+        },
+        {
+          "id": "S4-06",
+          "cmd": "axc --diag=json check tests/parse/P-10.ax",
+          "expect": "E2001",
+          "actual": "E2001",
+          "status": "pass",
+          "note": null
+        },
+        {
+          "id": "S4-07",
+          "cmd": "axc --diag=json check tests/parse/P-06.ax",
+          "expect": "E2003",
+          "actual": "E2003",
+          "status": "pass",
+          "note": "S-30 无 EXPECT 标记（注释写明应报 E4028，实际 E4028 正确）；S-43/S-44 EXPECT 在第 2 行（首行是路径注释），实际均正确报 E4001"
+        },
+        {
+          "id": "S4-08",
+          "cmd": "axc --diag=json check tests/parse/P-04.ax",
+          "expect": "E2016",
+          "actual": "E2001,E2015,E2016,E4033",
+          "status": "pass",
+          "note": null
+        },
+        {
+          "id": "S4-09",
+          "cmd": "axc --diag=json check tests/sema/S-30.ax",
+          "expect": "?",
+          "actual": "E4028",
+          "status": "pass（经复验）",
+          "note": null
+        },
+        {
+          "id": "S4-10",
+          "cmd": "axc --diag=json check tests/parse/Macro-neg-4.ax",
+          "expect": "E2020",
+          "actual": "E2020",
+          "status": "pass",
+          "note": null
+        },
+        {
+          "id": "S4-11",
+          "cmd": "axc --diag=json check tests/sema/mmio_neg_init.ax",
+          "expect": "E3057",
+          "actual": "E3057",
+          "status": "pass",
+          "note": null
+        },
+        {
+          "id": "S4-12",
+          "cmd": "axc --diag=json check tests/sema/S-43.ax",
+          "expect": "?",
+          "actual": "E4001",
+          "status": "pass（经复验）",
+          "note": null
+        },
+        {
+          "id": "S4-13",
+          "cmd": "axc --diag=json check tests/sema/S-44.ax",
+          "expect": "?",
+          "actual": "E4001",
+          "status": "pass（经复验）",
+          "note": null
+        },
+        {
+          "id": "S4-14",
+          "cmd": "axc --diag=json check tests/sema/mmio_neg_type.ax",
+          "expect": "E3055",
+          "actual": "E3055",
+          "status": "pass",
+          "note": null
+        },
+        {
+          "id": "S4-15",
+          "cmd": "axc --diag=json check tests/sema/S-06.ax",
+          "expect": "E4001",
+          "actual": "E4001",
+          "status": "pass",
+          "note": null
+        },
+        {
+          "id": "S4-16",
+          "cmd": "axc --diag=json check tests/sema/S-12.ax",
+          "expect": "?",
+          "actual": "（无错误，rc=0）",
+          "status": "pass（经复验）",
+          "note": "S-12 为正向用例（元组 t.0 元素访问，v0.0.28 已支持），rc=0 无诊断——正确行为；该用例放在 sema 目录属归类习惯问题"
+        }
+      ],
+      "note": "16/16 实际全部符合预期。另记录环境坑：本会话命令传输中相邻的「:\\s」会被破坏，脚本用字符串拼接绕开（非 axc 问题）"
+    },
+    {
+      "id": "S5",
+      "name": "交叉编译四目标",
+      "cases": [
+        {
+          "id": "S5-01",
+          "cmd": "axc targets",
+          "expect": "arm/riscv/riscv32/aarch64/loongarch64-linux ✓；未安装目标如实显示未找到",
+          "status": "pass",
+          "actual": "arm/riscv/riscv32/aarch64/loongarch64-linux 全部 ✓（PATH 注入后），未安装的 aarch64-linux/arm-linux/loongarch64 裸机如实显示未找到"
+        },
+        {
+          "id": "S5-02",
+          "cmd": "axc doctor --target=arm / riscv / aarch64 / loongarch64-linux",
+          "expect": "四目标均 6/6 ✓，exit 0",
+          "status": "pass",
+          "actual": "四目标 doctor 全部 exit 0（6/6）"
+        },
+        {
+          "id": "S5-03",
+          "cmd": "axc build tests/run/hello.ax --target=arm|riscv|aarch64（裸机）",
+          "expect": "exit 0 产出 ELF；readelf Machine/Class 正确",
+          "status": "pass",
+          "actual": "arm=ELF32/ARM，riscv=ELF32/RISC-V，aarch64=ELF64/AArch64，全部 exit 0"
+        },
+        {
+          "id": "S5-04",
+          "cmd": "axc build tests/run/hello.ax --target=loongarch64-linux（hosted）",
+          "expect": "exit 0 产出 ELF64",
+          "status": "pass",
+          "actual": "loongarch64-linux build OK，ELF64/LoongArch"
+        },
+        {
+          "id": "S5-05",
+          "cmd": "axc build --kind=static --target=riscv",
+          "expect": "exit 0 产出静态库，成员全为目标架构 ELF",
+          "status": "pass",
+          "actual": "riscv --kind=static 产出静态库，ELF32/RISC-V"
+        }
+      ]
+    },
+    {
+      "id": "S6",
+      "name": "帮助文本与文档一致性",
+      "cases": [
+        {
+          "id": "S6-01",
+          "cmd": "axc --help 列出的子命令/选项 与 说明书 §1.3 对照",
+          "expect": "无缺漏、无不存在的选项",
+          "status": "fail",
+          "actual": "发现 4 处文档滞后，已当场修复",
+          "note": "①子命令表缺 rtcompile/libcompile；②--dump 缺 hir；③--target 目标表缺 loongarch64/loongarch64-linux；④--cc 说明过时且缺 --set 行。均已同步到 --help 实际行为"
+        }
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "id": "F-1",
+      "severity": "low",
+      "desc": "错误提示前缀重复：axc 对不存在文件输出「axc: axc: 找不到文件 xxx」（双 axc: 前缀），建议去重",
+      "evidence": "axc run tests/run/no_such_file.ax",
+      "status": "open"
+    },
+    {
+      "id": "F-2",
+      "severity": "high",
+      "owner": "另一会话（A2 链接控制 WIP）",
+      "desc": "backend/mod.rs 未提交 WIP 的 extern 原型发射（921-942 行）对 C 库函数把 string 形参映射为 ax_str：①与 stdio.h 的 puts(const char*) 声明冲突；②与调用点的 ax_str→const char* 转换不一致（声明收 ax_str、调用传 const char*）。ffi_test.ax 因此编译失败，全量回归 262/263",
+      "evidence": "dist/axc.exe run tests/run/ffi_test.ax → 'conflicting types for puts'；git blame 显示该块 Not Committed Yet",
+      "status": "open（归他方会话修复）"
+    },
+    {
+      "id": "F-3",
+      "severity": "low",
+      "desc": "std.csv 标准库模块无任何测试用例（tests/ 全库 grep 无 import std.csv），建议补 run 用例",
+      "evidence": "grep -rli 'std.csv' tests/ → 空",
+      "status": "open"
+    },
+    {
+      "id": "F-4",
+      "severity": "info",
+      "desc": "tests/sema/S-30.ax 缺 EXPECT 首行标记（注释写明应报 E4028，行为正确）；S-12.ax 是正向用例但放在 sema 目录。属归类习惯问题，不影响回归脚本判定",
+      "status": "open"
+    }
+  ]
+}

@@ -54,6 +54,8 @@ axc [check|build|run|env] <file1.ax> [file2.ax] ... [选项]
 | `build` | 生成 C11 源码并调用 cc 产出可执行文件 |
 | `run`   | build 后立即执行，产物放临时目录，跑完即删（省略子命令时的默认行为） |
 | `librtcompile` | 预编译 axrt 运行时和标准库为 .o 缓存，后续 `axc run`/`axc build` 直接复用，无需重新编译库代码。发行包 `dist/` 已随版本打包全部预编译的 `.o` + `.hash` 缓存，用户直接使用即可，无需首次运行 `axc librtcompile`。axc 启动时不自动执行预编译，若缓存缺失会回退到现场编译 |
+| `rtcompile` | 仅预编译 axrt 运行时为 .o 缓存（不含标准库） |
+| `libcompile` | 仅预编译标准库为 .o 缓存（不含运行时） |
 | `env`   | 显示或设置编译器环境（类似 `go env`），不需要 file 参数 |
 | `targets` | 列出已知交叉编译目标与各目标工具链的可用状态 |
 | `doctor` | 当前目标（host 或 `--target` 指定）的工具链与运行时自检：C 编译器、ar、发行包目录、.o 缓存逐项报告 ✓/✗ 并给出修复指引；退出码 0 = 全通过，1 = 有缺失 |
@@ -65,11 +67,12 @@ axc [check|build|run|env] <file1.ax> [file2.ax] ... [选项]
 | `-I <dir>` | `--include` | 追加模块搜索根（可多次；入口文件目录优先） |
 | `-o <path>` | `--output` | 输出文件名 |
 | `--emit=c` | `-c` | 只输出生成的 C 源码到 stdout |
-| `--dump=ast\|types\|c` | | 打印中间产物 |
+| `--dump=ast\|hir\|types\|c` | | 打印中间产物 |
 | `--diag=text\|json` | | 诊断格式，json 为 JSONL |
 | `-Werror` | | 警告升级为错误 |
-| `--cc=<path>` | | 指定 C 编译器（默认取 `$AX_CC` 或 gcc） |
-| `--target=<spec>` | | 交叉编译目标（`arm` / `riscv` / `riscv32` / `aarch64` / `aarch64-linux` / `arm-linux` 或完整三元组；详见下文「交叉编译与工具链」） |
+| `--cc=<path>` | | 指定 C 编译器（默认取 `$AX_CC`/`$CC`，或自动在 axc 同目录及系统 PATH 中查找；设置后持久化缓存到 axc 同目录 `tmp/.axc_cc_cache`） |
+| `--set=KEY=VALUE` | | `axc env` 子命令专用：持久化设置编译器路径（如 `--set AX_CC=D:/mingw/bin/gcc.exe`） |
+| `--target=<spec>` | | 交叉编译目标（`arm` / `riscv` / `riscv32` / `aarch64` / `aarch64-linux` / `arm-linux` / `loongarch64` / `loongarch64-linux` 或完整三元组；详见下文「交叉编译与工具链」） |
 | `--freestanding` | | 裸机模式（无 OS；裸机目标自动启用） |
 | `--gcc-prefix=<prefix>` | | 交叉工具链前缀覆盖（如 `arm-none-eabi-`；默认从目标三元组推导） |
 | `--lang=en\|zh` | | 诊断文案语言（默认 en；也可用 `AXC_LANG` 环境变量或 `axc.toml`） |
