@@ -24,6 +24,11 @@
 - axrt_str.c 字符串注册表锁加裸机空操作分支；axrt_file.c chtimes 裸机桩
   （无文件系统时间戳接口，返回失败）
 - host 回归 263/263 全绿；工具链包与 ELF 产物不入库（.gitignore）
+- 修复 `find_cross_gcc` 的 PATH 解析：Windows 分隔符应为 `;`（原误用
+  `MAIN_SEPARATOR` 即 `\\`，把整条 PATH 当单个条目，环境变量方式发现
+  交叉工具链永远失败）
+- `dist/gcc`（host mingw 工具链，783MB/13876 文件）从 git 移除并不再入库：
+  工具链一律由环境变量/PATH 提供，host gcc 走系统 PATH
 
 ### 新增：`axc doctor` 工具链与运行时自检
 

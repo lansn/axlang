@@ -73,6 +73,7 @@ release/**/*.o
 # 交叉工具链与压缩包不入库（体积数百 MB，用户自行安装或单独分发工具链包；
 # axc 会在 axc.exe 同目录的 gcc-<triple>/bin 自动发现）
 /arm-toolchain.zip
+/dist/gcc/
 /dist/gcc-arm-none-eabi/
 /dist/gcc-*/
 /dist/samples/*.elf

@@ -148,9 +148,12 @@ pub fn find_cross_gcc(t: &TargetInfo, gcc_prefix_override: Option<&str>) -> Opti
         .map(|s| s.to_string())
         .or_else(|| t.gcc_prefix.clone())
         .unwrap_or_default();
-    // 2. PATH
+    // 2. PATH（Windows 分隔符为 ';'，Unix 为 ':'——不能用 MAIN_SEPARATOR，
+    //    那是路径组件分隔符 '\\'，会把整条 PATH 当成一个条目）
     if let Ok(path_var) = std::env::var("PATH") {
-        for entry in path_var.split(std::path::MAIN_SEPARATOR) {
+        let sep = if cfg!(windows) { ';' } else { ':' };
+        for entry in path_var.split(sep) {
+            let entry = entry.trim().trim_matches('"');
             if entry.is_empty() {
                 continue;
             }
