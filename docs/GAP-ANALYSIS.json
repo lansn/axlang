@@ -5,9 +5,9 @@
   "description": "axlang 系统级编程语言差距分析（基线版本 0.0.31，提交 7bfbd4f8）。status 取值：missing（完全缺失）/ partial（部分支持）/ done（已落地）；priority 取值：P0/P1/P2。后续完成某项时更新其 status 与 updatedAt，并在 changelog 数组追加记录。",
   "summary": {
     "total": 14,
-    "done": 2,
+    "done": 3,
     "partial": 0,
-    "missing": 12,
+    "missing": 11,
     "byPriority": {
       "P0": 2,
       "P1": 3,
@@ -59,15 +59,17 @@
         {
           "id": "A3",
           "title": "函数属性与符号控制（@inline/@noinline/@cold/@section/@weak/@alias）",
-          "status": "missing",
+          "status": "done",
           "priority": "P1",
           "evidence": [
             "rust/src/frontend/parser.rs 中 grep 不到 inline/noinline/cold/section/weak 属性处理",
             "已有先例可复用：@interrupt 生成 .text.isr 节区、@mmio 生成宏左值、@packed/@align 布局属性"
           ],
-          "notes": "接线模式照抄 @interrupt（attr 收集 → Sema 辅助容器 → codegen 前置 __attribute__ / #pragma）。注意 C11 铁律：gcc __attribute__ 生成在 C 层源码里属于『编译器产出』而非手写源码，与 alignof 用 _Alignof 的先例需统一裁决（_Alignof 是 C11，__attribute__((section)) 无 C11 对应——生成端可用 #pragma section 或按 target 降级）。",
+          "notes": "0.0.31 后批次落地。六属性 @inline/@noinline/@cold/@section/@weak/@alias（可叠加）。发射经 axrt.h AX_ATTR 宏守卫（gcc 展开 __attribute__，严格 C11 展开为空）——与铁律统一裁决：手写源码/运行时实现保持纯 C11，codegen 产出的中间 C 用宏守卫降级。语义要点：@weak/@alias 强制外部链接；@inline 仅 always_inline 不加 C inline 关键字（C99 inline 无外部符号，破坏 alias）；alias 声明置于定义后。新错误码 E3060。回归 267/267（attr_test 正用例 + 2 负用例）；ARM/LoongArch 交叉冒烟通过。",
           "updatedAt": "2026-12-04",
-          "changelog": []
+          "changelog": [
+            "2026-12-04：落地完成——六属性 + AX_ATTR 宏守卫 + E3060 + 回归 267/267"
+          ]
         },
         {
           "id": "A4",

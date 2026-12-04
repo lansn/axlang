@@ -310,15 +310,32 @@ impl<'a> Parser<'a> {
         let mut attrs: Vec<Attr> = Vec::new();
         while self.at("ATTR") {
             let t = self.advance();
-            if t.text() != "os" && t.text() != "arch" && t.text() != "pure" && t.text() != "nothrow" && t.text() != "nogc" && t.text() != "deprecated" && t.text() != "packed" && t.text() != "align" && t.text() != "interrupt" && t.text() != "mmio" {
-                self.err("E3029", Some(&t), "L-23", "未知属性 `@{0}`（只支持 @os、@arch、@pure、@nothrow、@nogc、@deprecated、@packed、@align、@interrupt、@mmio）", &[&t.text()]);
+            if t.text() != "os" && t.text() != "arch" && t.text() != "pure" && t.text() != "nothrow" && t.text() != "nogc" && t.text() != "deprecated" && t.text() != "packed" && t.text() != "align" && t.text() != "interrupt" && t.text() != "mmio" && t.text() != "inline" && t.text() != "noinline" && t.text() != "cold" && t.text() != "section" && t.text() != "weak" && t.text() != "alias" {
+                self.err("E3029", Some(&t), "L-23", "未知属性 `@{0}`（只支持 @os、@arch、@pure、@nothrow、@nogc、@deprecated、@packed、@align、@interrupt、@mmio、@inline、@noinline、@cold、@section、@weak、@alias）", &[&t.text()]);
             }
             let mut args = Vec::new();
             if self.accept("(").is_some() {
                 self.nl();
                 if !self.at(")") {
-                    // 属性参数允许标识符或整数字面量（如 @align(16)）
-                    if self.at("INT") {
+                    // 属性参数允许标识符、整数字面量（如 @align(16）或字符串字面量
+                    // （如 @section(".text.isr")、@alias("legacy_name")，A3 函数属性）
+                    if self.at("STR") {
+                        let t0 = self.advance();
+                        let txt = match &t0.val {
+                            TokVal::Str(parts) => {
+                                // 仅支持纯文本字符串（无插值）；插值属性参数无意义
+                                let mut s = String::new();
+                                for p in parts {
+                                    if let StrPart::Text(t) = p {
+                                        s.push_str(t);
+                                    }
+                                }
+                                s
+                            }
+                            _ => t0.text().to_string(),
+                        };
+                        args.push(txt);
+                    } else if self.at("INT") {
                         let t0 = self.advance();
                         let txt = match &t0.val {
                             TokVal::Int { raw, .. } => raw.clone(),
@@ -333,7 +350,22 @@ impl<'a> Parser<'a> {
                         if self.at(")") {
                             break;
                         }
-                        if self.at("INT") {
+                        if self.at("STR") {
+                            let t0 = self.advance();
+                            let txt = match &t0.val {
+                                TokVal::Str(parts) => {
+                                    let mut s = String::new();
+                                    for p in parts {
+                                        if let StrPart::Text(t) = p {
+                                            s.push_str(t);
+                                        }
+                                    }
+                                    s
+                                }
+                                _ => t0.text().to_string(),
+                            };
+                            args.push(txt);
+                        } else if self.at("INT") {
                             let t0 = self.advance();
                             let txt = match &t0.val {
                                 TokVal::Int { raw, .. } => raw.clone(),

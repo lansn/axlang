@@ -79,6 +79,39 @@ pub fn ct_is_aggregate(ct: &str) -> bool {
     t.starts_with("struct ") || (t.starts_with("ax_") && !t.ends_with('*'))
 }
 
+/// A3 函数属性 → C 前缀。属性经生成文件顶部的 `AX_ATTR` 宏守卫发射
+/// （gcc/clang 展开为 __attribute__，严格 C11 编译器展开为空仍可编译）。
+/// 返回形如 `AX_ATTR((cold, noinline)) ` 的前缀串（含尾空格），无属性为空。
+/// 注意：@inline 仅映射 always_inline 属性，**不加 C `inline` 关键字**——
+/// C99 的 inline 定义不产生外部符号，会破坏 @alias（别名目标被判定为
+/// external 未定义）与跨 TU 调用；always_inline 属性单独即可强制内联。
+pub fn fn_attr_prefix(attrs: Option<&crate::sema::FnAttrs>) -> String {
+    let Some(a) = attrs else {
+        return String::new();
+    };
+    let mut parts: Vec<String> = Vec::new();
+    if a.weak {
+        parts.push("weak".to_string());
+    }
+    if a.cold {
+        parts.push("cold".to_string());
+    }
+    if a.noinline {
+        parts.push("noinline".to_string());
+    }
+    if a.inline {
+        parts.push("always_inline".to_string());
+    }
+    if let Some(sec) = &a.section {
+        parts.push(format!("section(\"{}\")", sec.replace('"', "\\\"")));
+    }
+    let mut out = String::new();
+    if !parts.is_empty() {
+        out.push_str(&format!("AX_ATTR(({})) ", parts.join(", ")));
+    }
+    out
+}
+
 /// 把任意标识符/文件名压成合法的 C 标识符片段。
 /// C 标识符不能以数字开头（`01_hello.ax` → `01_hello__main`），以数字开头时补 `_`。
 pub fn san(s: &str) -> String {
@@ -1114,6 +1147,35 @@ impl<'s, 'a> CodeGen<'s, 'a> {
         // vtable 定义（含 (类, interface) shim 虚表）
         let mut vts = self.build_vtables();
         vts.extend(self.build_iface_vtables());
+        // A3 @alias：别名符号声明。GCC 的 alias 属性只能出现在声明上，
+        // 且别名声明必须位于目标定义之后——统一追加在 fns 尾部。
+        let mut alias_decls: Vec<String> = Vec::new();
+        for i in 0..s.funcs.len() {
+            let f = &s.funcs[i];
+            if f.owner.is_some() || f.is_extern {
+                continue;
+            }
+            let Some(fa) = &f.fn_attrs else { continue };
+            let Some(alias_name) = &fa.alias else { continue };
+            if self.skip_stdlib && !self.should_gen_func(i) {
+                continue;
+            }
+            let real = self.fn_name_idx(i);
+            let ret = self.ct(&f.ret);
+            let params: Vec<String> = f.params.iter().map(|(_, ty, _)| self.ct(ty)).collect();
+            let ps = if params.is_empty() {
+                "void".to_string()
+            } else {
+                params.join(", ")
+            };
+            alias_decls.push(format!(
+                "AX_ATTR((alias(\"{}\"))) {} {}({});",
+                real.replace('\\', "\\\\").replace('"', "\\\""),
+                ret,
+                alias_name,
+                ps
+            ));
+        }
         let base = std::path::Path::new(&self.path)
             .file_name()
             .map(|x| x.to_string_lossy().to_string())
@@ -1143,6 +1205,11 @@ impl<'s, 'a> CodeGen<'s, 'a> {
         body.extend(fns);
         body.extend(self.extra_fns.iter().cloned());
         body.extend(self.drop_fns.iter().cloned());
+        if !alias_decls.is_empty() {
+            body.push(String::new());
+            body.push("/* ===== A3 函数属性：@alias 别名符号（指向上方真实定义）===== */".to_string());
+            body.extend(alias_decls);
+        }
         body.push(String::new());
         // 共享库模式不生成 main 包装器；freestanding 模式生成复位入口+中断向量表
         if self.kind != "shared" {

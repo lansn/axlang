@@ -9,6 +9,28 @@
 
 ## [0.0.31] — 2026-12
 
+### 落地：A3 函数属性与符号控制（GAP-ANALYSIS P1）
+
+- 六个函数属性（可叠加）：`@inline` / `@noinline` / `@cold` /
+  `@section("name")` / `@weak` / `@alias("c_name")`
+- 发射策略：生成 C 经 axrt.h 新增的 `AX_ATTR(x)` 宏守卫——gcc/clang 展开
+  为 `__attribute__(x)` 生效，严格 C11 编译器展开为空（属性降级但可编译，
+  `AX_NO_GNU_ATTR` 可强制禁用）；运行时实现本身仍是纯标准 C11
+- 语义要点：
+  - `@weak`/`@alias` 强制外部链接（static 无法被覆盖，gcc 对 static 别名
+    目标报错）
+  - `@inline` 仅映射 `always_inline`，**不加 C `inline` 关键字**——C99
+    inline 定义不产生外部符号，会破坏 `@alias` 与跨 TU 调用
+  - `@alias` 生成别名声明（置于目标定义之后，gcc alias 属性要求），
+    别名与真身同地址（符号兼容层）
+- 新错误码 E3060：属性参数错误（@inline/@noinline/@cold/@weak 不接受
+  参数；@section/@alias 恰好 1 个字符串参数）；属性参数新增字符串字面量
+  支持
+- 验证：host 正用例 attr_test.ax（42/22/40）；负用例 Attr-neg-1/2
+  （E3060）；`@weak` 符号在 host PE（`.weak.` 段）与 ARM/LoongArch ELF
+  （W 弱符号）均正确；`@alias` 别名符号与真身同地址；ARM 裸机 +
+  loongarch64-linux 交叉冒烟通过；回归 **267/267**
+
 ### 落地：A2 外部库链接控制（GAP-ANALYSIS P0）
 
 - CLI 三组选项（均可多次）：

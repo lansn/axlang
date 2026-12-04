@@ -1,0 +1,5 @@
+// EXPECT: E3060
+@section
+int bad(int a) {
+    return a
+}

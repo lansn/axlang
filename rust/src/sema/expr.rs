@@ -572,6 +572,7 @@ impl<'a> Sema<'a> {
                 let leaked: &'a ast::Block = Box::leak(Box::new(body.clone()));
                 let f = self.funcs.len();
                 self.funcs.push(crate::sema::FuncInfo {
+                fn_attrs: None,
                     name: fname,
                     tok: e.tok.clone(),
                     module: self.cur_mod_path.clone(),
@@ -2512,6 +2513,7 @@ impl<'a> Sema<'a> {
                 } else {
                     let fi = &self.funcs[f];
                     let inst_fi = crate::sema::FuncInfo {
+                fn_attrs: None,
                         name: fi.name.clone(),
                         tok: fi.tok.clone(),
                         module: fi.module.clone(),
@@ -2725,6 +2727,7 @@ impl<'a> Sema<'a> {
         let r2 = self.subst_ty(&f_ret, &subst);
         let ret = self.concretize(&r2, &e.tok);
         let inst_fi = crate::sema::FuncInfo {
+                fn_attrs: None,
             name: fname.clone(),
             tok: f_tok,
             module: f_mod,
@@ -3145,6 +3148,7 @@ impl<'a> Sema<'a> {
             let ret = self.concretize(&ret, tok);
             let nfid = self.funcs.len();
             self.funcs.push(crate::sema::FuncInfo {
+                fn_attrs: None,
                 name: fname,
                 tok: ftok,
                 module: fmod,
@@ -3211,6 +3215,7 @@ impl<'a> Sema<'a> {
             }
             let nfid = self.funcs.len();
             self.funcs.push(crate::sema::FuncInfo {
+                fn_attrs: None,
                 name: fname,
                 tok: ftok,
                 module: fmod,

@@ -6,6 +6,17 @@
 #ifndef AXRT_H
 #define AXRT_H
 
+/* A3 函数属性发射宏：codegen 产出的 C 代码经此守卫使用 GNU 属性。
+ * 本头文件本体与运行时实现仍是纯标准 C11——AX_ATTR 只出现在 axc
+ * 生成的 C 源码中，gcc/clang 下展开为 __attribute__(...) 生效，
+ * 严格 C11 编译器下展开为空（属性降级但代码可编译）。定义
+ * AX_NO_GNU_ATTR 可强制禁用（如用非 gcc 系编译器验证产物）。 */
+#if defined(__GNUC__) && !defined(AX_NO_GNU_ATTR)
+#define AX_ATTR(x) __attribute__(x)
+#else
+#define AX_ATTR(x)
+#endif
+
 /* hosted POSIX（Linux 原生与交叉）：-std=c11 进入严格 ANSI 模式后，glibc
  * 默认不暴露 POSIX 2008 接口（pthread_rwlock_t、utimes 等）。统一在此声明
  * 特性宏——必须位于任何系统头之前。Windows（mingw 无效应）与裸机

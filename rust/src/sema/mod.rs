@@ -368,6 +368,24 @@ impl std::fmt::Debug for ConstCell {
     }
 }
 
+    /// A3 函数属性集合（@inline/@noinline/@cold/@section/@weak/@alias）。
+    /// None 表示无属性——绝大多数函数走 None，构造点零成本。
+    #[derive(Clone, Debug, Default)]
+    pub struct FnAttrs {
+        /// @inline：生成 always_inline 提示
+        pub inline: bool,
+        /// @noinline：禁止编译器内联
+        pub noinline: bool,
+        /// @cold：冷路径提示（优化器将热路径做分支预测倾斜）
+        pub cold: bool,
+        /// @section("name")：自定义节区（如 ".text.isr"）
+        pub section: Option<String>,
+        /// @weak：弱符号（可被其他 TU 覆盖；裸机默认 handler 场景）
+        pub weak: bool,
+        /// @alias("name")：额外导出别名符号指向本函数（符号兼容层）
+        pub alias: Option<String>,
+    }
+
     pub struct FuncInfo<'a> {
     pub name: String,
     pub tok: Tok,
@@ -401,6 +419,8 @@ impl std::fmt::Debug for ConstCell {
     pub is_extern: bool,
     /// 导出符号：shared library 模式下会被放进导出列表（def/version script）
     pub is_export: bool,
+    /// A3 函数属性；None = 无属性
+    pub fn_attrs: Option<FnAttrs>,
     /// 所属父函数（嵌套函数）；模块级函数为 None。
     pub parent: Option<usize>,
     /// 该函数体内直接声明的嵌套函数：源码名 → fid（供裸名调用解析）。
@@ -914,6 +934,7 @@ impl<'a> Sema<'a> {
         for (iname, mname, params, ret) in sigs {
             let owner = *ids.get(iname).unwrap();
             let f = FuncInfo {
+            fn_attrs: None,
                 name: mname.to_string(),
                 tok: dummy_tok(),
                 module: String::new(),
@@ -1772,6 +1793,57 @@ impl<'a> Sema<'a> {
         let is_nothrow = attrs.iter().any(|a| a.name == "nothrow");
         let is_nogc = attrs.iter().any(|a| a.name == "nogc");
         let is_deprecated = attrs.iter().any(|a| a.name == "deprecated");
+        // A3 函数属性：@inline/@noinline/@cold/@section("x")/@weak/@alias("x")
+        let mut fn_attrs = crate::sema::FnAttrs::default();
+        let mut has_fn_attr = false;
+        for a in attrs.iter() {
+            match a.name.as_str() {
+                "inline" | "noinline" | "cold" | "weak" => {
+                    if !a.args.is_empty() {
+                        self.err(
+                            "E3060",
+                            &item.tok,
+                            "文稿 14",
+                            "`@{0}` 不接受参数",
+                            &[&a.name],
+                        );
+                    }
+                    has_fn_attr = true;
+                    match a.name.as_str() {
+                        "inline" => fn_attrs.inline = true,
+                        "noinline" => fn_attrs.noinline = true,
+                        "cold" => fn_attrs.cold = true,
+                        "weak" => fn_attrs.weak = true,
+                        _ => {}
+                    }
+                }
+                "section" | "alias" => {
+                    if a.args.len() != 1 {
+                        self.err(
+                            "E3060",
+                            &item.tok,
+                            "文稿 14",
+                            "`@{0}` 需要恰好 1 个参数（字符串字面量，如 @{0}(\"name\")）",
+                            &[&a.name],
+                        );
+                    } else {
+                        has_fn_attr = true;
+                        let v = a.args[0].clone();
+                        if a.name == "section" {
+                            fn_attrs.section = Some(v);
+                        } else {
+                            fn_attrs.alias = Some(v);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        let fn_attrs = if has_fn_attr {
+            Some(fn_attrs)
+        } else {
+            None
+        };
         // P0-9：@interrupt 中断服务程序——签名必须是 void(void)
         let is_interrupt = attrs.iter().any(|a| a.name == "interrupt");
         if is_interrupt {
@@ -1827,6 +1899,7 @@ impl<'a> Sema<'a> {
             mangle: None,
             is_extern: false,
             is_export,
+            fn_attrs,
             parent: None,
             nested: BTreeMap::new(),
             varargs: false,
@@ -1868,6 +1941,7 @@ impl<'a> Sema<'a> {
             param_tys.push((p.k.name.clone(), pt, p.k.borrow.clone()));
         }
         let f = FuncInfo {
+            fn_attrs: None,
             name: reg.clone(),
             tok: item.tok.clone(),
             module: self.cur_mod_prefix.clone().unwrap_or_default(),
@@ -2635,6 +2709,7 @@ impl<'a> Sema<'a> {
                             body,
                         } => {
                             let f = FuncInfo {
+            fn_attrs: None,
                                 name: name.clone(),
                                 tok: m.tok.clone(),
                                 module: self.cur_mod_prefix.clone().unwrap_or_default(),
@@ -2719,6 +2794,7 @@ let ty = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, p.k.varargs);
                                 self.err("E3010", &m.tok, "文稿 6.1", "构造函数名 `{0}` 重复", &[&name]);
                             }
                             let f = FuncInfo {
+            fn_attrs: None,
                                 name: name.clone(),
                                 tok: m.tok.clone(),
                                 module: self.cur_mod_prefix.clone().unwrap_or_default(),
@@ -2767,6 +2843,7 @@ let ty = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, p.k.varargs);
             if let Item::InterfaceDecl { methods, .. } = &item.k {
                 for m in methods {
                     let f = FuncInfo {
+            fn_attrs: None,
                         name: m.k.name.clone(),
                         tok: m.tok.clone(),
                         module: self.cur_mod_prefix.clone().unwrap_or_default(),

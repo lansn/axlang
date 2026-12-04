@@ -1450,6 +1450,7 @@ impl<'a> Sema<'a> {
                                 let r2 = self.subst_ty(&ret, &subst_map);
                                 let ret2 = self.concretize(&r2, &node.tok);
                                 let inst_fi = crate::sema::FuncInfo {
+                    fn_attrs: None,
                                     name: fname.clone(),
                                     tok: node.tok.clone(),
                                     module,

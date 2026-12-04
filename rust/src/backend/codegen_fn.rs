@@ -226,11 +226,21 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         if ps.is_empty() {
             ps.push("void".to_string());
         }
-        let static_kw = if self.f.is_export || self.cg.compile_stdlib_mod.is_some() { "" } else { "static" };
+        // A3 函数属性前缀（AX_ATTR 宏守卫，gcc 下生效）；@weak 需要外部
+        // 链接才能被覆盖，强制取消 static
+        let attr = crate::backend::fn_attr_prefix(self.f.fn_attrs.as_ref());
+        // @weak/@alias 都要求真身外部链接：weak 要可被覆盖，alias 的别名
+        // 符号目标必须是外部可见对象（gcc 对 static 目标报错）
+        let needs_external = self
+            .f
+            .fn_attrs
+            .as_ref()
+            .map_or(false, |a| a.weak || a.alias.is_some());
+        let static_kw = if self.f.is_export || self.cg.compile_stdlib_mod.is_some() || needs_external { "" } else { "static" };
         let decl = if static_kw.is_empty() {
-            format!("{} {}({});", ret, self.cname, ps.join(", "))
+            format!("{}{} {}({});", attr, ret, self.cname, ps.join(", "))
         } else {
-            format!("static {} {}({});", ret, self.cname, ps.join(", "))
+            format!("static {}{} {}({});", attr, ret, self.cname, ps.join(", "))
         };
         decl
     }
@@ -287,11 +297,18 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 .interrupt_funcs
                 .iter()
                 .any(|&i| self.cg.s.funcs[i].name == self.f.name);
-        let static_kw = if self.f.is_export || self.cg.compile_stdlib_mod.is_some() || is_isr { "" } else { "static" };
+        // A3 函数属性前缀；@weak/@interrupt 同理需外部链接（弱符号要被覆盖）
+        let attr = crate::backend::fn_attr_prefix(self.f.fn_attrs.as_ref());
+        let needs_external = self
+            .f
+            .fn_attrs
+            .as_ref()
+            .map_or(false, |a| a.weak || a.alias.is_some());
+        let static_kw = if self.f.is_export || self.cg.compile_stdlib_mod.is_some() || is_isr || needs_external { "" } else { "static" };
         let sig = if static_kw.is_empty() {
-            format!("{} {}({}) {{", ret, self.cname, ps.join(", "))
+            format!("{}{} {}({}) {{", attr, ret, self.cname, ps.join(", "))
         } else {
-            format!("static {} {}({}) {{", ret, self.cname, ps.join(", "))
+            format!("static {}{} {}({}) {{", attr, ret, self.cname, ps.join(", "))
         };
         if is_isr {
             return format!("__attribute__((section(\".text.isr\"))) {}", sig);
