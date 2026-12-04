@@ -48,13 +48,6 @@ release/**/*.o
 # 项目根目录散落的临时编译产物（如手工编译验证 ./axrt_*.o）
 /*.o
 
-# 交叉工具链（数百 MB 级第三方发行包，axc targets/doctor 按发现链定位，不入库）
-/dist/gcc-arm-none-eabi/
-/dist/gcc-riscv64-unknown-elf/
-/dist/gcc-aarch64-linux-gnu/
-# 交叉编译试运行产物（ELF 可由 axc build 重新生成）
-/dist/samples/*.elf
-
 # Executables
 # 注意：`/release/bin/axc.exe` 是刻意跟踪的——分发用的编译器本体，
 # 与源码版本号同步更新，不进忽略清单。

@@ -387,3 +387,39 @@ void ax_os_set_args(ax_arr* args) {
 }
 
 ax_arr ax_os_args(void) { return g_bm_os_args; }
+
+/* ================================================================
+ * 同步/线程原语 trap 桩（链接兜底）
+ * 裸机运行时子集不含 axrt_sync.c（依赖 pthread）——用户若在裸机程序
+ * 引用 std.sync/thread/WaitGroup 等，链接期由本节兜底，运行期 trap。
+ * ================================================================ */
+
+static void bm_no_os(void) {
+    ax_trap(R_PANIC, "<baremetal>", 0, 0, "%s",
+            "OS primitives (threads/sync) unavailable on bare-metal target");
+}
+
+void ax_mutex_lock(ax_mutex* m) { (void)m; bm_no_os(); }
+void ax_mutex_unlock(ax_mutex* m) { (void)m; bm_no_os(); }
+void ax_rwmutex_lock(ax_rwmutex* rw) { (void)rw; bm_no_os(); }
+void ax_rwmutex_unlock(ax_rwmutex* rw) { (void)rw; bm_no_os(); }
+void ax_rwmutex_rlock(ax_rwmutex* rw) { (void)rw; bm_no_os(); }
+void ax_rwmutex_runlock(ax_rwmutex* rw) { (void)rw; bm_no_os(); }
+void ax_waitgroup_add(ax_waitgroup* wg, int64_t delta) { (void)wg; (void)delta; bm_no_os(); }
+void ax_waitgroup_done(ax_waitgroup* wg) { (void)wg; bm_no_os(); }
+void ax_waitgroup_wait(ax_waitgroup* wg) { (void)wg; bm_no_os(); }
+void ax_once_do(ax_once* o) { (void)o; bm_no_os(); }
+void ax_semaphore_init(ax_semaphore* s, int64_t initial_count) { (void)s; (void)initial_count; bm_no_os(); }
+void ax_semaphore_acquire(ax_semaphore* s) { (void)s; bm_no_os(); }
+int  ax_semaphore_try_acquire(ax_semaphore* s) { (void)s; bm_no_os(); return 0; }
+void ax_semaphore_release(ax_semaphore* s) { (void)s; bm_no_os(); }
+void ax_channel_init(ax_channel* ch, int64_t cap) { (void)ch; (void)cap; bm_no_os(); }
+int  ax_channel_send(ax_channel* ch, int64_t v) { (void)ch; (void)v; bm_no_os(); return 0; }
+int  ax_channel_try_send(ax_channel* ch, int64_t v) { (void)ch; (void)v; bm_no_os(); return 0; }
+int64_t ax_channel_receive(ax_channel* ch) { (void)ch; bm_no_os(); return 0; }
+int  ax_channel_try_receive(ax_channel* ch, int64_t* out) { (void)ch; (void)out; bm_no_os(); return 0; }
+void ax_channel_close(ax_channel* ch) { (void)ch; bm_no_os(); }
+int  ax_channel_closed(ax_channel* ch) { (void)ch; bm_no_os(); return 0; }
+int64_t ax_channel_len(ax_channel* ch) { (void)ch; bm_no_os(); return 0; }
+int64_t ax_channel_cap(ax_channel* ch) { (void)ch; bm_no_os(); return 0; }
+void ax_thread_join(ax_thread* t) { (void)t; bm_no_os(); }

@@ -316,6 +316,10 @@ int ax_file_chtimes(ax_str path, int64_t atime, int64_t mtime) {
     times.actime = (time_t)(atime / 1000);
     times.modtime = (time_t)(mtime / 1000);
     return _utime(name, &times) == 0 ? 0 : 1;
+#elif defined(AX_FREESTANDING)
+    /* 裸机无文件系统时间戳接口：统一返回失败（1）。 */
+    (void)atime; (void)mtime;
+    return 1;
 #else
     struct timeval times[2];
     times[0].tv_sec = (time_t)(atime / 1000);

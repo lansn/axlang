@@ -5,9 +5,9 @@
   "description": "axlang 系统级编程语言差距分析（基线版本 0.0.31，提交 7bfbd4f8）。status 取值：missing（完全缺失）/ partial（部分支持）/ done（已落地）；priority 取值：P0/P1/P2。后续完成某项时更新其 status 与 updatedAt，并在 changelog 数组追加记录。",
   "summary": {
     "total": 13,
-    "done": 0,
+    "done": 1,
     "partial": 0,
-    "missing": 13,
+    "missing": 12,
     "byPriority": { "P0": 2, "P1": 3, "P2": 8 }
   },
   "categories": [
@@ -18,15 +18,20 @@
         {
           "id": "A1",
           "title": "真交叉编译（arm / riscv 工具链接线）",
-          "status": "missing",
+          "status": "done",
           "priority": "P0",
           "evidence": [
-            "--target=arm/riscv 仅影响 cfg 条件编译（rust/src/sema/mod.rs:1470）与 freestanding 链接脚本 MEMORY 地址（rust/src/backend/mod.rs:2736 起）",
-            "rust/src/ 中无 arm-none-eabi / riscv 工具链引用；dist/gcc/ 仅 x86_64-w64-mingw32 一套"
+            "rust/src/driver/target.rs：TargetInfo/TargetOs + 已知目标映射表 + find_cross_gcc 发现链（AXC_CROSS_GCC → PATH <prefix>gcc → axc 同目录 gcc-<triple>/bin），--gcc-prefix/--cc 覆盖",
+            "按目标分目录缓存 dist/obj/<平台>/<triple>/{rtc,lib}，hash 混入三元组；axc targets / axc doctor 列出目标与工具链状态",
+            "裸机运行时子集白名单 BAREMETAL_RTC_ALLOW 22 文件 + AX_FREESTANDING 宏守卫（axrt.h / axrt_core.c / axrt_str.c / axrt_file.c）+ axrt_bm.c 裸机基础层（静态堆/mem 家族/mini printf/trap 桩）",
+            "端到端验证（Arm GNU Toolchain 14.3.rel1）：librtcompile --target=arm 73/73（rtc 22 + lib 51）；axc build --target=arm 产出 ARM ELF32/EABI5（readelf 验证 Machine: ARM）；host 回归 263/263 全绿"
           ],
-          "notes": "当前为『假交叉编译』：代码生成与链接仍用 host x86_64 gcc。需要工具链探测（arm-none-eabi-gcc / riscv64-unknown-elf-gcc）、--gcc-dir 覆盖、目标三元组到工具链前缀映射。@interrupt/@mmio/freestanding 链接脚本已就位，只差工具链接线。",
+          "notes": "0.0.32 前的 0.0.31 后批次落地。链接期 -lgcc 提供 __aeabi_* 除法助手；ARM 链接脚本 RAM 128K（容纳 64K 静态堆）；裸机目标自动 --freestanding，axc run 拒绝交叉目标。实机执行需 QEMU/开发板（超出 A1 范围）。riscv/aarch64-linux 走同一基建，待真实工具链验证。",
           "updatedAt": "2026-12-04",
-          "changelog": []
+          "changelog": [
+            "2026-12-04：基建落地（3653e3ef）——目标三元组、交叉工具链发现、按目标缓存、裸机运行时子集与 axrt_bm.c",
+            "2026-12-04：端到端验证完成（a66f3e65 + 后续裸机修复提交）——ARM ELF 产出成功，-lgcc/stderr/RAM 三修复，host 回归 263/263"
+          ]
         },
         {
           "id": "A2",

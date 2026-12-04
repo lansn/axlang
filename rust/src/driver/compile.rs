@@ -937,7 +937,8 @@ fn gen_linker_script_content(entry: &str, path: &str, target: Option<&str>) -> S
         ("0x100000", "1M", "0x200000", "4M")
     } else {
         // arm / arm-none-eabi / aarch64-* 等默认 ARM 类布局
-        ("0x08000000", "256K", "0x20000000", "64K")
+        // RAM 128K：需容纳 AX_BM_HEAP_SIZE（默认 64K 静态堆）+ .data/.bss/栈
+        ("0x08000000", "256K", "0x20000000", "128K")
     };
     format!(
         r#"/* axlang freestanding linker script
@@ -1379,6 +1380,12 @@ pub fn compile_multi_c_files(
     // 添加所有标准库 .o（预编译缓存，直接链接）
     for obj in &lib_objs {
         cmd.arg(obj);
+    }
+
+    // 裸机：libgcc 提供 __aeabi_ldivmod/__aeabi_uldivmod 等 ARM ABI 助手
+    // （-nostdlib 不自动链接任何库，除法助手必须显式带上；置于对象之后保证符号解析顺序）
+    if opts.freestanding {
+        cmd.arg("-lgcc");
     }
 
     if is_shared {

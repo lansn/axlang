@@ -1,6 +1,7 @@
 /* axrt_core.c -- axlang 运行时模块 */
 #include "axrt.h"
 #include "axrt_internal.h"
+#include <stdarg.h>   /* va_list/va_start：ax_trap 格式化 detail 所需（newlib 的 stdio.h 不带 va_list） */
 #if !defined(AX_FREESTANDING)
 #include <locale.h>
 #endif
@@ -3216,6 +3217,12 @@ int ax_std_path_is_abs(ax_str path) {
 /* setlocale：设置或查询本地化类别。
  * 成功返回当前本地化名称字符串，失败返回空字符串。 */
 ax_str ax_std_locale_setlocale(int category, ax_str locale) {
+#if defined(AX_FREESTANDING)
+    /* 裸机：无本地化设施，返回空串 */
+    (void)category;
+    (void)locale;
+    return ax_str_empty();
+#else
     const char* loc = (locale.len > 0 && locale.p != NULL)
         ? (const char*)locale.p
         : NULL;
@@ -3226,11 +3233,16 @@ ax_str ax_std_locale_setlocale(int category, ax_str locale) {
     }
     ax_str s; s.p = (const uint8_t*)result; s.len = (int64_t)strlen(result);
     return s;
+#endif
 }
 
 /* localeconv：获取本地化数字/货币格式信息。
  * 将 struct lconv 的字段格式化为分号分隔的字符串返回。 */
 ax_str ax_std_locale_localeconv(void) {
+#if defined(AX_FREESTANDING)
+    /* 裸机：无本地化设施，返回空串 */
+    return ax_str_empty();
+#else
     struct lconv* lc = localeconv();
     if (lc == NULL) {
         ax_str s; s.p = (const uint8_t*)""; s.len = 0;
@@ -3265,6 +3277,7 @@ ax_str ax_std_locale_localeconv(void) {
     ax_str_owned_remember(buf);
     ax_str s; s.p = (const uint8_t*)buf; s.len = (int64_t)pos;
     return s;
+#endif /* AX_FREESTANDING —— locale 裸机桩结束 */
 }
 
 /* ================================================================

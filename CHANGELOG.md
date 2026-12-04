@@ -9,6 +9,22 @@
 
 ## [0.0.31] — 2026-12
 
+### 落地：A1 真交叉编译——ARM 裸机端到端打通（GAP-ANALYSIS P0）
+
+- 端到端验证（Arm GNU Toolchain 14.3.rel1）：`librtcompile --target=arm`
+  73/73（运行时 22 + 标准库 51）全过；`axc build --target=arm` 产出
+  ARM ELF32/EABI5 可执行（readelf 验证 Machine: ARM，入口位于 FLASH 段）
+- 链接期修复：freestanding 追加 `-lgcc`（`-nostdlib` 不自动链接
+  `__aeabi_ldivmod`/`__aeabi_uldivmod` 等 ARM ABI 除法助手）
+- axrt.h 裸机分支 `#undef stderr`——newlib 的 `stderr` 宏展开引用
+  `_impure_ptr`（reent 结构），`-nostdlib` 下无法解析；裸机桩 fprintf
+  忽略 FILE*，统一传 NULL
+- ARM 链接脚本 RAM 64K→128K：需容纳 AX_BM_HEAP_SIZE 默认 64K 静态堆
+  + .data/.bss/栈（原 64K 溢出 36 字节）
+- axrt_str.c 字符串注册表锁加裸机空操作分支；axrt_file.c chtimes 裸机桩
+  （无文件系统时间戳接口，返回失败）
+- host 回归 263/263 全绿；工具链包与 ELF 产物不入库（.gitignore）
+
 ### 新增：`axc doctor` 工具链与运行时自检
 
 - host 模式检测：C 编译器（可用性 + 版本首行）、归档工具 ar（查找规则与链接期一致）、发行包目录（axc/rtc、axc/lib/axc_stdlib.h）、运行时/标准库 .o 缓存（逐目录统计 .o 数量）

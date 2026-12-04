@@ -68,10 +68,14 @@ static int u8_encode(int32_t cp, uint8_t out[4]) {
    相对 malloc 本身可忽略。表内部使用裸 malloc/free（属分配器元数据，
    不能走 ax_alloc/ax_free，否则在持锁路径上重入自锁）。
    ================================================================ */
-#ifdef _WIN32
+#if defined(_WIN32)
 static SRWLOCK ax_strreg_lock = SRWLOCK_INIT;
 #define AX_STRREG_LOCK()   AcquireSRWLockExclusive(&ax_strreg_lock)
 #define AX_STRREG_UNLOCK() ReleaseSRWLockExclusive(&ax_strreg_lock)
+#elif defined(AX_FREESTANDING)
+/* 裸机单线程：登记表锁退化为空操作（并发原语在裸机下直接 trap）。 */
+#define AX_STRREG_LOCK()   (void)0
+#define AX_STRREG_UNLOCK() (void)0
 #else
 static pthread_mutex_t ax_strreg_lock = PTHREAD_MUTEX_INITIALIZER;
 #define AX_STRREG_LOCK()   pthread_mutex_lock(&ax_strreg_lock)

@@ -15,6 +15,13 @@
 #include <math.h>
 #include <stdatomic.h>   /* C11 原子：atomic_load/atomic_store/atomic_compare_exchange_strong */
 
+#if defined(AX_FREESTANDING)
+/* newlib 的 stderr 宏展开引用 _impure_ptr（reent 结构），-nostdlib 下无法解析。
+ * 裸机桩 fprintf 忽略 FILE* 参数，统一传 NULL 即可。 */
+#undef stderr
+#define stderr ((FILE*)0)
+#endif
+
 /* ax 标准库 math 模块中，为避免与 ax 层公开函数同名（E3018），extern "C" 块中
  * 将 C 标准库函数声明为 c_* 前缀；此处通过宏映射回 C 标准库真实名，使链接正常。 */
 #define c_sqrt sqrt
@@ -42,6 +49,15 @@
 #define c_cbrt cbrt
 #define c_trunc trunc
 #include <inttypes.h>    /* PRId64 等格式化宏 */
+#if defined(AX_FREESTANDING) && !defined(PRId64)
+/* 裸机：-ffreestanding 下 gcc 内建 stdint.h 不标记 __int64_t_defined，
+ * newlib 的 inttypes.h 会跳过 64 位格式宏——按 AAPCS 的 long long ABI 兜底 */
+#define PRId64 "lld"
+#define PRIi64 "lli"
+#define PRIu64 "llu"
+#define PRIx64 "llx"
+#define PRIX64 "llX"
+#endif
 #include <time.h>        /* 时间函数 */
 #include <errno.h>       /* errno */
 #include <sys/stat.h>    /* stat/_stat, S_ISDIR/S_ISREG/_S_IFDIR/_S_IFREG */
@@ -762,6 +778,8 @@ void       ax_queue_close(ax_queue* q);
 typedef struct {
 #ifdef _WIN32
     CRITICAL_SECTION cs;
+#elif defined(AX_FREESTANDING)
+    int64_t bm_reserved[2]; /* 裸机占位：无 OS 锁原语，操作函数在链接层为桩（调用即 trap） */
 #else
     pthread_mutex_t mu;
 #endif
@@ -774,6 +792,8 @@ void ax_mutex_unlock(ax_mutex* m);
 typedef struct {
 #ifdef _WIN32
     SRWLOCK srw;
+#elif defined(AX_FREESTANDING)
+    int64_t bm_reserved[2]; /* 裸机占位（同 ax_mutex） */
 #else
     pthread_rwlock_t rw;
 #endif
@@ -789,6 +809,8 @@ typedef struct {
 #ifdef _WIN32
     CRITICAL_SECTION cs;
     CONDITION_VARIABLE cv;
+#elif defined(AX_FREESTANDING)
+    int64_t bm_reserved[3]; /* 裸机占位（同 ax_mutex） */
 #else
     pthread_mutex_t mu;
     pthread_cond_t cv;
@@ -805,6 +827,8 @@ void ax_waitgroup_wait(ax_waitgroup* wg);
 typedef struct {
 #ifdef _WIN32
     INIT_ONCE io;
+#elif defined(AX_FREESTANDING)
+    int64_t bm_reserved[2]; /* 裸机占位（同 ax_mutex） */
 #else
     pthread_once_t once;
 #endif
@@ -818,6 +842,8 @@ void ax_once_do(ax_once* o);
 typedef struct {
 #ifdef _WIN32
     HANDLE sem;
+#elif defined(AX_FREESTANDING)
+    int64_t bm_reserved[2]; /* 裸机占位（同 ax_mutex） */
 #else
     sem_t sem;
 #endif
@@ -839,6 +865,8 @@ typedef struct {
     CRITICAL_SECTION cs;
     CONDITION_VARIABLE cv_not_full;
     CONDITION_VARIABLE cv_not_empty;
+#elif defined(AX_FREESTANDING)
+    int64_t bm_reserved[4]; /* 裸机占位（同 ax_mutex） */
 #else
     pthread_mutex_t mu;
     pthread_cond_t  cv_not_full;
