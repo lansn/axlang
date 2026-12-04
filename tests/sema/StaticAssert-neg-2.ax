@@ -1,0 +1,6 @@
+// EXPECT: E3061
+int main() {
+    int n = 5
+    static_assert(n > 3, "运行时值不是编译期常量")
+    return 0
+}

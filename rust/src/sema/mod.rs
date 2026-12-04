@@ -1597,6 +1597,11 @@ impl<'a> Sema<'a> {
                         self.decl_order.push(item);
                         self.decl_mod.push(prefix.clone());
                     }
+                    // B2 顶层编译期断言：无符号注册，仅记录以便常量求值后统一检查
+                    Item::StaticAssert { .. } => {
+                        self.decl_order.push(item);
+                        self.decl_mod.push(prefix.clone());
+                    }
                     Item::VarDecl { vis: _, ty, name, init, attrs } => {
                         self.decl_order.push(item);
                         self.decl_mod.push(prefix.clone());
@@ -2483,6 +2488,7 @@ impl<'a> Sema<'a> {
                     }
                 }
                 Item::ConstDecl { .. } => self.resolve_const_decl(item),
+                Item::StaticAssert { .. } => {}
                 Item::VarDecl { .. } => {}
                 Item::Import { .. } => {}
                 Item::ExternBlock { funcs } => {
@@ -3020,6 +3026,41 @@ let ty = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, p.k.varargs);
         self.cur_class = None;
     }
 
+    /// B2 static_assert：cond 须为编译期常量表达式（布尔/整数），求值为假报 E6016
+    ///（与既有 `const bool _check = ...` 编译期断言同码），非常量/用法错误报 E3061。先 check_expr 填充解析槽，再 eval_const 求值。
+    /// 可引用 const 常量路径、alignof(T)、字符串 Len 等 eval_const 支持的全部形式。
+    fn check_static_assert(&mut self, cond: &ast::EPtr, msg: Option<&str>, tok: &Tok) {
+        self.check_expr(cond, None);
+        let v = self.eval_const(cond);
+        let truth = match v {
+            Some(ConstVal::Bool(b)) => Some(b),
+            Some(ConstVal::Int(i)) => Some(i != 0),
+            _ => None,
+        };
+        match truth {
+            None => {
+                self.err(
+                    "E3061",
+                    tok,
+                    "B2",
+                    "`static_assert` 条件必须是编译期常量表达式（布尔或整数；可引用 const、alignof 等），运行时值不合法",
+                    &[],
+                );
+            }
+            Some(false) => {
+                let what = msg.unwrap_or("static assertion failed");
+                self.err(
+                    "E6016",
+                    tok,
+                    "文稿 10.1",
+                    "static_assert 编译期断言失败：{0}",
+                    &[&what],
+                );
+            }
+            Some(true) => {}
+        }
+    }
+
     fn resolve_const_decl(&mut self, item: &'a ast::N<Item>) {
         let (name, ty) = match &item.k {
             Item::ConstDecl { name, ty, .. } => (name, ty),
@@ -3104,6 +3145,13 @@ let ty = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, p.k.varargs);
                     self.err("E3003", &init.tok, "S-2", "const 初始化器必须是常量表达式", &[]);
                 }
                 *cell.value.borrow_mut() = v;
+            }
+        }
+        // B2 编译期断言（static_assert）：常量求值之后检查，cond 可引用 const 与 alignof。
+        for (item, modc) in items.iter().zip(mods.iter()) {
+            self.set_active_module(modc);
+            if let Item::StaticAssert { cond, msg } = &item.k {
+                self.check_static_assert(cond, msg.as_deref(), &item.tok);
             }
         }
         // 函数体（泛型模板的体不在此查——按实例重查，GX-01/02）

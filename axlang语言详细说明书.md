@@ -870,6 +870,29 @@ func(void, int) f      // E4007：函数类型的参数位置
 - 编译期可求值的表达式会进行常量折叠。
 - 除零、溢出等在常量表达式中报 `E4009`。
 
+### 5.3.1 编译期断言 `static_assert`（B2）
+
+语法：`static_assert(条件[, "失败消息"])`，顶层与函数体内均可使用，语句以换行结束（顶层可选 `;`）。
+
+- 条件必须是编译期常量表达式（布尔/整数）：字面量、`const` 引用、二元/三元运算、`alignof(T)`、字符串 `.Len()` 等均可用（与 `const` 初始化器共用 `eval_const` 求值器）；运行时变量作条件报 `E3061`。
+- 求值为假直接编译失败，报 `E6016`（与既有 `const bool _check = 条件;` 编译期断言同码），消息在第二个实参给出。消息必须是纯文本字符串字面量（不接受插值），否则 `E3061`。
+- `static_assert` 不生成任何运行期代码——它是纯粹的编译期检查点。
+
+示例：
+
+```
+const int BUF_SIZE = 64
+static_assert(BUF_SIZE > 16, "缓冲区不能太小")
+static_assert(alignof(int) == 8)
+
+int main() {
+    static_assert(BUF_SIZE % 8 == 0, "必须是 8 的倍数")
+    return 0
+}
+```
+
+边界：`sizeof` 与 `offsetof` 的值依赖目标平台布局（由 C 编译器裁决），目前不参与 `eval_const` 折叠，因此不能作为 `static_assert` 条件；完整 `comptime` 函数执行尚未实现。
+
 ### 5.4 隐式转换位置 P1..P8
 
 自动解箱只允许在 P1..P8 位置。

@@ -1,0 +1,6 @@
+// EXPECT: E6016
+static_assert(1 == 2, "数值必须相等")
+
+int main() {
+    return 0
+}

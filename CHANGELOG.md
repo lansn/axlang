@@ -9,6 +9,13 @@
 
 ## [0.0.31] — 2026-12
 
+### 落地：B2 编译期断言 static_assert（GAP-ANALYSIS P2 轻量档）
+
+- 新增顶层与块级 `static_assert(cond[, "msg"])`：条件是可由 `eval_const` 折叠的编译期常量表达式（const 引用、二元/三元、`alignof`、字符串 Len 等），求值为假报 E6016（与既有 `const bool _check = ...` 同码）；非常量条件或消息非纯文本字面量报 E3061。
+- 不生成任何运行期 C 代码——编译期断言在 axc check 阶段裁决；完整 `comptime` 函数执行留待后续。
+- 正例 `tests/run/static_assert_test.ax`（顶层 + 块级 + const/alignof + 无消息形式），负例 `tests/sema/StaticAssert-neg-1/2/3.ax`（E6016/E3061/E3061）；回归 291→295；loongarch64-linux ELF64 与 ARM 裸机 ELF32 交叉冒烟通过。
+- 文档：`docs/ERRORS.md`（E3061）、`axlang语言详细说明书.md` §5.3.1、`docs/GAP-ANALYSIS.json`（B2 done，8/14）。
+
 ### 落地：C2 内建测试框架第一档（GAP-ANALYSIS P2）
 
 - 新增 `@test` 函数属性：标记测试用例函数（签名必须 `void(void)`，否则 E3060）。

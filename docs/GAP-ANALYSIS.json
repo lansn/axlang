@@ -5,13 +5,13 @@
   "description": "axlang 系统级编程语言差距分析（基线版本 0.0.31，提交 7bfbd4f8）。status 取值：missing（完全缺失）/ partial（部分支持）/ done（已落地）；priority 取值：P0/P1/P2。后续完成某项时更新其 status 与 updatedAt，并在 changelog 数组追加记录。",
   "summary": {
     "total": 14,
-    "done": 7,
+    "done": 8,
     "partial": 0,
-    "missing": 7,
+    "missing": 6,
     "byPriority": {
       "P0": 2,
       "P1": 3,
-      "P2": 8
+      "P2": 7
     }
   },
   "categories": [
@@ -144,15 +144,19 @@
         {
           "id": "B2",
           "title": "编译期执行（comptime / static_assert）",
-          "status": "missing",
+          "status": "done",
           "priority": "P2",
           "evidence": [
-            "eval_const 仅字面量/常量路径折叠（sema/member.rs:2687 起）",
-            "宏 v2 是 AST 克隆 + 卫生化，非编译期求值"
+            "顶层与块级 `static_assert(cond[, \"msg\"])`：parser 保留构造（IDENT static_assert + '('），共用实参解析 helper；AST Item::StaticAssert / Stmt::StaticAssert",
+            "sema check_static_assert：check_expr 填充解析槽后复用 eval_const 求值（支持 const 路径、二元/三元、alignof、字符串 Len、标量转换等）；布尔/整数条件为非零即通过，false 报 E6016（与既有 `const bool _check = ...` 编译期断言同码），非常量或消息非字符串报 E3061",
+            "C 层不发射任何代码——编译期断言在 axc check 阶段裁决；顶层/块级断言语句在 codegen 中为空操作",
+            "正例 tests/run/static_assert_test.ax（顶层 const/alignof/无消息 + 块级断言）；负例 tests/sema/StaticAssert-neg-1/2/3.ax（E6016/E3061/E3061）"
           ],
-          "notes": "两档方案：轻量档先补 static_assert(cond, msg)（复用 eval_const）；完整档做 comptime 函数执行（需解释器或『编译期直接调本编译器』策略）。",
+          "notes": "轻量档落地：static_assert，未做完整 comptime 函数执行（解释器/自调用策略）。条件求值完全复用现有 eval_const，故 sizeof 仍不能在断言中使用（与 const 一致，交给 C 编译器）；消息限纯文本字符串字面量（拒插值）。交叉冒烟 loongarch64-linux（ELF64）+ ARM 裸机（ELF32）通过；回归 291→295。",
           "updatedAt": "2026-12-04",
-          "changelog": []
+          "changelog": [
+            "2026-12-04：B2 轻量档落地——static_assert 顶层+块级 + eval_const 复用 + E6016/E3061 + 回归 295/295"
+          ]
         },
         {
           "id": "B3",

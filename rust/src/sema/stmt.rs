@@ -380,6 +380,9 @@ impl<'a> Sema<'a> {
             }
             Stmt::Const { .. } => self.check_local_const(s),
             Stmt::GlobalAssign { name, value } => self.check_global_assign(s, name, value),
+            Stmt::StaticAssert { cond, msg } => {
+                self.check_static_assert(cond, msg.as_deref(), &s.tok);
+            }
         }
         self.scan_stmt_uses();
     }

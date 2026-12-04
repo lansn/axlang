@@ -114,6 +114,13 @@ pub enum Item {
     ExternBlock {
         funcs: Vec<N<Item>>,
     },
+    /// B2 编译期断言：`static_assert(cond, "msg")`（轻量档，顶层可用）。
+    /// cond 须为编译期常量表达式（eval_const 求值：布尔/整数）；sema 求值为假报 E6016，
+    /// 非常量报 E3061。C 层不发射（axc check 是权威检查点）。
+    StaticAssert {
+        cond: EPtr,
+        msg: Option<String>,
+    },
     /// `macro name(a, b) { ... }`：编译期宏（P1 宏系统 v1 / v2 语句宏）。
     /// 文件内有效、先声明后使用；调用点在解析完成后由 expand.rs 统一展开，
     /// sema 与 backend 不感知宏的存在（只看到展开后的 AST）。
@@ -282,6 +289,11 @@ pub enum Stmt {
     },
     /// 模块级全局变量赋值：`global_name = expr`
     GlobalAssign { name: String, value: EPtr },
+    /// B2 块级编译期断言（与 Item::StaticAssert 同构；sema 走 check_static_assert）
+    StaticAssert {
+        cond: EPtr,
+        msg: Option<String>,
+    },
 }
 
 /// IfNode 语句与表达式两用（if 作表达式是语言特性）。
@@ -658,6 +670,15 @@ fn dump_item(it: &Item, tok: &Tok, ind: usize, out: &mut Vec<String>) {
                 }
             }
         }
+        Item::StaticAssert { cond, msg } => w(
+            out,
+            ind,
+            format!(
+                "STATIC_ASSERT {} msg={}",
+                ex(cond),
+                msg.as_deref().unwrap_or("<none>")
+            ),
+        ),
         Item::MacroDecl { name, params, body } => {
             match body {
                 MacroBody::Expr(e) => w(
@@ -864,6 +885,15 @@ fn dump_stmt(s: &Stmt, tok: &Tok, ind: usize, out: &mut Vec<String>) {
             out,
             ind,
             format!("GLOBAL_ASSIGN {} = {}", name, ex(value)),
+        ),
+        Stmt::StaticAssert { cond, msg } => w(
+            out,
+            ind,
+            format!(
+                "STATIC_ASSERT {} msg={}",
+                ex(cond),
+                msg.as_deref().unwrap_or("<none>")
+            ),
         ),
     }
     let _ = tok;

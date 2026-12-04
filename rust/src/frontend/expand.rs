@@ -268,6 +268,7 @@ impl<'a> Expander<'a> {
             Stmt::Defer { call } => self.expand_expr(call, d, depth),
             Stmt::Unsafe { body } => self.expand_block(body, d, depth),
             Stmt::GlobalAssign { value, .. } => self.expand_expr(value, d, depth),
+            Stmt::StaticAssert { cond, .. } => self.expand_expr(cond, d, depth),
             Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Return { value: None } => {}
         }
     }
@@ -699,6 +700,7 @@ impl Hyg {
                 self.pop();
             }
             Stmt::GlobalAssign { value, .. } => self.expr(value),
+            Stmt::StaticAssert { cond, .. } => self.expr(cond),
             Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Return { value: None } => {}
         }
     }
@@ -1205,6 +1207,7 @@ fn walk_stmt_children(s: &mut Stmt, f: &mut dyn FnMut(&mut EPtr)) {
             }
         }
         Stmt::Defer { call } => f(call),
+        Stmt::StaticAssert { cond, .. } => f(cond),
         Stmt::Unsafe { body } => walk_block_children(body, f),
         Stmt::GlobalAssign { value, .. } => f(value),
         Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Return { value: None } => {}

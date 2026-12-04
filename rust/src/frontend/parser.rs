@@ -423,6 +423,17 @@ impl<'a> Parser<'a> {
             attrs.push(Attr { tok: pound_tok.clone(), name: "cfg".to_string(), args: vec![cond] });
             self.nl();
         }
+        // B2 编译期断言：`static_assert(cond, "msg");`（顶层，轻量档）。
+        // static_assert 是保留构造，不参与类型投机解析。
+        if self.tok(0).is("IDENT") && self.tok(0).text() == "static_assert" && self.tok(1).is("(") {
+            let t = self.advance();
+            let (cond, msg) = self.parse_static_assert_args()?;
+            if self.at(";") {
+                self.advance();
+            }
+            self.nl();
+            return Ok(vec![self.nn(t, Item::StaticAssert { cond, msg })]);
+        }
         if self.at("import") {
             return Ok(vec![self.parse_import()?]);
         }
@@ -687,6 +698,41 @@ impl<'a> Parser<'a> {
             t,
             Item::ConstDecl { vis, ty, name: name.text().to_string(), init },
         ))
+    }
+
+    /// B2：`static_assert(cond[, "msg"])` 的实参解析（顶层与语句级共用）。
+    /// 调用点已吃掉 static_assert 标识符；本函数解析 (...)，不消费语句终止符。
+    fn parse_static_assert_args(&mut self) -> PResult<(EPtr, Option<String>)> {
+        self.expect("(", None)?;
+        self.nl();
+        let cond = self.parse_expr()?;
+        let mut msg = None;
+        if self.accept(",").is_some() {
+            self.nl();
+            let t = self.advance();
+            if t.is("STR") {
+                if let TokVal::Str(parts) = &t.val {
+                    // 仅支持纯文本消息（无插值）；编译期消息插值无意义
+                    let mut s = String::new();
+                    for p in parts {
+                        if let StrPart::Text(x) = p {
+                            s.push_str(x);
+                        }
+                    }
+                    msg = Some(s);
+                }
+            } else {
+                self.err(
+                    "E3061",
+                    Some(&t),
+                    "B2",
+                    "`static_assert` 第二个实参必须是字符串字面量（编译期消息不能是运行时表达式），得到 {0}",
+                    &[&t.kind],
+                );
+            }
+        }
+        self.expect(")", None)?;
+        Ok((cond, msg))
     }
 
     /// 模块级全局变量声明：`[var] [ty] name [= init]`
@@ -1833,6 +1879,12 @@ impl<'a> Parser<'a> {
                 t,
                 Stmt::GlobalAssign { name: name_tok.text().to_string(), value },
             )));
+        }
+        // B2 块级编译期断言：`static_assert(cond, "msg");`（轻量档，语句级）。
+        if k == "IDENT" && t.text() == "static_assert" && self.tok(1).is("(") {
+            self.advance();
+            let (cond, msg) = self.parse_static_assert_args()?;
+            return Ok(Some(self.nn(t, Stmt::StaticAssert { cond, msg })));
         }
         if k == "var" {
             self.advance();

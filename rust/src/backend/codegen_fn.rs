@@ -523,6 +523,8 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 let v = self.gen(value, None, false, false);
                 self.emit(format!("{}__{} = {};", self.cg.module_prefix, san(name), v));
             }
+            // B2 编译期断言：sema 已求值校验，C 层不发射任何代码
+            Stmt::StaticAssert { .. } => {}
         }
     }
 

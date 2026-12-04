@@ -285,6 +285,8 @@
 
 | `E3060` | `@{0}` 属性参数错误或用法不当（@inline/@noinline/@cold/@weak/@volatile 不接受参数；@section/@alias 需要恰好 1 个字符串参数；@volatile 只修饰变量） | bad argument or use of attribute `@{0}` (@inline/@noinline/@cold/@weak/@volatile take none; @section/@alias require exactly 1 string argument; @volatile only decorates variables) |
 
+| `E3061` | `static_assert` 用法错误：条件不是编译期常量表达式，或第二个实参不是字符串字面量（B2） | bad `static_assert` use: condition is not a compile-time constant expression, or the second argument is not a string literal (B2) |
+
 ## E4（类型与表达式）
 
 | 码 | 中文 | English |
