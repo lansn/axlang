@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>axlang 报告导航</title>
+<title>axlang 任务导航</title>
 <style>
   :root{--bg:#f4f6fa;--card:#fff;--text:#1f2937;--muted:#6b7280;--border:#e5e7eb;--accent:#2563eb;--accent-soft:#eff6ff;--shadow:0 1px 3px rgba(16,24,40,.08),0 8px 24px rgba(16,24,40,.05)}
   *{box-sizing:border-box;margin:0;padding:0}
@@ -30,54 +30,61 @@
 <body>
 <header>
   <div class="wrap">
-    <h1>axlang 报告导航</h1>
-    <div class="sub">汇集检测监控、标准库计划等可视化报告；所有页面实时读取同级目录上方的 JSON 数据源，修改 JSON 后刷新页面即见最新结果</div>
+    <h1>axlang 任务导航</h1>
+    <div class="sub">tasks/ 目录：每个任务的 JSON 数据源与可视化页面成对放在一起；页面实时读取同目录 JSON，修改 JSON 后刷新页面即见最新结果</div>
   </div>
 </header>
 <div class="wrap">
 
-  <h2>可视化报告</h2>
+  <h2>可视化任务页面</h2>
   <div class="grid">
     <a class="card" href="audit-dashboard.html">
       <span class="tag">AUDIT · 0.0.31</span>
       <h3>全方位检测监控面板</h3>
       <p>语法 / 工具 / 命令行 6 套件检测的方案、逐条案例结果、进度总览与问题清单。支持状态筛选、文本搜索、30 秒自动刷新。</p>
-      <div class="row"><b>页面</b><code>reports/audit-dashboard.html</code></div>
-      <div class="row"><b>数据</b><code>tests/audit/audit-2026-12-04.json</code></div>
+      <div class="row"><b>页面</b><code>tasks/audit-dashboard.html</code></div>
+      <div class="row"><b>数据</b><code>tasks/axc-audit.json</code>（同目录）</div>
     </a>
 
     <a class="card" href="stdlib-plan.html">
       <span class="tag">STDLIB · PLAN</span>
       <h3>标准库计划表</h3>
       <p>对照 glibc / Go 标准库规划的函数清单与实现状态，按分类筛选、展开函数详情、查看实现模式（pure_ax / c_wrapper）。</p>
-      <div class="row"><b>页面</b><code>reports/stdlib-plan.html</code></div>
-      <div class="row"><b>数据</b><code>stdlib-plan.json</code></div>
+      <div class="row"><b>页面</b><code>tasks/stdlib-plan.html</code></div>
+      <div class="row"><b>数据</b><code>tasks/stdlib-plan.json</code>（同目录）</div>
     </a>
   </div>
 
-  <h2>数据源（JSON）</h2>
+  <h2>数据源（JSON，与本页同目录）</h2>
   <div class="grid">
-    <a class="card" href="../tests/audit/audit-2026-12-04.json">
+    <a class="card" href="axc-audit.json">
       <span class="tag">DATA · RAW</span>
       <h3>检测结果原始数据</h3>
-      <p>6 套件、逐条案例的 cmd / expect / actual / status / note，以及 findings 清单。面板以此文件为唯一数据源。</p>
-      <div class="row"><b>路径</b><code>tests/audit/audit-2026-12-04.json</code></div>
+      <p>6 套件、逐条案例的 cmd / expect / actual / status / note，以及 findings 清单。面板以此文件为唯一数据源。随检测任务持续更新，不按日期命名。</p>
+      <div class="row"><b>路径</b><code>tasks/axc-audit.json</code></div>
     </a>
 
-    <a class="card" href="../stdlib-plan.json">
+    <a class="card" href="axc-audit-s4.json">
+      <span class="tag">DATA · RAW</span>
+      <h3>负用例抽检明细</h3>
+      <p>S4 套件 16 条负用例（EXPECT 错误码）逐条明细：文件、预期码、实际码、退出码。</p>
+      <div class="row"><b>路径</b><code>tasks/axc-audit-s4.json</code></div>
+    </a>
+
+    <a class="card" href="stdlib-plan.json">
       <span class="tag">DATA · RAW</span>
       <h3>标准库计划原始数据</h3>
       <p>版本、模块、函数签名与 impl 字段真相源，编译器实现与文档核对的依据。</p>
-      <div class="row"><b>路径</b><code>stdlib-plan.json</code></div>
+      <div class="row"><b>路径</b><code>tasks/stdlib-plan.json</code></div>
     </a>
   </div>
 
   <div class="note">
-    <b>访问方式：</b>通过本地 HTTP 服务打开 <code>http://localhost:8000/reports/index.html</code>（项目根目录为服务根）。
-    页面用 <code>fetch('../xxx.json')</code> 实时读取上方数据文件；若直接双击以 <code>file://</code> 打开，浏览器安全策略会阻止 fetch，检测面板会自动回退到内嵌快照并标注「未连上本地服务」，标准库计划表则会提示加载失败——此时请改用 HTTP 方式访问。
+    <b>访问方式：</b>通过本地 HTTP 服务打开 <code>http://localhost:8000/tasks/index.html</code>（项目根目录为服务根）。
+    页面用 <code>fetch('同目录.json')</code> 实时读取数据文件；若直接双击以 <code>file://</code> 打开，浏览器安全策略会阻止 fetch，检测面板会自动回退到内嵌快照并标注「未连上本地服务」，标准库计划表则会提示加载失败——此时请改用 HTTP 方式访问。
   </div>
 
-  <footer>axlang · 报告目录 reports/ · 数据源保留在各自原位，HTML 不内嵌副本（检测面板内嵌快照仅作离线兜底）</footer>
+  <footer>axlang · 任务目录 tasks/ · JSON 与 HTML 同目录成对存放，页面实时读取（检测面板内嵌快照仅作离线兜底）</footer>
 </div>
 </body>
 </html>

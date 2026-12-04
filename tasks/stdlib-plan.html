@@ -76,7 +76,7 @@
   <header>
     <h1>axlang 标准库计划表</h1>
     <div class="subtitle">参考 GNU C Library (docs/libc.pdf) 和 Go 标准库 (docs/libgo.pdf)，所有函数命名采用 camelCase，C 代码严格遵循 C11 标准</div>
-    <div class="meta">版本: <span id="planVersion">-</span> &nbsp;|&nbsp; 更新: <span id="planUpdated">-</span> &nbsp;|&nbsp; 数据文件: <a href="../stdlib-plan.json" style="color:#1d4ed8;text-decoration:none">../stdlib-plan.json</a> &nbsp;|&nbsp; <a href="index.html" style="color:#1d4ed8;text-decoration:none">← 报告导航</a></div>
+    <div class="meta">版本: <span id="planVersion">-</span> &nbsp;|&nbsp; 更新: <span id="planUpdated">-</span> &nbsp;|&nbsp; 数据文件: <a href="stdlib-plan.json" style="color:#1d4ed8;text-decoration:none">stdlib-plan.json</a> &nbsp;|&nbsp; <a href="index.html" style="color:#1d4ed8;text-decoration:none">← 任务导航</a></div>
   </header>
 
   <div class="stats">
@@ -125,8 +125,8 @@ let selectedModuleId = null;
 
 async function loadPlan() {
   try {
-    const resp = await fetch('../stdlib-plan.json', {cache:'no-store'});
-    if (!resp.ok) throw new Error('无法加载 ../stdlib-plan.json: ' + resp.status);
+    const resp = await fetch('stdlib-plan.json', {cache:'no-store'});
+    if (!resp.ok) throw new Error('无法加载 stdlib-plan.json: ' + resp.status);
     planData = await resp.json();
     render();
   } catch (e) {
