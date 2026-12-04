@@ -591,6 +591,7 @@ pub fn parse_args(argv: &[String]) -> Opts {
             "check" | "build" | "run" => o.cmd = a.clone(),
             "env" => o.env_cmd = true,
             "targets" => o.cmd = "targets".to_string(),
+            "doctor" => o.cmd = "doctor".to_string(),
             "librtcompile" => o.librtcompile = true,
             "rtcompile" => o.rtcompile = true,
             "libcompile" => o.libcompile = true,
@@ -664,6 +665,7 @@ pub fn print_help() {
     println!("  run     build 后立即执行（省略子命令时的默认行为）");
     println!("  env     显示或设置编译器环境（类似 go env）");
     println!("  targets 列出已知目标与交叉工具链可用状态");
+    println!("  doctor  当前目标（host 或 --target）的工具链与运行时自检，");
     println!("  librtcompile  预编译 axrt 运行时和标准库为 .o 缓存，");
     println!("            后续 axc run/build 将直接复用，无需重新编译库代码");
     println!("  rtcompile   仅预编译 axrt 运行时为 .o 缓存（不含标准库）");
@@ -758,6 +760,215 @@ fn run_env_cmd(opts: &Opts) -> i32 {
     }
     print_env_info();
     0
+}
+
+/// `axc doctor` 子命令：当前目标（host 或 --target）的工具链与运行时自检。
+/// 检测：C 编译器（可用 + 版本）、归档工具 ar、发行包目录（axc/rtc、axc/lib）、
+/// 运行时/标准库 .o 缓存。退出码：0 全通过 / 1 有缺失。
+/// 工具链定位规则与实际构建一致（find_cross_gcc / default_cc / ar 查找表），
+/// doctor 报告 ✓ 即代表 axc build 能找到同一套工具。
+fn run_doctor(opts: &Opts) -> i32 {
+    use std::process::Command;
+
+    let tinfo = crate::driver::target::resolve(opts.target.as_deref());
+    let mut pass = 0usize;
+    let mut miss = 0usize;
+
+    println!("axc doctor —— 工具链与运行时自检");
+    if tinfo.is_host() {
+        let platform = match std::env::consts::OS {
+            "windows" => "win",
+            "linux" => "linux",
+            "macos" => "macos",
+            _ => "win",
+        };
+        println!("目标: host（{}，平台缓存 {}）", std::env::consts::OS, platform);
+    } else {
+        println!(
+            "目标: {}（{}），工具链前缀 {}",
+            tinfo.spec.as_deref().unwrap_or("?"),
+            if tinfo.is_baremetal() { "裸机" } else { "hosted" },
+            opts.gcc_prefix
+                .as_deref()
+                .or(tinfo.gcc_prefix.as_deref())
+                .unwrap_or("?")
+        );
+    }
+    println!();
+
+    // ---- 1. C 编译器 ----
+    // 交叉目标走与 build 相同的工具链发现（--cc= 显式指定时尊重用户选择）；
+    // 找不到交叉 gcc 恰是 doctor 要报告的核心缺失，不能复用 host 编译器蒙混过关
+    let mut cc = opts.cc.clone();
+    if !tinfo.is_host() && !opts.cc_explicit {
+        match crate::driver::target::find_cross_gcc(&tinfo, opts.gcc_prefix.as_deref()) {
+            Some(p) => {
+                cc = p.to_string_lossy().to_string();
+            }
+            None => {
+                println!("✗ C 编译器    未找到 {}gcc（交叉工具链缺失）",
+                    tinfo.gcc_prefix.as_deref().unwrap_or(""));
+                miss += 1;
+                println!("{}", crate::driver::target::cross_gcc_missing_error(&tinfo, opts.gcc_prefix.as_deref()));
+                cc = String::new(); // 后续版本检测必然失败，跳过即可
+            }
+        }
+    }
+    if !cc.is_empty() {
+        let ver = Command::new(&cc)
+            .arg("--version")
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| {
+                String::from_utf8_lossy(&o.stdout)
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .trim()
+                    .to_string()
+            });
+        match &ver {
+            Some(v) => {
+                println!("✓ C 编译器    {}（{}）", cc, v);
+                pass += 1;
+            }
+            None => {
+                println!("✗ C 编译器    {} 不可用或不存在", cc);
+                miss += 1;
+            }
+        }
+    }
+
+    // ---- 2. 归档工具 ar（--kind=static 需要；查找规则与链接期一致）----
+    let prefix = opts
+        .gcc_prefix
+        .clone()
+        .or_else(|| tinfo.gcc_prefix.clone())
+        .unwrap_or_default();
+    let ar = std::path::Path::new(&cc)
+        .parent()
+        .and_then(|dir| {
+            if !prefix.is_empty() {
+                for name in [format!("{}ar.exe", prefix), format!("{}ar", prefix)] {
+                    let p = dir.join(&name);
+                    if p.is_file() {
+                        return Some(p);
+                    }
+                }
+            }
+            ["ar.exe", "ar", "llvm-ar.exe", "llvm-ar", "gcc-ar.exe", "gcc-ar"]
+                .iter()
+                .find_map(|name| {
+                    let p = dir.join(name);
+                    p.is_file().then(|| p.clone())
+                })
+        })
+        .or_else(|| {
+            let var = std::env::var("PATH").ok()?;
+            for entry in var.split(std::path::MAIN_SEPARATOR) {
+                if entry.is_empty() {
+                    continue;
+                }
+                let d = std::path::Path::new(entry);
+                for name in ["ar.exe", "ar"] {
+                    let p = d.join(name);
+                    if p.is_file() {
+                        return Some(p);
+                    }
+                }
+            }
+            None
+        });
+    match &ar {
+        Some(p) => {
+            println!("✓ 归档工具 ar  {}", p.display());
+            pass += 1;
+        }
+        None => {
+            println!("✗ 归档工具 ar  未找到（--kind=static 需要）");
+            miss += 1;
+        }
+    }
+
+    // ---- 3. 发行包目录 ----
+    match crate::driver::compile::rt_dir() {
+        Some(p) => {
+            println!("✓ 运行时源码   {}", p.display());
+            pass += 1;
+        }
+        None => {
+            println!("✗ 运行时源码   找不到 axc/rtc（发行包不完整？）");
+            miss += 1;
+        }
+    }
+    match crate::driver::compile::lib_header_dir() {
+        Some(p) => {
+            println!("✓ 标准库桥接头 {}", p.display());
+            pass += 1;
+        }
+        None => {
+            println!("✗ 标准库桥接头 找不到 axc/lib/axc_stdlib.h（发行包不完整？）");
+            miss += 1;
+        }
+    }
+
+    // ---- 4. 运行时 / 标准库 .o 缓存 ----
+    let target_sub = tinfo.cache_subdir();
+    let rt_tip = if tinfo.is_host() {
+        "axc librtcompile".to_string()
+    } else {
+        format!(
+            "axc librtcompile --target={}",
+            tinfo.spec.as_deref().unwrap_or("<spec>")
+        )
+    };
+    for (name, kind) in [("运行时缓存", "rtc"), ("标准库缓存", "lib")] {
+        let dir = if kind == "rtc" {
+            crate::driver::compile::rtc_obj_dir(target_sub.as_deref())
+        } else {
+            crate::driver::compile::lib_obj_dir(target_sub.as_deref())
+        };
+        match dir {
+            Some(d) if d.exists() => {
+                let n = std::fs::read_dir(&d)
+                    .map(|rd| {
+                        rd.flatten()
+                            .filter(|e| e.path().extension().map_or(false, |x| x == "o"))
+                            .count()
+                    })
+                    .unwrap_or(0);
+                if n > 0 {
+                    println!("✓ {}   {}（{} 个 .o）", name, d.display(), n);
+                    pass += 1;
+                } else {
+                    println!("✗ {}   {} 目录存在但为空 → {}", name, d.display(), rt_tip);
+                    miss += 1;
+                }
+            }
+            Some(d) => {
+                println!("✗ {}   {} 不存在 → {}", name, d.display(), rt_tip);
+                miss += 1;
+            }
+            None => {
+                println!("✗ {}   无候选目录（发行包不完整？）", name);
+                miss += 1;
+            }
+        }
+    }
+
+    // ---- 汇总 ----
+    println!();
+    if tinfo.is_baremetal() {
+        println!("提示: 裸机目标运行时为 AX_FREESTANDING 子集（无线程/文件系统/网络/时间等 OS 原语）");
+    }
+    if miss == 0 {
+        println!("自检通过（{} 项）", pass);
+        0
+    } else {
+        println!("{} 项通过，{} 项缺失；按上方 ✗ 行修复后重跑 axc doctor", pass, miss);
+        1
+    }
 }
 
 /// `axc librtcompile` 子命令：预编译 axrt 运行时和标准库为 .o 缓存，
@@ -924,6 +1135,11 @@ pub fn run(argv: &[String]) -> i32 {
     if opts.cmd == "targets" {
         return crate::driver::target::print_targets(opts.gcc_prefix.as_deref());
     }
+    // `axc doctor`：当前目标的工具链与运行时自检（须在交叉解析前——
+    // 它本身就是工具链缺失时的诊断工具，不能被交叉解析的退出拦截）
+    if opts.cmd == "doctor" {
+        return run_doctor(&opts);
+    }
     // `axc env` 子命令：显示或设置编译器环境，不需要 file 参数
     if opts.env_cmd {
         return run_env_cmd(&opts);
@@ -942,7 +1158,9 @@ pub fn run(argv: &[String]) -> i32 {
             );
             opts.freestanding = true;
         }
-        if opts.cmd == "run" {
+        // 仅真正的 run 子命令拒绝（librtcompile/rtcompile/libcompile 的 cmd 保持默认 "run"）
+        let is_rt_subcmd = opts.librtcompile || opts.rtcompile || opts.libcompile;
+        if opts.cmd == "run" && !is_rt_subcmd {
             eprintln!(
                 "axc: axc run 不支持交叉目标 {}（产物为本机不可执行的目标架构二进制）",
                 tinfo.triple.as_deref().unwrap_or("?")
@@ -951,8 +1169,11 @@ pub fn run(argv: &[String]) -> i32 {
             return 1;
         }
         // 编译类子命令（build/librtcompile/rtcompile/libcompile）需要交叉 gcc；
-        // check 只做语义分析不调 C 编译器，无需解析工具链
-        let need_cc = matches!(opts.cmd.as_str(), "build" | "librtcompile" | "rtcompile" | "libcompile")
+        // check 只做语义分析不调 C 编译器，无需解析工具链。
+        // 注意 librtcompile/rtcompile/libcompile 的 cmd 保持默认 "run" 且 files 为空，
+        // 必须按标志位判定，不能用 cmd 字符串。
+        let need_cc = is_rt_subcmd
+            || opts.cmd == "build"
             || (!opts.files.is_empty() && opts.cmd != "check");
         if need_cc && !opts.cc_explicit {
             match crate::driver::target::find_cross_gcc(&tinfo, opts.gcc_prefix.as_deref()) {

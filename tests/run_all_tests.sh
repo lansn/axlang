@@ -42,7 +42,7 @@ run_case() {
     # 非确定性用例（含 PID/时间戳/glob 文件计数/环境变量计数随环境漂移）：
     # 仅验证退出码，不做逐字节对比，因此不要求 .out 基线存在
     case "$test_name" in
-        os_test.ax|time_test.ax|multi_mod.ax|filepath_test.ax|rand_test.ax|env_test.ax|os_exec.ax)
+        os_test.ax|time_test.ax|multi_mod.ax|filepath_test.ax|rand_test.ax|env_test.ax|os_exec.ax|baremetal_test.ax)
             local output rc
             output=$("$AXC" run "$ax_file" 2>/dev/null)
             rc=$?

@@ -55,6 +55,8 @@ axc [check|build|run|env] <file1.ax> [file2.ax] ... [选项]
 | `run`   | build 后立即执行，产物放临时目录，跑完即删（省略子命令时的默认行为） |
 | `librtcompile` | 预编译 axrt 运行时和标准库为 .o 缓存，后续 `axc run`/`axc build` 直接复用，无需重新编译库代码。发行包 `dist/` 已随版本打包全部预编译的 `.o` + `.hash` 缓存，用户直接使用即可，无需首次运行 `axc librtcompile`。axc 启动时不自动执行预编译，若缓存缺失会回退到现场编译 |
 | `env`   | 显示或设置编译器环境（类似 `go env`），不需要 file 参数 |
+| `targets` | 列出已知交叉编译目标与各目标工具链的可用状态 |
+| `doctor` | 当前目标（host 或 `--target` 指定）的工具链与运行时自检：C 编译器、ar、发行包目录、.o 缓存逐项报告 ✓/✗ 并给出修复指引；退出码 0 = 全通过，1 = 有缺失 |
 
 通用选项：
 
@@ -67,6 +69,9 @@ axc [check|build|run|env] <file1.ax> [file2.ax] ... [选项]
 | `--diag=text\|json` | | 诊断格式，json 为 JSONL |
 | `-Werror` | | 警告升级为错误 |
 | `--cc=<path>` | | 指定 C 编译器（默认取 `$AX_CC` 或 gcc） |
+| `--target=<spec>` | | 交叉编译目标（`arm` / `riscv` / `riscv32` / `aarch64` / `aarch64-linux` / `arm-linux` 或完整三元组；详见下文「交叉编译与工具链」） |
+| `--freestanding` | | 裸机模式（无 OS；裸机目标自动启用） |
+| `--gcc-prefix=<prefix>` | | 交叉工具链前缀覆盖（如 `arm-none-eabi-`；默认从目标三元组推导） |
 | `--lang=en\|zh` | | 诊断文案语言（默认 en；也可用 `AXC_LANG` 环境变量或 `axc.toml`） |
 | `-k` | `--keep` | 保留构建目录（排查生成代码用） |
 | `--kind=exe\|shared\|static` | | 产物类型：exe（默认可执行文件）、shared（动态链接库 .dll/.so/.dylib）或 static（静态链接库 .lib/.a） |
@@ -74,6 +79,56 @@ axc [check|build|run|env] <file1.ax> [file2.ax] ... [选项]
 | `-h` / `--help` | | 打印帮助 |
 
 语言解析顺序：`--lang` > 环境变量 `AXC_LANG` > `axc.toml`（顶层 `lang = "zh"`）> 默认英文。
+
+### 交叉编译与工具链
+
+**axc 发行版不打包任何 C 工具链**。axc 是「ax → C11 → 调用系统 C 编译器」的两段式编译器，C 工具链是运行时依赖而非组成部分——这使 axc.exe 本身只有约 2 MB。
+
+**宿主构建**（默认，不带 `--target`）只需要一个可用的 gcc 或 clang，axc 按以下顺序发现：
+
+1. `--cc=<path>` 显式指定（持久化到 `.axc_cc_cache`）；
+2. 环境变量 `AX_CC`；
+3. axc.exe 同目录及其 `bin/`、`gcc/bin/`、`clang/bin/` 子目录；
+4. 系统 PATH；
+5. 回退裸 `"gcc"`。
+
+**交叉构建**（`--target=<spec>`）需要**目标平台的交叉工具链**。注意概念区分：交叉工具链 ≠ 一个 C 编译器，它是「C 编译器 + binutils（as/ld/ar）+ 目标平台 C 标准库（newlib/glibc/musl）」的集合。axc 直接调用其中两个程序：`<triple>-gcc`（编译+链接）与 `<prefix>ar`（`--kind=static` 打包）。
+
+已知目标：
+
+| spec | 三元组 | 类别 |
+|------|--------|------|
+| `arm` / `armv7` / `armv7m` | `arm-none-eabi` | 裸机（自动 `--freestanding`） |
+| `riscv` / `riscv64` | `riscv64-unknown-elf` | 裸机 |
+| `riscv32` | `riscv32-unknown-elf` | 裸机 |
+| `aarch64` | `aarch64-none-elf` | 裸机 |
+| `aarch64-linux` | `aarch64-linux-gnu` | hosted（Linux） |
+| `arm-linux` | `arm-linux-gnueabihf` | hosted（Linux） |
+
+交叉工具链发现顺序：`AXC_CROSS_GCC` 环境变量 → PATH 中的 `<prefix>gcc` → axc.exe 同目录及 `gcc-<triple>/bin`、`<triple>/bin` 子目录。也可用 `--gcc-prefix=` 覆盖前缀或 `--cc=` 直接指定。
+
+交叉目标的运行时/标准库 .o 缓存按目标隔离（`dist/obj/<平台>/<triple>/`），首次使用前运行 `axc librtcompile --target=<spec>` 预编译；宿主与交叉缓存互不混用。
+
+**裸机目标运行时为 AX_FREESTANDING 子集**（无线程/文件系统/网络/时间等 OS 原语），产物需在目标硬件或模拟器（qemu 等）上运行。
+
+**自检**：不确定环境是否就绪时运行 `axc doctor`（宿主）或 `axc doctor --target=<spec>`（交叉），逐项报告编译器、ar、发行包目录与 .o 缓存状态，缺失项附安装/修复指引：
+
+```text
+$ axc doctor --target=arm
+目标: arm（裸机），工具链前缀 arm-none-eabi-
+
+✓ C 编译器    D:\...\gcc-arm-none-eabi\bin\arm-none-eabi-gcc.exe（Arm GNU Toolchain 14.3.Rel1 ...）
+✓ 归档工具 ar  D:\...\gcc-arm-none-eabi\bin\arm-none-eabi-ar.exe
+✓ 运行时源码   axc/rtc
+✓ 标准库桥接头 D:\...\dist\axc/lib
+✓ 运行时缓存   D:\...\dist\obj\win\arm-none-eabi\rtc（22 个 .o）
+✓ 标准库缓存   D:\...\dist\obj\win\arm-none-eabi\lib（51 个 .o）
+
+自检通过（6 项）
+```
+
+**想提供「解压即用」的体验？** 主发行包之外可单独分发工具链包（如 `axc-tools-win64-arm.7z`），解压到 axc.exe 同目录即可被现有发现逻辑自动捡到，无需改任何配置。
+
 
 ### 环境变量
 

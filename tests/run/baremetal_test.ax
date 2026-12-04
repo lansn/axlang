@@ -1,0 +1,39 @@
+// tests/run/baremetal_test.ax —— 裸机（AX_FREESTANDING）交叉编译端到端探针
+// 仅使用裸机运行时子集支持的能力：string/strconv/math/hash/json/csv/decimal。
+// 构建方式（产物为 ARM 裸机 ELF，须在模拟器/目标板上运行）：
+//   axc build tests/run/baremetal_test.ax --target=arm -o baremetal_test.elf
+// 注意：裸机无 stdout 控制台语义（输出经 ax_bm_set_console_write 钩子接入 UART），
+// 本探针的验证点是「链接与启动路径正确」，运行结果经退出码约定承载。
+
+import std.string
+import std.strconv
+
+int compute(int n) {
+    // 纯计算路径：整数运算
+    int sum = 0
+    for i in 0..n {
+        sum = sum + i * i
+    }
+    return sum
+}
+
+int main() {
+    // 1. 纯算术
+    int a = compute(10)   // sum i*i, i in 0..9 = 285
+    // 2. 字符串操作（裸机子集：axrt_str 无 OS 依赖；repeat 是 string 的方法）
+    string s = "ab".repeat(4) + "c"   // "ababababc"（9 字符）
+    // 3. strconv
+    string num = strconv.formatInt(285, 10)
+    // 4. 比较链路（memcmp，axrt_bm 提供）
+    bool eq = s == "ababababc"
+    int cmp = std.string.compare(s, "ababababc")
+
+    // 验证结果写入退出码约定：
+    //   0 = 全部通过；非 0 = 失败位标记（1/2/4/8 对应四项检查）
+    int rc = 0
+    if a != 285 { rc = rc + 1 }
+    if std.string.startsWith(s, "abab") != 1 || std.string.endsWith(s, "abc") != 1 { rc = rc + 2 }
+    if num != "285" { rc = rc + 4 }
+    if !eq || cmp != 0 { rc = rc + 8 }
+    return rc
+}

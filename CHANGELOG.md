@@ -9,6 +9,15 @@
 
 ## [0.0.31] — 2026-12
 
+### 新增：`axc doctor` 工具链与运行时自检
+
+- host 模式检测：C 编译器（可用性 + 版本首行）、归档工具 ar（查找规则与链接期一致）、发行包目录（axc/rtc、axc/lib/axc_stdlib.h）、运行时/标准库 .o 缓存（逐目录统计 .o 数量）
+- `--target=<spec>` 模式走与 build 相同的交叉工具链发现（`find_cross_gcc`），正确报告 `<triple>-gcc` / `<prefix>ar` 与 `dist/obj/<平台>/<triple>/` 缓存状态；工具链缺失时输出完整安装指引（复用 `cross_gcc_missing_error`）
+- 退出码 0 = 全通过 / 1 = 有缺失；裸机目标附 AX_FREESTANDING 子集提示
+- 说明书 §1.3 补「交叉编译与工具链」一节：明确 axc 不打包工具链的设计决策、
+  「交叉工具链 = gcc + binutils + 目标 libc ≠ 单个编译器」的概念区分、
+  已知目标表与工具链包解压位置
+
 ### 修复：ref 形参传左值链不再写副本（多调用路径）
 
 `bump(o.inner.x)` / `bump(&o.inner.x)` 旧实现只对普通 `Path` 实参取真实地址；
