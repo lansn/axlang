@@ -619,6 +619,8 @@ pub struct Sema<'a> {
     pub consts: HashMap<String, Rc<ConstCell>>,
     pub globals: HashMap<String, Rc<RefCell<VarInfo>>>,
     pub imports: HashSet<String>,
+    /// B5：`import C.header("h")` 收集的去重头文件列表（发射 `#include <h>`）
+    pub c_headers: Vec<String>,
     pub decl_order: Vec<&'a ast::N<Item>>,
     pub scope: Option<Rc<RefCell<ScopeNode>>>,
     pub current_func: Option<usize>,
@@ -781,6 +783,7 @@ impl<'a> Sema<'a> {
             consts: HashMap::new(),
             globals: HashMap::new(),
             imports: HashSet::new(),
+            c_headers: Vec::new(),
             decl_order: Vec::new(),
             scope: None,
             current_func: None,
@@ -1543,7 +1546,20 @@ impl<'a> Sema<'a> {
                         "`@threadLocal` 只能修饰变量声明，不能用于函数或类型声明", &[]);
                 }
                 match &item.k {
-                    Item::Import { path, alias, names } => {
+                    Item::Import { path, alias, names, c_header } => {
+                        // B5 C 头文件透传：不注册模块视图，直接记录（去重）供 C 层发射。
+                        // 头名只允许 C 头文件常见字符，防止 #include 注入。
+                        if let Some(h) = c_header {
+                            if h.is_empty()
+                                || !h.chars().all(|c| c.is_ascii_alphanumeric() || "._+-/".contains(c))
+                            {
+                                self.err("E3063", &item.tok, "B5",
+                                    "`C.header` 头名 `{0}` 非法（只允许字母数字与 . _ + - /）", &[h]);
+                            } else if !self.c_headers.contains(h) {
+                                self.c_headers.push(h.clone());
+                            }
+                            continue;
+                        }
                         let joined = path.join(".");
                         let view = alias.clone().unwrap_or_else(|| joined.clone());
                         // 标准库模块使用多段名（如 "std.string"），完整匹配 STDLIB_MODULES；

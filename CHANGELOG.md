@@ -9,6 +9,14 @@
 
 ## [0.0.31] — 2026-12
 
+### 落地：B5 C 头文件绑定轻量档（GAP-ANALYSIS P2）
+
+- 新增 `import C.header("stdio.h")`：声明式透传 `#include <header>`，可写在入口文件或被导入模块中，重复头自动去重；不参与 ax 模块解析。
+- 头名校验：只接受纯文本字面量且字符集限字母数字与 `. _ + - /`（防 `#include` 注入），违者报 E3063；新增诊断码条目 `docs/ERRORS.md` / `diag_msg.rs`。
+- 声明权威规则：TU 含任一 `C.header` 时 codegen 跳过 `extern "C"` 原型发射（ax 层签名与 C 原型常不一致），调用点直接使用头文件声明；需要链接无头文件的外部库时放在独立 TU。
+- 正例 `tests/run/cheader_test.ax`（math.h + extern sqrt + 去重，输出 4.0），负例 `tests/sema/CHeader-neg-1/2.ax`；模块内 `C.header` 冒烟通过。回归 295→298；loongarch64-linux ELF64 + ARM 裸机 ELF32 交叉冒烟通过。
+- 文档：`axlang语言详细说明书.md` §9.6、`docs/GAP-ANALYSIS.json`（B5 done，9/14）。
+
 ### 落地：B2 编译期断言 static_assert（GAP-ANALYSIS P2 轻量档）
 
 - 新增顶层与块级 `static_assert(cond[, "msg"])`：条件是可由 `eval_const` 折叠的编译期常量表达式（const 引用、二元/三元、`alignof`、字符串 Len 等），求值为假报 E6016（与既有 `const bool _check = ...` 同码）；非常量条件或消息非纯文本字面量报 E3061。

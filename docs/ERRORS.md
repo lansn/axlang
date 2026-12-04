@@ -287,6 +287,8 @@
 
 | `E3061` | `static_assert` 用法错误：条件不是编译期常量表达式，或第二个实参不是字符串字面量（B2） | bad `static_assert` use: condition is not a compile-time constant expression, or the second argument is not a string literal (B2) |
 
+| `E3063` | `C.header` 用法错误：头名必须是纯文本字符串，且只允许字母数字与 `. _ + - /`（B5） | bad `C.header` use: the header name must be a plain string literal containing only alphanumerics and `. _ + - /` (B5) |
+
 ## E4（类型与表达式）
 
 | 码 | 中文 | English |

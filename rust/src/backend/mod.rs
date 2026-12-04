@@ -1013,7 +1013,9 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             // axrt.h/axc_stdlib.h 的桥接声明，而 ax 层签名与库头存在系统性
             // 差异（int→int64_t、float→double、ref→按值），发射原型必与库头
             // 冲突。gen/*.c 已 include 两个库头，声明由库头提供，整体跳过。
-            .filter(|_| self.compile_stdlib_mod.is_none())
+            // B5：TU 含 C.header 时同上——声明由所 include 的 C 头文件提供，
+            // ax 层签名可能与库头不一致，整体跳过发射避免冲突。
+            .filter(|_| self.compile_stdlib_mod.is_none() && s.c_headers.is_empty())
             .collect();
         for fid in extern_ids {
             let f = &s.funcs[fid];
@@ -1238,6 +1240,10 @@ impl<'s, 'a> CodeGen<'s, 'a> {
         ));
         body.push("#include \"axrt.h\"".to_string());
         body.push("#include \"axc_stdlib.h\"".to_string());
+        // B5：`import C.header(\"h\")` 声明式透传（去重在 sema 完成）
+        for h in &s.c_headers {
+            body.push(format!("#include <{}>", h));
+        }
         body.push(String::new());
         // 历史行为（v0.9 起测试钉死）：forward 为空时也占一行，保持输出逐字节稳定
         body.push(self.forward.join("\n"));

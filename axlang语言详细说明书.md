@@ -1343,6 +1343,33 @@ fmt.print(s)
 - 值类型按大小分组共享（`i8`/`i16`/`i32`/`i64`）。
 - 共享类名规则：`{模板名}_{类别键}`，如 `Box_ref`、`Box_i64`。
 
+### 9.6 C 头文件绑定（`import C.header`，B5 轻量档）
+
+语法：`import C.header("stdio.h")`，可写在入口文件或被导入模块中；重复的同一个头自动去重。
+
+- 生成 C 时在 `#include "axrt.h"` / `#include "axc_stdlib.h"` 之后发射 `#include <头名>`。
+- 头名必须是纯文本字符串字面量（不接受插值），且只允许字母数字与 `. _ + - /`，防止 `#include` 注入；违者报 `E3063`。
+- `C.header` 不是 ax 模块——不参与模块解析、不生成 `E3027` 找不到模块诊断。
+- **声明权威规则**：只要 TU（含被导入模块）存在任一 `C.header`，codegen 就**不再发射 `extern "C"` 函数原型**——声明由 C 头文件提供（ax 层签名与 C 原型常不一致，如 `int`→`int64_t`、`float`→`double`、ref→指针）。仍需在 ax 中用 `extern "C" { ... }` 声明才能通过类型检查，但 C 层调用点直接使用头文件原型。若同时需要链接未提供头文件的外部库，请放在没有 `C.header` 的独立 TU。
+- 当前为轻量档：仅头文件名透传，未做 bindgen 式 C 头文件解析自动生成 ax 声明；结构体/常量仍需在 ax 中手工声明（ax 生成的类型名带前缀，与 C 头文件同名结构不冲突）。
+
+示例：
+
+```
+import C.header("math.h")
+import std.io
+import std.strconv
+
+extern "C" {
+    float sqrt(float x);
+}
+
+int main() {
+    io.writeLine(strconv.formatFloat(sqrt(16.0)))
+    return 0
+}
+```
+
 ---
 
 ## 10. 内存管理

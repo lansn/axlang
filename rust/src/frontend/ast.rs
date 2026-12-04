@@ -32,6 +32,9 @@ pub enum Item {
         path: Vec<String>,
         alias: Option<String>,
         names: Option<Vec<String>>,
+        /// B5：`import C.header("stdio.h")` 的 C 头文件名；普通模块导入为 None。
+        /// sema 不解析该导入（无 ax 模块），backend 发射 `#include <header>`。
+        c_header: Option<String>,
     },
     ConstDecl {
         vis: Option<String>,

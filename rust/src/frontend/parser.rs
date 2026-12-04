@@ -648,6 +648,30 @@ impl<'a> Parser<'a> {
             path.push(name.to_string());
             self.advance();
         }
+        // B5 C 头文件绑定：`import C.header("stdio.h")` —— 声明式透传 #include，
+        // 不作为 ax 模块解析。头名只接受纯文本字符串字面量（无插值）。
+        let mut c_header = None;
+        if path.len() == 2 && path[0] == "C" && path[1] == "header" {
+            if !self.at("(") {
+                self.err("E3063", Some(&t), "B5", "`C.header` 需要头文件名参数：`import C.header(\"stdio.h\")`", &[]);
+            } else {
+                self.advance();
+                let h = self.advance();
+                if h.is("STR") {
+                    if let TokVal::Str(parts) = &h.val {
+                        if parts.len() == 1 {
+                            if let StrPart::Text(x) = &parts[0] {
+                                c_header = Some(x.clone());
+                            }
+                        }
+                    }
+                }
+                if c_header.is_none() {
+                    self.err("E3063", Some(&h), "B5", "`C.header` 的参数必须是纯文本字符串字面量（无插值）", &[]);
+                }
+                self.expect(")", None)?;
+            }
+        }
         let mut alias = None;
         let mut names = None;
         if self.at("as") {
@@ -673,7 +697,7 @@ impl<'a> Parser<'a> {
         } else {
             self.nl();
         }
-        Ok(self.nn(t, Item::Import { path, alias, names }))
+        Ok(self.nn(t, Item::Import { path, alias, names, c_header }))
     }
 
     fn parse_const(&mut self, vis: Option<String>) -> PResult<N<Item>> {

@@ -5,13 +5,13 @@
   "description": "axlang 系统级编程语言差距分析（基线版本 0.0.31，提交 7bfbd4f8）。status 取值：missing（完全缺失）/ partial（部分支持）/ done（已落地）；priority 取值：P0/P1/P2。后续完成某项时更新其 status 与 updatedAt，并在 changelog 数组追加记录。",
   "summary": {
     "total": 14,
-    "done": 8,
+    "done": 9,
     "partial": 0,
-    "missing": 6,
+    "missing": 5,
     "byPriority": {
       "P0": 2,
       "P1": 3,
-      "P2": 7
+      "P2": 6
     }
   },
   "categories": [
@@ -185,14 +185,19 @@
         {
           "id": "B5",
           "title": "C 头文件绑定（bindgen 式 import）",
-          "status": "missing",
+          "status": "done",
           "priority": "P2",
           "evidence": [
-            "extern \"C\" 可声明函数（is_extern_c_lib 机制，codegen 不推前置声明避免与头文件冲突），但 struct/常量需手抄"
+            "语法 `import C.header(\"stdio.h\")`：parse_import 识别 C.header 调用，Item::Import 新增 c_header 字段（普通导入为 None）；头名限纯文本字面量，违者 E3063",
+            "cli.rs 两处模块加载递归跳过 C.header（不作为 ax 模块、不报 E3027）；sema collect 校验头名字符集（字母数字/._+-/，防 #include 注入）并去重收集到 Sema.c_headers",
+            "backend 在 axrt.h/axc_stdlib.h 之后发射 `#include <header>`；TU 含任一 C.header 时跳过 extern \"C\" 原型发射（声明由头文件提供，避免 ax 层签名与 C 原型冲突）",
+            "正例 tests/run/cheader_test.ax（math.h + extern sqrt + 重复 include 去重，输出 4.0）；负例 tests/sema/CHeader-neg-1/2.ax（E3063）；模块内 C.header 冒烟（math.h in imported module → 5.0）"
           ],
-          "notes": "轻量方案：import C.header(\"stdio.h\") 声明式透传 #include + 允许在 ax 里声明对应结构；完整 bindgen 解析 C 头文件自动生成 ax 声明（工作量大，可用外部脚本先行）。",
+          "notes": "轻量档落地：声明式 #include 透传，不做 bindgen 自动解析 C 头文件生成 ax 声明——结构体/常量仍手工声明（ax 类型名带前缀不冲突）。声明权威规则：含 C.header 的 TU 不再发射 extern 原型，避免 int→int64_t/float→double/ref→指针差异引发 C 重声明冲突；需要链接无头文件的外部库时放在独立 TU。回归 295→298；loongarch64-linux ELF64 + ARM 裸机 ELF32 交叉冒烟通过。",
           "updatedAt": "2026-12-04",
-          "changelog": []
+          "changelog": [
+            "2026-12-04：B5 轻量档落地——C.header 透传 + E3063 + extern 声明权威规则 + 回归 298/298"
+          ]
         }
       ]
     },

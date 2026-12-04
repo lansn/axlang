@@ -146,7 +146,9 @@ fn load_module_rec(
     stack.push(joined.to_string());
     // 先加载它导入的用户模块（拓扑序：被导入者先进 arena）
     for item in &m.items {
-        if let ast::Item::Import { path, .. } = &item.k {
+        if let ast::Item::Import { path, c_header, .. } = &item.k {
+            // B5：C.header 是 #include 透传，不是 ax 模块
+            if c_header.is_some() { continue; }
             let j = path.join(".");
             if !sema::INTERNAL_BUILTINS.contains(&path[0].as_str()) {
                 load_module_rec(
@@ -251,7 +253,9 @@ fn load_user_imports<'a>(
         roots.push(cwd.join("axc"));
     }
     for item in &entry.items {
-        if let ast::Item::Import { path, .. } = &item.k {
+        if let ast::Item::Import { path, c_header, .. } = &item.k {
+            // B5：C.header 是 #include 透传，不是 ax 模块
+            if c_header.is_some() { continue; }
             let j = path.join(".");
             if !sema::INTERNAL_BUILTINS.contains(&path[0].as_str()) {
                 load_module_rec(
