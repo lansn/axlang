@@ -35,6 +35,11 @@
   `riscv64-elf-`/aarch64 别名），规范前缀匹配不到时按序兜底
 - 链接器脚本：riscv RAM 64K→128K（同 ARM，容纳 64K 静态堆）；
   `.data`/`.bss` 显式收编 `.sdata*`/`.sbss*`（RISC-V 小数据节）
+- aarch64 端到端打通（xPack GNU AArch64 Embedded GCC 15.2.1，D:/Portable/
+  aarch64-toolchain，用户级 PATH）：零代码改动——前缀与规范三元组一致，
+  基建直接复用。`librtcompile --target=aarch64` 73/73；`build
+  --target=aarch64` 产出 AArch64 ELF64（Reset_Handler 与入口一致）。
+  aarch64-linux-gnu（hosted Linux 交叉）仍待工具链
 
 ### 新增：`axc doctor` 工具链与运行时自检
 
