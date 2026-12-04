@@ -840,7 +840,13 @@ impl<'a> Parser<'a> {
             if self.at(">") {
                 break;
             }
-            let n = self.expect_ident("类型参数名")?;
+            let is_const = if self.at("const") {
+                self.advance();
+                true
+            } else {
+                false
+            };
+            let n = self.expect_ident(if is_const { "const 泛型参数名" } else { "类型参数名" })?;
             let mut cons = Vec::new();
             if self.accept(":").is_some() {
                 self.nl();
@@ -850,7 +856,7 @@ impl<'a> Parser<'a> {
                     cons.push(self.expect_ident("约束（interface 名）")?.text().to_string());
                 }
             }
-            gs.push(TypeParam { tok: n.clone(), name: n.text().to_string(), constraints: cons });
+            gs.push(TypeParam { tok: n.clone(), name: n.text().to_string(), constraints: cons, is_const });
             self.nl();
             if self.accept(",").is_none() {
                 break;
@@ -1683,7 +1689,18 @@ impl<'a> Parser<'a> {
         let mut args = Vec::new();
         while !self.at(">") {
             self.nl();
-            args.push(self.parse_type()?);
+            // B1：整数类型实参 → const 泛型实参（如 `Buffer<int, 4>`）
+            if self.at("INT") {
+                let t = self.advance();
+                let value = if let TokVal::Int { value, .. } = &t.val {
+                    *value
+                } else {
+                    unreachable!()
+                };
+                args.push(self.ne(t, Ty::ConstArg { value })?);
+            } else {
+                args.push(self.parse_type()?);
+            }
             self.nl();
             if self.accept(",").is_none() {
                 break;

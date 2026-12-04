@@ -38,6 +38,14 @@
 - **已知边界（Phase 3 待办）**：map 深拷贝与作用域 drop、类/record 字段内引用型
   堆块、全局变量终值、未消费的表达式临时（比较/未接管调用返回）暂未自动管理。
 
+### 落地：B1 const 泛型轻量档（GAP-ANALYSIS P2）
+
+- `type Buffer<T, const N> = T[N]`：泛型参数表支持 `const N`，类型实参位置的整数字面量作为编译期常量（ast::Ty::ConstArg → sema TyS::ConstArg），在别名展开时填入泛型环境。
+- `eval_const` 支持从泛型环境读取 const 参数值，故 `T[N]`、`Buffer<T,4>` 等定长数组长度可直接由 const 泛型实参决定；不同 N 生成不同定长数组类型，嵌套别名（外层 const 参数作内层 const 实参）同样可用。
+- 声明期跳过含 const 参数别名的目标校验（N 无值时长度不可折叠），真实校验在展开处完成；非正整数长度沿用 E4004。
+- 正例 `tests/run/const_generic_test.ax`（3/4 双实例 + 嵌套 2×3，输出 70/12），负例 `tests/sema/ConstGeneric-neg-1.ax`；回归 298→303；loongarch64-linux ELF64 + ARM 裸机 ELF32 交叉冒烟通过。
+- 范围：类型别名形态；struct/class const 参数与 const 泛型函数实参推断未覆盖。文档：`axlang语言详细说明书.md` §3.2.3、`docs/GAP-ANALYSIS.json`（B1 done，10/14）。
+
 ### 落地：B5 C 头文件绑定轻量档（GAP-ANALYSIS P2）
 
 - 新增 `import C.header("stdio.h")`：声明式透传 `#include <header>`，可写在入口文件或被导入模块中，重复头自动去重；不参与 ax 模块解析。

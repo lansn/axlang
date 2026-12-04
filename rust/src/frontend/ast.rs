@@ -193,6 +193,8 @@ pub struct TypeParam {
     pub tok: Tok,
     pub name: String,
     pub constraints: Vec<String>,
+    /// B1：const 泛型参数（如 `const N`），其值由实例化时的整数实参给出
+    pub is_const: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -505,6 +507,8 @@ pub enum Expr {
 #[derive(Clone, Debug)]
 pub enum Ty {
     Named { path: Vec<String>, args: Vec<TPtr> },
+    /// B1 const 泛型实参：类型参数位置的整数常量（如 `Buffer<int, 4>` 的 4）
+    ConstArg { value: i128 },
     Array { elem: TPtr, len: Option<EPtr> },
     Nullable { inner: TPtr },
     Func { params: Vec<TPtr>, ret: TPtr },
@@ -1015,6 +1019,7 @@ pub fn ex_ty(t: &TPtr) -> String {
             }
             s
         }
+        Ty::ConstArg { value } => value.to_string(),
         Ty::Array { elem, len } => match len {
             None => format!("{}[]", ex_ty(elem)),
             Some(e) => format!("{}[{}]", ex_ty(elem), ex(e)),

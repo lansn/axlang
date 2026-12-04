@@ -333,6 +333,20 @@ type Pair<K, V> = map<K, V>;
 - 类型别名不能循环引用（`E3003`）。
 - 泛型别名支持，不变型。
 
+**const 泛型实参（B1）**：类型参数表可用 `const N` 声明编译期整数参数，类型实参位置的整数字面量即为该参数的值：
+
+```ax
+type Buffer<T, const N> = T[N]
+type Matrix<T, const R, const C> = Buffer<T, C>[R]
+
+Buffer<int, 4> b = [1, 2, 3, 4]      // T[N] → int[4]（定长数组）
+Matrix<int, 2, 3> m = [[1, 2, 3], [4, 5, 6]]
+```
+
+- const 值在别名展开（`expand_alias`）时填入泛型环境，可用作定长数组长度（`T[N]`）、`sizeof`/`alignof` 等任何编译期常量位置。
+- 不同的 const 实参产生不同的定长数组类型（如 `Buffer<int, 3>` 与 `Buffer<int, 4>`）；嵌套别名（外层 const 参数作内层 const 实参）同样可用。
+- 非正整数长度沿用定长数组的 `E4004` 校验。当前落地范围为类型别名形态；struct/class 的 const 参数、const 泛型函数的实参推断尚未覆盖。
+
 #### 3.2.4 枚举
 
 ```ax

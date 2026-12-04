@@ -5,13 +5,13 @@
   "description": "axlang 系统级编程语言差距分析（基线版本 0.0.31，提交 7bfbd4f8）。status 取值：missing（完全缺失）/ partial（部分支持）/ done（已落地）；priority 取值：P0/P1/P2。后续完成某项时更新其 status 与 updatedAt，并在 changelog 数组追加记录。",
   "summary": {
     "total": 14,
-    "done": 9,
+    "done": 10,
     "partial": 0,
-    "missing": 5,
+    "missing": 4,
     "byPriority": {
       "P0": 2,
       "P1": 3,
-      "P2": 6
+      "P2": 5
     }
   },
   "categories": [
@@ -132,14 +132,19 @@
         {
           "id": "B1",
           "title": "const 泛型（数组长度参数化 Array<T, N>）",
-          "status": "missing",
+          "status": "done",
           "priority": "P2",
           "evidence": [
-            "泛型仅类型参数：Member/FuncInfo.generics 为 (String, Vec<String>)；const eval（sema/member.rs eval_const）已可复用为 N 的求值器"
+            "语法：`type Buffer<T, const N> = T[N]`（parse_generics 识别 const 前缀，TypeParam.is_const）；类型实参位置的整数字面量解析为 ast::Ty::ConstArg → sema TyS::ConstArg",
+            "eval_const 的 Expr::Path 分支在 generic_env 命中 TyS::ConstArg 时直接返回 ConstVal::Int——const 值可作为定长数组长度等所有编译期常量位置；expand_alias 在展开期间设置 generic_env，声明期跳过含 const 参数的别名目标校验",
+            "含 const 参数的别名在 AST 层展开：Buffer<int, 4> → int[4]（生成 C 中 axfix_fix_int_4），不同 N 得不同实例；嵌套别名 Matrix<T,R,C>=Buffer<T,C>[R] 通过",
+            "正例 tests/run/const_generic_test.ax（3/4 双实例 + 嵌套 2×3，输出 70/12）；负例 tests/sema/ConstGeneric-neg-1.ax（N=0 → E4004）"
           ],
-          "notes": "物化机制（inst_registry/materialize）可复用——实例键需含 const 值。注意与定长数组语法 T[N] 的兼容。",
+          "notes": "轻量档落地：范围限定类型别名形态（Array<T, N> 通过 `type Array<T, const N> = T[N]` 表达），不改 TyS::Array 的 i64 长度表示——避免级联改动泛型物化/类型匹配全链路。struct/class 的 const 参数与 const 泛型函数实参推断尚未覆盖（且当前定长数组作 struct 字段存在独立的编译器挂起问题，待其修复后再扩展）。回归 298→303；loongarch64-linux ELF64 + ARM 裸机 ELF32 交叉冒烟通过。",
           "updatedAt": "2026-12-04",
-          "changelog": []
+          "changelog": [
+            "2026-12-04：B1 轻量档落地——const 泛型参数（类型别名）+ TyS::ConstArg + 嵌套别名 + 回归 303/303"
+          ]
         },
         {
           "id": "B2",

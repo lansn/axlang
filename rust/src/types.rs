@@ -34,6 +34,8 @@ pub enum TyS {
     /// (bits, signed)
     Int(i32, bool),
     Array(Ty, Option<i64>),
+    /// B1 const 泛型实参：`Buffer<int, 4>` 的 4（编译期整数，类型层面的值）
+    ConstArg(i64),
     /// 指针类型 `T*`，指向 inner 类型的对象
     Ptr(Ty),
     Map(Ty, Ty),

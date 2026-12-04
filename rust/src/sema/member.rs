@@ -2708,10 +2708,19 @@ impl<'a> Sema<'a> {
                 None
             }
             Expr::NullLit => Some(ConstVal::Null),
-            Expr::Path { .. } => match self.res_of(e.id) {
-                Some(Res::Const(c)) => c.value.borrow().clone(),
-                _ => None,
-            },
+            Expr::Path { segs, .. } => {
+                // B1 const 泛型参数：在类型别名展开/实例化期间，N 的值存于
+                // generic_env（TyS::ConstArg），可直接作为数组长度等常量表达式
+                if segs.len() == 1 {
+                    if let Some(TyS::ConstArg(n)) = self.generic_env.get(&segs[0]).map(|t| &**t) {
+                        return Some(ConstVal::Int(*n));
+                    }
+                }
+                match self.res_of(e.id) {
+                    Some(Res::Const(c)) => c.value.borrow().clone(),
+                    _ => None,
+                }
+            }
             Expr::FieldAccess { .. } => {
                 // Rounding / enum_variant 记录在 res/enum_variant 槽
                 if let Some(slot) = self.slot(&e.id) {
@@ -2849,6 +2858,7 @@ impl<'a> Sema<'a> {
 /// 仅处理标量类型和指针；复合类型返回 None（需结构体布局信息，留给后续完善）。
 fn ast_align_of(ast_ty: &ast::TPtr) -> Option<ConstVal> {
     match &ast_ty.k {
+        ast::Ty::ConstArg { .. } => None, // B1：const 泛型实参无类型对齐
         ast::Ty::Named { path, args } => {
             if !args.is_empty() {
                 return None; // 泛型实例化类型，暂不支持

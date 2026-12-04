@@ -1,0 +1,20 @@
+// B1 const 泛型回归用例（类型别名形态）：type Buffer<T, const N> = T[N]。
+// 验证：不同 N 生成不同的定长数组实例；const 值可作为嵌套别名的实参。
+// 期望输出：70 / 12（两行）
+import std.io
+import std.strconv
+
+type Buffer<T, const N> = T[N]
+type Matrix<T, const R, const C> = Buffer<T, C>[R]
+
+int main() {
+    Buffer<int, 3> a = [10, 20, 30]
+    Buffer<int, 4> b = [1, 2, 3, 4]
+    int total = a[0] + a[1] + a[2] + b[0] + b[1] + b[2] + b[3]
+    io.writeLine(strconv.formatInt(total, 10))
+
+    Matrix<int, 2, 3> m = [[1, 2, 3], [4, 5, 6]]
+    int nested = m[0][0] + m[0][1] + m[1][0] + m[1][1]
+    io.writeLine(strconv.formatInt(nested, 10))
+    return 0
+}

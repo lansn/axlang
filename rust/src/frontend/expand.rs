@@ -867,6 +867,8 @@ fn walk_pat(p: &mut Pat, f: &mut dyn FnMut(&mut EPtr)) {
 
 fn walk_ty(t: &mut crate::frontend::ast::N<Ty>, f: &mut dyn FnMut(&mut EPtr)) {
     match &mut t.k {
+        // B1：const 泛型实参无表达式子树
+        Ty::ConstArg { .. } => {}
         Ty::Array { elem, len } => {
             walk_ty(elem, f);
             if let Some(l) = len {
