@@ -569,6 +569,11 @@ fn rt_obj_files_recursive(
                 rt_obj_files_recursive(&path, obj_dir, cc, rt_include, baremetal, result, fail_count);
             } else if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
                 if name.starts_with("axrt_") && name.ends_with(".c") {
+                    // axrt_bm.c 是裸机专用基础层（静态堆/mem 家族/mini printf 桩），
+                    // hosted 链接会与真实实现（axrt_sync/axrt_core 等）多重定义冲突
+                    if !baremetal && name == "axrt_bm.c" {
+                        continue;
+                    }
                     // 裸机目标：按白名单过滤（相对 rt_dir 路径）
                     if baremetal {
                         let rel = match path.strip_prefix(rt_include) {
@@ -1107,6 +1112,10 @@ pub fn compile_multi_c_files(
             let path = entry.path();
             if path.extension().map_or(false, |e| e == "o") {
                 let fname = path.file_name().unwrap().to_string_lossy().to_string();
+                // hosted 链接绝不带裸机桩（旧缓存可能残留 axrt_bm.o）
+                if !opts.freestanding && fname == "axrt_bm.o" {
+                    continue;
+                }
                 let dst = workdir.join(&fname);
                 if fs::copy(&path, &dst).is_ok() {
                     rt_objs.push(dst);

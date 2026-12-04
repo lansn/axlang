@@ -4,6 +4,7 @@
 
 #ifndef _WIN32
 #include <sys/wait.h>   /* WIFEXITED / WEXITSTATUS：解析 system() 返回值 */
+#include <unistd.h>     /* getpagesize / sysconf */
 #endif
 
 

@@ -12,6 +12,20 @@
 
 #if !defined(_WIN32) && !defined(AX_FREESTANDING)
 #include <sys/wait.h>   /* WIFEXITED / WEXITSTATUS */
+#include <sys/socket.h> /* net.HTTP POSIX 实现：socket/connect/send/recv */
+#include <sys/select.h>
+#include <netdb.h>      /* getaddrinfo / freeaddrinfo / struct addrinfo */
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <arpa/inet.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <errno.h>
+/* Winsock 习惯用法兼容层：POSIX 下 SOCKET 即 int，closesocket 即 close */
+typedef int SOCKET;
+#define INVALID_SOCKET (-1)
+#define SOCKET_ERROR (-1)
+#define closesocket(s) close(s)
 #endif
 
 

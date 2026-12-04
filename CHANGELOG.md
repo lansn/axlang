@@ -40,6 +40,23 @@
   基建直接复用。`librtcompile --target=aarch64` 73/73；`build
   --target=aarch64` 产出 AArch64 ELF64（Reset_Handler 与入口一致）。
   aarch64-linux-gnu（hosted Linux 交叉）仍待工具链
+- **龙芯 LoongArch 接入目标矩阵**：`loongarch64`（裸机，待工具链）与
+  `loongarch64-linux`（hosted）。hosted 通路用龙芯官方 Windows64 交叉
+  工具链（binutils 2.47 + gcc 16.2.0 + glibc 2.44，D:/Portable/
+  loongarch-toolchain，用户级 PATH）端到端打通：`librtcompile
+  --target=loongarch64-linux` **89/89（全量 38 rtc + 51 lib）**；
+  `build --target=loongarch64-linux` 产出 LoongArch ELF64 可执行
+  （main@0x120000980，标准 Linux 用户空间布局）
+- **hosted POSIX 通路补课**（此前从未在真实 Linux 目标编译过）：
+  axrt.h 顶部统一声明 `_POSIX_C_SOURCE=200809L` + `_DEFAULT_SOURCE`
+  （-std=c11 严格 ANSI 下 glibc 不暴露 pthread_rwlock_t/realpath）；
+  axrt_core/axrt_net 增补 POSIX socket 头与 Winsock 兼容层（SOCKET=int、
+  closesocket=close）；ax_time_sleep 改用 nanosleep（POSIX 2008 废弃
+  usleep）
+- **修复 A1 埋雷**：hosted 链接绝不携带裸机桩 axrt_bm.o——rtcompile 非
+  裸机路径跳过 axrt_bm.c，build 链接装配时过滤旧缓存残留的 axrt_bm.o
+  （否则与 axrt_sync 等真实实现多重定义冲突；host 缓存此前恰好未含此
+  .o 才未踩中）
 
 ### 新增：`axc doctor` 工具链与运行时自检
 

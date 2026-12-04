@@ -6,6 +6,17 @@
 #ifndef AXRT_H
 #define AXRT_H
 
+/* hosted POSIX（Linux 原生与交叉）：-std=c11 进入严格 ANSI 模式后，glibc
+ * 默认不暴露 POSIX 2008 接口（pthread_rwlock_t、utimes 等）。统一在此声明
+ * 特性宏——必须位于任何系统头之前。Windows（mingw 无效应）与裸机
+ * （AX_FREESTANDING，无 libc）不受影响。 */
+#if !defined(_WIN32) && !defined(AX_FREESTANDING) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L
+/* realpath/getpagesize/usleep 等 BSD/杂项接口需要 _DEFAULT_SOURCE
+ * （glibc 2.44 实测：仅 _POSIX_C_SOURCE 不暴露 realpath）。 */
+#define _DEFAULT_SOURCE
+#endif
+
 #include <stdint.h>
 #include <stddef.h>
 #include <stdbool.h>

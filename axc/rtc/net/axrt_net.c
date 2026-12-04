@@ -21,11 +21,18 @@
 #else
 #include <sys/types.h>
 #include <sys/socket.h>
+#include <sys/select.h>   /* select/FD_SET：非阻塞 connect 等待可写 */
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <netdb.h>
 #include <fcntl.h>
 #include <unistd.h>
+#include <errno.h>
+/* Winsock 习惯用法兼容层：POSIX 下 SOCKET 即 int，closesocket 即 close */
+typedef int SOCKET;
+#define INVALID_SOCKET (-1)
+#define SOCKET_ERROR (-1)
+#define closesocket(s) close(s)
 #endif
 
 /* ================================================================

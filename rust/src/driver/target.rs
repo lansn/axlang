@@ -83,6 +83,10 @@ pub fn resolve(spec: Option<&str>) -> TargetInfo {
         "aarch64" => ("aarch64-none-elf", TargetOs::Baremetal),
         "aarch64-linux" => ("aarch64-linux-gnu", TargetOs::Linux),
         "arm-linux" => ("arm-linux-gnueabihf", TargetOs::Linux),
+        // 龙芯 LoongArch：裸机（newlib，待工具链）与 hosted Linux（loongson
+        // build-tools 官方提供 Windows64-hosted 交叉工具链）两档
+        "loongarch64" | "loongarch" => ("loongarch64-unknown-elf", TargetOs::Baremetal),
+        "loongarch64-linux" => ("loongarch64-unknown-linux-gnu", TargetOs::Linux),
         other => {
             // 完整三元组透传：按后缀/关键词猜 OS 类别
             if other.ends_with("-eabi") || other.ends_with("-elf") {
@@ -315,7 +319,7 @@ axc: 找不到目标 {triple} 的交叉编译器（查找 `<prefix>gcc`）
 
 /// `axc targets` 子命令输出：列出已知目标与工具链可用状态
 pub fn print_targets(gcc_prefix_override: Option<&str>) -> i32 {
-    let known: [(&str, &str, TargetOs); 8] = [
+    let known: [(&str, &str, TargetOs); 10] = [
         ("（未指定）", "host（默认）", TargetOs::Host),
         ("arm", "arm-none-eabi（裸机）", TargetOs::Baremetal),
         ("riscv", "riscv64-unknown-elf（裸机）", TargetOs::Baremetal),
@@ -323,6 +327,8 @@ pub fn print_targets(gcc_prefix_override: Option<&str>) -> i32 {
         ("aarch64", "aarch64-none-elf（裸机）", TargetOs::Baremetal),
         ("aarch64-linux", "aarch64-linux-gnu（hosted）", TargetOs::Linux),
         ("arm-linux", "arm-linux-gnueabihf（hosted）", TargetOs::Linux),
+        ("loongarch64", "loongarch64-unknown-elf（裸机）", TargetOs::Baremetal),
+        ("loongarch64-linux", "loongarch64-unknown-linux-gnu（hosted）", TargetOs::Linux),
         ("x86_64", "host 别名（cfg 兼容）", TargetOs::Host),
     ];
     println!("axc 已知目标与交叉工具链状态：");

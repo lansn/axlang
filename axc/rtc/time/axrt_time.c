@@ -27,7 +27,13 @@ void ax_time_sleep(int64_t ms) {
 #ifdef _WIN32
     Sleep((DWORD)ms);
 #else
-    if (ms > 0) usleep((useconds_t)(ms * 1000));
+    /* POSIX 2008 已废弃 usleep，用 nanosleep（time.h，axrt.h 已含） */
+    if (ms > 0) {
+        struct timespec ts;
+        ts.tv_sec = (time_t)(ms / 1000);
+        ts.tv_nsec = (long)((ms % 1000) * 1000000);
+        nanosleep(&ts, (void*)0);
+    }
 #endif
 }
 
