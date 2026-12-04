@@ -27,6 +27,9 @@ pub struct TargetInfo {
     pub triple: Option<String>,
     /// 交叉 gcc 前缀，如 "arm-none-eabi-"（host 时 None）
     pub gcc_prefix: Option<String>,
+    /// 常见发行包的前缀别名（按序尝试，排在规范前缀之后）：
+    /// 如 xPack RISC-V 用 riscv-none-elf- 而非 riscv64-unknown-elf-
+    pub gcc_prefix_aliases: Vec<String>,
     /// OS 类别
     pub os: TargetOs,
     /// freestanding 链接脚本 MEMORY 布局 arch 键（脚本生成用）
@@ -66,6 +69,7 @@ pub fn resolve(spec: Option<&str>) -> TargetInfo {
                 spec: Some(spec.to_string()),
                 triple: None,
                 gcc_prefix: None,
+                gcc_prefix_aliases: Vec::new(),
                 os: TargetOs::Host,
                 script_arch: "x86_64",
             };
@@ -90,6 +94,19 @@ pub fn resolve(spec: Option<&str>) -> TargetInfo {
             }
         }
     };
+    // 前缀别名：同一目标在不同发行包中的常见命名（xPack 与 GNU 官方命名不一致）
+    let aliases: Vec<String> = if triple.starts_with("riscv") {
+        vec![
+            "riscv-none-elf-".to_string(),   // xPack GNU RISC-V Embedded GCC
+            "riscv-none-embed-".to_string(), // xPack 旧版命名
+            "riscv64-elf-".to_string(),
+            "riscv32-elf-".to_string(),
+        ]
+    } else if triple.starts_with("aarch64") {
+        vec!["aarch64-elf-".to_string(), "aarch64-none-linux-gnu-".to_string()]
+    } else {
+        Vec::new()
+    };
     let script_arch = if triple.starts_with("riscv") {
         "riscv"
     } else if triple.starts_with("aarch64") {
@@ -103,6 +120,7 @@ pub fn resolve(spec: Option<&str>) -> TargetInfo {
         spec: Some(spec.to_string()),
         triple: Some(triple.to_string()),
         gcc_prefix: Some(format!("{}-", triple)),
+        gcc_prefix_aliases: aliases,
         os,
         script_arch,
     }
@@ -113,6 +131,7 @@ fn host() -> TargetInfo {
         spec: None,
         triple: None,
         gcc_prefix: None,
+        gcc_prefix_aliases: Vec::new(),
         os: TargetOs::Host,
         script_arch: "x86_64",
     }
@@ -144,10 +163,15 @@ pub fn find_cross_gcc(t: &TargetInfo, gcc_prefix_override: Option<&str>) -> Opti
             return Some(PathBuf::from(v));
         }
     }
-    let prefix = gcc_prefix_override
+    let canonical = gcc_prefix_override
         .map(|s| s.to_string())
         .or_else(|| t.gcc_prefix.clone())
         .unwrap_or_default();
+    // 规范前缀优先，发行包别名兜底（--gcc-prefix= 覆盖时不启用别名）
+    let mut prefixes = vec![canonical];
+    if gcc_prefix_override.is_none() {
+        prefixes.extend(t.gcc_prefix_aliases.iter().cloned());
+    }
     // 2. PATH（Windows 分隔符为 ';'，Unix 为 ':'——不能用 MAIN_SEPARATOR，
     //    那是路径组件分隔符 '\\'，会把整条 PATH 当成一个条目）
     if let Ok(path_var) = std::env::var("PATH") {
@@ -157,8 +181,10 @@ pub fn find_cross_gcc(t: &TargetInfo, gcc_prefix_override: Option<&str>) -> Opti
             if entry.is_empty() {
                 continue;
             }
-            if let Some(p) = find_prefix_gcc_in_dir(Path::new(entry), &prefix) {
-                return Some(p);
+            for prefix in &prefixes {
+                if let Some(p) = find_prefix_gcc_in_dir(Path::new(entry), prefix) {
+                    return Some(p);
+                }
             }
         }
     }
@@ -171,8 +197,10 @@ pub fn find_cross_gcc(t: &TargetInfo, gcc_prefix_override: Option<&str>) -> Opti
             cands.push(dir.join("gcc").join(triple).join("bin"));
         }
         for d in cands {
-            if let Some(p) = find_prefix_gcc_in_dir(&d, &prefix) {
-                return Some(p);
+            for prefix in &prefixes {
+                if let Some(p) = find_prefix_gcc_in_dir(&d, prefix) {
+                    return Some(p);
+                }
             }
         }
         // 4. 前缀兜底：目录本身像一个工具链 bin（如 arm-none-eabi/bin），找裸 gcc
@@ -199,7 +227,7 @@ axc: 找不到目标 {triple} 的交叉编译器（查找 `<prefix>gcc`）
 
 查找位置：
   1. AXC_CROSS_GCC 环境变量（直接指向 gcc 可执行文件）
-  2. 系统 PATH 中的 <prefix>gcc
+  2. 系统 PATH 中的 <prefix>gcc（含发行包别名，如 riscv-none-elf-gcc）
   3. axc 可执行文件同目录及其 gcc-<triple>/bin、<triple>/bin 子目录
 
 解决办法（任选其一）：

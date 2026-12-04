@@ -932,7 +932,8 @@ fn gen_linker_script_content(entry: &str, path: &str, target: Option<&str>) -> S
     // 根据目标平台确定内存布局（支持短名与完整三元组）
     let t = target.unwrap_or("arm");
     let (flash_origin, flash_len, ram_origin, ram_len) = if t.starts_with("riscv") {
-        ("0x80000000", "256K", "0x80200000", "64K")
+        // RAM 128K：需容纳 AX_BM_HEAP_SIZE（默认 64K 静态堆）+ .data/.bss/栈
+        ("0x80000000", "256K", "0x80200000", "128K")
     } else if t.starts_with("x86_64") {
         ("0x100000", "1M", "0x200000", "4M")
     } else {
@@ -1002,6 +1003,8 @@ SECTIONS
     _sdata = .;
     *(.data)
     *(.data*)
+    *(.sdata)
+    *(.sdata*)
     _edata = .;
     . = ALIGN(4);
   }} > RAM AT > FLASH
@@ -1013,6 +1016,8 @@ SECTIONS
     _sbss = .;
     *(.bss)
     *(.bss*)
+    *(.sbss)
+    *(.sbss*)
     *(COMMON)
     _ebss = .;
     . = ALIGN(4);

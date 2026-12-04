@@ -29,6 +29,12 @@
   交叉工具链永远失败）
 - `dist/gcc`（host mingw 工具链，783MB/13876 文件）从 git 移除并不再入库：
   工具链一律由环境变量/PATH 提供，host gcc 走系统 PATH
+- riscv 端到端打通（xPack GNU RISC-V Embedded GCC 15.2.0）：`--target=riscv`
+  产出 RISC-V ELF32（默认 rv32/RVC；Reset_Handler 与入口一致，64K 堆落位 RAM）
+  ——find_cross_gcc 新增发行包前缀别名（`riscv-none-elf-`/`riscv-none-embed-`/
+  `riscv64-elf-`/aarch64 别名），规范前缀匹配不到时按序兜底
+- 链接器脚本：riscv RAM 64K→128K（同 ARM，容纳 64K 静态堆）；
+  `.data`/`.bss` 显式收编 `.sdata*`/`.sbss*`（RISC-V 小数据节）
 
 ### 新增：`axc doctor` 工具链与运行时自检
 
