@@ -706,6 +706,7 @@ pub fn parse_args(argv: &[String]) -> Opts {
             "check" | "build" | "run" => o.cmd = a.clone(),
             "test" => o.cmd = "test".to_string(),
             "doc" => o.cmd = "doc".to_string(),
+            "fmt" => o.cmd = "fmt".to_string(),
             "env" => o.env_cmd = true,
             "targets" => o.cmd = "targets".to_string(),
             "doctor" => o.cmd = "doctor".to_string(),
@@ -1288,6 +1289,15 @@ pub fn run(argv: &[String]) -> i32 {
             return 1;
         }
         return crate::frontend::docgen::run_doc(&opts.files, opts.out.as_deref());
+    }
+    // `axc fmt` 子命令（C3 工具链三件套之二）：行级规范化格式化器。
+    // 只做词法分析 + 源码 span 重建，不需要语义分析与 C 工具链。
+    if opts.cmd == "fmt" {
+        if opts.files.is_empty() {
+            eprintln!("axc fmt: 缺少输入文件。用法: axc fmt <file1.ax> [file2.ax ...] [-o out]");
+            return 1;
+        }
+        return crate::frontend::fmt::run_fmt(&opts.files, opts.out.as_deref());
     }
 
     // ---- 交叉编译目标解析（GAP-ANALYSIS A1） ----

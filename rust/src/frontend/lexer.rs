@@ -123,6 +123,9 @@ pub struct Lexer<'a> {
     base_line: u32,
     base_col: u32,
     toks: Vec<Tok>,
+    /// C3 axfmt：注释 span 记录（按码点索引的 [start, end) 半开区间，含行注释与块注释）。
+    /// lex()/lex_from() 主通路不感知；仅 fmt 用的 lex_with_comments 会取走。
+    pub comment_spans: Vec<(usize, usize)>,
 }
 
 impl<'a> Lexer<'a> {
@@ -144,6 +147,7 @@ impl<'a> Lexer<'a> {
             base_line,
             base_col,
             toks: Vec::new(),
+            comment_spans: Vec::new(),
         }
     }
 
@@ -213,14 +217,18 @@ impl<'a> Lexer<'a> {
             if ch == '/' && self.i + 1 < self.n {
                 let nxt = self.src[self.i + 1];
                 if nxt == '/' {
+                    let i0 = self.i;
                     self.i = match self.src[self.i..].iter().position(|c| *c == '\n') {
                         Some(k) => self.i + k,
                         None => self.n,
                     };
+                    self.comment_spans.push((i0, self.i));
                     continue;
                 }
                 if nxt == '*' {
+                    let i0 = self.i;
                     self.block_comment();
+                    self.comment_spans.push((i0, self.i));
                     continue;
                 }
             }
@@ -954,6 +962,16 @@ pub fn lex_from(src: &str, path: &str, d: &mut Diags, base_line: u32, base_col: 
     let chars: Vec<char> = norm.chars().collect();
     let mut lx = Lexer::new(chars, path, d, base_line, base_col);
     lx.run()
+}
+
+/// C3 axfmt 专用入口：词法 + 注释 span 采集。
+/// 返回 token 流与注释 span（按码点索引，src 须先经 normalize）。
+pub fn lex_with_comments(src: &str, path: &str, d: &mut Diags) -> (Vec<Tok>, Vec<(usize, usize)>) {
+    let norm = normalize(src);
+    let chars: Vec<char> = norm.chars().collect();
+    let mut lx = Lexer::new(chars, path, d, 1, 1);
+    let toks = lx.run();
+    (toks, std::mem::take(&mut lx.comment_spans))
 }
 
 /// 供诊断使用的 Note 便捷构造（避免调用方直接依赖 diag 的枚举细节）。

@@ -14,5 +14,6 @@
 pub(crate) mod ast;
 pub(crate) mod docgen;
 pub(crate) mod expand;
+pub(crate) mod fmt;
 pub(crate) mod lexer;
 pub(crate) mod parser;

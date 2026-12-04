@@ -456,6 +456,29 @@ run_docgen() {
 }
 run_docgen "$PROJECT_DIR/tests/docgen/fixture.ax" "$PROJECT_DIR/tests/docgen/fixture.expected.md" "docgen-fixture"
 
+run_fmt() {
+    local fixture="$1" expected="$2" name="$3"
+    TOTAL=$((TOTAL + 1))
+    local actual rc
+    actual=$("$AXC" fmt "$fixture" 2>&1)
+    rc=$?
+    if [ $rc -ne 0 ]; then
+        echo "  [FAIL] $name (axc fmt 退出码 $rc)"
+        echo "$actual" | sed 's/^/      /'
+        FAIL=$((FAIL + 1))
+        return
+    fi
+    if [ "$(printf '%s' "$actual" | tr -d '\r')" = "$(cat "$expected" | tr -d '\r')" ]; then
+        echo "  [PASS] $name"
+        PASS=$((PASS + 1))
+    else
+        echo "  [FAIL] $name (fmt 输出与基线不一致)"
+        diff <(printf '%s\n' "$actual" | tr -d '\r') "$expected" | head -10 | sed 's/^/      /'
+        FAIL=$((FAIL + 1))
+    fi
+}
+run_fmt "$PROJECT_DIR/tests/fmt/fixture.ax" "$PROJECT_DIR/tests/fmt/fixture.expected.ax" "axfmt-fixture"
+
 
 echo ""
 echo "========================================"

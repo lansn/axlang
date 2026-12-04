@@ -9,6 +9,12 @@
 
 ## [0.0.31] — 2026-12
 
+### 落地：C3 axfmt 行级规范化格式化器（工具链三件套 2/3，GAP-ANALYSIS P2）
+
+- 新增 `axc fmt <file1.ax> [...] [-o out]` 子命令：4 空格缩进重建、运算符/分隔符间距规范化、`}` 后注释同行衔接、单行 `{ ... }` 保持、顶层空行折叠、跨行块注释剥离公共前导空白后重排（文档注释对齐保真）、extern 块与括号内保留原换行。
+- 实现为词法级（token + 注释 span 重建，`lex_with_comments` 零侵入新增入口），不做语义分析；**幂等**：fmt(fmt(x)) == fmt(x)。
+- 验证：136 个文件（std 全部 + 全部 run 测试 + docgen fixture）幂等扫描全过；格式化后 105 个测试文件与全部 std 模块 `axc check` 仍通过；回归新增 tests/fmt/fixture + harness axfmt 自测段。
+
 ### 落地：C3 docgen 文档生成器（工具链三件套 1/3，GAP-ANALYSIS P2）
 
 - 新增 `axc doc <file.ax> [...] [-o out.md]` 子命令：从 `/** */` 文档注释生成 Markdown
