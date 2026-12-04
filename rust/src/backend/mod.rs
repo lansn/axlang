@@ -70,6 +70,15 @@ pub fn kind_name(e: &ast::Expr) -> &'static str {
     }
 }
 
+/// 判断 C 类型串是否为聚合按值类型（extern 原型发射启发式用）。
+/// ax 结构体按值映射（string→ax_str、decimal→ax_decimal）与 C 库头真实
+/// 签名冲突风险高（如 puts(string) vs puts(const char*)）；指针形式
+/// （ax_str*）是标量语义，不算聚合。
+pub fn ct_is_aggregate(ct: &str) -> bool {
+    let t = ct.trim();
+    t.starts_with("struct ") || (t.starts_with("ax_") && !t.ends_with('*'))
+}
+
 /// 把任意标识符/文件名压成合法的 C 标识符片段。
 /// C 标识符不能以数字开头（`01_hello.ax` → `01_hello__main`），以数字开头时补 `_`。
 pub fn san(s: &str) -> String {
@@ -918,6 +927,45 @@ impl<'s, 'a> CodeGen<'s, 'a> {
     /// 最后拼接运行时库 `axrt.h`，输出可被 C11 编译器编译的纯 ASCII C 文件。
     pub fn run(&mut self) -> String {
         let s = self.s;
+        // extern "C" 原型发射（A2 链接控制场景：用户 TU 调用 -l 外部库符号）。
+        // gcc 14+ 把隐式函数声明当错误，纯标量签名的 extern 必须发射原型。
+        // 两种情况跳过发射（调用点依赖库头已有声明）：
+        // 1. stdlib 模块的 extern——签名与 axrt.h/axc_stdlib.h 存在 ax 层视角
+        //    差异（ref 参数写成值），声明由库头提供；
+        // 2. 签名含聚合按值类型（string→ax_str 等）——多为 libc 调用
+        //    （puts(string) 的 ax 签名与 int puts(const char*) 冲突），发射
+        //    会覆盖库头正确原型导致 C 编译失败。
+        let extern_ids: Vec<usize> = (0..s.funcs.len())
+            .filter(|&i| s.funcs[i].is_extern && s.funcs[i].owner.is_none())
+            .filter(|&i| self.should_gen_func(i))
+            .collect();
+        for fid in extern_ids {
+            let f = &s.funcs[fid];
+            let ret_ct = self.ct(&f.ret);
+            let param_cts: Vec<String> =
+                f.params.iter().map(|(_, ty, _)| self.ct(ty)).collect();
+            let agg = ct_is_aggregate(&ret_ct) || param_cts.iter().any(|t| ct_is_aggregate(t));
+            if agg {
+                continue;
+            }
+            // extern 调用点直接使用原始 C 函数名（不加 mangle），声明保持一致；
+            // 参数名用 ax 层名字的 C 安全形式，匿名参数退化为无参命名
+            let params: Vec<String> = f
+                .params
+                .iter()
+                .enumerate()
+                .map(|(idx, (name, _, _))| {
+                    let nm = if name.is_empty() {
+                        format!("a{}", idx)
+                    } else {
+                        self.pv(name)
+                    };
+                    format!("{} {}", param_cts[idx], nm)
+                })
+                .collect();
+            self.forward
+                .push(format!("{} {}({});", ret_ct, f.name, params.join(", ")));
+        }
         // 前向声明所有 class 及其虚表（泛型模板不生成，只生成实例；
         // 可擦除的泛型实例已由 need_typedef 生成 typedef 别名，此处跳过）
         for d in &s.typedefs {

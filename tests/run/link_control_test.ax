@@ -1,0 +1,21 @@
+// A2 链接控制回归用例：-L/-l 外部库 + extern "C" 声明
+// 验证 axc build 的 -L<dir> -l<lib> 选项把外部静态库符号正确链接进产物
+// （脚本节会用 gcc 先把 tests/run/link_control/mylib.c 编成 libmyadd.a）
+// 配合 --link-arg=-Wl,-Map 验证链接参数透传（map 中应含 ax_link_control_add）
+
+import std.io
+import std.strconv
+
+extern "C" {
+    int ax_link_control_add(int a, int b);
+}
+
+int main() {
+    int r = 0
+    unsafe {
+        r = ax_link_control_add(20, 11)
+    }
+    // 期望 20 + 11*2 = 42
+    io.writeLine(std.strconv.formatInt(r, 10))
+    return 0
+}

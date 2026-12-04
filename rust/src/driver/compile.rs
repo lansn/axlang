@@ -1357,6 +1357,13 @@ pub fn compile_multi_c_files(
         cmd.arg("-g");
     }
 
+    // A2 链接控制：库搜索目录（axc.toml [link].dirs + CLI -L/--link-dir），
+    // 置于对象之前——不影响符号解析顺序，仅扩展搜索范围
+    let link_cfg = crate::cli::load_link_cfg();
+    for d in link_cfg.dirs.iter().chain(opts.link_dirs.iter()) {
+        cmd.arg(format!("-L{}", d));
+    }
+
     // freestanding 模式：添加 -nostdlib -ffreestanding 及链接器脚本
     if opts.freestanding {
         cmd.arg("-nostdlib").arg("-ffreestanding");
@@ -1407,6 +1414,15 @@ pub fn compile_multi_c_files(
                 cmd.arg(format!("-Wl,--version-script={}", map_path.display()));
             }
         }
+    }
+
+    // A2 链接控制：用户链接库与自定义参数（axc.toml [link] + CLI），
+    // 置于所有对象与内建库之后——gcc 按出现顺序解析符号，依赖内建库的用户库必须在 -lm/-lgcc 之后
+    for l in link_cfg.libs.iter().chain(opts.link_libs.iter()) {
+        cmd.arg(format!("-l{}", l));
+    }
+    for a in link_cfg.args.iter().chain(opts.link_args.iter()) {
+        cmd.arg(a);
     }
 
     // 在调用 gcc 之前，先检查编译器是否可用，避免用户等待漫长过程后才报错

@@ -330,6 +330,12 @@ pub struct Opts {
     pub gcc_prefix: Option<String>,
     /// `--cc=` 是否被用户显式指定（显式指定时交叉目标不再走工具链自动发现）
     pub cc_explicit: bool,
+    /// `-l<lib>` / `-l <lib>` / `--link-lib=<lib>`：追加链接库（置于所有对象之后）
+    pub link_libs: Vec<String>,
+    /// `-L<dir>` / `-L <dir>` / `--link-dir=<dir>`：追加库搜索目录（置于对象之前）
+    pub link_dirs: Vec<String>,
+    /// `--link-arg=<arg>`：原样透传给链接器的额外参数（可含 -Wl, 前缀）
+    pub link_args: Vec<String>,
 }
 
 impl Default for Opts {
@@ -362,6 +368,9 @@ impl Default for Opts {
             stack_limit: None,
             gcc_prefix: None,
             cc_explicit: false,
+            link_libs: Vec::new(),
+            link_dirs: Vec::new(),
+            link_args: Vec::new(),
         }
     }
 }
@@ -576,6 +585,103 @@ pub fn default_cc() -> String {
     "gcc".to_string()
 }
 
+/// axc.toml `[link]` 配置段（极简解析，够用即可）：
+///   [link]
+///   libs = ["m", "pthread"]     # 追加链接库，等价 -l
+///   dirs = ["path/to/lib"]      # 追加库搜索目录，等价 -L
+///   args = ["-Wl,--entry=main"] # 原样透传链接参数，等价 --link-arg=
+/// 支持单行数组与单值字符串；CLI 选项追加在其后（顺序生效，CLI 在尾部优先解析）。
+#[derive(Default, Debug)]
+pub struct LinkCfg {
+    pub libs: Vec<String>,
+    pub dirs: Vec<String>,
+    pub args: Vec<String>,
+}
+
+/// 从当前工作目录读取 axc.toml 的 [link] 段（与诊断语言的读取目录一致）。
+/// 解析失败或无该段时返回空配置，不报错（向后兼容旧 axc.toml）。
+pub fn load_link_cfg() -> LinkCfg {
+    let mut cfg = LinkCfg::default();
+    let Ok(text) = std::fs::read_to_string("axc.toml") else {
+        return cfg;
+    };
+    let mut in_link = false;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if line.starts_with('[') {
+            in_link = line == "[link]";
+            continue;
+        }
+        if !in_link {
+            continue;
+        }
+        if let Some((k, v)) = line.split_once('=') {
+            let vals = parse_toml_string_list(v.trim());
+            match k.trim() {
+                "libs" => cfg.libs.extend(vals),
+                "dirs" => cfg.dirs.extend(vals),
+                "args" => cfg.args.extend(vals),
+                _ => {} // 未知键静默忽略（与 lang 解析行为一致）
+            }
+        }
+    }
+    cfg
+}
+
+/// 极简 TOML 字符串列表解析：`["a", "b"]` / `"single"` / `'single'`。
+/// 引号感知：字符串值内含逗号（如 `-Wl,-Map,out.map`）不会被拆分。
+fn parse_toml_string_list(v: &str) -> Vec<String> {
+    let s = v.trim();
+    if !s.starts_with('[') {
+        // 单值：完整引号字符串或裸词
+        let t = s.trim_matches('"').trim_matches('\'');
+        return if t.is_empty() { Vec::new() } else { vec![t.to_string()] };
+    }
+    let Some(inner) = s.strip_prefix('[').and_then(|x| x.strip_suffix(']')) else {
+        return Vec::new();
+    };
+    let mut items: Vec<String> = Vec::new();
+    let mut in_q: Option<char> = None;
+    let mut cur = String::new();
+    let mut esc = false;
+    for ch in inner.chars() {
+        if esc {
+            cur.push(ch);
+            esc = false;
+            continue;
+        }
+        if let Some(q) = in_q {
+            if ch == '\\' && q == '"' {
+                esc = true; // 基本字符串转义：保留转义符后的原字符
+            } else if ch == q {
+                in_q = None;
+            } else {
+                cur.push(ch);
+            }
+        } else {
+            match ch {
+                '"' | '\'' => in_q = Some(ch),
+                ',' => {
+                    let t = cur.trim().to_string();
+                    if !t.is_empty() {
+                        items.push(t);
+                    }
+                    cur = String::new();
+                }
+                _ => cur.push(ch),
+            }
+        }
+    }
+    let t = cur.trim().to_string();
+    if !t.is_empty() {
+        items.push(t);
+    }
+    items
+}
+
 pub fn parse_args(argv: &[String]) -> Opts {
     let mut o = Opts::default();
     let mut i = 0;
@@ -615,6 +721,18 @@ pub fn parse_args(argv: &[String]) -> Opts {
             "-k" | "--keep" => o.keep = true,
             "--debug-info" => o.debug_info = true,
             "--stack-check" => o.stack_check = true,
+            "-l" | "--link-lib" => {
+                i += 1;
+                if i < argv.len() {
+                    o.link_libs.push(argv[i].clone());
+                }
+            }
+            "-L" | "--link-dir" => {
+                i += 1;
+                if i < argv.len() {
+                    o.link_dirs.push(argv[i].clone());
+                }
+            }
             "--" => after_dashdash = true,
             _ => {
                 if let Some(v) = a.strip_prefix("--diag=") {
@@ -639,8 +757,21 @@ pub fn parse_args(argv: &[String]) -> Opts {
                     o.gcc_prefix = Some(v.to_string());
                 } else if let Some(v) = a.strip_prefix("--stack-limit=") {
                     o.stack_limit = v.parse::<u64>().ok();
-                } else if a.starts_with('-') {
-                    // 未知选项：忽略（历史宽松解析行为，测试钉死）
+                } else if let Some(v) = a.strip_prefix("--link-lib=") {
+                    o.link_libs.push(v.to_string());
+                } else if let Some(v) = a.strip_prefix("--link-dir=") {
+                    o.link_dirs.push(v.to_string());
+                } else if let Some(v) = a.strip_prefix("--link-arg=") {
+                    o.link_args.push(v.to_string());
+                } else if let Some(v) = a.strip_prefix("-l") {
+                    // 附加值形式（gcc 风格）：-lm、-lws2_32
+                    if !v.is_empty() {
+                        o.link_libs.push(v.to_string());
+                    }
+                } else if let Some(v) = a.strip_prefix("-L") {
+                    if !v.is_empty() {
+                        o.link_dirs.push(v.to_string());
+                    }
                 } else if a.starts_with('-') {
                     // 未知选项：忽略（历史宽松解析行为，测试钉死）
                 } else {
@@ -692,6 +823,10 @@ pub fn print_help() {
     println!("                      交叉目标（arm/riscv/aarch64 等）自动发现 <triple>-gcc，");
     println!("                      裸机目标自动启用 freestanding 并按运行时子集白名单编译");
     println!("  --gcc-prefix=<prefix>      交叉工具链前缀覆盖（默认 <triple>-，如 arm-none-eabi-）");
+    println!("  -l <lib> | -l<lib> | --link-lib=<lib>   追加链接库（置于所有对象之后，可多次）");
+    println!("  -L <dir> | -L<dir> | --link-dir=<dir>   追加库搜索目录（可多次）");
+    println!("  --link-arg=<arg>           原样透传给链接器的额外参数（可含 -Wl,，可多次）");
+    println!("                             以上三项也可在 axc.toml 的 [link] 段（libs/dirs/args）配置");
     println!("  -v, -V, --version   打印版本号后退出");
 }
 

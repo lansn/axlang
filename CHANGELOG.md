@@ -9,6 +9,26 @@
 
 ## [0.0.31] — 2026-12
 
+### 落地：A2 外部库链接控制（GAP-ANALYSIS P0）
+
+- CLI 三组选项（均可多次）：
+  - `-l <lib>` / `-l<lib>` / `--link-lib=<lib>` 追加链接库，置于所有对象与
+    内建库（-lm/-lgcc）之后——gcc 按出现顺序解析符号，依赖内建库的用户库
+    必须在内建库之后
+  - `-L <dir>` / `-L<dir>` / `--link-dir=<dir>` 追加库搜索目录，置于对象之前
+  - `--link-arg=<arg>` 原样透传链接器参数（可含 `-Wl,`，验证过
+    `-Wl,-Map` 生成链接 map）
+- `axc.toml [link]` 配置段（libs/dirs/args，单行数组或单值），与 CLI 同向
+  追加；解析器引号感知（字符串值内含逗号不拆分）
+- extern "C" 原型发射（gcc 14+ 隐式函数声明是错误，纯标量签名必须发射）：
+  仅对非 stdlib、签名无聚合按值类型的 extern 自由函数发射原型；含聚合类型
+  （string→ax_str 等）的跳过——多为 libc 调用（puts(string) 与
+  `int puts(const char*)` 冲突），调用点依赖库头已有声明
+- 回归用例 link_control_test.ax（264/264）：gcc 构建外部静态库 →
+  `axc build -L -l --link-arg=-Wl,-Map` 链接 → 输出 42 + map 含外部符号
+- 交叉冒烟：`--target=loongarch64-linux` 下 -L/-l/--link-arg 全链路通过
+  （同架构库正常解析，LoongArch ELF 产出）
+
 ### 落地：A1 真交叉编译——ARM 裸机端到端打通（GAP-ANALYSIS P0）
 
 - 端到端验证（Arm GNU Toolchain 14.3.rel1）：`librtcompile --target=arm`

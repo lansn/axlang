@@ -40,6 +40,11 @@ nul
 /tests/run/cache/
 /tests/run/obj/
 /tests/mod/*/obj/
+# A2 链接控制回归：运行时生成的 C 库与探针产物不入库
+/tests/run/link_control/*.o
+/tests/run/link_control/*.a
+/tests/run/link_control/*.exe
+/tests/run/link_control/*.map
 /tests/cache/
 
 # 源码树中的编译产物（axc/ 下不应出现 .o，.o 只随 dist/obj/ 分发）

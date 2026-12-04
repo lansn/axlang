@@ -4,11 +4,15 @@
   "lastUpdated": "2026-12-04",
   "description": "axlang 系统级编程语言差距分析（基线版本 0.0.31，提交 7bfbd4f8）。status 取值：missing（完全缺失）/ partial（部分支持）/ done（已落地）；priority 取值：P0/P1/P2。后续完成某项时更新其 status 与 updatedAt，并在 changelog 数组追加记录。",
   "summary": {
-    "total": 13,
-    "done": 1,
+    "total": 14,
+    "done": 2,
     "partial": 0,
     "missing": 12,
-    "byPriority": { "P0": 2, "P1": 3, "P2": 8 }
+    "byPriority": {
+      "P0": 2,
+      "P1": 3,
+      "P2": 8
+    }
   },
   "categories": [
     {
@@ -40,15 +44,17 @@
         {
           "id": "A2",
           "title": "外部库链接控制（-l / -L / --link-arg）",
-          "status": "missing",
+          "status": "done",
           "priority": "P0",
           "evidence": [
             "rust/src/cli.rs 无任何 -l/-L/link 选项（--help 仅 lang/stack-limit/target/freestanding/stack-check/debug-info 等）",
             "axc.toml 无 link 配置段"
           ],
-          "notes": "CLI 选项 + 链接命令拼装即可，工作量小。建议同时支持 axc.toml [link] libs/dirs/args，并考虑 --static / --shared 透传。",
+          "notes": "0.0.31 后批次落地。CLI：-l/-L/--link-arg（附加值与分离值、可多次）+ axc.toml [link] libs/dirs/args（引号感知解析，值内含逗号不拆分）。链接拼装：-L 置于对象前，-l/--link-arg 置于内建库（-lm/-lgcc）之后。附带 extern \"C\" 原型发射（gcc 14+ 隐式声明是 error）：仅纯标量签名非 stdlib 函数发射，聚合按值签名（string 等）依赖库头声明。回归 link_control_test.ax（264/264）；loongarch64-linux 交叉冒烟通过。--static/--shared 透传未单独加（--link-arg 可表达）。",
           "updatedAt": "2026-12-04",
-          "changelog": []
+          "changelog": [
+            "2026-12-04：落地完成——CLI -l/-L/--link-arg + axc.toml [link] + extern 原型发射 + link_control_test 回归（264/264）"
+          ]
         },
         {
           "id": "A3",
@@ -135,7 +141,9 @@
           "title": "SIMD / 向量类型",
           "status": "missing",
           "priority": "P2",
-          "evidence": ["无 vector 类型支持（codegen 无 __m128 / vqdmulh 类生成）"],
+          "evidence": [
+            "无 vector 类型支持（codegen 无 __m128 / vqdmulh 类生成）"
+          ],
           "notes": "依赖 A1 交叉编译落地后才有真实价值（x86 SSE/NEON 分别处理）。低优先。",
           "updatedAt": "2026-12-04",
           "changelog": []

@@ -162,9 +162,44 @@ for f in "$PROJECT_DIR"/tests/run/*.ax; do
         classic_div_zero_pass.ax) run_case "$f" 2 ;;
         classic_array_safety_pass.ax) run_case "$f" 2 ;;
         classic_robustness_pass.ax) run_case "$f" 2 ;;
+        # A2 链接控制：需外部 C 库，由下方专门节执行
+        link_control_test.ax) continue ;;
         *) run_case "$f" 0 ;;
     esac
 done
+
+# ---- A2 链接控制（-L/-l/--link-arg + extern "C"）----
+# 先用 gcc 把 link_control/mylib.c 编成静态库（产物不入库），再以
+# axc build -L -l --link-arg 链接运行，验证 42 输出与 map 文件生成。
+echo "--- A2 链接控制 ---"
+run_link_control() {
+    TOTAL=$((TOTAL + 1))
+    local d="$PROJECT_DIR/tests/run/link_control"
+    local probe="$PROJECT_DIR/tests/run/link_control_test.ax"
+    if ! gcc -std=c11 -O2 -c "$d/mylib.c" -o "$d/mylib.o" 2>/dev/null \
+        || ! ar rcs "$d/libmyadd.a" "$d/mylib.o" 2>/dev/null; then
+        echo "  [SKIP] link_control_test.ax (gcc/ar 不可用)"
+        SKIP=$((SKIP + 1))
+        return
+    fi
+    rm -f "$d/probe.map" "$d/probe.exe" "$d/probe"
+    if ! "$AXC" build "$probe" -L "$d" -lmyadd \
+        "--link-arg=-Wl,-Map,$d/probe.map" -o "$d/probe.exe" >/dev/null 2>&1; then
+        echo "  [FAIL] link_control_test.ax (build 失败)"
+        FAIL=$((FAIL + 1))
+        return
+    fi
+    local output
+    output=$("$d/probe.exe" 2>/dev/null)
+    if [ "$output" = "42" ] && grep -q "ax_link_control_add" "$d/probe.map" 2>/dev/null; then
+        echo "  [PASS] link_control_test.ax (-L/-l/--link-arg 全链路，输出 42 + map 含符号)"
+        PASS=$((PASS + 1))
+    else
+        echo "  [FAIL] link_control_test.ax (output=$output, map=$(grep -c ax_link_control_add "$d/probe.map" 2>/dev/null))"
+        FAIL=$((FAIL + 1))
+    fi
+}
+run_link_control
 
 echo ""
 
