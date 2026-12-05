@@ -531,6 +531,26 @@ void ax_channel_init(ax_channel* ch, int64_t cap) {
     ch->initialized = 1;
 }
 
+/* 释放通道缓冲与平台原语：仅限无并发使用方时调用（进程收尾/测试清理）。
+   幂等：未初始化或已销毁（buf 置 NULL）直接返回。 */
+void ax_channel_destroy(ax_channel* ch) {
+    if (!ch || !ch->initialized || !ch->buf) return;
+    ax_free(ch->buf);
+    ch->buf = NULL;
+    ch->cap = 0;
+    ch->head = 0;
+    ch->count = 0;
+    ch->closed = 0;
+    ch->initialized = 0;
+#ifdef _WIN32
+    DeleteCriticalSection(&ch->cs);
+#else
+    pthread_mutex_destroy(&ch->mu);
+    pthread_cond_destroy(&ch->cv_not_full);
+    pthread_cond_destroy(&ch->cv_not_empty);
+#endif
+}
+
 /* 懒初始化：未显式 Init 即操作时，按容量 0（无缓冲）初始化 */
 static void ax_channel_lazy_init(ax_channel* ch) {
     if (!ch->initialized) {

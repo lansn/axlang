@@ -320,7 +320,7 @@ run_leak_scan() {
         fi
     done
     TOTAL=$((TOTAL + 1))
-    echo "  [INFO] 泄漏扫描：zero-leak $leak_ok / leaky $leaky（Phase 3 已落地：map/类字段/全局/int[]/语句级临时；leaky 余量如实报告）"
+    echo "  [INFO] 泄漏扫描：zero-leak $leak_ok / leaky $leaky（Phase 3 已落地：map/类字段/全局/int[]/语句级临时；线程族+读取键临时+??拆箱已治；leaky 余量如实报告）"
     if [ $crash -eq 0 ]; then
         echo "  [PASS] 追踪模式无崩溃（drop 语义无双重释放/UAF 回归）"
         PASS=$((PASS + 1))
@@ -342,7 +342,7 @@ run_leak_core() {
     expected=$(tr -d '\r' < "$out_file" | sed '/^[[:space:]]*$/d')
     actual=$(printf '%s' "$actual" | tr -d '\r' | sed '/^[[:space:]]*$/d')
     if [ $rc -eq 0 ] && [ "$err" = "0" ] && [ "$actual" = "$expected" ]; then
-        echo "  [PASS] memleak_core_test.ax (追踪模式零泄漏，drop 语义 11 断言全对)"
+        echo "  [PASS] memleak_core_test.ax (追踪模式零泄漏，drop 语义 13 断言全对)"
         PASS=$((PASS + 1))
     else
         echo "  [FAIL] memleak_core_test.ax (rc=$rc leaked=$err 或输出不一致)"

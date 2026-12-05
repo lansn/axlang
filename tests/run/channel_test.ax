@@ -102,5 +102,9 @@ int main() {
     io.writeLine("rendezvousSum=")
     io.writeLine(strconv.itoa(recvSum))
 
+    // 收尾：释放两个全局通道的缓冲与平台原语（泄漏扫描零泄漏）
+    sync.channelDestroy(&ch)
+    sync.channelDestroy(&unbuf)
+
     return 0
 }

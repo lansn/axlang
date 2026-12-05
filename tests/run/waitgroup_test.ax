@@ -12,6 +12,8 @@ int main() {
     var t0 = thread(done_once, 0)
     var t1 = thread(done_once, 0)
     std.sync.waitgroupWait(&wg)
+    t0.join()
+    t1.join()
     io.writeLine("waited ok")
     return 0
 }

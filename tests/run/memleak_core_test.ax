@@ -88,5 +88,33 @@ int main() {
         for x in mid { sumM = sumM + x }
         io.writeLine("slice=" + strconv.itoa(sumB) + "/" + strconv.itoa(sumM))
     }
+
+    // 10. map 读取路径的堆串键临时：下标读 / has / get / remove 的拼接键。
+    //     put 会把键缓冲转移给 map（drop 时随 entry 释放），读取路径只读
+    //     不存——键临时登记块出口释放（thread_leak_test 每轮 1 条即此因）
+    {
+        map<string, int> m2 = {}
+        m2["k1"] = 10
+        m2["k2"] = 20
+        int g = m2["k" + strconv.itoa(1)]
+        bool h = m2.has("k" + strconv.itoa(2))
+        int gg = m2.get("k" + strconv.itoa(2)) ?? 0
+        m2.remove("k" + strconv.itoa(1))
+        int s3 = g + gg
+        if h { s3 = s3 + 100 }
+        if !m2.has("k" + strconv.itoa(1)) { s3 = s3 + 1 }
+        io.writeLine("mkeys=" + strconv.itoa(s3))
+    }
+
+    // 11. `??` 拆箱的 at() 堆临时：formatInt 逐位构建同款模式。
+    //     拆箱不复制缓冲（lv.has ? lv.v : r），所有权随左支流过——
+    //     左支是自有临时则按拼接待遇释放；左支是视图则不动
+    {
+        string built = ""
+        for i in 0..3 {
+            built = ("ab".at(i % 2) ?? "") + built
+        }
+        io.writeLine("built=" + built)
+    }
     return 0
 }

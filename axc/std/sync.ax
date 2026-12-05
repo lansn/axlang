@@ -211,6 +211,7 @@ public void semaphoreRelease(ref Semaphore s) {
 
 extern "C" {
     void ax_channel_init(ref Channel ch, int cap);
+    void ax_channel_destroy(ref Channel ch);
     bool ax_channel_send(ref Channel ch, int v);
     bool ax_channel_try_send(ref Channel ch, int v);
     int ax_channel_receive(ref Channel ch);
@@ -231,6 +232,19 @@ extern "C" {
 public void channelInit(ref Channel ch, int cap) {
     unsafe {
         ax_channel_init(ch, cap)
+    }
+}
+
+/**
+ * 函数名：channelDestroy
+ * 功能：释放通道缓冲与平台原语（仅限无并发使用方时调用，如进程收尾/测试清理）；幂等
+ * 输入参数：ch (ref Channel) - 通道引用
+ * 输出参数：无
+ * 修订日期：2026-12-05
+ */
+public void channelDestroy(ref Channel ch) {
+    unsafe {
+        ax_channel_destroy(ch)
     }
 }
 

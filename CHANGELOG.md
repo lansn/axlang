@@ -132,6 +132,32 @@
   泄漏扫描 leaky 由 55 收敛（余量如实报告）；全量回归 307 项。已知边界：多态子类
   自有堆字段、接口包装、形参堆临时退出不释放（如实泄漏）。
 
+### 落地：线程体临时清扫——map 读取键临时 / `??` 拆箱 at() 临时 / 通道与线程句柄收尾
+
+- **map 读取路径键临时释放（真泄漏）**：`m[拼接键]` 下标读与 `m.has/get/remove(拼接键)`
+  的键临时（ax_str_concat 分配 a.len+b.len+1 字节）原样悬空——put 会把键缓冲转移给
+  map（drop 时随 entry 释放），读取路径只读不存无人释放（thread_leak_test 8 线程×150 轮
+  每轮漏 1 条 3-5 字节，尺寸分布与键长度分布完全吻合定位）。修复：键为自有堆串
+  （str_temp_owned）时向当前 defer 帧登记 StrFree，块出口统一释放（登记表保证视图/
+  共享缓冲的 free 退化为空操作）。
+- **`??` 拆箱的 at() 堆临时释放（真泄漏）**：`digits.at(d) ?? ""` 拆箱不复制缓冲
+  （生成 `lv.has ? lv.v : r`），单字符堆串所有权随左支流过——原 str_temp_owned 对
+  Coalesce 一律返回 false，拼接后不释放（threadlocal_test 的 formatInt 逐位构建漏
+  5 条 2 字节：24→2 条、856→3 条，计数与位数精确吻合）。修复：Coalesce 的自有性
+  递归取左支——左支是 at()/调用链（自有临时）则整体自有可释放；左支是路径（活变量
+  视图）则绝不可释放（释放会提前杀死变量缓冲）。
+- **std.sync.channelDestroy 新增**：ax_channel_destroy 释放环形缓冲与平台原语
+  （CRITICAL_SECTION/CONDITION_VARIABLE、pthread mutex/cond），幂等；channel_test
+  收尾调用——全局通道缓冲（ch 16B + unbuf 8B）原为进程生命周期持有。
+- **线程句柄语义澄清**：`thread(fn, arg)` 生成 ax_thread_create（句柄 8B + pack 16B）；
+  pack 由线程退出时释放，**句柄只有 join 才释放**——waitgroup_test 原 main 未 join
+  （漏 2×8B），测试补 join（真实测试 bug，非 codegen bug）。
+- **回归**：memleak_core_test 扩至 13 断言（+map 读取键临时/`??` 拆箱 at 临时）；
+  线程族 thread_leak/waitgroup/channel/threadlocal 追踪模式全部零泄漏；泄漏扫描
+  leaky 37→31（attr/volatile/ptr_ops 等同族被 coalesce 修复连带治愈）；全量回归 309 项。
+  残余 31 例为非线程类别（bytes/json/csv 解析类字符串临时其他消费位置、path 内部
+  缓冲、queue/env 进程生命周期持有），如实报告。
+
 ### 落地：B1 const 泛型轻量档（GAP-ANALYSIS P2）
 
 - `type Buffer<T, const N> = T[N]`：泛型参数表支持 `const N`，类型实参位置的整数字面量作为编译期常量（ast::Ty::ConstArg → sema TyS::ConstArg），在别名展开时填入泛型环境。

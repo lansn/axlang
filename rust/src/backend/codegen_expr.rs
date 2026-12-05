@@ -8,7 +8,7 @@ use crate::backend::{cstr, san, tag_of, AX_FAIL, AX_OK};
 use crate::sema::{ConstVal, camel_member};
 use crate::types::*;
 
-use super::codegen_fn::{BinInfo, FnGen};
+use super::codegen_fn::{BinInfo, DeferAction, FnGen};
 
 /// enum 变体 → 判别值的 C 常量（显式判别值优先，回退到下标；P0-4）。
 fn variant_val(td: Option<&crate::sema::TypeDef>, var: &str) -> u32 {
@@ -832,10 +832,14 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
     /// 该字符串表达式是否为"本次调用新产生的堆临时"（可安全入串后释放）。
     /// 路径/索引/字段是别人的视图，不动；其余（调用、拼接、带插值字面量）
     /// 恒为新分配。即便误判，ax_str_free 的登记表也会让释放退化为空操作。
+    /// `??` 拆箱不复制缓冲（`lv.has ? lv.v : r`），所有权随左支流过：
+    /// 左支是自有临时（at()/调用链）则整体自有可释放；左支是路径视图则
+    /// 释放会提前杀死活变量缓冲，必须返回 false。
     pub(crate) fn str_temp_owned(&self, e: &ast::EPtr) -> bool {
         match &e.k {
             Expr::Path { .. } | Expr::Index { .. } | Expr::FieldAccess { .. } => false,
             Expr::Binary { op, .. } => op == "+",
+            Expr::Coalesce { lhs, .. } => self.str_temp_owned(lhs),
             Expr::StrLit { parts } => parts.iter().any(|p| matches!(p, crate::frontend::ast::SPart::Interp { .. })),
             Expr::Call { .. } | Expr::MethodCall { .. } | Expr::Try { .. } => true,
             _ => false,
@@ -850,6 +854,19 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             &e.k,
             Expr::Path { .. } | Expr::Index { .. } | Expr::FieldAccess { .. }
         )
+    }
+
+    /// Map 读取路径（下标读 / has / get / remove）的 string 键临时登记块出口
+    /// 释放：put 会把键缓冲转移给 map（drop 时随 entry 释放），而读取路径
+    /// 只读不存——键若是拼接/调用产生的堆临时，不登记则缓冲悬空泄漏
+    /// （thread_leak_test 每轮 1 条 3-5 字节即此因）。键为视图/字面量时不
+    /// 登记；即便误判，ax_str_free 的登记表也让释放退化为空操作。
+    fn defer_map_str_key(&mut self, kv: &str, kt: &Ty, key_ast: Option<&'a ast::EPtr>) {
+        if matches!(&**kt, TyS::Str) && key_ast.is_some_and(|k| self.str_temp_owned(k)) {
+            if let Some(fr) = self.defers.last_mut() {
+                fr.push(DeferAction::StrFree(kv.to_string()));
+            }
+        }
     }
 
     /// 容器元素入存的深拷贝包装：string → ax_str_dup；数组 → 生成的
@@ -4157,10 +4174,12 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     "len" => format!("{}.len", tv),
                     "has" => {
                         let kv = self.declare(&kt, &a[0]);
+                        self.defer_map_str_key(&kv, &kt, args.first().map(|x| &x.k.expr));
                         format!("ax_map_has(&{}, &{})", tv, kv)
                     }
                     "get" => {
                         let kv = self.declare(&kt, &a[0]);
+                        self.defer_map_str_key(&kv, &kt, args.first().map(|x| &x.k.expr));
                         let n = self.tmpn();
                         let ety = self.ty_or_int(e.id);
                         let tc = self.cg.ct(&ety);
@@ -4177,6 +4196,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     }
                     "remove" => {
                         let kv = self.declare(&kt, &a[0]);
+                        self.defer_map_str_key(&kv, &kt, args.first().map(|x| &x.k.expr));
                         self.emit(format!(
                             "ax_map_remove(&{}, &{});",
                             tv, kv
@@ -4596,6 +4616,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 let m = self.hoist(recv, &rt);
                 let k = self.gen(index, Some(&kt), false, false);
                 let kv = self.declare(&kt, &k);
+                // 键临时若是堆串（拼接/调用结果），登记块出口释放（读取路径
+                // 不像 put 那样把键缓冲转移给 map，不登记则悬空泄漏）
+                self.defer_map_str_key(&kv, &kt, Some(index));
                 let pa = self.pos_args(&e.tok);
                 let vtc = self.cg.ct(&vt);
                 // keydesc：string 键传实际键值，使 R101 崩溃消息里显示真实键

@@ -942,6 +942,7 @@ typedef struct {
     int initialized;
 } ax_channel;
 void    ax_channel_init(ax_channel* ch, int64_t cap);
+void    ax_channel_destroy(ax_channel* ch);                /* 释放缓冲与平台原语（无并发使用方时调用） */
 int     ax_channel_send(ax_channel* ch, int64_t v);        /* 阻塞（满时）；已关闭返回 0 */
 int     ax_channel_try_send(ax_channel* ch, int64_t v);    /* 满/已关闭立即返回 0 */
 int64_t ax_channel_receive(ax_channel* ch);                /* 阻塞（空时）；已关闭且空返回 0 */
