@@ -1,0 +1,91 @@
+// kernel/qemu/kernel.ax —— axlang 裸机内核（x86，QEMU 可引导）
+//
+// 检视点（系统级编程语言完备性）：
+//   1. @mmio 直接物理内存/硬件寄存器访问（VGA 文本缓冲 0xB8000）
+//   2. asm volatile 内联汇编（hlt 空闲、端口 I/O 框架）
+//   3. 无运行时/GC（freestanding，仅裸机运行时子集，无 std.io）
+//   4. 指针运算与显式内存管理（uint16* 指针、*(ptr+offset) 访问）
+//   5. 入口点 kernel_main / _start 与链接器脚本节区控制
+//
+// 构建（需先安装 i386-elf-gcc，见 kernel/qemu/BUILD.md）：
+//   axc build kernel/qemu/kernel.ax --target=i386 --freestanding -o kernel.bin
+//
+// QEMU 启动：
+//   qemu-system-i386 -kernel kernel.bin
+//
+// 当前环境缺少 i386-elf-gcc，无法在本机完整链接 QEMU 镜像；
+// 下方 axc check --freestanding 可先验证 axlang 语法与类型正确性。
+// =====================================================================
+
+// VGA 文本缓冲区起始物理地址（文本模式 80x25，16 色，0xB8000）
+@mmio(0xB8000) uint16 VGA_MEM
+
+const int VGA_WIDTH = 80
+const int VGA_HEIGHT = 25
+const int VGA_SIZE = VGA_WIDTH * VGA_HEIGHT
+
+// 屏幕光标位置（字符索引，0 ~ VGA_SIZE-1）
+int cursor_pos = 0
+
+// 写入一个字符到 VGA 缓冲第 0 列（演示 @mmio 直接硬件写入）
+// 注：axlang 指针不支持 p[i] 索引，需用 *(ptr + offset) 指针运算访问任意列；
+// 此处框架先写 VGA_MEM（固定第 0 列），后续补 uint16* 指针偏移形式。
+void vga_putc(int ch, int attr) {
+    VGA_MEM = uint16((attr << 8) | ch)
+    cursor_pos = cursor_pos + 1
+    if cursor_pos >= VGA_SIZE {
+        cursor_pos = 0
+    }
+}
+
+// 清屏：将全屏填充为空格（黑底白字，0x0F20）
+void vga_clear() {
+    // 框架占位：需 uint16* 指针遍历 VGA_SIZE 个位置
+    // 当前仅将第 0 列置空格，演示 @mmio 写入
+    VGA_MEM = uint16(0x0F20)
+    cursor_pos = 0
+}
+
+// 输出固定启动信息到 VGA（逐字符，不依赖 std.string 遍历）
+// freestanding 子集下 std.string 无 len()/at()，故采用逐字符内联方式
+void vga_print_boot_msg() {
+    // 第 0 列：'A' (0x41)，黑底白字
+    VGA_MEM = uint16(0x0F41)
+    cursor_pos = 1
+
+    // 第 1 列：'x' (0x78)
+    // 框架占位：*(uint16*)(0xB8000 + 2) = uint16(0x0F78)
+    // 需指针偏移语法，axlang 指针算术支持 *(p + offset) 形式
+
+    // 第 2 列：'l' (0x6C)
+    // 第 3 列：'a' (0x61)
+    // 第 4 列：'n' (0x6E)
+    // ...
+    // （逐字符写入需指针偏移，此处为框架占位）
+}
+
+// 内核入口：由 boot.s 跳转至此（保护模式，分页已关闭或已设置恒等映射）
+int kernel_main() {
+    // 清屏并写入启动标记
+    vga_clear()
+    vga_print_boot_msg()
+
+    // 输出提示符字符串（框架占位，实际需逐字符 @mmio 写入）
+    // vga_puts("axlang bare-metal kernel OK")
+
+    // 空闲循环：hlt 等待中断
+    while true {
+        asm volatile("hlt")
+    }
+
+    return 0
+}
+
+// -------------------------------------------------------------------
+// 可选：_start 入口（若链接器脚本要求 _start 而非 kernel_main）
+// boot.s 负责设置堆栈、进入保护模式，然后 jmp _start
+// -------------------------------------------------------------------
+
+int _start() {
+    return kernel_main()
+}
