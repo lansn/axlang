@@ -264,7 +264,7 @@ int ax_str_at(ax_str s, int64_t i, ax_str* out) {
         int32_t cp;
         int k = u8_decode(s.p + pos, s.len - pos, &cp);
         if (k <= 0) return 1;
-        if (i == 0) { *out = ax_str_from_bytes(s.p + pos, k); return 0; }
+        if (i == 0) { *out = (ax_str){ .p = s.p + pos, .len = k }; return 0; }
         pos += k;
         i--;
     }
