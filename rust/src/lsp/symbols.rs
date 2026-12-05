@@ -91,6 +91,54 @@ impl<'a> SymbolIndex<'a> {
         result.sort_by(|a, b| a.0.cmp(&b.0));
         result
     }
+
+    /// 查找符号在所有缓存文件中的出现位置（用于 rename 的引用定位）。
+    /// 通过在源码文本中按标识符边界匹配符号名来定位。
+    pub fn find_references(&self, name: &str) -> Vec<SymbolLocation> {
+        let mut result: Vec<SymbolLocation> = Vec::new();
+        for path in self.cache.files() {
+            if let Some(fc) = self.cache.get(&path) {
+                let lines: Vec<&str> = fc.source.split('\n').collect();
+                for (line_idx, line_text) in lines.iter().enumerate() {
+                    let mut char_idx = 0;
+                    while char_idx < line_text.len() {
+                        // 跳过非标识符字符
+                        if !is_ident_char(line_text[char_idx..].chars().next().unwrap_or('\0')) {
+                            char_idx += 1;
+                            continue;
+                        }
+                        // 提取完整标识符
+                        let mut start = char_idx;
+                        let mut end = char_idx;
+                        while end < line_text.len() {
+                            let ch = line_text[end..].chars().next().unwrap();
+                            if is_ident_char(ch) {
+                                end += ch.len_utf8();
+                            } else {
+                                break;
+                            }
+                        }
+                        let ident = &line_text[start..end];
+                        if ident == name {
+                            result.push(SymbolLocation {
+                                path: path.clone(),
+                                line: (line_idx + 1) as u32,
+                                col: (start + 1) as u32,
+                            });
+                        }
+                        char_idx = end;
+                    }
+                }
+            }
+        }
+        result.sort_by(|a, b| a.path.cmp(&b.path).then(a.line.cmp(&b.line)).then(a.col.cmp(&b.col)));
+        result
+    }
+}
+
+/// 判断字符是否为标识符字符。
+fn is_ident_char(ch: char) -> bool {
+    ch.is_alphanumeric() || ch == '_'
 }
 
 #[cfg(test)]

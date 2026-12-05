@@ -1,4 +1,4 @@
-//! LSP 服务器（Phase 2：增量语义检查、诊断下发、跳转定义、悬停）。
+//! LSP 服务器（Phase 3：补全、重命名、代码动作）。
 //!
 //! 使用标准库手动实现 JSON-RPC 分帧（Content-Length），不依赖 serde_json 等外部 crate。
 //!
@@ -8,6 +8,9 @@
 //!     → publish_diagnostics()（textDocument/publishDiagnostics 通知）
 //!   textDocument/definition → cache.find_symbol + SymbolIndex → Location
 //!   textDocument/hover     → cache.find_symbol + 种类感知 Markdown → Hover
+//!   textDocument/completion → 符号 + 关键字候选列表
+//!   textDocument/rename     → 符号引用定位 + WorkspaceEdit
+//!   textDocument/codeAction → 基于诊断的修复建议
 
 use crate::diag::{self, Diags, Severity};
 use crate::frontend::lexer;
@@ -38,6 +41,12 @@ pub struct ServerCapabilities {
     pub definition_provider: bool,
     /// 是否支持 hover。
     pub hover_provider: bool,
+    /// 是否支持补全。
+    pub completion_provider: bool,
+    /// 是否支持重命名。
+    pub rename_provider: bool,
+    /// 是否支持代码动作。
+    pub code_action_provider: bool,
 }
 
 impl Default for ServerCapabilities {
@@ -46,6 +55,9 @@ impl Default for ServerCapabilities {
             text_document_sync: true,
             definition_provider: true,
             hover_provider: true,
+            completion_provider: true,
+            rename_provider: true,
+            code_action_provider: true,
         }
     }
 }
@@ -140,6 +152,24 @@ impl LspServer {
                 let params = extract_json_obj(trimmed, "params");
                 let id_val = extract_json_value(trimmed, "id");
                 let result = self.handle_hover(&params);
+                Some(rpc_response(&id_val, &result))
+            }
+            Some("textDocument/completion") => {
+                let params = extract_json_obj(trimmed, "params");
+                let id_val = extract_json_value(trimmed, "id");
+                let result = self.handle_completion(&params);
+                Some(rpc_response(&id_val, &result))
+            }
+            Some("textDocument/rename") => {
+                let params = extract_json_obj(trimmed, "params");
+                let id_val = extract_json_value(trimmed, "id");
+                let result = self.handle_rename(&params);
+                Some(rpc_response(&id_val, &result))
+            }
+            Some("textDocument/codeAction") => {
+                let params = extract_json_obj(trimmed, "params");
+                let id_val = extract_json_value(trimmed, "id");
+                let result = self.handle_code_action(&params);
                 Some(rpc_response(&id_val, &result))
             }
             Some(m) => {
@@ -373,9 +403,325 @@ impl LspServer {
         out.push_str("}}}");
         out
     }
+
+    /// textDocument/completion：根据光标位置返回补全候选列表。
+    /// 仅返回 result 内容，外层 jsonrpc/id/result 由 rpc_response 包装。
+    fn handle_completion(&self, params: &str) -> String {
+        let text_doc = extract_json_obj(params, "textDocument");
+        let uri = extract_json_string_value(&text_doc, "uri");
+        let position = extract_json_obj(params, "position");
+        let line = extract_json_u32(&position, "line").unwrap_or(0);
+        let character = extract_json_u32(&position, "character").unwrap_or(0);
+
+        let path = uri_to_path(uri.as_deref());
+        let fc = match self.cache.get(&path) {
+            Some(fc) => fc,
+            None => return self.completion_empty(),
+        };
+
+        // 提取光标处的完整标识符（作为过滤前缀和替换文本）。
+        let (start_col, end_col, prefix) = self.identifier_at(&fc.source, line, character);
+
+        // 收集候选：axlang 关键字 + 缓存中的所有符号。
+        let mut items: Vec<(String, u32, String)> = Vec::new(); // (label, kind, detail)
+
+        // 关键字（kind=14 Keyword）。
+        for kw in AXLANG_KEYWORDS {
+            if kw.starts_with(&prefix) {
+                items.push((kw.to_string(), 14, "关键字".to_string()));
+            }
+        }
+
+        // 缓存中的符号。
+        let index = SymbolIndex::new(&self.cache);
+        for name in index.list_symbols() {
+            if name.starts_with(&prefix) {
+                let kind = self.symbol_completion_kind(&name);
+                let detail = self.symbol_detail(&name).to_string();
+                items.push((name, kind, detail));
+            }
+        }
+
+        items.sort_by(|a, b| a.0.cmp(&b.0));
+        items.dedup_by(|a, b| a.0 == b.0);
+
+        // LSP 是 0-based character；start_col/end_col 已是 0-based 字节偏移。
+        // 对 ASCII 标识符，字节偏移等于字符索引。
+        let start_lsp = start_col as u32;
+        let end_lsp = end_col as u32;
+
+        let mut out = String::new();
+        out.push_str("{\"isIncomplete\":false,\"items\":[");
+        for (i, (label, kind, detail)) in items.iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            out.push_str("{\"label\":");
+            out.push_str(&diag::json_str(label));
+            out.push_str(",\"kind\":");
+            out.push_str(&kind.to_string());
+            out.push_str(",\"detail\":");
+            out.push_str(&diag::json_str(detail));
+            out.push_str(",\"textEdit\":{\"range\":{\"start\":{\"line\":");
+            out.push_str(&line.to_string());
+            out.push_str(",\"character\":");
+            out.push_str(&start_lsp.to_string());
+            out.push_str("},\"end\":{\"line\":");
+            out.push_str(&line.to_string());
+            out.push_str(",\"character\":");
+            out.push_str(&end_lsp.to_string());
+            out.push_str("}},\"newText\":");
+            out.push_str(&diag::json_str(label));
+            out.push_str("}}");
+        }
+        out.push_str("]}");
+        out
+    }
+
+    /// 返回空的补全列表。
+    fn completion_empty(&self) -> String {
+        "{\"isIncomplete\":false,\"items\":[]}".to_string()
+    }
+
+    /// 在源码指定行/列处查找完整标识符范围（字节偏移，0-based）。
+    /// 返回 (start_byte, end_byte, name)。若光标不在标识符上，返回 (character, character, "")。
+    fn identifier_at(&self, source: &str, line: u32, character: u32) -> (usize, usize, String) {
+        let lines: Vec<&str> = source.split('\n').collect();
+        let line_text = match lines.get(line as usize) {
+            Some(l) => l,
+            None => return (character as usize, character as usize, String::new()),
+        };
+        if character as usize >= line_text.len() {
+            return (character as usize, character as usize, String::new());
+        }
+        let first_ch = line_text[character as usize..].chars().next().unwrap_or('\0');
+        if !is_ident_char(first_ch) {
+            return (character as usize, character as usize, String::new());
+        }
+        // 向左扩展到标识符起始
+        let mut start = character as usize;
+        while start > 0 {
+            let prev_ch = line_text[..start].chars().last().unwrap();
+            if is_ident_char(prev_ch) {
+                start -= prev_ch.len_utf8();
+            } else {
+                break;
+            }
+        }
+        // 向右扩展到标识符结束
+        let mut end = character as usize + first_ch.len_utf8();
+        while end < line_text.len() {
+            let next_ch = line_text[end..].chars().next().unwrap();
+            if is_ident_char(next_ch) {
+                end += next_ch.len_utf8();
+            } else {
+                break;
+            }
+        }
+        (start, end, line_text[start..end].to_string())
+    }
+
+    /// 根据符号名推断补全项种类。
+    fn symbol_completion_kind(&self, name: &str) -> u32 {
+        // 优先在全局符号索引中查找种类
+        let index = SymbolIndex::new(&self.cache);
+        // 遍历所有文件查找匹配的符号
+        for path in self.cache.files() {
+            if let Some(fc) = self.cache.get(&path) {
+                for sym in &fc.symbols {
+                    if sym.name == name {
+                        return match sym.kind {
+                            SymbolKind::Function => 3,   // Function
+                            SymbolKind::Type => 22,      // Struct
+                            SymbolKind::Const => 21,     // Constant
+                            SymbolKind::GlobalVar => 6,  // Variable
+                            SymbolKind::Parameter => 6,  // Variable
+                            SymbolKind::LocalVar => 6,   // Variable
+                        };
+                    }
+                }
+            }
+        }
+        1 // Text
+    }
+
+    /// 获取符号的详细描述。
+    fn symbol_detail(&self, name: &str) -> &str {
+        for path in self.cache.files() {
+            if let Some(fc) = self.cache.get(&path) {
+                for sym in &fc.symbols {
+                    if sym.name == name {
+                        return match sym.kind {
+                            SymbolKind::Function => "函数",
+                            SymbolKind::Type => "类型",
+                            SymbolKind::Const => "常量",
+                            SymbolKind::GlobalVar => "全局变量",
+                            SymbolKind::Parameter => "参数",
+                            SymbolKind::LocalVar => "局部变量",
+                        };
+                    }
+                }
+            }
+        }
+        "符号"
+    }
+
+    /// textDocument/rename：重命名符号，返回 WorkspaceEdit。
+    /// 仅返回 result 内容，外层 jsonrpc/id/result 由 rpc_response 包装。
+    fn handle_rename(&self, params: &str) -> String {
+        let text_doc = extract_json_obj(params, "textDocument");
+        let uri = extract_json_string_value(&text_doc, "uri");
+        let position = extract_json_obj(params, "position");
+        let line = extract_json_u32(&position, "line").unwrap_or(0);
+        let character = extract_json_u32(&position, "character").unwrap_or(0);
+        let new_name = extract_json_string_value(params, "newName");
+
+        let new_name = match new_name {
+            Some(n) => n,
+            None => return "null".to_string(),
+        };
+
+        let path = uri_to_path(uri.as_deref());
+        let fc = match self.cache.get(&path) {
+            Some(fc) => fc,
+            None => return "null".to_string(),
+        };
+
+        let symbol_name = match find_identifier_at(&fc.source, line, character) {
+            Some(name) => name,
+            None => return "null".to_string(),
+        };
+
+        // 确保符号有定义（可重命名）。
+        if self.cache.find_symbol(&symbol_name).is_none() {
+            return "null".to_string();
+        }
+
+        // 查找所有引用位置。
+        let index = SymbolIndex::new(&self.cache);
+        let references = index.find_references(&symbol_name);
+
+        // 构建 WorkspaceEdit：按文件分组的 TextEdit。
+        let mut changes = String::new();
+        let mut file_edits: std::collections::BTreeMap<String, Vec<(u32, u32, u32, u32, &str)>> =
+            std::collections::BTreeMap::new();
+
+        for ref_loc in &references {
+            let end_col = ref_loc.col + symbol_name.len() as u32 - 1;
+            file_edits
+                .entry(ref_loc.path.clone())
+                .or_default()
+                .push((
+                    ref_loc.line.saturating_sub(1),
+                    ref_loc.col.saturating_sub(1),
+                    ref_loc.line.saturating_sub(1),
+                    end_col,
+                    &new_name,
+                ));
+        }
+
+        let mut first = true;
+        for (file_path, edits) in &file_edits {
+            if !first {
+                changes.push(',');
+            }
+            first = false;
+            changes.push_str(&diag::json_str(&path_to_uri(file_path)));
+            changes.push_str(":[");
+            for (i, (s_line, s_col, e_line, e_col, new_text)) in edits.iter().enumerate() {
+                if i > 0 {
+                    changes.push(',');
+                }
+                changes.push_str("{\"range\":{\"start\":{\"line\":");
+                changes.push_str(&s_line.to_string());
+                changes.push_str(",\"character\":");
+                changes.push_str(&s_col.to_string());
+                changes.push_str("},\"end\":{\"line\":");
+                changes.push_str(&e_line.to_string());
+                changes.push_str(",\"character\":");
+                changes.push_str(&e_col.to_string());
+                changes.push_str("}},\"newText\":");
+                changes.push_str(&diag::json_str(new_text));
+                changes.push('}');
+            }
+            changes.push(']');
+        }
+
+        let mut out = String::new();
+        out.push_str("{\"changes\":{");
+        out.push_str(&changes);
+        out.push_str("}}");
+        out
+    }
+
+    /// textDocument/codeAction：基于诊断返回代码动作列表。
+    /// 仅返回 result 内容，外层 jsonrpc/id/result 由 rpc_response 包装。
+    fn handle_code_action(&self, params: &str) -> String {
+        let text_doc = extract_json_obj(params, "textDocument");
+        let uri = extract_json_string_value(&text_doc, "uri");
+        let range = extract_json_obj(params, "range");
+        let start_line = extract_json_u32(&range, "start").and_then(|_| None).unwrap_or(0);
+        let _ = start_line;
+        let _ = range;
+        let _ = uri;
+
+        let path = uri_to_path(extract_json_string_value(&text_doc, "uri").as_deref());
+        let diags = match self.cache.diagnostics(&path) {
+            Some(d) => d,
+            None => return "[]".to_string(),
+        };
+
+        let mut actions: Vec<(String, String, String)> = Vec::new(); // (title, kind, command)
+
+        for d in diags.iter() {
+            // 仅处理 "找不到模块" 类诊断，提供 "导入模块" 动作。
+            if d.code == "E3027" {
+                // 从消息中提取模块名：如 "找不到模块 `std.io`（...）"
+                let msg = &d.msg;
+                if let Some(mod_name) = extract_module_name(msg) {
+                    let title = format!("导入模块 `{}`", mod_name);
+                    let cmd = format!("import {}", mod_name);
+                    actions.push((title, "quickfix".to_string(), cmd));
+                }
+            }
+        }
+
+        let mut out = String::new();
+        out.push('[');
+        for (i, (title, kind, _cmd)) in actions.iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            out.push_str("{\"title\":");
+            out.push_str(&diag::json_str(title));
+            out.push_str(",\"kind\":");
+            out.push_str(&diag::json_str(kind));
+            out.push_str(",\"diagnostics\":[]");
+            out.push('}');
+        }
+        out.push(']');
+        out
+    }
+}
+
+/// 从诊断消息中提取模块名（如 "找不到模块 `std.io`" -> "std.io"）。
+fn extract_module_name(msg: &str) -> Option<String> {
+    let backtick = msg.find('`')?;
+    let after = &msg[backtick + 1..];
+    let end = after.find('`')?;
+    Some(after[..end].to_string())
 }
 
 // ---------------- 辅助 ----------------
+
+/// axlang 关键字列表（用于补全候选）。
+const AXLANG_KEYWORDS: &[&str] = &[
+    "var", "const", "class", "struct", "union", "interface", "extend",
+    "if", "else", "for", "while", "in", "match", "switch", "case", "default", "return",
+    "try", "catch", "finally", "throw", "defer", "import", "public", "protected", "private",
+    "error", "func", "map", "Self", "range", "Rounding", "Arena", "ArenaRef", "Socket",
+    "int", "float", "bool", "string", "true", "false", "null",
+];
 
 /// 在源码指定（0-based）行/列处查找光标下的标识符全名。
 fn find_identifier_at(source: &str, line: u32, character: u32) -> Option<String> {
@@ -634,7 +980,12 @@ fn initialize_result() -> String {
       "change": 2
     },
     "definitionProvider": true,
-    "hoverProvider": true
+    "hoverProvider": true,
+    "completionProvider": {
+      "triggerCharacters": [".", ":", " "]
+    },
+    "renameProvider": true,
+    "codeActionProvider": true
   },
   "serverInfo": {
     "name": "axlang-lsp",
