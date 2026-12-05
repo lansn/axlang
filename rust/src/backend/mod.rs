@@ -388,7 +388,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                 .s
                 .typedefs
                 .get(*id as usize)
-                .map_or(false, |d| d.kind == "class"),
+                .map_or(false, |d| d.kind == "class" || d.kind == "interface"),
             _ => false,
         }
     }
@@ -530,6 +530,8 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             // 字段分支），再整块释放对象。多态场景（父类引用持子类对象）按
             // 静态类型 drop：子类自有堆字段不在静态字段集内（留待 vtable
             // 析构特性），对象块本身总是整块释放，不泄漏主体。
+            // interface 引用持有 object box，走 ax_box_free 递归释放 box 内部
+            // payload（string/嵌套 box 等），再释放 box 本身。
             TyS::Named(DefId::Id(id), _) => {
                 let mut s = String::new();
                 let td = self.s.typedefs.get(*id as usize).cloned();
@@ -544,9 +546,17 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                                 ));
                             }
                         }
+                        s.push_str("  if (*v) { ax_free(*v); *v = NULL; }\n");
+                    } else if td.kind == "interface" {
+                        // interface 是胖指针 { obj, vt }，obj 持 object box；
+                        // 释放 box 及其 payload，再清空两字段，重复 drop 退化为空操作。
+                        s.push_str("  if ((*v).obj) { ax_box_free((ax_box*)(*v).obj); (*v).obj = NULL; (*v).vt = NULL; }\n");
+                    } else {
+                        s.push_str("  if (*v) { ax_free(*v); *v = NULL; }\n");
                     }
+                } else {
+                    s.push_str("  if (*v) { ax_free(*v); *v = NULL; }\n");
                 }
-                s.push_str("  if (*v) { ax_free(*v); *v = NULL; }\n");
                 s
             }
             // result<T>：tag == AX_OK 时释放内层值（若内层可释放）；
