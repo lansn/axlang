@@ -4832,12 +4832,23 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         let idx = self.gen(index, None, false, false);
                         return format!("{}.v[{}]", base, idx);
                     }
-                    let (a, deref) = self.recv_c(recv);
                     let idx = self.gen(index, None, false, false);
                     // 定长数组在 C 里展开成 `T v_x[N]` 或 struct 成员 `.v[N]`；
-                    // sep 已经带 `.`/`->`，模板里不能再写一个点
-                    let sep = if deref { "->" } else { "." };
-                    return format!("{}{}v[{}]", a, sep, idx);
+                    // 模块级全局数组的声明端用 global_name（module_prefix__name），
+                    // 读端必须同名，否则生成未定义的 v_<name> 导致 C 编译失败。
+                    // 局部/参数数组继续走 recv_c（lv/pv）。
+                    let base = if let Expr::Path { .. } = &recv.k {
+                        if let Some(crate::sema::Res::Global(name)) = self.res_of(recv.id) {
+                            format!("{}__{}", self.cg.module_prefix, san(&name))
+                        } else {
+                            let (r, _) = self.recv_c(recv);
+                            r
+                        }
+                    } else {
+                        let (r, _) = self.recv_c(recv);
+                        r
+                    };
+                    return format!("{}.v[{}]", base, idx);
                 }
                 let m = self.hoist(recv, &rt);
                 let idx = self.gen(index, None, false, false);
