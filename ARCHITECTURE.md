@@ -156,6 +156,26 @@ db, errors, fmt, log, maps, reflect, sort, unique
 
 **ax 语言层语义**：`string` 是 copy 类型，赋值/参数传递/容器存储都执行深拷贝，调用方与被调方各持独立缓冲，互不影响。无运行时 GC，无引用计数，所有权在编译期通过 VarState/borrow 严查，零运行时开销。
 
+### ax_str 自动回收（等效 GC）行为
+
+axlang 跨项目铁律明确禁止运行时 GC（无 GC 线程、无引用计数、无自动内存回收），但 ax_str 通过**编译期所有权分析 + 运行时登记表 + 作用域退出自动释放**，实现了与 GC 等效的内存安全和无泄漏保证，且零运行时开销、无 STW、无引用计数开销：
+
+| 回收场景 | 触发时机 | 具体行为 | 对应机制 |
+|---------|---------|---------|---------|
+| 局部 string 离开作用域 | 块正常出口 / `break` / `continue` / `return` | 自动 `ax_str_free(s)` | codegen `defer` 栈（`emit_defers_from`） |
+| 语句级未消费临时 | 被丢弃的表达式结果（如 `foo(bar())` 中 `bar()` 的返回串） | 表达式求值后即时释放 | `simple()` Phase 3 语句级 temp release |
+| 变量被 move | `move` 赋值或函数参数 move | 源变量置零 `p = NULL; len = 0` | `emit_zero()`，防止旧值被再次释放 |
+| 被移动变量再使用 | move 后读取/再次 move / 再次 close | 编译期报 `E7001` | sema VarState Moved 检查 |
+| 字面量 / 视图 free | 任何 `ax_str_free` 对未登记指针 | 空操作（绝不 free） | 登记表 `ax_strreg_take` 未命中 |
+| 重复 free | 同一缓冲区被两次 `ax_str_free` | 第二次空操作 | 释放后置 `s.p = NULL`，墓碑机制 |
+| arena 收养的块 | `ax_arena_adopt` 收养后 | `free(s)` 退化为空操作，由 arena 统一释放 | `ax_str_owned_forget` 注销 |
+
+**与传统 GC 的对比**：
+- 传统 GC：运行时扫描堆、引用计数、标记清理，有 STW 和 CPU/内存开销
+- axlang ax_str：编译期 VarState/borrow 严查所有权，运行时仅在分配/释放时各一次 O(1) 登记表操作，释放时机由编译器在作用域边界确定，无运行时扫描、无引用计数、无 STW
+
+**登记表安全网**：开放寻址哈希表记录所有由 `ax_str_from_bytes`/`ax_str_from_cstr` 分配的堆缓冲区指针。`ax_str_free` 只释放登记在册的块，字面量（只读段）与视图（指向他人缓冲区）不在册，调用为空操作，绝不会 `free` 错内存。表内部使用裸 `malloc/free`（分配器元数据），不走 `ax_alloc`/`ax_free`，避免持锁路径重入自锁。
+
 ---
 
 ## 6. 模块与可见性
