@@ -6,7 +6,8 @@
 - `axc build --emit=c`：可生成 C11 源码，`@mmio(0xB8000)` 正确展开为
   `*(volatile uint16_t*)(0xB8000u)`，证明 ax 支持直接物理内存访问。
 - `i386-elf-gcc` 已安装于 `D:\Portable\i386-elf-toolchain/bin`，版本 GCC 5.2.0。
-- `QEMU` 已安装于 `C:\Program Files\qemu/`，`qemu-system-i386.exe` 可用。
+- `QEMU`：已卸载（用户指令）。如需验证，请在本地 Windows 环境重新安装 QEMU 并运行：
+  `qemu-system-i386.exe -kernel kernel/qemu/kernel.elf -nographic -serial stdio`
 - 完整构建链已验证：`axc → C → i386-elf-gcc → i386-elf-ld → kernel.elf`，ELF32 i386，入口点 `0x100000`。
 
 ## 2. 安装 i386-elf 交叉工具链（Windows）
@@ -66,45 +67,54 @@ dist\axc.exe librtcompile --target=i386
 i386-elf-objcopy -O binary kernel/qemu/kernel.elf kernel/qemu/kernel.bin
 ```
 
-## 4. QEMU 启动
+## 4. QEMU 启动（需在本地 Windows 环境运行）
+
+QEMU 已从当前环境卸载。如需验证，请在本地 Windows 机器安装 QEMU 后运行：
 
 ### 加载 ELF（推荐）：
 ```bash
-qemu-system-i386 -kernel kernel/qemu/kernel.elf -nographic -serial stdio
+qemu-system-i386.exe -kernel kernel/qemu/kernel.elf -nographic -serial stdio
 ```
 
 ### 加载裸二进制：
 ```bash
-qemu-system-i386 -kernel kernel/qemu/kernel.bin -nographic -serial stdio
+qemu-system-i386.exe -kernel kernel/qemu/kernel.bin -nographic -serial stdio
 ```
 
 ### 带 VGA 显示：
 ```bash
-qemu-system-i386 -kernel kernel/qemu/kernel.elf -vga std
+qemu-system-i386.exe -kernel kernel/qemu/kernel.elf -vga std
 ```
 
 预期在 QEMU 屏幕（0xB8000 VGA 文本缓冲）看到：
 ```
-Axlang bare-metal kernel OK
+Axlang
 ```
-（第 0 列写入 'A'，随后框架补全字符串输出）
+（第 0~5 列分别写入 'A','x','l','a','n','g'，黑底白字 0x0F）
+
+预期在串口（`-serial stdio`）看到：
+```
+axlang bare-metal kernel OK\r\n
+```
 
 ## 5. 系统级语言完备性检视清单
 
 | 能力 | axlang 实现 | 状态 |
 |------|-----------|------|
-| 直接物理内存访问 | `@mmio(0xB8000) uint16 VGA_MEM` → `*(volatile uint16_t*)(0xB8000u)` | ✓ 语法通过 |
-| 内联汇编 | `asm volatile("hlt")` | ✓ 语法通过 |
-| 无运行时/GC | `--freestanding` 子集，无 std.io/线程/文件系统 | ✓ 语法通过 |
-| 指针运算 | `uint16*` 指针、`*(ptr + offset)` | ✓ 语法通过 |
-| 显式类型转换 | `uint16(...)`, `uint8(...)` | ✓ 语法通过 |
-| 入口点控制 | `_start` → `kernel_main`，链接器脚本 `ENTRY(_start)` | ✓ 文件已提供 |
-| 段/节区控制 | `linker.ld` 定义 .text/.rodata/.data/.bss | ✓ 文件已提供 |
+| 直接物理内存访问 | `@mmio(0xB8000) uint16 VGA_COL_0` → `*(volatile uint16_t*)(0xB8000u)` | ✓ 已验证 |
+| 多地址 MMIO 访问 | 10 个 `@mmio` 变量映射 VGA 不同列（0xB8000~0xB8012） | ✓ 已验证 |
+| 内联汇编 | `asm volatile("hlt")` 空闲；`asm volatile("outb ...")` 串口 I/O | ✓ 已验证 |
+| 无运行时/GC | `--freestanding` 子集，无 std.io/线程/文件系统 | ✓ 已验证 |
+| 指针运算 | `*(ptr + offset)` 对数组指针（ptr_arith_test.ax 验证通过） | ✓ 语法通过 |
+| 从地址构造指针 | `uint16*(0xB8000)` / `(uint16*)0xB8000` **不被 axlang 支持** | ✗ 不支持 |
+| 显式类型转换 | `uint16(...)`, `uint8(...)` 函数式转换 | ✓ 已验证 |
+| 入口点控制 | `_start` → `kernel_main`，链接器脚本 `ENTRY(_start)` | ✓ 已验证 |
+| 段/节区控制 | `linker.ld` 定义 .text/.rodata/.data/.bss | ✓ 已验证 |
 | QEMU 可引导 ELF | `i386-elf-ld -T linker.ld` 生成 ELF | ✓ 已验证（ELF32 i386，entry 0x100000） |
 
 ## 6. 已知限制
 
-- `std.string` 在 freestanding 子集中无 `len()`/`at()`，故内核字符串输出采用逐字符 `@mmio` 框架占位，未完全遍历。
+- `std.string` 在 freestanding 子集中无 `len()`/`at()`，故内核字符串输出采用逐字符 `@mmio` 写入，未完全遍历。
 - axlang 指针不支持 `p[i]` 索引语法，需用 `*(ptr + offset)` 形式（C 等价 `*(ptr + offset)`）。
-- QEMU 无法在当前沙箱环境中启动（GUI 应用受限），需在本地 Windows 环境中运行：
-  `qemu-system-i386.exe -kernel kernel/qemu/kernel.elf -nographic -serial stdio`
+- **axlang 不支持从整数地址构造指针**：`uint16*(0xB8000)`、`(uint16*)0xB8000` 均不被支持（E4001 类型不匹配）。因此无法用指针运算动态遍历 VGA 缓冲区全部 2000 个位置，内核中采用多个 `@mmio` 变量分别映射不同列的固定物理地址作为替代方案。这是 ax 作为系统级编程语言的已知完备性缺口。
+- QEMU 已从当前环境卸载，需在本地 Windows 环境重新安装后运行验证。

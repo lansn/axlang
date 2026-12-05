@@ -15,15 +15,27 @@ typedef unsigned int       uint32_t;
 typedef unsigned long long uint64_t;
 typedef long long          int64_t;
 
-/* VGA 文本缓冲区（0xB8000，文本模式 80x25，16 色） */
-#define kernel__VGA_MEM (*(volatile uint16_t*)(0xB8000u))
+/* VGA 文本缓冲区各列（@mmio 直接访问不同物理地址，每字符 2 字节：属性|ASCII） */
+/* axlang 不支持从整数地址构造指针，故用多个宏映射不同列的物理地址 */
+#define kernel__VGA_COL_0 (*(volatile uint16_t*)(0xB8000u))
+#define kernel__VGA_COL_1 (*(volatile uint16_t*)(0xB8002u))
+#define kernel__VGA_COL_2 (*(volatile uint16_t*)(0xB8004u))
+#define kernel__VGA_COL_3 (*(volatile uint16_t*)(0xB8006u))
+#define kernel__VGA_COL_4 (*(volatile uint16_t*)(0xB8008u))
+#define kernel__VGA_COL_5 (*(volatile uint16_t*)(0xB800Au))
+#define kernel__VGA_COL_6 (*(volatile uint16_t*)(0xB800Cu))
+#define kernel__VGA_COL_7 (*(volatile uint16_t*)(0xB800Eu))
+#define kernel__VGA_COL_8 (*(volatile uint16_t*)(0xB8010u))
+#define kernel__VGA_COL_9 (*(volatile uint16_t*)(0xB8012u))
+
 /* 串口 COM1 数据寄存器（0x3F8，用于 -nographic 终端输出） */
 #define SERIAL_DATA 0x3F8
+
 static int64_t kernel__cursor_pos = 0;
 
-/* 写入一个字符到 VGA 缓冲当前光标位置 */
+/* 写入一个字符到 VGA 缓冲第 0 列（演示 @mmio 直接硬件写入） */
 static void kernel__vga_putc(int64_t p_ch, int64_t p_attr) {
-    kernel__VGA_MEM = (uint16_t)(((p_attr << 8) | p_ch));
+    kernel__VGA_COL_0 = (uint16_t)(((p_attr << 8) | p_ch));
     kernel__cursor_pos = (kernel__cursor_pos + 1);
     if ((kernel__cursor_pos >= 2000LL)) {
         kernel__cursor_pos = 0LL;
@@ -46,19 +58,38 @@ static void kernel__serial_puts(const char* s) {
     }
 }
 
-/* 清屏：将第 0 列置空格（黑底白字，0x0F20） */
+/* 清屏：将前 10 列填充为空格（黑底白字，0x0F20）
+ * 受限于 axlang 不支持从整数地址构造指针，无法用指针遍历 VGA_SIZE 个位置；
+ * 此处逐列写入演示 @mmio 多地址访问能力。 */
 static void kernel__vga_clear(void) {
-    kernel__VGA_MEM = (uint16_t)(3872LL);
+    kernel__VGA_COL_0 = (uint16_t)(0x0F20);
+    kernel__VGA_COL_1 = (uint16_t)(0x0F20);
+    kernel__VGA_COL_2 = (uint16_t)(0x0F20);
+    kernel__VGA_COL_3 = (uint16_t)(0x0F20);
+    kernel__VGA_COL_4 = (uint16_t)(0x0F20);
+    kernel__VGA_COL_5 = (uint16_t)(0x0F20);
+    kernel__VGA_COL_6 = (uint16_t)(0x0F20);
+    kernel__VGA_COL_7 = (uint16_t)(0x0F20);
+    kernel__VGA_COL_8 = (uint16_t)(0x0F20);
+    kernel__VGA_COL_9 = (uint16_t)(0x0F20);
     kernel__cursor_pos = 0LL;
 }
 
-/* 输出启动标记：'A' (0x41)，黑底白字 */
+/* 输出启动信息到 VGA（逐字符，不依赖 std.string 遍历）
+ * freestanding 子集下 std.string 无 len()/at()，故采用逐字符 @mmio 写入。
+ * "Axlang" - 黑底白字 (0x0F 高字节)
+ *   'A' = 0x41, 'x' = 0x78, 'l' = 0x6C, 'a' = 0x61, 'n' = 0x6E, 'g' = 0x67 */
 static void kernel__vga_print_boot_msg(void) {
-    kernel__VGA_MEM = (uint16_t)(3905LL);  /* 0x0F41 */
-    kernel__cursor_pos = 1LL;
+    kernel__VGA_COL_0 = (uint16_t)(0x0F41);  /* 'A' */
+    kernel__VGA_COL_1 = (uint16_t)(0x0F78);  /* 'x' */
+    kernel__VGA_COL_2 = (uint16_t)(0x0F6C);  /* 'l' */
+    kernel__VGA_COL_3 = (uint16_t)(0x0F61);  /* 'a' */
+    kernel__VGA_COL_4 = (uint16_t)(0x0F6E);  /* 'n' */
+    kernel__VGA_COL_5 = (uint16_t)(0x0F67);  /* 'g' */
+    kernel__cursor_pos = 6LL;
 }
 
-/* 内核主入口：由 boot.s 跳转至此 */
+/* 内核主入口：由 boot.s 跳转至此（保护模式，分页已关闭或已设置恒等映射） */
 int64_t kernel__kernel_main(void) {
     kernel__vga_clear();
     kernel__vga_print_boot_msg();

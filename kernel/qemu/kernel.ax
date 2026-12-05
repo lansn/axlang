@@ -1,10 +1,10 @@
 // kernel/qemu/kernel.ax —— axlang 裸机内核（x86，QEMU 可引导）
 //
 // 检视点（系统级编程语言完备性）：
-//   1. @mmio 直接物理内存/硬件寄存器访问（VGA 文本缓冲 0xB8000）
-//   2. asm volatile 内联汇编（hlt 空闲、端口 I/O 框架）
+//   1. @mmio 直接物理内存/硬件寄存器访问（VGA 文本缓冲 0xB8000，多列多地址）
+//   2. asm volatile 内联汇编（hlt 空闲）
 //   3. 无运行时/GC（freestanding，仅裸机运行时子集，无 std.io）
-//   4. 指针运算与显式内存管理（uint16* 指针、*(ptr+offset) 访问）
+//   4. 指针运算（axlang 支持 *(ptr + offset) 对数组指针，但不支持从整数地址构造指针）
 //   5. 入口点 kernel_main / _start 与链接器脚本节区控制
 //
 // 构建（需先安装 i386-elf-gcc，见 kernel/qemu/BUILD.md）：
@@ -13,12 +13,22 @@
 // QEMU 启动：
 //   qemu-system-i386 -kernel kernel.bin
 //
-// 当前环境缺少 i386-elf-gcc，无法在本机完整链接 QEMU 镜像；
-// 下方 axc check --freestanding 可先验证 axlang 语法与类型正确性。
+// axc check --freestanding 可先验证 axlang 语法与类型正确性。
 // =====================================================================
 
-// VGA 文本缓冲区起始物理地址（文本模式 80x25，16 色，0xB8000）
-@mmio(0xB8000) uint16 VGA_MEM
+// VGA 文本缓冲区各列（@mmio 直接访问不同物理地址，每字符 2 字节：属性|ASCII）
+// axlang 不支持从整数地址构造指针（uint16*(0xB8000) 语法不被支持），
+// 故采用多个 @mmio 变量分别映射不同列的物理地址。
+@mmio(0xB8000) uint16 VGA_COL_0
+@mmio(0xB8002) uint16 VGA_COL_1
+@mmio(0xB8004) uint16 VGA_COL_2
+@mmio(0xB8006) uint16 VGA_COL_3
+@mmio(0xB8008) uint16 VGA_COL_4
+@mmio(0xB800A) uint16 VGA_COL_5
+@mmio(0xB800C) uint16 VGA_COL_6
+@mmio(0xB800E) uint16 VGA_COL_7
+@mmio(0xB8010) uint16 VGA_COL_8
+@mmio(0xB8012) uint16 VGA_COL_9
 
 const int VGA_WIDTH = 80
 const int VGA_HEIGHT = 25
@@ -28,40 +38,45 @@ const int VGA_SIZE = VGA_WIDTH * VGA_HEIGHT
 int cursor_pos = 0
 
 // 写入一个字符到 VGA 缓冲第 0 列（演示 @mmio 直接硬件写入）
-// 注：axlang 指针不支持 p[i] 索引，需用 *(ptr + offset) 指针运算访问任意列；
-// 此处框架先写 VGA_MEM（固定第 0 列），后续补 uint16* 指针偏移形式。
+// axlang 指针不支持 p[i] 索引，需用 *(ptr + offset) 指针运算访问任意列；
+// 此处固定写 VGA_COL_0（第 0 列），演示 @mmio 直接硬件访问。
 void vga_putc(int ch, int attr) {
-    VGA_MEM = uint16((attr << 8) | ch)
+    VGA_COL_0 = uint16((attr << 8) | ch)
     cursor_pos = cursor_pos + 1
     if cursor_pos >= VGA_SIZE {
         cursor_pos = 0
     }
 }
 
-// 清屏：将全屏填充为空格（黑底白字，0x0F20）
+// 清屏：将前 10 列填充为空格（黑底白字，0x0F20）
+// 受限于 axlang 不支持从整数地址构造指针，无法用指针遍历 VGA_SIZE 个位置；
+// 此处逐列写入演示 @mmio 多地址访问能力。
 void vga_clear() {
-    // 框架占位：需 uint16* 指针遍历 VGA_SIZE 个位置
-    // 当前仅将第 0 列置空格，演示 @mmio 写入
-    VGA_MEM = uint16(0x0F20)
+    VGA_COL_0 = uint16(0x0F20)
+    VGA_COL_1 = uint16(0x0F20)
+    VGA_COL_2 = uint16(0x0F20)
+    VGA_COL_3 = uint16(0x0F20)
+    VGA_COL_4 = uint16(0x0F20)
+    VGA_COL_5 = uint16(0x0F20)
+    VGA_COL_6 = uint16(0x0F20)
+    VGA_COL_7 = uint16(0x0F20)
+    VGA_COL_8 = uint16(0x0F20)
+    VGA_COL_9 = uint16(0x0F20)
     cursor_pos = 0
 }
 
-// 输出固定启动信息到 VGA（逐字符，不依赖 std.string 遍历）
-// freestanding 子集下 std.string 无 len()/at()，故采用逐字符内联方式
+// 输出启动信息到 VGA（逐字符，不依赖 std.string 遍历）
+// freestanding 子集下 std.string 无 len()/at()，故采用逐字符 @mmio 写入。
+// "Axlang" - 黑底白字 (0x0F 高字节)
+//   'A' = 0x41, 'x' = 0x78, 'l' = 0x6C, 'a' = 0x61, 'n' = 0x6E, 'g' = 0x67
 void vga_print_boot_msg() {
-    // 第 0 列：'A' (0x41)，黑底白字
-    VGA_MEM = uint16(0x0F41)
-    cursor_pos = 1
-
-    // 第 1 列：'x' (0x78)
-    // 框架占位：*(uint16*)(0xB8000 + 2) = uint16(0x0F78)
-    // 需指针偏移语法，axlang 指针算术支持 *(p + offset) 形式
-
-    // 第 2 列：'l' (0x6C)
-    // 第 3 列：'a' (0x61)
-    // 第 4 列：'n' (0x6E)
-    // ...
-    // （逐字符写入需指针偏移，此处为框架占位）
+    VGA_COL_0 = uint16(0x0F41)  // 'A'
+    VGA_COL_1 = uint16(0x0F78)  // 'x'
+    VGA_COL_2 = uint16(0x0F6C)  // 'l'
+    VGA_COL_3 = uint16(0x0F61)  // 'a'
+    VGA_COL_4 = uint16(0x0F6E)  // 'n'
+    VGA_COL_5 = uint16(0x0F67)  // 'g'
+    cursor_pos = 6
 }
 
 // 内核入口：由 boot.s 跳转至此（保护模式，分页已关闭或已设置恒等映射）
@@ -69,9 +84,6 @@ int kernel_main() {
     // 清屏并写入启动标记
     vga_clear()
     vga_print_boot_msg()
-
-    // 输出提示符字符串（框架占位，实际需逐字符 @mmio 写入）
-    // vga_puts("axlang bare-metal kernel OK")
 
     // 空闲循环：hlt 等待中断
     while true {
