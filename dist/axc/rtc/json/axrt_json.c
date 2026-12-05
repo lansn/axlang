@@ -249,6 +249,46 @@ static ax_box* jvalue(jparse* j) {
 }
 
 
+/* 递归释放 JSON 解析树（ax_box*）。map 的 k 是 ax_str*（jstring 产出的堆 ax_str，
+   其 p 指向字符串缓冲），v 是 ax_box**（指向嵌套 box 的指针副本）；
+   数组的每个元素也是 ax_box**。必须逐层释放，否则 ax_map_free/ax_box_free
+   只做一层 ax_free，会 leak 字符串缓冲与嵌套 box payload。 */
+static void jfree_box(ax_box* b) {
+    if (!b) return;
+    int payload_freed = 0;
+    if (b->size == (int64_t)sizeof(ax_map)) {
+        ax_map* m = (ax_map*)b->payload;
+        for (int64_t i = 0; i < m->len; i++) {
+            /* key：ax_str* 结构体 + 其 p 字符串缓冲 */
+            ax_str* ks = (ax_str*)m->entries[i].k;
+            if (ks) { ax_free((void*)ks->p); ax_free(ks); }
+            /* value：ax_box** 指针副本 + 被指向的 box（递归） */
+            ax_box** vb = (ax_box**)m->entries[i].v;
+            if (vb) { jfree_box(*vb); ax_free(vb); }
+        }
+        ax_free(m->entries);
+        ax_free(m->idx);
+    } else if (b->size == (int64_t)sizeof(ax_arr)) {
+        ax_arr* a = (ax_arr*)b->payload;
+        for (int64_t i = 0; i < a->len; i++) {
+            ax_box** vb = (ax_box**)((const uint8_t*)a->data + (size_t)i * sizeof(ax_box*));
+            if (vb) { jfree_box(*vb); ax_free(vb); }
+        }
+        ax_free(a->data);
+    } else if (b->tag == AX_TAG_STRING) {
+        ax_str* s = (ax_str*)b->payload;
+        if (s) { ax_free((void*)s->p); ax_free(s); }
+        payload_freed = 1; /* s 已释放，下面勿再 ax_free(b->payload) */
+    }
+    /* 标量（int/float/bool）：payload 本身无堆内存，直接释放；
+       STRING 已在分支内释放完毕，跳过重复 free。 */
+    if (!payload_freed) {
+        ax_free(b->payload);
+    }
+    b->payload = NULL;
+    ax_free(b);
+}
+
 ax_res_map ax_json_parse_result(ax_str s) {
     ax_res_map r;
     memset(&r, 0, sizeof r);
@@ -260,24 +300,30 @@ ax_res_map ax_json_parse_result(ax_str s) {
     j.epos = 0;
     ax_box* v = jvalue(&j);
     if (j.emsg.len != 0) {
+        jfree_box(v);
         r.tag = 0;
         r.u.err = ax_err_new(1, j.emsg);
         return r;
     }
     jskip_ws(&j);
     if (j.i != j.n) {
+        jfree_box(v);
         r.tag = 0;
         r.u.err = ax_err_new(1, AX_S("trailing characters after value"));
         return r;
     }
     /* 解出来的顶层必须是 object（文稿 11.3：Parse 返回 map<string, object>） */
     if (v == NULL || v->size != (int64_t)sizeof(ax_map)) {
+        jfree_box(v);
         r.tag = 0;
         r.u.err = ax_err_new(1, AX_S("top-level value must be an object"));
         return r;
     }
+    /* 成功：把 map 内部所有权转移给 r.u.ok（memcpy 拷贝结构体，entries/idx/键值块归调用方），
+       仅释放 box 封装层（payload 结构体拷贝 + box 本身），不释放内部条目。 */
     r.tag = 1;
     memcpy(&r.u.ok, v->payload, sizeof(ax_map));
+    ax_box_free(v);
     return r;
 }
 
@@ -459,11 +505,14 @@ static int jjson_valid(const char* p, int64_t n) {
     j.i = 0;
     j.emsg = ax_str_empty();
     j.epos = 0;
-    (void)jvalue(&j);
-    if (j.emsg.len != 0) return 0;
-    jskip_ws(&j);
-    if (j.i != j.n) return 0;
-    return 1;
+    ax_box* v = jvalue(&j);
+    int ok = (j.emsg.len == 0);
+    if (ok) {
+        jskip_ws(&j);
+        ok = (j.i == j.n);
+    }
+    if (v) { jfree_box(v); }
+    return ok;
 }
 
 

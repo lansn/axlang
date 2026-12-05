@@ -3892,7 +3892,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                             n, tv, a[0], a[1], cnt
                         ));
                         self.emit(format!(
-                            "ax_arr {0}; ax_arr_from(&{0}, {0}_raw, {1}, (int64_t)sizeof(ax_str));",
+                            "ax_arr {0}; ax_arr_from(&{0}, {0}_raw, {1}, (int64_t)sizeof(ax_str)); ax_free({0}_raw);",
                             n, cnt
                         ));
                         n
@@ -3907,7 +3907,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                             n, tv, a[0], cnt
                         ));
                         self.emit(format!(
-                            "ax_arr {0}; ax_arr_from(&{0}, {0}_raw, {1}, (int64_t)sizeof(ax_str));",
+                            "ax_arr {0}; ax_arr_from(&{0}, {0}_raw, {1}, (int64_t)sizeof(ax_str)); ax_free({0}_raw);",
                             n, cnt
                         ));
                         n
@@ -3979,7 +3979,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                             n, tv, a[0], cnt
                         ));
                         self.emit(format!(
-                            "ax_arr {0}; ax_arr_from(&{0}, {0}_raw, {1}, (int64_t)sizeof(ax_str));",
+                            "ax_arr {0}; ax_arr_from(&{0}, {0}_raw, {1}, (int64_t)sizeof(ax_str)); ax_free({0}_raw);",
                             n, cnt
                         ));
                         n

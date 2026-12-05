@@ -110,7 +110,9 @@ int ax_file_read_all(ax_file* f, ax_str* out) {
     char buf[4096];
     size_t n;
     while ((n = fread(buf, 1, sizeof buf, f->fp)) > 0) {
-        ax_sb_push(&b, ax_str_from_bytes((const uint8_t*)buf, (int64_t)n));
+        ax_str tmp = ax_str_from_bytes((const uint8_t*)buf, (int64_t)n);
+        ax_sb_push(&b, tmp);
+        if (tmp.len > 0) ax_free((void*)tmp.p);  /* sb_push 只拷贝字节，不接管缓冲：临时串需自行释放 */
     }
     if (ferror(f->fp)) return 1;
     *out = ax_sb_finish(&b);

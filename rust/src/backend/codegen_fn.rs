@@ -957,6 +957,38 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 }
             }
             let rv = self.gen(r, Some(&lty), false, false);
+            // Move-assignment（is_move）：覆盖前释放 LHS 旧值，与非移动分支（lines 926-955）
+            // 对称，防止旧堆块（数组 buffer / string 缓冲 / map entries）泄漏。
+            // move 后 RHS 由下一行 emit_zero 置零。
+            if droppable {
+                if let Expr::Path { segs, .. } = &lhs.k {
+                    let is_global = matches!(
+                        self.res_of(lhs.id),
+                        Some(crate::sema::Res::Global(_))
+                    );
+                    if !is_global {
+                        let (_, vh) = self.var_c(lhs);
+                        let is_param = vh
+                            .as_ref()
+                            .map(|v| v.borrow().is_param)
+                            .unwrap_or(false);
+                        if !is_param {
+                            let lv_c = self.lv(&segs[0]);
+                            match &*lty {
+                                TyS::Str => {
+                                    self.emit(format!("ax_str_free(&{});", lv_c));
+                                }
+                                TyS::Array(..) | TyS::Map(..) => {
+                                    if let Some(h) = self.cg.drop_helper(&lty) {
+                                        self.emit(format!("{}(&{});", h, lv_c));
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+            }
             self.assign_ast(lhs, rv, &lty, Some(r));
             if self.is_move(r.id) && matches!(&r.k, Expr::Path { .. }) {
                 self.emit_zero(r, &lty);
