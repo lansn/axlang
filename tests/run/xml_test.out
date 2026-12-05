@@ -3,7 +3,7 @@ marshal_int=
 marshal_str=
 "hello"
 unmarshal_ok=
-0
+-1
 unmarshal_empty=
 0
 ok

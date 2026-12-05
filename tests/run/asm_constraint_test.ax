@@ -1,0 +1,37 @@
+// tests/run/asm_constraint_test.ax —— P2 内联汇编约束验证正用例
+// 验证：=r =m =g 输出约束；r m g 输入约束；旧形式裸标识符兼容；clobber 段
+import std.io
+import std.strconv
+
+int main() {
+    // 输出约束 "=r"，输入约束 "r"
+    int src = 42;
+    int dst = 0;
+    asm volatile("mov %1, %0" : "=r"(dst) : "r"(src));
+    io.writeLine(strconv.itoa(dst))
+
+    // 输出约束 "=m"（内存），输入约束 "g"（任意）
+    int msrc = 7;
+    int mdst = 0;
+    asm volatile("mov %1, %0" : "=m"(mdst) : "g"(msrc));
+    io.writeLine(strconv.itoa(mdst))
+
+    // 旧形式兼容：裸标识符（输出推断 "=r"，输入推断 "r"）
+    int a = 0;
+    int b = 9;
+    asm("mov %1, %0" : a : b);
+    io.writeLine(strconv.itoa(a))
+
+    // 多个输出操作数
+    int o1 = 0;
+    int o2 = 0;
+    asm("mov %1, %0 ; mov %2, %0" : "=r"(o1), "=r"(o2) : "r"(src));
+    io.writeLine(strconv.itoa(o1))
+    io.writeLine(strconv.itoa(o2))
+
+    // clobber 段：引号化生成
+    asm volatile("nop" ::: "memory");
+    asm volatile("nop" ::: "cc", "memory");
+
+    return 0
+}
