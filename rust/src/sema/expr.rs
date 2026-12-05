@@ -217,7 +217,16 @@ impl<'a> Sema<'a> {
                         self.err("E4003", &e.tok, "T-9", "float 字面量不能直接赋给 decimal（C-6）；金额请写 `19.99d`", &[]);
                         return exp.clone();
                     }
-                    let lit_ty = if *is_f32 { t_float32() } else { t_float() };
+                    // 无后缀浮点字面量按期望的 float/float32 类型推断，与 `float` 关键字
+                    //（现映射为 float32）保持一致；带 f32 后缀的始终为 float32，向 float64 目标
+                    // 可走隐式扩大（types.rs assignable 已允许 Float32→Float）。
+                    let lit_ty = if matches!(&**base, TyS::Float | TyS::Float32) && !*is_f32 {
+                        base.clone()
+                    } else if *is_f32 {
+                        t_float32()
+                    } else {
+                        t_float()
+                    };
                     if !matches!(&**base, TyS::Float | TyS::Float32) {
                         if is_int(base) {
                             self.err("E4001", &e.tok, "T-5", "类型不匹配：期望 {0}，得到 {1}", &[&self.ts(exp), &self.ts(&lit_ty)]);
@@ -226,7 +235,9 @@ impl<'a> Sema<'a> {
                     }
                     return lit_ty;
                 }
-                if *is_f32 { t_float32() } else { t_float() }
+                // 无期望类型时，裸浮点字面量保持 float64（与 C 层 double 一致，供 sqrt/sin/cos 等
+                // C 数学函数使用）；如目标为 float（float32），由上一分支的上下文推断处理。
+                t_float()
             }
             Expr::DecLit { .. } => {
                 if let Some(exp) = expected {
@@ -527,7 +538,7 @@ impl<'a> Sema<'a> {
                     Expr::Binary { op, lhs, rhs } => (op.clone(), lhs, rhs),
                     _ => unreachable!(),
                 };
-                self.check_binary(e.id, &op, lhs, rhs)
+                self.check_binary(e.id, &op, lhs, rhs, expected)
             }
             Expr::Ternary { cond, then_, els } => {
                 self.check_cond(cond, "三目");
@@ -904,7 +915,7 @@ impl<'a> Sema<'a> {
         t_int()
     }
 
-    pub fn check_binary(&mut self, eid: u32, op: &str, lhs: &ast::EPtr, rhs: &ast::EPtr) -> Ty {
+    pub fn check_binary(&mut self, eid: u32, op: &str, lhs: &ast::EPtr, rhs: &ast::EPtr, expected: Option<&Ty>) -> Ty {
         if op == "&&" || op == "||" {
             let lt = self.check_expr(lhs, Some(&t_bool()));
             if matches!(&*lt, TyS::Object) {
@@ -923,13 +934,23 @@ impl<'a> Sema<'a> {
             }
             return t_bool();
         }
-        let lt = self.check_expr(lhs, None);
+        // 算术运算时，若期望类型为 float/float32，向下传播给操作数，使裸浮点字面量
+        // 按目标类型推断（如 `return 3.14 * this.r` 中 3.14 为 float32，避免 float64 向 float32
+        // 无隐式转换）。比较/逻辑运算不传播。
+        let arith_exp = if matches!(op, "+" | "-" | "*" | "/" | "%")
+            && matches!(expected, Some(e) if matches!(&**e, TyS::Float | TyS::Float32))
+        {
+            expected
+        } else {
+            None
+        };
+        let lt = self.check_expr(lhs, arith_exp);
         let rt = self.check_expr(
             rhs,
             if op == "==" || op == "!=" {
                 Some(&lt)
             } else {
-                None
+                arith_exp
             },
         );
         if matches!(&*lt, TyS::Object) {

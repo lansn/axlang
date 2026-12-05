@@ -715,7 +715,7 @@ pub struct Sema<'a> {
     bare_type_ambig: HashSet<String>,
     /// 当前正在检查的模块：None = 入口文件，Some = 用户模块前缀。
     /// 决定裸名解析的限定名与模块级符号的注册名。
-    cur_mod_prefix: Option<String>,
+    pub cur_mod_prefix: Option<String>,
     /// 入口模块的规范前缀（precompile_lib 传入模块 canon；cli 用户入口传入 None）。
     /// 当 cur_mod_prefix 为 None（入口文件）时，作为 module_exports / mod_syms 的注册 key 兜底，
     /// 确保入口模块的 public 符号也能被跨模块引用（如 std.net.socket → http.ax 的 E3030）。
@@ -729,7 +729,7 @@ pub struct Sema<'a> {
     /// decl_order 平行的所属模块（None = 入口文件）
     pub(crate) decl_mod: Vec<Option<String>>,
     /// typedefs 平行的所属模块
-    typedef_mod: Vec<Option<String>>,
+    pub typedef_mod: Vec<Option<String>>,
     next_node_id: u32,
     /// 目标平台（--target），用于 cfg(target = "...") 条件编译
     pub target: Option<String>,
@@ -2394,14 +2394,21 @@ impl<'a> Sema<'a> {
                     None => return t_array(elem, None),
                     Some(v) => v,
                 };
-                // P2：预先对长度表达式做 check_expr，使 sizeof(T) 等编译期表达式的
-                // sizeof_ty 能写入槽，供 eval_const 读取（如 int buf[sizeof(int)]）。
-                let _ = self.check_expr(&len, None);
-                let v = match self.eval_const(len) {
+                // 先尝试编译期常量折叠：const 泛型参数（如 N/R/C）已在 generic_env 中，
+                // eval_const 可直接读出，无需走 check_expr（否则标识符会按变量查找
+                // 并报 E3003 未定义）。仅在折叠失败时再走 check_expr（如 sizeof(T)
+                // 需语义检查填充槽，供 eval_const 二次读取）。
+                let v = match self.eval_const(&len) {
                     Some(ConstVal::Int(i)) => i,
                     _ => {
-                        self.err("E4004", &len.tok, "S-1", "定长数组的长度必须是常量表达式", &[]);
-                        return t_array(elem, Some(0));
+                        let _ = self.check_expr(&len, None);
+                        match self.eval_const(&len) {
+                            Some(ConstVal::Int(i)) => i,
+                            _ => {
+                                self.err("E4004", &len.tok, "S-1", "定长数组的长度必须是常量表达式", &[]);
+                                return t_array(elem, Some(0));
+                            }
+                        }
                     }
                 };
                 if v <= 0 {

@@ -302,3 +302,21 @@ public string[] args() {
     }
     return result
 }
+
+/**
+ * 函数名：cleanup
+ * 功能：释放 flag 模块所有全局注册表占用的内存（字符串元素与数组缓冲区）
+ * 供程序退出时调用，避免泄漏检测器将常驻全局状态误报为泄漏
+ */
+public void cleanup() {
+    flagNames = []
+    flagKinds = []
+    flagDefInts = []
+    flagDefStrings = []
+    flagDefBools = []
+    flagValsInts = []
+    flagValsStrings = []
+    flagValsBools = []
+    flagIsSets = []
+    positionalArgs = []
+}

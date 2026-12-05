@@ -738,7 +738,7 @@ impl<'a> Sema<'a> {
         // 组合赋值：按等价的二元运算检查，转换信息随之丢弃（历史行为，测试钉死）
         let op0 = &op[0..1];
         let junk = u32::MAX;
-        let _ = self.check_binary(junk, op0, lhs, rhs);
+        let _ = self.check_binary(junk, op0, lhs, rhs, None);
         self.coerce(rhs, &t, "组合赋值");
         self.sl(s.id).ty = Some(t);
         if let Expr::Path { segs, .. } = &lhs.k {

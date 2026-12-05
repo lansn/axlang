@@ -79,6 +79,10 @@ pub struct FnGen<'s, 'a, 'c> {
     pub param_init: std::collections::HashMap<String, String>,
     /// 待挂到函数最外层 defer 帧的形参守卫动作（body() 填充，首个 block() 接收）。
     pub pending_param_guards: Vec<DeferAction<'a>>,
+    /// 当前 call_expr 内被 hoist 的引用类型实参临时变量名：用于在 var_decl
+    /// 发布 `lv = f(t1, t2);` 后做别名空指针化，避免 t1/t2 与 lv 指向同一
+    /// 堆块时的 double free。call_expr 起始处清零，var_decl 使用后清零。
+    pub hoisted_call_args: Vec<String>,
 }
 
 impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
@@ -108,6 +112,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             stack_prefix: None,
             param_init: std::collections::HashMap::new(),
             pending_param_guards: Vec::new(),
+            hoisted_call_args: Vec::new(),
         }
     }
 
@@ -642,6 +647,17 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 expr
             };
             self.emit(format!("{}{} {} = {};", vol, ct, lv, expr));
+            // 别名空指针化：若本次 var_decl 的初值是调用，call() 期间 hoisted
+            // 的引用类型实参临时量可能与 lv 别名（函数返回了某个实参）。
+            // 空指针化别名的临时量，避免其 defer 与 lv 自身的 DropHelper
+            // 重复释放同一堆块（double free）。
+            if !self.hoisted_call_args.is_empty() {
+                let temps: Vec<String> = self.hoisted_call_args.clone();
+                self.hoisted_call_args.clear();
+                for temp in temps {
+                    self.emit(format!("if ({} == {}) {{ {} = NULL; }}", temp, lv, temp));
+                }
+            }
         }
         // O-20：区域变量离开作用域时整体释放。复用 defer 清理栈，
         // return / throw / break 的提前退出路径同样触发。

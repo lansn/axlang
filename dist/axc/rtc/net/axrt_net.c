@@ -317,6 +317,11 @@ int64_t ax_net_socket_send(int64_t sock, ax_str data) {
 int64_t ax_net_socket_recv(int64_t sock, ax_str* out_buf, int64_t max_len, int64_t timeout_ms) {
     if (!out_buf || max_len <= 0) return -1;
 
+    /* 释放 out_buf 持有的旧缓冲区（若在 owned 表中），防止反复调用 recv 时
+     * 旧 buffer 因 out_buf 被直接覆盖而泄漏。ax_str_free 对字面量/视图为空操作，
+     * 且释放后置 out_buf 为空，避免悬垂引用。 */
+    ax_str_free(out_buf);
+
     if (timeout_ms > 0) {
         ax_net_set_timeout(sock, timeout_ms, 0);
     }

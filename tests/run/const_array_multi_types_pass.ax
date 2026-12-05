@@ -27,7 +27,7 @@ int main() {
     io.writeLine(strconv.itoa(c3[1][1][1]))  // 8
 
     // ========== 二维 float 数组 const ==========
-    const float[2][2] f2 = [[1.5, 2.5], [3.5, 4.5]]
+    const float[2][2] f2 = [[1.5f32, 2.5f32], [3.5f32, 4.5f32]]
     io.writeLine(strconv.formatFloat(f2[0][0]))  // 1.5
     io.writeLine(strconv.formatFloat(f2[1][1]))  // 4.5
 

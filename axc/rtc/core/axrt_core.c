@@ -949,6 +949,22 @@ ax_box* ax_box_new(uint32_t tag, const void* payload, int64_t size) {
 
 void ax_box_free(ax_box* b) {
     if (!b) return;
+    /* 字符串 box：释放登记在册的堆缓冲区 */
+    if (b->tag == AX_TAG_STRING && b->payload) {
+        ax_str* s = (ax_str*)b->payload;
+        ax_str_free(s);
+    }
+    /* 对象 box（ax_map，tag==0，size==sizeof(ax_map)）：递归释放 map 键的字符串缓冲区和值的子 box */
+    if (b->tag == 0 && b->size == (int64_t)sizeof(ax_map) && b->payload) {
+        ax_map* m = (ax_map*)b->payload;
+        for (int64_t i = 0; i < m->len; i++) {
+            ax_str* k = (ax_str*)m->entries[i].k;
+            ax_str_free(k);                       /* 释放 key 的字符串缓冲区 */
+            ax_box** vb = (ax_box**)m->entries[i].v;
+            if (*vb) { ax_box_free(*vb); *vb = NULL; }  /* 递归释放 value box */
+        }
+        ax_map_free(m);
+    }
     ax_free(b->payload);
     b->payload = NULL;
     ax_free(b);
@@ -2164,7 +2180,7 @@ static void xml_escape(ax_sb* out, ax_str s) {
                 int n = sprintf(b, "&#x%02X;", (unsigned)c);
                 ax_sb_push_cstr(out, b);
             } else {
-                ax_sb_push(out, ax_str_from_bytes(s.p + i, 1));
+                ax_sb_push_byte(out, s.p[i]);
             }
         }
     }
@@ -2396,17 +2412,19 @@ static ax_box* xparse_object(xparse* x, const char* tag) {
         if (xpeek(x) == '<') {
             if (xmatch_lit(x, "</")) {
                 /* 结束标签 */
-                ax_str end_tag = xread_tag(x);
-                xskip_ws(x);
-                if (!xmatch_lit(x, ">")) { xfail(x, "expected '>'"); return NULL; }
-                /* 验证结束标签与开始标签匹配（忽略大小写不敏感，这里做精确匹配） */
-                if (tag && end_tag.len == (int64_t)strlen(tag)
-                    && memcmp(end_tag.p, tag, (size_t)end_tag.len) == 0) {
-                    break;
-                } else {
-                    xfail(x, "mismatched end tag");
-                    return NULL;
-                }
+            ax_str end_tag = xread_tag(x);
+            xskip_ws(x);
+            if (!xmatch_lit(x, ">")) { xfail(x, "expected '>'"); ax_str_free(&end_tag); return NULL; }
+            /* 验证结束标签与开始标签匹配（忽略大小写不敏感，这里做精确匹配） */
+            if (tag && end_tag.len == (int64_t)strlen(tag)
+                && memcmp(end_tag.p, tag, (size_t)end_tag.len) == 0) {
+                ax_str_free(&end_tag);
+                break;
+            } else {
+                xfail(x, "mismatched end tag");
+                ax_str_free(&end_tag);
+                return NULL;
+            }
             } else if (xmatch_lit(x, "<?")) {
                 /* XML 声明 <?xml ...?> 跳过 */
                 int64_t gt = xskip_to_gt(x);
@@ -2423,8 +2441,9 @@ static ax_box* xparse_object(xparse* x, const char* tag) {
                 /* 子元素：解析子元素，用子标签名作为 key 存入 map */
                 ax_str child_tag;
                 ax_box* child = xparse_element(x, &child_tag);
-                if (child == NULL) return NULL;
+                if (child == NULL) { ax_str_free(&child_tag); return NULL; }
                 ax_map_put(&m, &child_tag, &child);
+                ax_str_free(&child_tag);
             }
         } else {
             /* 纯文本内容 */
@@ -2439,19 +2458,23 @@ static ax_box* xparse_object(xparse* x, const char* tag) {
                     ax_box* box = ax_box_new(AX_TAG_STRING, &trimmed, (int64_t)sizeof(ax_str));
                     ax_str key = ax_str_from_cstr("content");
                     ax_map_put(&m, &key, &box);
+                    ax_str_free(&key);  /* ax_map_put 已拷贝 key，释放原件 */
                 }
+                ax_str_free(&text);  /* 原始文本缓冲区已用完，释放 */
             }
             xskip_ws(x);
             if (xpeek(x) == '<') {
                 if (xmatch_lit(x, "</")) {
                     ax_str end_tag = xread_tag(x);
                     xskip_ws(x);
-                    if (!xmatch_lit(x, ">")) { xfail(x, "expected '>'"); return NULL; }
+                    if (!xmatch_lit(x, ">")) { xfail(x, "expected '>'"); ax_str_free(&end_tag); return NULL; }
                     if (tag && end_tag.len == (int64_t)strlen(tag)
                         && memcmp(end_tag.p, tag, (size_t)end_tag.len) == 0) {
+                        ax_str_free(&end_tag);
                         break;
                     } else {
                         xfail(x, "mismatched end tag");
+                        ax_str_free(&end_tag);
                         return NULL;
                     }
                 } else {
@@ -2475,8 +2498,9 @@ static ax_box* xparse_element(xparse* x, ax_str* out_tag) {
     if (x->i < x->n && x->p[x->i] == '/') { xfail(x, "unexpected end tag"); return NULL; }
 
     ax_str tag = xread_tag(x);
+    if (tag.len == 0) { xfail(x, "empty tag name"); ax_str_free(&tag); return NULL; }
+    int tag_owned_by_caller = out_tag != NULL;
     if (out_tag) *out_tag = tag;
-    if (tag.len == 0) { xfail(x, "empty tag name"); return NULL; }
 
     xskip_ws(x);
     /* 跳过属性（简化：忽略所有属性直到 '>' 或 '/>'） */
@@ -2485,17 +2509,23 @@ static ax_box* xparse_element(xparse* x, ax_str* out_tag) {
         self_closing = 1;
         x->i++;
     }
-    if (!xmatch_lit(x, ">")) { xfail(x, "expected '>'"); return NULL; }
+    if (!xmatch_lit(x, ">")) {
+        if (!tag_owned_by_caller) ax_str_free(&tag);
+        xfail(x, "expected '>'");
+        return NULL;
+    }
 
     if (self_closing) {
         /* <tag/> 返回空对象 */
         ax_map m;
         ax_map_init(&m, 1, (int64_t)sizeof(ax_str), (int64_t)sizeof(ax_box*));
+        if (!tag_owned_by_caller) ax_str_free(&tag);
         return ax_box_new(0, &m, (int64_t)sizeof(ax_map));
     }
 
     /* 解析内容 */
     ax_box* obj = xparse_object(x, (const char*)tag.p);
+    if (!tag_owned_by_caller) ax_str_free(&tag);
     return obj;
 }
 
@@ -3109,6 +3139,7 @@ ax_arr ax_sha512_sum_file(ax_str path) {
     }
     a.len = SHA512_DIGEST_LEN;
     a.cap = SHA512_DIGEST_LEN;
+    ax_str_free(&content); /* ax_read_file 分配的 content，用完释放，避免泄漏 */
     return a;
 }
 

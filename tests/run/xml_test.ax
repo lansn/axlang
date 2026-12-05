@@ -5,26 +5,24 @@ import std.encoding.xml
 
 int main() {
     // 测试 marshal：标量（int）
-    object v = 42
-    string s = xml.marshal(v)
+    string s = xml.marshal(42)
     io.writeLine("marshal_int=")
     io.writeLine(s)
 
     // 测试 marshal：标量（string）
-    v = "hello"
-    s = xml.marshal(v)
+    string s2 = xml.marshal("hello")
     io.writeLine("marshal_str=")
-    io.writeLine(s)
+    io.writeLine(s2)
 
     // 测试 unmarshal：简单 XML
-    v = 0
-    int r = xml.unmarshal("<root>hello</root>", v)
+    object v1 = null
+    int r = xml.unmarshal("<root>hello</root>", v1)
     io.writeLine("unmarshal_ok=")
     io.writeLine(strconv.itoa(r))
 
     // 测试 unmarshal：空字符串（应失败）
-    v = 0
-    r = xml.unmarshal("", v)
+    object v2 = null
+    r = xml.unmarshal("", v2)
     io.writeLine("unmarshal_empty=")
     io.writeLine(strconv.itoa(r))
 

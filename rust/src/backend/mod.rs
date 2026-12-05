@@ -466,18 +466,6 @@ impl<'s, 'a> CodeGen<'s, 'a> {
         match &**ty {
             // string：交运行时登记表判定——在册堆缓冲区释放，字面量/视图空操作
             TyS::Str => "  ax_str_free(v);\n".to_string(),
-            TyS::Array(elem, _) => {
-                let mut s = String::new();
-                if let Some(h) = self.drop_helper(elem) {
-                    let ect = self.ct(elem);
-                    s.push_str(&format!(
-                        "  if (v->data) {{ {0}* e = ({0}*)v->data; for (int64_t i = 0; i < v->len; i++) {1}(&e[i]); }}\n",
-                        ect, h
-                    ));
-                }
-                s.push_str("  ax_free(v->data); v->data = NULL; v->len = 0; v->cap = 0;\n");
-                s
-            }
             TyS::Array(elem, Some(n)) => {
                 // 定长数组：元素若可释放则逐个 drop；数组本身内嵌存储，不 free data
                 if let Some(h) = self.drop_helper(elem) {
@@ -491,6 +479,19 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                 } else {
                     String::new()
                 }
+            }
+            TyS::Array(elem, None) => {
+                // 变长数组 T[]：ax_arr* 句柄，元素可释放则逐个 drop，再 free data
+                let mut s = String::new();
+                if let Some(h) = self.drop_helper(elem) {
+                    let ect = self.ct(elem);
+                    s.push_str(&format!(
+                        "  if (v->data) {{ {0}* e = ({0}*)v->data; for (int64_t i = 0; i < v->len; i++) {1}(&e[i]); }}\n",
+                        ect, h
+                    ));
+                }
+                s.push_str("  ax_free(v->data); v->data = NULL; v->len = 0; v->cap = 0;\n");
+                s
             }
             TyS::Map(kt, vt) => {
                 // 键/值副本由 ax_map_free 释放；若键/值是 string，其字节缓冲区

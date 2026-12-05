@@ -286,7 +286,21 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         if src == *want {
             return v;
         }
-        self.coerce_c(v, &src, want, &e.tok)
+        let result = self.coerce_c(v, &src, want, &e.tok);
+        // 向 Object 装箱（如 int/float/string → object 传给 compare/less 等 stdlib 函数）：
+        // box_() 在堆上分配 ax_box，若不登记 scope-exit drop 则泄漏。
+        // 将 box 结果绑定到局部变量，块退出时 ax_box_free 释放。
+        if matches!(&**want, TyS::Object) {
+            let temp = self.declare(want, &result);
+            if let Some(h) = self.cg.drop_helper(want) {
+                self.defers
+                    .last_mut()
+                    .unwrap()
+                    .push(DeferAction::DropHelper(h, temp.clone()));
+            }
+            return temp;
+        }
+        result
     }
 
     fn _gen(
@@ -849,6 +863,26 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             Expr::Coalesce { lhs, .. } => self.str_temp_owned(lhs),
             Expr::StrLit { parts } => parts.iter().any(|p| matches!(p, crate::frontend::ast::SPart::Interp { .. })),
             Expr::Call { .. } | Expr::MethodCall { .. } | Expr::Try { .. } => true,
+            _ => false,
+        }
+    }
+
+    /// 该表达式是否为"堆临时量"（非变量/视图/字面量），其值若为可释放类型，
+    /// 调用后须在块退出时 drop。Path/Index/FieldAccess 是活变量或视图，不属临时；
+    /// Call/MethodCall/Try/New/Binary/Coalesce/StrLit(插值) 产生堆临时，所有权
+    /// 随值转移，未被消费则泄漏。
+    pub(crate) fn drop_temp_owned(&self, e: &ast::EPtr) -> bool {
+        match &e.k {
+            Expr::Path { .. } | Expr::Index { .. } | Expr::FieldAccess { .. } => false,
+            Expr::Call { .. }
+            | Expr::MethodCall { .. }
+            | Expr::Try { .. }
+            | Expr::New { .. }
+            | Expr::Binary { .. } => true,
+            Expr::Coalesce { lhs, .. } => self.drop_temp_owned(lhs),
+            Expr::StrLit { parts } => parts
+                .iter()
+                .any(|p| matches!(p, crate::frontend::ast::SPart::Interp { .. })),
             _ => false,
         }
     }
@@ -1889,6 +1923,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             // 无需在生成代码中重复声明，避免与 axrt.h 中的类型不一致（如 int vs int64_t、缺少 volatile）。
             // C 库函数（如 puts）已在标准头文件中声明，同样无需重复声明。
             let mut out = Vec::new();
+            self.hoisted_call_args.clear();
             for (i, arg) in args.iter().enumerate() {
                 // 可变参数位置（含 varargs 形参本身及超出实参）：不做类型期望，直接传递
                 let expect_ty = if f_varargs && i >= fixed_param_count {
@@ -1957,6 +1992,38 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                                 val = temp;
                             }
                         }
+                        // 由值传入的 string 堆临时（如 os.tempDir() 结果）：在 .p 转换前
+                        // 物化成局部变量，调用后在块退出时 ax_str_free。形参 ParamGuard
+                        // 仅在 p.p != init 时释放，临时量 move 进形参后 p.p == init，
+                        // 不释放，会泄漏。视图/变量/字面量不物化（str_temp_owned 为 false）。
+                        if matches!(&*ty, TyS::Str)
+                            && self.str_temp_owned(&arg.k.expr)
+                        {
+                            let t = self.declare(&t_string(), &val);
+                            self.defers
+                                .last_mut()
+                                .unwrap()
+                                .push(DeferAction::StrFree(t.clone()));
+                            val = t;
+                        }
+                        // 由值传入的 class/Handle 等引用类型堆临时（如 new Point(1)）：
+                        // 物化成局部变量并登记 scope-exit DropHelper。若该临时量
+                        // 与返回值别名，var_decl 会在声明后空指针化，避免 double free。
+                        if self.cg.drop_supported(&ty)
+                            && self.cg.is_ref_type(&ty)
+                            && !matches!(&*ty, TyS::Str | TyS::Array(..) | TyS::Object)
+                            && self.drop_temp_owned(&arg.k.expr)
+                        {
+                            let temp = self.declare(&ty, &val);
+                            if let Some(h) = self.cg.drop_helper(&ty) {
+                                self.defers
+                                    .last_mut()
+                                    .unwrap()
+                                    .push(DeferAction::DropHelper(h, temp.clone()));
+                                self.hoisted_call_args.push(temp.clone());
+                            }
+                            val = temp;
+                        }
                         if arg.k.borrow {
                             // 用户显式写了 & 实参，解析器已消耗 & 并设 borrow=true，
                             // 但未包装成 AddrOf 节点；这里在 C 层补上 & 取地址。
@@ -1969,11 +2036,12 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         val
                     }
                     None => {
-                        let v = self.gen(&arg.k.expr, None, false, false);
-                        let result = if let Some(ty) = self.ty_opt(arg.k.expr.id) {
-                            if matches!(&*ty, TyS::Array(_, None)) {
-                                if let Some(h) = self.cg.drop_helper(&ty) {
-                                    let temp = self.declare(&ty, &v);
+                        let mut v = self.gen(&arg.k.expr, None, false, false);
+                        let arg_ty = self.ty_opt(arg.k.expr.id);
+                        let result = if let Some(ty) = &arg_ty {
+                            if matches!(&**ty, TyS::Array(_, None)) {
+                                if let Some(h) = self.cg.drop_helper(ty) {
+                                    let temp = self.declare(ty, &v);
                                     self.defers
                                         .last_mut()
                                         .unwrap()
@@ -1988,7 +2056,41 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         } else {
                             v
                         };
-                        result
+                        // 由值传入的 string 堆临时（无期望类型分支）：物化为局部变量，
+                        // 调用后在块退出时 ax_str_free。
+                        if matches!(&arg_ty, Some(ty) if matches!(&**ty, TyS::Str))
+                            && self.str_temp_owned(&arg.k.expr)
+                        {
+                            let t = self.declare(&t_string(), &result);
+                            self.defers
+                                .last_mut()
+                                .unwrap()
+                                .push(DeferAction::StrFree(t.clone()));
+                            v = t;
+                        } else {
+                            v = result;
+                        }
+                        // 由值传入的 class/Handle 等引用类型堆临时（如 new Point(1)）：
+                        // 物化成局部变量并登记 scope-exit DropHelper。若该临时量
+                        // 与返回值别名，var_decl 会在声明后空指针化，避免 double free。
+                        if let Some(ty) = &arg_ty {
+                            if self.cg.drop_supported(ty)
+                                && self.cg.is_ref_type(ty)
+                                && !matches!(&**ty, TyS::Str | TyS::Array(..) | TyS::Object)
+                                && self.drop_temp_owned(&arg.k.expr)
+                            {
+                                let temp = self.declare(ty, &v);
+                                if let Some(h) = self.cg.drop_helper(ty) {
+                                    self.defers
+                                        .last_mut()
+                                        .unwrap()
+                                        .push(DeferAction::DropHelper(h, temp.clone()));
+                                    self.hoisted_call_args.push(temp.clone());
+                                }
+                                v = temp;
+                            }
+                        }
+                        v
                     }
                 };
                 out.push(v);
@@ -2280,6 +2382,8 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                             self.gen(&x.k.expr, Some(&p.1), false, false);
                         // 动态数组临时量：绑定到局部变量并登记 scope-exit drop，
                         // 释放 ax_arr_of(...) 产生的堆 data 缓冲区（#67 bytes_test 泄漏根因）。
+                        // Str → Object / int → Object 等装箱临时量由 gen() 的 coerce_c 分支
+                        // 统一绑定到局部变量并注册 DropHelper，此处无需重复处理。
                         if matches!(&*p.1, TyS::Array(_, None)) {
                             if let Some(h) = self.cg.drop_helper(&p.1) {
                                 let temp = self.declare(&p.1, &v);
@@ -2289,19 +2393,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                                     .push(DeferAction::DropHelper(h, temp.clone()));
                                 v = temp;
                             }
-                        }
-                        // Str → Object 装箱临时量：如 json.stringify(string) 的实参，
-                        // box_() 在堆上分配 ax_box，调用结束后若不登记 scope-exit drop 则泄漏。
-                        if matches!(&*p.1, TyS::Object)
-                            && matches!(&*self.ty_or_int(x.k.expr.id), TyS::Str)
-                        {
-                        if let Some(h) = self.cg.drop_helper(&p.1) {
-                            let temp = self.declare(&p.1, &v);
-                            if let Some(fr) = self.defers.last_mut() {
-                                fr.push(DeferAction::DropHelper(h, temp.clone()));
-                                v = temp;
-                            }
-                        }
                         }
                         v
                     }
@@ -2329,7 +2420,22 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     result
                 }
             };
-            a.push(v);
+            // 由值传入的 string 堆临时（如 os.tempDir() 结果）：物化为局部变量，
+            // 调用后在块退出时 ax_str_free。形参 ParamGuard 不释放初值（p.p == init），
+            // 否则临时串 never 被释放，泄漏。视图/变量/字面量不物化（str_temp_owned 为 false）。
+            let arg_ty = self.ty_opt(x.k.expr.id);
+            let should_hoist = matches!(&arg_ty, Some(ty) if matches!(&**ty, TyS::Str))
+                && self.str_temp_owned(&x.k.expr);
+            if should_hoist {
+                let t = self.declare(&t_string(), &v);
+                self.defers
+                    .last_mut()
+                    .unwrap()
+                    .push(DeferAction::StrFree(t.clone()));
+                a.push(t);
+            } else {
+                a.push(v);
+            }
         }
         format!("{}({})", nm, a.join(", "))
     }
@@ -2793,7 +2899,22 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 Some((ty, _)) => self.gen(&x.k.expr, Some(&ty), false, false),
                 None => self.gen(&x.k.expr, None, false, false),
             };
-            a.push(v);
+            // 由值传入的 string 堆临时（如 os.tempDir() 结果）：物化为局部变量，
+            // 调用后在块退出时 ax_str_free。形参 ParamGuard 不释放初值（p.p == init），
+            // 否则会泄漏。视图/变量/字面量不物化（str_temp_owned 为 false）。
+            let arg_ty = self.ty_opt(x.k.expr.id);
+            let should_hoist = matches!(&arg_ty, Some(ty) if matches!(&**ty, TyS::Str))
+                && self.str_temp_owned(&x.k.expr);
+            if should_hoist {
+                let t = self.declare(&t_string(), &v);
+                self.defers
+                    .last_mut()
+                    .unwrap()
+                    .push(DeferAction::StrFree(t.clone()));
+                a.push(t);
+            } else {
+                a.push(v);
+            }
         }
         match (module.as_str(), name.as_str()) {
             // 返回值走 axrt 的 out 参数形态：read_line 给 string?（EOF → has=0），

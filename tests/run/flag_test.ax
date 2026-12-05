@@ -44,5 +44,7 @@ int main() {
     io.writeLine("nArg()=")
     io.writeLine(strconv.itoa(na))
 
+    flag.cleanup()
+
     return 0
 }
