@@ -368,12 +368,18 @@ impl<'s, 'a> CodeGen<'s, 'a> {
 
     // ------------------------------------------------------------ 释放帮助函数
 
-    /// 该类型能否释放：string / 数组 / map / object / class 实例（与 sema
-    /// `freeable_ty` 一致）。string 由运行时登记表兜底，释放字面量/视图
-    /// 退化为空操作。
+    /// 该类型能否释放：string / 数组 / map / object / class 实例 / queue /
+    /// thread / File 句柄（与 sema `freeable_ty` 一致）。string 由运行时
+    /// 登记表兜底，释放字面量/视图退化为空操作。queue/thread/File 在
+    /// C 层均为指针句柄，drop 时分别调 ax_queue_close / ax_thread_join /
+    /// ax_file_close_ref，释放后置 NULL，重复 drop 退化为空操作。
     pub fn drop_supported(&self, ty: &Ty) -> bool {
         match &**ty {
             TyS::Str | TyS::Array(..) | TyS::Map(..) | TyS::Object => true,
+            TyS::Named(DefId::Name(n), _) => match *n {
+                "queue" | "thread" | "File" => true,
+                _ => false,
+            },
             TyS::Named(DefId::Id(id), _) => self
                 .s
                 .typedefs
@@ -495,6 +501,14 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                 s
             }
             TyS::Object => "  if (*v) { ax_box_free(*v); *v = NULL; }\n".to_string(),
+            // 内建句柄类型（queue/thread/File）：C 层均为指针，drop 时调用
+            // 对应的运行时释放函数并置 NULL，重复 drop 退化为空操作。
+            TyS::Named(DefId::Name(n), _) => match *n {
+                "queue" => "  if (*v) { ax_queue_close(*v); *v = NULL; }\n".to_string(),
+                "thread" => "  if (*v) { ax_thread_join(*v); *v = NULL; }\n".to_string(),
+                "File" => "  if (*v) { ax_file_close_ref(v); *v = NULL; }\n".to_string(),
+                _ => "  if (*v) { ax_free(*v); *v = NULL; }\n".to_string(),
+            },
             // class 实例（Phase 3）：先递归 drop 引用型字段（string/数组/map/
             // 嵌套类实例/object——字段缓冲由赋值时深拷贝独占，见 assign_ast
             // 字段分支），再整块释放对象。多态场景（父类引用持子类对象）按

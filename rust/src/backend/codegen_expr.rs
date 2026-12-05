@@ -4380,7 +4380,11 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             TyS::Named(DefId::Name("thread"), _) => {
                 let tv = self.declare(&rt, &rv);
                 match name.as_str() {
-                    "join" => format!("ax_thread_join({})", tv),
+                    // join 后置失效原句柄，避免作用域退出时 auto-drop 双重释放
+                    "join" => {
+                        self.emit(format!("{} = NULL;", rv));
+                        format!("ax_thread_join_ref(&{})", tv)
+                    }
                     _ => "0".to_string(),
                 }
             }
@@ -4432,7 +4436,11 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         ));
                         out
                     }
-                    "close" => format!("ax_queue_close({})", tv),
+                    "close" => {
+                        // close 后置失效原句柄，避免作用域退出时 auto-drop 双重释放
+                        self.emit(format!("{} = NULL;", rv));
+                        format!("ax_queue_close_ref(&{})", tv)
+                    }
                     _ => "0".to_string(),
                 }
             }

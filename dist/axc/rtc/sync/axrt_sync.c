@@ -14,6 +14,15 @@ void ax_thread_join(ax_thread* t) {
     CloseHandle(t->h);
     ax_free(t);
 }
+
+void ax_thread_join_ref(ax_thread** t) {
+    if (t && *t) {
+        WaitForSingleObject((*t)->h, INFINITE);
+        CloseHandle((*t)->h);
+        ax_free(*t);
+        *t = NULL;
+    }
+}
 #else
 struct ax_thread {
     pthread_t t;
@@ -42,6 +51,14 @@ void ax_thread_join(ax_thread* t) {
     if (!t) return;
     pthread_join(t->t, NULL);
     ax_free(t);
+}
+
+void ax_thread_join_ref(ax_thread** t) {
+    if (t && *t) {
+        pthread_join((*t)->t, NULL);
+        ax_free(*t);
+        *t = NULL;
+    }
 }
 #endif
 
@@ -232,6 +249,13 @@ void ax_queue_close(ax_queue* q) {
     pthread_cond_destroy(&q->not_full);
 #endif
     ax_free(q);
+}
+
+void ax_queue_close_ref(ax_queue** q) {
+    if (q && *q) {
+        ax_queue_close(*q);
+        *q = NULL;
+    }
 }
 
 /* ================================================================ sync 模块（对标 Go sync，P2） */

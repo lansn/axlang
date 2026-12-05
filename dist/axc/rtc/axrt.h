@@ -818,6 +818,8 @@ typedef void (*ax_thread_fn)(void*);
 ax_thread* ax_thread_create(ax_thread_fn func, void* arg);
 /* 等待线程结束（阻塞）。 */
 void       ax_thread_join(ax_thread* t);
+/* ref 语义 join：结束后 *t=NULL，重复 join 安全 no-op。 */
+void       ax_thread_join_ref(ax_thread** t);
 
 /* 创建元素大小为 elem_size 的有界阻塞队列（内部固定 256 槽）。 */
 ax_queue*  ax_queue_create(int64_t elem_size);
@@ -829,6 +831,8 @@ int        ax_queue_pop(ax_queue* q, void* out);
 int        ax_queue_try_pop(ax_queue* q, void* out);
 /* 关闭队列：后续 pop 在队列耗尽后返回 1，作为结束信号。 */
 void       ax_queue_close(ax_queue* q);
+/* ref 语义关闭：关闭后 *q=NULL，double close 安全 no-op。 */
+void       ax_queue_close_ref(ax_queue** q);
 
 /* ---------------- sync 模块（对标 Go sync，P2） ----------------
  * 基于平台原语：Windows CRITICAL_SECTION / SRWLOCK / CONDITION_VARIABLE，

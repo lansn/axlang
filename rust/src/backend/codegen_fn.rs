@@ -854,7 +854,12 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             // 豁免：模块全局（Phase 3）、被 move 的源（emit_zero 随后置零）。
             // 形参也是豁免对象：形参缓冲归调用方所有，覆盖时只换指针不释放。
             let droppable = matches!(&*lty, TyS::Str | TyS::Map(..))
-                || (matches!(&*lty, TyS::Array(..)) && Self::array_drop_safe(&lty));
+                || (matches!(&*lty, TyS::Array(..)) && Self::array_drop_safe(&lty))
+                || matches!(
+                    &*lty,
+                    TyS::Named(DefId::Name(n), _)
+                        if matches!(*n, "queue" | "thread" | "File")
+                );
             if droppable && !self.is_move(r.id) {
                 if let Expr::Path { segs, .. } = &lhs.k {
                     let is_global = matches!(
@@ -944,6 +949,16 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                                 // entries/idx）。move 赋值（m2 = m1）不走本分支——
                                 // 与数组同款：旧值随 move 转移所有权语义豁免。
                                 TyS::Map(..) => {
+                                    if let Some(h) = self.cg.drop_helper(&lty) {
+                                        self.emit(format!("{}(&{});", h, lv_c));
+                                    }
+                                }
+                                // Stage 2：句柄类型（queue/thread/File）覆盖赋值前释放旧值。
+                                // drop_helper 为其生成 ax_drop_N，函数体内分别调用
+                                // ax_queue_close / ax_thread_join / ax_file_close_ref 并置 NULL。
+                                TyS::Named(DefId::Name(n), _)
+                                    if matches!(*n, "queue" | "thread" | "File") =>
+                                {
                                     if let Some(h) = self.cg.drop_helper(&lty) {
                                         self.emit(format!("{}(&{});", h, lv_c));
                                     }
