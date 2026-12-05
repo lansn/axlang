@@ -499,6 +499,13 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 }
                 let clobs = if clobbers.is_empty() {
                     String::new()
+                } else if out_parts.is_empty() && in_parts.is_empty() {
+                    // outputs 和 inputs 均为空时，clobber 前须补三个 ':'（GNU asm 语法）：
+                    // __asm__ ("..." ::: "clobber")
+                    format!(
+                        " ::: {}",
+                        clobbers.iter().map(|c| format!("\"{}\"", c)).collect::<Vec<_>>().join(", ")
+                    )
                 } else {
                     format!(
                         " : {}",
