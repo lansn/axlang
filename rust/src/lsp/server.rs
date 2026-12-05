@@ -1,13 +1,23 @@
-//! LSP 服务器骨架（Phase 1）。
+//! LSP 服务器（Phase 2：增量语义检查、诊断下发、跳转定义、悬停）。
 //!
 //! 使用标准库手动实现 JSON-RPC 分帧（Content-Length），不依赖 serde_json 等外部 crate。
-//! 当前支持：initialize / initialized / shutdown / exit，以及 didOpen/didChange/didClose 骨架。
+//!
+//! 流程：
+//!   textDocument/didOpen / textDocument/didChange
+//!     → check_file()（lex → parse → sema::analyze → cache.upsert_from_sema）
+//!     → publish_diagnostics()（textDocument/publishDiagnostics 通知）
+//!   textDocument/definition → cache.find_symbol + SymbolIndex → Location
+//!   textDocument/hover     → cache.find_symbol + 种类感知 Markdown → Hover
 
-use crate::lsp::cache::SemanticCache;
+use crate::diag::{self, Diags, Severity};
+use crate::frontend::lexer;
+use crate::frontend::parser;
+use crate::sema;
+use crate::lsp::cache::{SemanticCache, SymbolKind};
+use crate::lsp::symbols::SymbolIndex;
 use std::io::{self, BufRead, Write};
 use std::process;
 
-/// LSP 服务器状态。
 pub struct LspServer {
     /// 语义缓存（文件级检查结果）。
     pub cache: SemanticCache,
@@ -122,13 +132,15 @@ impl LspServer {
             }
             Some("textDocument/definition") => {
                 let params = extract_json_obj(trimmed, "params");
+                let id_val = extract_json_value(trimmed, "id");
                 let result = self.handle_definition(&params);
-                Some(rpc_response(&id, &result))
+                Some(rpc_response(&id_val, &result))
             }
             Some("textDocument/hover") => {
                 let params = extract_json_obj(trimmed, "params");
+                let id_val = extract_json_value(trimmed, "id");
                 let result = self.handle_hover(&params);
-                Some(rpc_response(&id, &result))
+                Some(rpc_response(&id_val, &result))
             }
             Some(m) => {
                 // 未知方法：返回方法未找到错误
@@ -151,73 +163,276 @@ impl LspServer {
 
     // ---------------- 具体方法处理 ----------------
 
+    /// didOpen：对文件做全量语义检查，写入缓存，下发诊断。
     fn handle_did_open(&mut self, msg: &str) {
         let params = extract_json_obj(msg, "params");
         let text_doc = extract_json_obj(&params, "textDocument");
-        let uri = extract_json_str(&text_doc, "uri");
-        let text = extract_json_str(&text_doc, "text");
+        let uri = extract_json_string_value(&text_doc, "uri");
+        let text = extract_json_string_value(&text_doc, "text");
 
         let path = uri_to_path(uri.as_deref());
         if let Some(text) = text {
-            // 将源码写入缓存（先存 source，实际 sema 检查由 cli 层或后续阶段集成）
-            // 这里仅记录文件已打开，诊断为空；后续集成 sema 后填充 diagnostics。
-            let mut entry = crate::lsp::cache::FileCache {
-                source: text.clone(),
-                version: self.cache.next_version,
-                diagnostics: Vec::new(),
-                symbols: Vec::new(),
-            };
-            self.cache.next_version += 1;
-            self.cache.files.insert(path.clone(), entry);
+            self.check_file(&path, &text);
         }
-        let _ = path;
     }
 
+    /// didChange：取最后一个 contentChanges 的文本作为全量文本，重新检查。
     fn handle_did_change(&mut self, msg: &str) {
         let params = extract_json_obj(msg, "params");
         let text_doc = extract_json_obj(&params, "textDocument");
-        let uri = extract_json_str(&text_doc, "uri");
+        let uri = extract_json_string_value(&text_doc, "uri");
         let path = uri_to_path(uri.as_deref());
 
-        // 内容变更：取 contentChanges 最后一个增量的文本作为全量文本（简化处理）
-        if let Some(changes) = extract_json_arr(&params, "contentChanges") {
-            if let Some(last) = changes.split("}").last() {
-                // 简化：不做增量 diff，直接标记文件需重检
-                let _ = last;
-            }
+        let new_text = extract_last_change_text(&params);
+        if let Some(text) = new_text {
+            self.check_file(&path, &text);
         }
-
-        if self.cache.files.contains_key(&path) {
-            // 标记版本递增，外部检测到版本变化后重新 sema 检查
-            if let Some(fc) = self.cache.files.get_mut(&path) {
-                fc.version = self.cache.next_version;
-                self.cache.next_version += 1;
-            }
-        }
-        let _ = path;
     }
 
+    /// didClose：从缓存移除文件，并下发空诊断清除旧诊断。
     fn handle_did_close(&mut self, msg: &str) {
         let params = extract_json_obj(msg, "params");
         let text_doc = extract_json_obj(&params, "textDocument");
-        let uri = extract_json_str(&text_doc, "uri");
+        let uri = extract_json_string_value(&text_doc, "uri");
         let path = uri_to_path(uri.as_deref());
+
         self.cache.remove(&path);
-        let _ = path;
+        self.publish_diagnostics(&path);
     }
 
-    fn handle_definition(&self, _params: &str) -> String {
-        // Phase 1 简化版：返回空结果（后续集成 symbol 索引后填充）
-        "null".to_string()
+    /// 核心：对单个文件运行 lex/parse/sema，写入缓存，下发诊断。
+    fn check_file(&mut self, path: &str, source: &str) {
+        let mut d = Diags::new();
+        let toks = lexer::lex(source, path, &mut d);
+        let mod_ = parser::parse_module(toks, path, &mut d, 0);
+        let s = sema::analyze(&mod_, &mut d, path, false);
+        self.cache.upsert_from_sema(path, &s, source.to_string());
+        self.publish_diagnostics(path);
     }
 
-    fn handle_hover(&self, _params: &str) -> String {
-        "null".to_string()
+    /// 下发 textDocument/publishDiagnostics 通知。
+    fn publish_diagnostics(&self, path: &str) {
+        let uri = path_to_uri(path);
+        let diags = match self.cache.diagnostics(path) {
+            Some(d) => d,
+            None => return,
+        };
+
+        let mut items = String::new();
+        for (i, d) in diags.iter().enumerate() {
+            if i > 0 {
+                items.push(',');
+            }
+            let start_line = d.line.saturating_sub(1);
+            let start_col = d.col.saturating_sub(1);
+            let end_line = d.eline.saturating_sub(1);
+            let end_col = d.ecol.saturating_sub(1);
+            let severity = match d.severity {
+                Severity::Error => 1,
+                Severity::Warning => 2,
+            };
+            items.push_str("{\"range\":{\"start\":{\"line\":");
+            items.push_str(&start_line.to_string());
+            items.push_str(",\"character\":");
+            items.push_str(&start_col.to_string());
+            items.push_str("},\"end\":{\"line\":");
+            items.push_str(&end_line.to_string());
+            items.push_str(",\"character\":");
+            items.push_str(&end_col.to_string());
+            items.push_str("}},\"message\":");
+            items.push_str(&diag::json_str(&d.msg));
+            items.push_str(",\"severity\":");
+            items.push_str(&severity.to_string());
+            items.push_str(",\"code\":");
+            items.push_str(&diag::json_str(&d.code));
+            items.push_str(",\"source\":\"axlang\"}");
+        }
+
+        let notification = format!(
+            r#"{{
+  "jsonrpc": "2.0",
+  "method": "textDocument/publishDiagnostics",
+  "params": {{
+    "uri": {},
+    "diagnostics": [{items}]
+  }}
+}}"#,
+            diag::json_str(&uri)
+        );
+
+        let mut stdout = io::stdout().lock();
+        let _ = write_message(&mut stdout, &notification);
+    }
+
+    /// textDocument/definition：按当前光标下标识符查找定义位置。
+    /// 仅返回 result 内容，外层 jsonrpc/id/result 由 rpc_response 包装。
+    fn handle_definition(&self, params: &str) -> String {
+        let text_doc = extract_json_obj(params, "textDocument");
+        let uri = extract_json_string_value(&text_doc, "uri");
+        let position = extract_json_obj(params, "position");
+        let line = extract_json_u32(&position, "line").unwrap_or(0);
+        let character = extract_json_u32(&position, "character").unwrap_or(0);
+
+        let path = uri_to_path(uri.as_deref());
+        let fc = match self.cache.get(&path) {
+            Some(fc) => fc,
+            None => return "null".to_string(),
+        };
+
+        let symbol_name = match find_identifier_at(&fc.source, line, character) {
+            Some(name) => name,
+            None => return "null".to_string(),
+        };
+
+        let index = SymbolIndex::new(&self.cache);
+        match index.find_definition(&symbol_name) {
+            Some(loc) => {
+                let target_uri = path_to_uri(&loc.path);
+                let start_line = loc.line.saturating_sub(1);
+                let start_col = loc.col.saturating_sub(1);
+                let end_col = start_col + symbol_name.len() as u32;
+                let mut out = String::new();
+                out.push_str("{\"uri\":");
+                out.push_str(&diag::json_str(&target_uri));
+                out.push_str(",\"range\":{\"start\":{\"line\":");
+                out.push_str(&start_line.to_string());
+                out.push_str(",\"character\":");
+                out.push_str(&start_col.to_string());
+                out.push_str("},\"end\":{\"line\":");
+                out.push_str(&start_line.to_string());
+                out.push_str(",\"character\":");
+                out.push_str(&end_col.to_string());
+                out.push_str("}}}");
+                out
+            }
+            None => "null".to_string(),
+        }
+    }
+
+    /// textDocument/hover：返回符号的种类感知 Markdown 说明。
+    /// 仅返回 result 内容，外层 jsonrpc/id/result 由 rpc_response 包装。
+    fn handle_hover(&self, params: &str) -> String {
+        let text_doc = extract_json_obj(params, "textDocument");
+        let uri = extract_json_string_value(&text_doc, "uri");
+        let position = extract_json_obj(params, "position");
+        let line = extract_json_u32(&position, "line").unwrap_or(0);
+        let character = extract_json_u32(&position, "character").unwrap_or(0);
+
+        let path = uri_to_path(uri.as_deref());
+        let fc = match self.cache.get(&path) {
+            Some(fc) => fc,
+            None => return "null".to_string(),
+        };
+
+        let symbol_name = match find_identifier_at(&fc.source, line, character) {
+            Some(name) => name,
+            None => return "null".to_string(),
+        };
+
+        let def = match self.cache.find_symbol(&symbol_name) {
+            Some(d) => d,
+            None => return "null".to_string(),
+        };
+
+        let contents = match def.kind {
+            SymbolKind::Function => {
+                format!("## `{}`\n\n函数定义，文件 `{}`, 行 {}，列 {}。", symbol_name, def.path, def.line, def.col)
+            }
+            SymbolKind::Type => {
+                format!("## `{}`\n\n类型定义，文件 `{}`, 行 {}。", symbol_name, def.path, def.line)
+            }
+            SymbolKind::Const => {
+                format!("## `{}`\n\n常量定义，文件 `{}`, 行 {}。", symbol_name, def.path, def.line)
+            }
+            SymbolKind::GlobalVar => {
+                format!("## `{}`\n\n全局变量，文件 `{}`, 行 {}。", symbol_name, def.path, def.line)
+            }
+            SymbolKind::Parameter => {
+                format!("## `{}`\n\n参数，文件 `{}`, 行 {}，列 {}。", symbol_name, def.path, def.line, def.col)
+            }
+            SymbolKind::LocalVar => {
+                format!("## `{}`\n\n局部变量，文件 `{}`, 行 {}，列 {}。", symbol_name, def.path, def.line, def.col)
+            }
+        };
+
+        let start_line = def.line.saturating_sub(1);
+        let start_col = def.col.saturating_sub(1);
+        let end_col = start_col + symbol_name.len() as u32;
+
+        let mut out = String::new();
+        out.push_str("{\"contents\":{\"kind\":\"markdown\",\"value\":");
+        out.push_str(&diag::json_str(&contents));
+        out.push_str("},\"range\":{\"start\":{\"line\":");
+        out.push_str(&start_line.to_string());
+        out.push_str(",\"character\":");
+        out.push_str(&start_col.to_string());
+        out.push_str("},\"end\":{\"line\":");
+        out.push_str(&start_line.to_string());
+        out.push_str(",\"character\":");
+        out.push_str(&end_col.to_string());
+        out.push_str("}}}");
+        out
     }
 }
 
-/// 从 JSON 字符串中提取指定键的字符串值（不依赖 serde_json）。
-fn extract_json_str(json: &str, key: &str) -> Option<String> {
+// ---------------- 辅助 ----------------
+
+/// 在源码指定（0-based）行/列处查找光标下的标识符全名。
+fn find_identifier_at(source: &str, line: u32, character: u32) -> Option<String> {
+    let lines: Vec<&str> = source.split('\n').collect();
+    let line_text = lines.get(line as usize)?;
+    if character as usize >= line_text.len() {
+        return None;
+    }
+
+    // 定位到 character 处的字符起始字节索引
+    let mut byte_idx = 0;
+    let mut target_ch = '\0';
+    let mut found = false;
+    for (i, (bi, ch)) in line_text.char_indices().enumerate() {
+        if i == character as usize {
+            byte_idx = bi;
+            target_ch = ch;
+            found = true;
+            break;
+        }
+    }
+    if !found || !is_ident_char(target_ch) {
+        return None;
+    }
+
+    // 向左扩展到标识符起始
+    let mut start = byte_idx;
+    while start > 0 {
+        let prev = &line_text[..start];
+        let prev_ch = prev.chars().last()?;
+        if is_ident_char(prev_ch) {
+            start -= prev_ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+
+    // 向右扩展到标识符结束
+    let mut end = byte_idx + target_ch.len_utf8();
+    while end < line_text.len() {
+        let next_ch = line_text[end..].chars().next()?;
+        if is_ident_char(next_ch) {
+            end += next_ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+
+    Some(line_text[start..end].to_string())
+}
+
+fn is_ident_char(ch: char) -> bool {
+    ch.is_alphanumeric() || ch == '_'
+}
+
+/// 从 JSON 对象中提取指定键的字符串值（支持转义，不依赖 serde_json）。
+fn extract_json_string_value(json: &str, key: &str) -> Option<String> {
     let pattern = format!("\"{key}\"");
     let pos = json.find(&pattern)?;
     let after = &json[pos + pattern.len()..];
@@ -230,8 +445,243 @@ fn extract_json_str(json: &str, key: &str) -> Option<String> {
         return None;
     }
     let s = &after[1..];
-    let end = s.find('"')?;
-    Some(s[..end].to_string())
+    // 扫描到第一个非转义的双引号
+    let mut end = 0;
+    let mut escaped = false;
+    for (i, c) in s.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if c == '\\' {
+            escaped = true;
+            continue;
+        }
+        if c == '"' {
+            end = i;
+            break;
+        }
+    }
+    let raw = &s[..end];
+    // 反转义
+    let mut result = String::with_capacity(raw.len());
+    let mut chars = raw.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            match chars.next() {
+                Some('"') => result.push('"'),
+                Some('\\') => result.push('\\'),
+                Some('/') => result.push('/'),
+                Some('n') => result.push('\n'),
+                Some('r') => result.push('\r'),
+                Some('t') => result.push('\t'),
+                Some('b') => result.push('\u{0008}'),
+                Some('f') => result.push('\u{000c}'),
+                Some('u') => {
+                    let mut hex = String::new();
+                    for _ in 0..4 {
+                        if let Some(h) = chars.next() {
+                            hex.push(h);
+                        }
+                    }
+                    if let Ok(code) = u32::from_str_radix(&hex, 16) {
+                        if let Some(ch) = char::from_u32(code) {
+                            result.push(ch);
+                        }
+                    }
+                }
+                Some(other) => result.push(other),
+                None => result.push('\\'),
+            }
+        } else {
+            result.push(c);
+        }
+    }
+    Some(result)
+}
+
+/// 保留原 `extract_json_str` 语义（用于 method 等不含转义的短值）。
+fn extract_json_str(json: &str, key: &str) -> Option<String> {
+    extract_json_string_value(json, key)
+}
+
+/// 从 JSON 对象中提取指定键的 u32 值。
+fn extract_json_u32(json: &str, key: &str) -> Option<u32> {
+    let pattern = format!("\"{key}\"");
+    let pos = json.find(&pattern)?;
+    let after = &json[pos + pattern.len()..];
+    let after = after.trim_start();
+    if !after.starts_with(':') {
+        return None;
+    }
+    let after = after[1..].trim_start();
+    let end = after
+        .find(|c: char| c == ',' || c == '}' || c == ']' || c.is_whitespace())
+        .unwrap_or(after.len());
+    after[..end].trim().parse::<u32>().ok()
+}
+
+/// 从 contentChanges 中提取最后一个 change 的文本（作为全量文本）。
+fn extract_last_change_text(params: &str) -> Option<String> {
+    let changes = extract_json_arr(params, "contentChanges")?;
+    let mut last: Option<String> = None;
+    let mut pos = 0;
+    while let Some(found) = changes[pos..].find("\"text\"") {
+        let abs = pos + found;
+        let after = &changes[abs + 6..];
+        let after = after.trim_start();
+        if after.starts_with(':') {
+            let after = after[1..].trim_start();
+            if after.starts_with('"') {
+                let s = &after[1..];
+                let mut end = 0;
+                let mut escaped = false;
+                for (i, c) in s.char_indices() {
+                    if escaped {
+                        escaped = false;
+                        continue;
+                    }
+                    if c == '\\' {
+                        escaped = true;
+                        continue;
+                    }
+                    if c == '"' {
+                        end = i;
+                        break;
+                    }
+                }
+                let raw = &s[..end];
+                let mut result = String::with_capacity(raw.len());
+                let mut chars = raw.chars().peekable();
+                while let Some(c) = chars.next() {
+                    if c == '\\' {
+                        match chars.next() {
+                            Some('"') => result.push('"'),
+                            Some('\\') => result.push('\\'),
+                            Some('/') => result.push('/'),
+                            Some('n') => result.push('\n'),
+                            Some('r') => result.push('\r'),
+                            Some('t') => result.push('\t'),
+                            Some(other) => result.push(other),
+                            None => result.push('\\'),
+                        }
+                    } else {
+                        result.push(c);
+                    }
+                }
+                last = Some(result);
+            }
+        }
+        pos = abs + 1;
+    }
+    last
+}
+
+/// 将本地路径转为 file:// URI（Windows: C:/... -> file:///C:/...）。
+fn path_to_uri(path: &str) -> String {
+    let p = path.replace('\\', "/");
+    if p.len() >= 2 && p.as_bytes().get(1) == Some(&b':') {
+        format!("file:///{}", p)
+    } else {
+        format!("file://{}", p)
+    }
+}
+
+/// 将 file:// URI 转为本地路径（Windows: file:///C:/... -> C:/...）。
+fn uri_to_path(uri: Option<&str>) -> String {
+    let uri = match uri {
+        Some(u) => u,
+        None => return String::new(),
+    };
+    if uri.starts_with("file://") {
+        let p = &uri[7..];
+        // Windows: file:///C:/Users/... -> C:/Users/...
+        if p.starts_with('/') && p.len() > 2 && p.as_bytes()[2] == b':' {
+            return p[1..].to_string();
+        }
+        return p.to_string();
+    }
+    uri.to_string()
+}
+
+/// id 值或 null（用于响应构造）。
+fn id_value_or_null(id: &Option<&str>) -> String {
+    match id {
+        Some(v) if !v.is_empty() => v.to_string(),
+        _ => "null".to_string(),
+    }
+}
+
+/// 构造 JSON-RPC 响应。
+fn rpc_response(id: &Option<&str>, result: &str) -> String {
+    format!(
+        r#"{{
+  "jsonrpc": "2.0",
+  "id": {},
+  "result": {}
+}}"#,
+        id_value_or_null(id),
+        result
+    )
+}
+
+/// initialize 响应结果。
+fn initialize_result() -> String {
+    r#"{
+  "capabilities": {
+    "textDocumentSync": {
+      "openClose": true,
+      "change": 2
+    },
+    "definitionProvider": true,
+    "hoverProvider": true
+  },
+  "serverInfo": {
+    "name": "axlang-lsp",
+    "version": "0.0.31"
+  }
+}"#
+    .to_string()
+}
+
+/// 读取一条 Content-Length 分帧的 JSON-RPC 消息。
+fn read_message<R: BufRead>(reader: &mut R) -> io::Result<Option<String>> {
+    let mut content_len: Option<usize> = None;
+
+    // 读取头部，直到空行
+    loop {
+        let mut line = String::new();
+        let n = reader.read_line(&mut line)?;
+        if n == 0 {
+            return Ok(None); // EOF
+        }
+        let line = line.trim_end_matches(&['\r', '\n'][..]);
+        if line.is_empty() {
+            break;
+        }
+        if let Some(len) = line.strip_prefix("Content-Length:") {
+            content_len = Some(len.trim().parse::<usize>().unwrap_or(0));
+        }
+    }
+
+    let len = match content_len {
+        Some(l) => l,
+        None => return Ok(None),
+    };
+
+    let mut body = vec![0u8; len];
+    reader.read_exact(&mut body)?;
+    Ok(Some(String::from_utf8_lossy(&body).to_string()))
+}
+
+/// 写入一条 Content-Length 分帧的 JSON-RPC 消息。
+fn write_message<W: Write>(writer: &mut W, msg: &str) -> io::Result<()> {
+    let bytes = msg.as_bytes();
+    writeln!(writer, "Content-Length: {}", bytes.len())?;
+    writeln!(writer)?; // 空行分隔头与体
+    writer.write_all(bytes)?;
+    writer.flush()?;
+    Ok(())
 }
 
 /// 从 JSON 对象中提取指定键的子对象原始文本。
@@ -243,7 +693,7 @@ fn extract_json_obj(json: &str, key: &str) -> String {
         if after.starts_with(':') {
             let after = after[1..].trim_start();
             if after.starts_with('{') {
-                // 简单匹配花括号
+                // 简单匹配花括号，跳过字符串内部
                 let mut depth = 0;
                 for (i, c) in after.char_indices() {
                     match c {
@@ -333,103 +783,6 @@ fn extract_json_value<'a>(json: &'a str, key: &str) -> Option<&'a str> {
     Some(&after[..end].trim())
 }
 
-/// id 值或 null（用于响应构造）。
-fn id_value_or_null(id: &Option<&str>) -> String {
-    match id {
-        Some(v) if !v.is_empty() => v.to_string(),
-        _ => "null".to_string(),
-    }
-}
-
-/// 构造 JSON-RPC 响应。
-fn rpc_response(id: &Option<&str>, result: &str) -> String {
-    format!(
-        r#"{{
-  "jsonrpc": "2.0",
-  "id": {},
-  "result": {}
-}}"#,
-        id_value_or_null(id),
-        result
-    )
-}
-
-/// initialize 响应结果。
-fn initialize_result() -> String {
-    r#"{
-  "capabilities": {
-    "textDocumentSync": {
-      "openClose": true,
-      "change": 2
-    },
-    "definitionProvider": true,
-    "hoverProvider": true
-  },
-  "serverInfo": {
-    "name": "axlang-lsp",
-    "version": "0.0.31"
-  }
-}"#
-    .to_string()
-}
-
-/// 将 file:// URI 转换为本地路径（简化版，仅处理 Windows 和常见情况）。
-fn uri_to_path(uri: Option<&str>) -> String {
-    let uri = match uri {
-        Some(u) => u,
-        None => return String::new(),
-    };
-    if uri.starts_with("file://") {
-        let p = &uri[7..];
-        // Windows: file:///C:/Users/... -> C:/Users/...
-        if p.starts_with('/') && p.len() > 2 && p.as_bytes()[2] == b':' {
-            return p[1..].to_string();
-        }
-        return p.to_string();
-    }
-    uri.to_string()
-}
-
-/// 读取一条 Content-Length 分帧的 JSON-RPC 消息。
-fn read_message<R: BufRead>(reader: &mut R) -> io::Result<Option<String>> {
-    let mut content_len: Option<usize> = None;
-
-    // 读取头部，直到空行
-    loop {
-        let mut line = String::new();
-        let n = reader.read_line(&mut line)?;
-        if n == 0 {
-            return Ok(None); // EOF
-        }
-        let line = line.trim_end_matches(&['\r', '\n'][..]);
-        if line.is_empty() {
-            break;
-        }
-        if let Some(len) = line.strip_prefix("Content-Length:") {
-            content_len = Some(len.trim().parse::<usize>().unwrap_or(0));
-        }
-    }
-
-    let len = match content_len {
-        Some(l) => l,
-        None => return Ok(None),
-    };
-
-    let mut body = vec![0u8; len];
-    reader.read_exact(&mut body)?;
-    Ok(Some(String::from_utf8_lossy(&body).to_string()))
-}
-
-/// 写入一条 Content-Length 分帧的 JSON-RPC 消息。
-fn write_message<W: Write>(writer: &mut W, msg: &str) -> io::Result<()> {
-    let bytes = msg.as_bytes();
-    writeln!(writer, "Content-Length: {}", bytes.len())?;
-    writeln!(writer)?; // 空行分隔头与体
-    writer.write_all(bytes)?;
-    writer.flush()?;
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -441,9 +794,24 @@ mod tests {
     }
 
     #[test]
+    fn test_extract_json_string_value_with_escapes() {
+        let json = r#"{"text":"line1\nline2\t\"quoted\""}"#;
+        assert_eq!(
+            extract_json_string_value(json, "text"),
+            Some("line1\nline2\t\"quoted\"".to_string())
+        );
+    }
+
+    #[test]
     fn test_uri_to_path() {
         assert_eq!(uri_to_path("file:///C:/Users/test.ax"), "C:/Users/test.ax");
         assert_eq!(uri_to_path("file:///home/user/test.ax"), "/home/user/test.ax");
+    }
+
+    #[test]
+    fn test_path_to_uri() {
+        assert_eq!(path_to_uri("C:/Users/test.ax"), "file:///C:/Users/test.ax");
+        assert_eq!(path_to_uri("/home/user/test.ax"), "file:///home/user/test.ax");
     }
 
     #[test]
@@ -452,5 +820,16 @@ mod tests {
         let resp = rpc_response(&id, "null");
         assert!(resp.contains("\"id\":1"));
         assert!(resp.contains("\"result\":null"));
+    }
+
+    #[test]
+    fn test_find_identifier_at() {
+        let src = "int add(int a, int b) {";
+        assert_eq!(find_identifier_at(src, 0, 5), Some("add".to_string()));
+        assert_eq!(find_identifier_at(src, 0, 12), Some("a".to_string()));
+        assert_eq!(find_identifier_at(src, 0, 17), Some("int".to_string()));
+        // 非标识符位置返回 None
+        assert_eq!(find_identifier_at(src, 0, 11), None); // ' '
+        assert_eq!(find_identifier_at(src, 0, 16), None); // ','
     }
 }
