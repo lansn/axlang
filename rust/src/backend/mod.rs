@@ -314,6 +314,9 @@ pub struct CodeGen<'s, 'a> {
     pub stack_limit: u64,
     /// C2 测试框架：axc test 模式——生成测试 runner 替代用户 main
     pub test_mode: bool,
+    /// `--debug-info`：生成 `#line` 指令将 ax 源码行号映射到生成的 C，
+    /// 配合 gcc `-g` 使 gdb/lldb 能直接显示 ax 源码、断点、单步（P1-6）
+    pub debug_info: bool,
 }
 
 impl<'s, 'a> CodeGen<'s, 'a> {
@@ -354,6 +357,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             stack_check: false,
             stack_limit: 0,
             test_mode: false,
+            debug_info: false,
         }
     }
 
@@ -377,7 +381,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
         match &**ty {
             TyS::Str | TyS::Array(..) | TyS::Map(..) | TyS::Object | TyS::Result(_) => true,
             TyS::Named(DefId::Name(n), _) => match *n {
-                "queue" | "thread" | "File" => true,
+                "queue" | "thread" | "File" | "Handle" => true,
                 _ => false,
             },
             TyS::Named(DefId::Id(id), _) => self
@@ -398,10 +402,6 @@ impl<'s, 'a> CodeGen<'s, 'a> {
     /// 把指针/长度清零——重复调用退化为对 NULL 的空操作。
     pub fn drop_helper(&mut self, ty: &Ty) -> Option<String> {
         if !self.drop_supported(ty) {
-            return None;
-        }
-        // 定长数组（[N]T）内嵌存储、无堆缓冲，不需要 drop
-        if matches!(&**ty, TyS::Array(_, Some(_))) {
             return None;
         }
         let key = format!("{:?}", &**ty);
@@ -478,6 +478,20 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                 s.push_str("  ax_free(v->data); v->data = NULL; v->len = 0; v->cap = 0;\n");
                 s
             }
+            TyS::Array(elem, Some(n)) => {
+                // 定长数组：元素若可释放则逐个 drop；数组本身内嵌存储，不 free data
+                if let Some(h) = self.drop_helper(elem) {
+                    let ect = self.ct(elem);
+                    let mut s = String::new();
+                    s.push_str(&format!(
+                        "  {{ {0}* e = ({0}*)v; for (int64_t i = 0; i < {1}; i++) {{ {2}(&e[i]); }} }}\n",
+                        ect, n, h
+                    ));
+                    s
+                } else {
+                    String::new()
+                }
+            }
             TyS::Map(kt, vt) => {
                 // 键/值副本由 ax_map_free 释放；若键/值是 string，其字节缓冲区
                 // 另经由登记表释放（字面量键自动空操作）。登记表使重复键缓冲区、
@@ -507,6 +521,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                 "queue" => "  if (*v) { ax_queue_close(*v); *v = NULL; }\n".to_string(),
                 "thread" => "  if (*v) { ax_thread_join(*v); *v = NULL; }\n".to_string(),
                 "File" => "  if (*v) { ax_file_close_ref(v); *v = NULL; }\n".to_string(),
+                "Handle" => "  if (*v) { ax_box_free(*v); *v = NULL; }\n".to_string(),
                 _ => "  if (*v) { ax_free(*v); *v = NULL; }\n".to_string(),
             },
             // class 实例（Phase 3）：先递归 drop 引用型字段（string/数组/map/
@@ -1250,7 +1265,15 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             if self.s.funcs[fid].is_export {
                 self.export_names.push(cname.clone());
             }
-            fns.push(self.gen_func(fid, cname, None));
+            let func_c = self.gen_func(fid, cname, None);
+            if self.debug_info {
+                fns.push(format!(
+                    "#line {} \"{}\"\n{}",
+                    self.s.funcs[fid].tok.line, self.path, func_c
+                ));
+            } else {
+                fns.push(func_c);
+            }
         }
         let mut method_shared_done: HashSet<String> = HashSet::new();
         for d in &s.typedefs {
@@ -1263,7 +1286,9 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                     // 首个实例：继续生成，但方法名会通过 class_name → 共享名
                 }
                 let d = d.clone();
-                fns.extend(self.gen_type_methods(&d));
+                let debug_info = self.debug_info;
+                let path = self.path.clone();
+                fns.extend(self.gen_type_methods(&d, debug_info, &path));
             }
         }
         // P2 泛型方法实例：方法实例不在任何 typedef 的 methods 表里（同一
@@ -1279,7 +1304,15 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             }
             let d_id = f.owner.unwrap();
             let cname = self.fn_name_idx(i);
-            fns.push(self.gen_func(i, cname, Some(d_id)));
+            let func_c = self.gen_func(i, cname, Some(d_id));
+            if self.debug_info {
+                fns.push(format!(
+                    "#line {} \"{}\"\n{}",
+                    self.s.funcs[i].tok.line, self.path, func_c
+                ));
+            } else {
+                fns.push(func_c);
+            }
         }
         // interface 默认方法（带方法体的）：只在被 shim 引用时才有意义，
         // 但统一生成声明 + 定义最简单——无 body 的纯声明不生成
@@ -1293,7 +1326,15 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                             self.class_name(&d),
                             san(&self.s.funcs[*fid].name)
                         );
-                        fns.push(self.gen_func(*fid, nm, Some(d.id)));
+                        let func_c = self.gen_func(*fid, nm, Some(d.id));
+                        if self.debug_info {
+                            fns.push(format!(
+                                "#line {} \"{}\"\n{}",
+                                self.s.funcs[*fid].tok.line, self.path, func_c
+                            ));
+                        } else {
+                            fns.push(func_c);
+                        }
                     }
                 }
             }
@@ -1347,6 +1388,11 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             body.push(format!("#include <{}>", h));
         }
         body.push(String::new());
+        // --debug-info：锚定 ax 源码文件，后续 #line 指令在此基础上映射行号
+        if self.debug_info {
+            let ax_file = self.path.clone();
+            body.push(format!("#line 1 \"{}\"", ax_file));
+        }
         // 历史行为（v0.9 起测试钉死）：forward 为空时也占一行，保持输出逐字节稳定
         body.push(String::new());
         // Phase 3：先预热全局清理用到的 drop helper——main 包装器在 drop_fns
@@ -2554,7 +2600,12 @@ void Reset_Handler(void) {
         code.join("\n")
     }
 
-    pub fn gen_type_methods(&mut self, d: &TypeDef) -> Vec<String> {
+    pub fn gen_type_methods(
+        &mut self,
+        d: &TypeDef,
+        debug_info: bool,
+        path: &str,
+    ) -> Vec<String> {
         let mut out = Vec::new();
         // 为每个命名 constructor 生成 init + new 函数
         for (ctor_name, &ctor_fid) in &d.ctors {
@@ -2562,7 +2613,16 @@ void Reset_Handler(void) {
             if self.skip_stdlib && !self.should_gen_func(ctor_fid) {
                 continue;
             }
-            out.push(self.gen_ctor(d, ctor_name, ctor_fid));
+            let ctor_c = self.gen_ctor(d, ctor_name, ctor_fid);
+            if debug_info {
+                // ctor_fid 对应的 FuncInfo 行号
+                out.push(format!(
+                    "#line {} \"{}\"\n{}",
+                    self.s.funcs[ctor_fid].tok.line, path, ctor_c
+                ));
+            } else {
+                out.push(ctor_c);
+            }
         }
         let method_ids: Vec<usize> = d.methods.values().copied().collect();
         for fid in method_ids {
@@ -2575,7 +2635,15 @@ void Reset_Handler(void) {
                 self.class_name(d),
                 san(&self.s.funcs[fid].name)
             );
-            out.push(self.gen_func(fid, nm, Some(d.id)));
+            let func_c = self.gen_func(fid, nm, Some(d.id));
+            if debug_info {
+                out.push(format!(
+                    "#line {} \"{}\"\n{}",
+                    self.s.funcs[fid].tok.line, path, func_c
+                ));
+            } else {
+                out.push(func_c);
+            }
         }
         out
     }
@@ -3123,7 +3191,7 @@ void Reset_Handler(void) {
 
     /// 栈检测变体（P2-2）：--stack-check 时由 driver 调用，用户 TU 函数插桩。
     /// `test_mode`（C2）：axc test 子命令——生成测试 runner 替代用户 main。
-    pub fn build_c_stack_check(s: &'s Sema<'a>, path: &str, kind: &str, skip_stdlib: bool, compile_stdlib_mod: Option<&str>, freestanding: bool, target: Option<&str>, stack_check: bool, stack_limit: u64, test_mode: bool) -> String {
+    pub fn build_c_stack_check(s: &'s Sema<'a>, path: &str, kind: &str, skip_stdlib: bool, compile_stdlib_mod: Option<&str>, freestanding: bool, target: Option<&str>, stack_check: bool, stack_limit: u64, test_mode: bool, debug_info: bool) -> String {
         let mut cg = CodeGen::new(s, path, kind);
         cg.skip_stdlib = skip_stdlib;
         cg.compile_stdlib_mod = compile_stdlib_mod.map(|m| m.to_string());
@@ -3132,6 +3200,7 @@ void Reset_Handler(void) {
         cg.stack_check = stack_check;
         cg.stack_limit = stack_limit;
         cg.test_mode = test_mode;
+        cg.debug_info = debug_info;
         cg.run()
     }
 

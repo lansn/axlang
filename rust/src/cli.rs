@@ -1823,7 +1823,7 @@ pub fn run(argv: &[String]) -> i32 {
 
         // 生成该文件的 C 源码（skip_stdlib=true，标准库 .o 由预编译缓存提供）；
         // test 模式生成测试 runner 替代用户 main
-        let csrc = backend::CodeGen::build_c_stack_check(&s, path, &opts.kind, true, None, opts.freestanding, opts.target.as_deref(), opts.stack_check, opts.stack_limit.unwrap_or(0), opts.cmd == "test");
+        let csrc = backend::CodeGen::build_c_stack_check(&s, path, &opts.kind, true, None, opts.freestanding, opts.target.as_deref(), opts.stack_check, opts.stack_limit.unwrap_or(0), opts.cmd == "test", opts.debug_info);
         srcs.push((csrc, path.clone()));
     }
 
