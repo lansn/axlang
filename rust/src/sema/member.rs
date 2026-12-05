@@ -2786,9 +2786,12 @@ impl<'a> Sema<'a> {
                 }
             }
             Expr::SizeOf { .. } => {
-                // sizeof 的值交给 C 编译器（`sizeof(CType)`），不做编译期折叠
-                //（与旧 call_sizeof 一致，因此 sizeof 不能用于 const）
-                None
+                // P2：sizeof 在常量上下文中可用（基础类型、指针、可空、定长数组）。
+                // sizeof_ty 在 check_expr 阶段存入槽；resolve_type_g 处理数组长度时会
+                // 预先对长度表达式调用 check_expr，确保 sizeof(T) 的 sizeof_ty 已就绪。
+                self.slot(&e.id)
+                    .and_then(|slot| slot.sizeof_ty.clone())
+                    .and_then(|t| ty_size_of(&t))
             }
             Expr::BlockLit { .. } => {
                 // 块字面量只用于语句宏实参（expand 消费），不参与常量折叠
@@ -2878,6 +2881,56 @@ fn ast_align_of(ast_ty: &ast::TPtr) -> Option<ConstVal> {
         ast::Ty::Array { .. } => None, // 数组对齐=元素对齐，需递归，暂不支持
         ast::Ty::Nullable { .. } => None, // 可空类型对齐=内层对齐，暂不支持
         ast::Ty::Func { .. } | ast::Ty::Tuple { .. } => None,
+    }
+}
+
+/// P2：从 `Ty`（TyS）计算类型大小（字节），供 `sizeof` 编译期常量折叠使用。
+/// 仅处理标量类型、指针、可空、定长数组；复合/用户定义类型返回 None。
+fn ty_size_of(t: &Ty) -> Option<ConstVal> {
+    match &**t {
+        TyS::Bool => Some(ConstVal::Int(1)),
+        TyS::Void => None,                 // sizeof(void) 非法
+        TyS::Float => Some(ConstVal::Int(8)),
+        TyS::Float32 => Some(ConstVal::Int(4)),
+        TyS::Decimal => Some(ConstVal::Int(16)),
+        TyS::Str => Some(ConstVal::Int(16)),
+        TyS::Object => Some(ConstVal::Int(8)),
+        TyS::Null | TyS::Never | TyS::Unknown => None,
+        TyS::Range => Some(ConstVal::Int(16)),
+        TyS::Error => Some(ConstVal::Int(16)),
+        TyS::Int(bits, _) => {
+            if *bits > 0 && *bits % 8 == 0 {
+                Some(ConstVal::Int((bits / 8) as i64))
+            } else {
+                None
+            }
+        }
+        TyS::Array(elem, len) => {
+            let es = ty_size_of(elem)?;
+            if let ConstVal::Int(es) = es {
+                match len {
+                    Some(n) => Some(ConstVal::Int(es * n)),
+                    None => None, // 不定长数组 T[]
+                }
+            } else {
+                None
+            }
+        }
+        TyS::Ptr(_) => Some(ConstVal::Int(8)), // 指针大小为 8（64 位平台）
+        TyS::Nullable(inner) | TyS::Result(inner) => ty_size_of(inner),
+        TyS::Enum(_) => Some(ConstVal::Int(4)), // 枚举判别值为 int32
+        TyS::Record(_) => None,                 // 记录类型需布局信息
+        TyS::Named { .. }
+        | TyS::Map { .. }
+        | TyS::Tuple { .. }
+        | TyS::Func { .. }
+        | TyS::ConstArg { .. }
+        | TyS::Param { .. }
+        | TyS::ArenaRef { .. }
+        | TyS::Meta { .. }
+        | TyS::ModuleT { .. }
+        | TyS::BuiltinT { .. }
+        | TyS::ParentT => None, // 需布局信息或无固定大小
     }
 }
 
