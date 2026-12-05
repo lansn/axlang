@@ -1003,6 +1003,23 @@ pub fn run_get() -> i32 {
     }
 }
 
+/// `axc lsp` 子命令：启动语言服务器，通过 stdin/stdout 进行 JSON-RPC 通信。
+/// 供 VS Code、Vim、Emacs 等编辑器/IDE 集成。
+///
+/// Phase 1 当前支持：initialize / initialized / shutdown / exit，
+/// 以及 textDocument/didOpen/didChange/didClose 骨架（与 SemanticCache 集成）。
+/// 后续阶段将加 publishDiagnostics、go-to-definition、hover 等。
+pub fn run_lsp(_opts: &Opts) -> i32 {
+    let mut server = crate::lsp::server::LspServer::new();
+    match server.run() {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("axc lsp: 服务器退出，错误：{e}");
+            1
+        }
+    }
+}
+
 /// 版本是否是 40 位十六进制 commit sha。
 fn is_commit_sha(v: &str) -> bool {
     v.len() == 40 && v.chars().all(|c| c.is_ascii_hexdigit())
@@ -1024,6 +1041,7 @@ pub fn parse_args(argv: &[String]) -> Opts {
             "test" => o.cmd = "test".to_string(),
             "doc" => o.cmd = "doc".to_string(),
             "fmt" => o.cmd = "fmt".to_string(),
+            "lsp" => o.cmd = "lsp".to_string(),
             "get" => o.cmd = "get".to_string(),
             "env" => o.env_cmd = true,
             "targets" => o.cmd = "targets".to_string(),
@@ -1131,8 +1149,11 @@ pub fn print_help() {
     println!("  librtcompile  预编译 axrt 运行时和标准库为 .o 缓存，");
     println!("            后续 axc run/build 将直接复用，无需重新编译库代码");
     println!("  rtcompile   仅预编译 axrt 运行时为 .o 缓存（不含标准库）");
-    println!("  libcompile  仅预编译标准库为 .o 缓存（不含运行时）
-  --freestanding  freestanding/bare metal 目标：生成链接器脚本、节区控制、中断向量表");
+    println!("  libcompile  仅预编译标准库为 .o 缓存（不含运行时）");
+    println!("  doc       C3 工具链：/** */ 文档注释 → Markdown API 文档");
+    println!("  fmt       C3 工具链：源码格式化");
+    println!("  lsp       C3 工具链：语言服务器协议（通过 stdin/stdout JSON-RPC 通信）");
+    println!("  --freestanding  freestanding/bare metal 目标：生成链接器脚本、节区控制、中断向量表");
     println!();
     println!("选项:");
     println!("  -I <dir>            追加模块搜索根（可多次；入口文件目录优先）");
@@ -1616,6 +1637,11 @@ pub fn run(argv: &[String]) -> i32 {
             return 1;
         }
         return crate::frontend::fmt::run_fmt(&opts.files, opts.out.as_deref());
+    }
+    // `axc lsp` 子命令（C3 工具链三件套之三）：语言服务器协议。
+    // 通过 stdin/stdout 进行 JSON-RPC 通信，供 IDE/编辑器集成。
+    if opts.cmd == "lsp" {
+        return run_lsp(&opts);
     }
 
     // `axc get` 子命令（C1 包管理）：按 axc.toml [deps] 拉取/更新依赖到 .ax_pkgs/
