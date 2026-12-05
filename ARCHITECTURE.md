@@ -129,6 +129,35 @@ db, errors, fmt, log, maps, reflect, sort, unique
 
 ---
 
+### 5.6. `ax_str` 运行时所有权契约（0.0.32 起）
+
+`ax_str` 是 `{ const uint8_t* p; int64_t len; }` 的值类型视图，运行时存在三种形式，仅凭 `p` 无法判断是否可释放，因此引入**自有缓冲区登记表**（`axrt_str.c` 开放寻址哈希表）作为 `ax_str_free` 的安全网：
+
+| 形式 | 来源 | 是否登记 | `ax_str_free` 行为 |
+|------|------|---------|------------------|
+| 字面量 | `AX_S("...")` 宏 | 否（只读段） | 空操作（绝不 free） |
+| 堆分配 | `ax_str_from_bytes` / `ax_str_from_cstr` | 是（分配时登记） | 注销 + `ax_free` 缓冲区，置 `s` 为空 |
+| 视图 | `ax_str_at` / 字段 / 索引 / 切片 | 否（指向他人缓冲区） | 空操作（绝不 free 他人内存） |
+
+**登记表规则**：
+- `ax_str_from_bytes`/`ax_str_from_cstr` 分配堆缓冲区后立即 `ax_str_owned_remember(p)` 登记
+- `ax_str_free(s)` 只在登记表中查到 `s.p` 时才 `ax_free(p)`，未登记（字面量/视图）直接空操作
+- 释放后把 `s.p = NULL, s.len = 0`，重复 free 与同一缓冲区的其他视图再 free 都是空操作
+- `ax_free` 统一走 `ax_str_owned_forget` 注销，任何释放路径都不会在表里留下悬空登记
+- `arena.adopt` 收养的块同样注销（改由 arena 统一释放，`free(s)` 对它退化为空操作）
+- 表内部使用裸 `malloc/free`（分配器元数据），不能走 `ax_alloc`/`ax_free`，避免持锁路径重入自锁
+
+**codegen 层零泄漏保证**（由编译器自动落实，ax 层代码无需手动调用 `ax_str_free`）：
+1. **变量赋值 / 容器元素入存**：对 `string` 源发 `ax_str_dup` 深拷贝，源与目标各持独立缓冲，作用域 drop 互不影响（空串/空视图原样返回）
+2. **局部 string 离开作用域**：自动 `ax_str_free`（defer 栈，`break/continue/return` 提前退出路径同样触发）
+3. **语句级未消费临时**（被丢弃的表达式结果）：即时释放
+4. **移动语义**：`move` 后源变量置零（`emit_zero`，`p = NULL; len = 0`），防止作用域 drop 与新所有者双重释放
+5. **被移动的变量再次使用**：报 `E7001`（所有权已转移）
+
+**ax 语言层语义**：`string` 是 copy 类型，赋值/参数传递/容器存储都执行深拷贝，调用方与被调方各持独立缓冲，互不影响。无运行时 GC，无引用计数，所有权在编译期通过 VarState/borrow 严查，零运行时开销。
+
+---
+
 ## 6. 模块与可见性
 
 - 一个 `.ax` 文件 = 一个模块，模块路径即目录结构（`import a.b` → 入口文件同目录的 `a/b.ax`）
