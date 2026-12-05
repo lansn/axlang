@@ -2394,6 +2394,9 @@ impl<'a> Sema<'a> {
                     None => return t_array(elem, None),
                     Some(v) => v,
                 };
+                // P2：预先对长度表达式做 check_expr，使 sizeof(T) 等编译期表达式的
+                // sizeof_ty 能写入槽，供 eval_const 读取（如 int buf[sizeof(int)]）。
+                let _ = self.check_expr(&len, None);
                 let v = match self.eval_const(len) {
                     Some(ConstVal::Int(i)) => i,
                     _ => {
