@@ -359,6 +359,44 @@ impl<'a> Sema<'a> {
                         self.err("E3058", &e.tok, "P1-5", "内联汇编输出操作数必须是可写位置（变量、字段、下标）", &[]);
                     }
                 }
+                // P2：约束字符串验证
+                // 输出操作数的约束必须以 '=' 开头（如 "=r"、"=m"）；
+                // 输入操作数的约束不能以 '=' 开头；
+                // 约束字符仅允许 GCC 支持的字符集子集。
+                let valid_constraint_chars: &[char] = &[
+                    'r', 'm', 'g', 'i', 'n', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9',
+                    '&', '+', '~', '%', '#', '{', '}', '*', '<', '>', '^', 'w', 'W', 'x', 'y',
+                    'Y', 'z', 'Z', 'A', 'B', 'C', 'D', 'E', 'f', 'F', 'G', 'h', 'H', 'I', 'J',
+                    'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V',
+                ];
+                for op in outputs.iter() {
+                    if let Some(c) = &op.constraint {
+                        if !c.starts_with('=') {
+                            self.err("E3058", &e.tok, "P2",
+                                "内联汇编输出操作数约束必须以 '=' 开头（如 \"=r\"、\"=m\"）", &[]);
+                        }
+                        for ch in c[1..].chars() {
+                            if !valid_constraint_chars.contains(&ch) {
+                                self.err("E3058", &e.tok, "P2",
+                                    "内联汇编约束包含非法字符 '{0}'", &[&ch.to_string()]);
+                            }
+                        }
+                    }
+                }
+                for op in inputs.iter() {
+                    if let Some(c) = &op.constraint {
+                        if c.starts_with('=') {
+                            self.err("E3058", &e.tok, "P2",
+                                "内联汇编输入操作数约束不能以 '=' 开头（'=' 仅用于输出操作数）", &[]);
+                        }
+                        for ch in c.chars() {
+                            if !valid_constraint_chars.contains(&ch) {
+                                self.err("E3058", &e.tok, "P2",
+                                    "内联汇编约束包含非法字符 '{0}'", &[&ch.to_string()]);
+                            }
+                        }
+                    }
+                }
                 t_void()
             }
             Expr::AlignOf { ty, expr } => {
@@ -2821,6 +2859,7 @@ impl<'a> Sema<'a> {
             TyS::Bool => "bool".to_string(),
             TyS::Str => "string".to_string(),
             TyS::Float => "float".to_string(),
+            TyS::Float32 => "float".to_string(),
             TyS::Decimal => "decimal".to_string(),
             TyS::Object => "object".to_string(),
             TyS::Null => "null".to_string(),
