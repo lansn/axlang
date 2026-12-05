@@ -496,9 +496,10 @@ impl<'a> Parser<'a> {
             return Ok(vec![self.parse_global_decl()?]);
         }
         // 显式类型但无 var 关键字：int count = 0 / Mutex mu / public int count = 0
+        // int buf[5] / int buf[sizeof(int)]：数组长度表达式也属于变量声明，非函数
         if self.tok(0).is("IDENT") && self.tok(1).is("IDENT") {
             let third = self.tok(2).kind.clone();
-            if third == "=" || third == "NL" || third == ";" || third == "}" || third == "EOF" {
+            if third == "=" || third == "NL" || third == ";" || third == "}" || third == "EOF" || third == "[" {
                 return Ok(vec![self.parse_module_var(vis, attrs)?]);
             }
         }
@@ -786,6 +787,24 @@ impl<'a> Parser<'a> {
             ty = Some(self.parse_type()?);
         }
         let name = self.expect_ident("变量名")?;
+        // 数组后缀：`int buf[5]` / `int buf[sizeof(int)]` —— [len] 属于类型，不是表达式
+        if self.at("[") {
+            let tok = self.tok(0).clone();
+            self.advance();
+            self.nl();
+            let len = if self.at("]") {
+                self.advance();
+                None
+            } else {
+                let e = self.parse_expr()?;
+                self.nl();
+                self.expect("]", None)?;
+                Some(e)
+            };
+            if let Some(t) = ty.take() {
+                ty = Some(self.ne(tok, Ty::Array { elem: t, len })?);
+            }
+        }
         let init = if self.accept("=").is_some() {
             self.nl();
             Some(self.parse_expr()?)
@@ -816,6 +835,24 @@ impl<'a> Parser<'a> {
             Err(_) => self.reset(m),
         }
         let name = self.expect_ident("变量名")?;
+        // 数组后缀：`global int buf[5]` / `global int buf[sizeof(int)]`
+        if self.at("[") {
+            let tok = self.tok(0).clone();
+            self.advance();
+            self.nl();
+            let len = if self.at("]") {
+                self.advance();
+                None
+            } else {
+                let e = self.parse_expr()?;
+                self.nl();
+                self.expect("]", None)?;
+                Some(e)
+            };
+            if let Some(t) = ty.take() {
+                ty = Some(self.ne(tok, Ty::Array { elem: t, len })?);
+            }
+        }
         let init = if self.accept("=").is_some() {
             self.nl();
             Some(self.parse_expr()?)
