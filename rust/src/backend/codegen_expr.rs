@@ -1925,11 +1925,31 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                             // 非左值实参：创建临时变量，传其地址
                             let val = self.gen(&arg.k.expr, Some(&ty), false, false);
                             let temp = self.declare(&ty, &val);
+                            if matches!(&*ty, TyS::Array(_, None)) {
+                                if let Some(h) = self.cg.drop_helper(&ty) {
+                                    self.defers
+                                        .last_mut()
+                                        .unwrap()
+                                        .push(DeferAction::DropHelper(h, temp.clone()));
+                                }
+                            }
                             out.push(format!("&{}", temp));
                             continue;
                         }
                         let mut val =
                             self.gen(&arg.k.expr, Some(&ty), false, false);
+                        // 动态数组临时量：绑定到局部变量并登记 scope-exit drop，
+                        // 释放 ax_arr_of(...) 产生的堆 data 缓冲区（#67 bytes_test 泄漏根因）。
+                        if matches!(&*ty, TyS::Array(_, None)) {
+                            if let Some(h) = self.cg.drop_helper(&ty) {
+                                let temp = self.declare(&ty, &val);
+                                self.defers
+                                    .last_mut()
+                                    .unwrap()
+                                    .push(DeferAction::DropHelper(h, temp.clone()));
+                                val = temp;
+                            }
+                        }
                         if arg.k.borrow {
                             // 用户显式写了 & 实参，解析器已消耗 & 并设 borrow=true，
                             // 但未包装成 AddrOf 节点；这里在 C 层补上 & 取地址。
@@ -1941,7 +1961,28 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         }
                         val
                     }
-                    None => self.gen(&arg.k.expr, None, false, false),
+                    None => {
+                        let v = self.gen(&arg.k.expr, None, false, false);
+                        let result = if let Some(ty) = self.ty_opt(arg.k.expr.id) {
+                            if matches!(&*ty, TyS::Array(_, None)) {
+                                if let Some(h) = self.cg.drop_helper(&ty) {
+                                    let temp = self.declare(&ty, &v);
+                                    self.defers
+                                        .last_mut()
+                                        .unwrap()
+                                        .push(DeferAction::DropHelper(h, temp.clone()));
+                                    temp
+                                } else {
+                                    v
+                                }
+                            } else {
+                                v
+                            }
+                        } else {
+                            v
+                        };
+                        result
+                    }
                 };
                 out.push(v);
             }
@@ -2228,10 +2269,45 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                             format!("&{}", temp)
                         }
                     } else {
-                        self.gen(&x.k.expr, Some(&p.1), false, false)
+                        let mut v =
+                            self.gen(&x.k.expr, Some(&p.1), false, false);
+                        // 动态数组临时量：绑定到局部变量并登记 scope-exit drop，
+                        // 释放 ax_arr_of(...) 产生的堆 data 缓冲区（#67 bytes_test 泄漏根因）。
+                        if matches!(&*p.1, TyS::Array(_, None)) {
+                            if let Some(h) = self.cg.drop_helper(&p.1) {
+                                let temp = self.declare(&p.1, &v);
+                                self.defers
+                                    .last_mut()
+                                    .unwrap()
+                                    .push(DeferAction::DropHelper(h, temp.clone()));
+                                v = temp;
+                            }
+                        }
+                        v
                     }
                 }
-                None => self.gen(&x.k.expr, None, false, false),
+                None => {
+                    let v = self.gen(&x.k.expr, None, false, false);
+                    let result = if let Some(ty) = self.ty_opt(x.k.expr.id) {
+                        if matches!(&*ty, TyS::Array(_, None)) {
+                            if let Some(h) = self.cg.drop_helper(&ty) {
+                                let temp = self.declare(&ty, &v);
+                                self.defers
+                                    .last_mut()
+                                    .unwrap()
+                                    .push(DeferAction::DropHelper(h, temp.clone()));
+                                temp
+                            } else {
+                                v
+                            }
+                        } else {
+                            v
+                        }
+                    } else {
+                        v
+                    };
+                    result
+                }
             };
             a.push(v);
         }
