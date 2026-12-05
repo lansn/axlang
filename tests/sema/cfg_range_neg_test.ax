@@ -1,0 +1,4 @@
+// EXPECT: E3003
+// 任务 859 负用例：#[cfg(freestanding)] 的 const 在 hosted 模式下被剔除，
+// 引用 CFG_CONST_INACTIVE 应报 "undefined identifier"。
+const int X = CFG_CONST_INACTIVE

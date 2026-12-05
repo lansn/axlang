@@ -375,7 +375,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
     /// ax_file_close_ref，释放后置 NULL，重复 drop 退化为空操作。
     pub fn drop_supported(&self, ty: &Ty) -> bool {
         match &**ty {
-            TyS::Str | TyS::Array(..) | TyS::Map(..) | TyS::Object => true,
+            TyS::Str | TyS::Array(..) | TyS::Map(..) | TyS::Object | TyS::Result(_) => true,
             TyS::Named(DefId::Name(n), _) => match *n {
                 "queue" | "thread" | "File" => true,
                 _ => false,
@@ -531,6 +531,25 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                     }
                 }
                 s.push_str("  if (*v) { ax_free(*v); *v = NULL; }\n");
+                s
+            }
+            // result<T>：tag == AX_OK 时释放内层值（若内层可释放）；
+            // tag == AX_FAIL 时释放错误消息字符串（ax_err.msg 为 ax_str，
+            // 可能是堆缓冲，ax_str_free 对字面量/视图退化为空操作）。
+            // Void/Never 内层的 Result 被 typedef 为 void，无实际值，无需释放。
+            TyS::Result(inner) => {
+                if matches!(&**inner, TyS::Void | TyS::Never) {
+                    return String::new();
+                }
+                let mut s = String::new();
+                if let Some(h) = self.drop_helper(inner) {
+                    s.push_str(&format!(
+                        "  if (v->tag == {AX_OK}) {{ {h}(&v->u.ok); }}\n",
+                    ));
+                }
+                s.push_str(&format!(
+                    "  if (v->tag == {AX_FAIL}) {{ ax_str_free(&v->u.err.msg); }}\n",
+                ));
                 s
             }
             _ => "  if (*v) { ax_free(*v); *v = NULL; }\n".to_string(),

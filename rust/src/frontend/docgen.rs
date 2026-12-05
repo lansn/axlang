@@ -262,7 +262,7 @@ pub fn generate(mod_: &Module, src: &str, path: &str) -> String {
                 }
                 types.push('\n');
             }
-            Item::TypeAlias { vis, name, generics, target } => {
+            Item::TypeAlias { vis, name, generics, target, .. } => {
                 if vis.as_deref() != Some("public") {
                     continue;
                 }
@@ -278,7 +278,7 @@ pub fn generate(mod_: &Module, src: &str, path: &str) -> String {
                     types.push_str("\n\n");
                 }
             }
-            Item::ConstDecl { vis, ty, name, init } => {
+            Item::ConstDecl { vis, ty, name, init, .. } => {
                 if vis.as_deref() != Some("public") {
                     continue;
                 }

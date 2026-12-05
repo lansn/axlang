@@ -2283,6 +2283,19 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                                 v = temp;
                             }
                         }
+                        // Str → Object 装箱临时量：如 json.stringify(string) 的实参，
+                        // box_() 在堆上分配 ax_box，调用结束后若不登记 scope-exit drop 则泄漏。
+                        if matches!(&*p.1, TyS::Object)
+                            && matches!(&*self.ty_or_int(x.k.expr.id), TyS::Str)
+                        {
+                        if let Some(h) = self.cg.drop_helper(&p.1) {
+                            let temp = self.declare(&p.1, &v);
+                            if let Some(fr) = self.defers.last_mut() {
+                                fr.push(DeferAction::DropHelper(h, temp.clone()));
+                                v = temp;
+                            }
+                        }
+                        }
                         v
                     }
                 }

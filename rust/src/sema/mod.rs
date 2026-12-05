@@ -1468,10 +1468,15 @@ impl<'a> Sema<'a> {
     // ---------------------------------------------------------------- 收集
 
     /// 从声明的 attrs 中提取 `#[cfg(condition)]` 的条件原文；没有则返回 None。
-    /// 目前只有 FuncDecl 带 attrs 字段，其他节点暂不支持 #[cfg]。
+    /// 支持 FuncDecl / ConstDecl / InterfaceDecl / EnumDecl / TypeAlias / ExternBlock。
     fn cfg_attr<'b>(&self, item: &'b ast::N<Item>) -> Option<&'b str> {
         match &item.k {
-            ast::Item::FuncDecl { attrs, .. } => {
+            ast::Item::FuncDecl { attrs, .. }
+            | ast::Item::ConstDecl { attrs, .. }
+            | ast::Item::InterfaceDecl { attrs, .. }
+            | ast::Item::EnumDecl { attrs, .. }
+            | ast::Item::TypeAlias { attrs, .. }
+            | ast::Item::ExternBlock { attrs, .. } => {
                 attrs.iter().find(|a| a.name == "cfg").map(|a| a.args[0].as_str())
             }
             _ => None,
@@ -1538,7 +1543,12 @@ impl<'a> Sema<'a> {
                 let top_attrs: &[crate::frontend::ast::Attr] = match &item.k {
                     Item::FuncDecl { attrs, .. }
                     | Item::ClassDecl { attrs, .. }
-                    | Item::StructDecl { attrs, .. } => attrs,
+                    | Item::StructDecl { attrs, .. }
+                    | Item::ConstDecl { attrs, .. }
+                    | Item::InterfaceDecl { attrs, .. }
+                    | Item::EnumDecl { attrs, .. }
+                    | Item::TypeAlias { attrs, .. }
+                    | Item::ExternBlock { attrs, .. } => attrs,
                     _ => &[],
                 };
                 if top_attrs.iter().any(|a| a.name == "volatile") {
@@ -1723,7 +1733,7 @@ impl<'a> Sema<'a> {
                             self.sl(item.id).res = Some(Res::Global(name.clone()));
                         }
                     }
-                    Item::ExternBlock { funcs } => {
+                    Item::ExternBlock { funcs, .. } => {
                         self.decl_order.push(item);
                         self.decl_mod.push(prefix.clone());
                         for f in funcs {
@@ -2534,7 +2544,7 @@ impl<'a> Sema<'a> {
                 Item::StaticAssert { .. } => {}
                 Item::VarDecl { .. } => {}
                 Item::Import { .. } => {}
-                Item::ExternBlock { funcs } => {
+                Item::ExternBlock { funcs, .. } => {
                         for fn_item in funcs {
                             if let Item::FuncDecl { name, .. } = &fn_item.k {
                                 let reg = self.reg_name(name);

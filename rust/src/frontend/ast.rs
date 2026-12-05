@@ -41,6 +41,8 @@ pub enum Item {
         ty: Option<TPtr>,
         name: String,
         init: EPtr,
+        /// 顶层属性（如 #[cfg(freestanding)] 条件编译）
+        attrs: Vec<Attr>,
     },
     /// 模块级全局变量声明：`[public] [var] [ty] name [= init]`
     /// 无初始化表达式时依赖 C 静态存储期零初始化。
@@ -98,6 +100,8 @@ pub enum Item {
         name: String,
         extends: Vec<TPtr>,
         methods: Vec<N<MethodSig>>,
+        /// 顶层属性（如 #[cfg(target = "arm")] 条件编译）
+        attrs: Vec<Attr>,
     },
     EnumDecl {
         vis: Option<String>,
@@ -105,17 +109,23 @@ pub enum Item {
         variants: Vec<String>,
         /// 显式判别值（`Red = 1`）；None 表示自动（前值 + 1，首个为 0）
         variant_vals: Vec<Option<i128>>,
+        /// 顶层属性（如 #[cfg(target = "arm")] 条件编译）
+        attrs: Vec<Attr>,
     },
     TypeAlias {
         vis: Option<String>,
         name: String,
         generics: Vec<TypeParam>,
         target: TPtr,
+        /// 顶层属性（如 #[cfg(freestanding)] 条件编译）
+        attrs: Vec<Attr>,
     },
     /// `extern "C" { ... }`：模块级外部 C 函数声明块（FFI）。
     /// 每个元素为 `Item::FuncDecl`（body 为空，implicit=false）。
+    /// attrs：顶层属性（如 #[cfg(target = "arm")] 条件编译）
     ExternBlock {
         funcs: Vec<N<Item>>,
+        attrs: Vec<Attr>,
     },
     /// B2 编译期断言：`static_assert(cond, "msg")`（轻量档，顶层可用）。
     /// cond 须为编译期常量表达式（eval_const 求值：布尔/整数）；sema 求值为假报 E6016，
@@ -669,7 +679,7 @@ fn dump_item(it: &Item, tok: &Tok, ind: usize, out: &mut Vec<String>) {
         Item::TypeAlias { name, target, .. } => {
             w(out, ind, format!("TYPE {} = {}", name, ex_ty(target)));
         }
-        Item::ExternBlock { funcs } => {
+        Item::ExternBlock { funcs, .. } => {
             w(out, ind, format!("EXTERN_BLOCK n_funcs={}", funcs.len()));
             for f in funcs {
                 if let Item::FuncDecl { name, ret, params, .. } = &f.k {

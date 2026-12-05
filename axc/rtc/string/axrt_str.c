@@ -1023,9 +1023,16 @@ static void sb_push_owned(ax_sb* b, ax_str s) {
 }
 
 void ax_sb_push_cstr(ax_sb* b, const char* s) {
-    /* 注意：s 是调用方的 C 字符串（字面量或栈缓冲区），不是本函数分配的内存，
-       不能走 sb_push_owned——那会 free 一块从未 malloc 的指针。 */
-    ax_sb_push(b, ax_str_from_cstr(s));
+    /* s 是调用方的 C 字符串（字面量或栈缓冲区），不是本函数分配的内存。
+       直接拷贝进 string builder，不分配、不登记、无需释放——避免
+       ax_str_from_cstr 产生的临时堆缓冲永不释放的泄漏（json jstr_escape
+       中每个 ax_sb_push_cstr 都会残留一小块）。 */
+    if (!s) return;
+    int64_t n = (int64_t)strlen(s);
+    if (n <= 0) return;
+    sb_reserve(b, n);
+    memcpy(b->buf + b->len, s, (size_t)n);
+    b->len += n;
 }
 
 

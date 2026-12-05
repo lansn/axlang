@@ -462,7 +462,7 @@ impl<'a> Parser<'a> {
             vis = Some("protected".to_string());
         }
         if self.at("const") {
-            return Ok(vec![self.parse_const(vis)?]);
+            return Ok(vec![self.parse_const(vis, attrs.clone())?]);
         }
         if self.at("class") {
             return Ok(vec![self.parse_class(vis, is_abstract, is_final, attrs)?]);
@@ -472,16 +472,16 @@ impl<'a> Parser<'a> {
             return Ok(vec![self.parse_struct(vis, attrs, is_union)?]);
         }
         if self.at("interface") {
-            return Ok(vec![self.parse_interface(vis)?]);
+            return Ok(vec![self.parse_interface(vis, attrs.clone())?]);
         }
         if self.at("enum") {
-            return Ok(vec![self.parse_enum(vis)?]);
+            return Ok(vec![self.parse_enum(vis, attrs.clone())?]);
         }
         if self.at("type") {
-            return Ok(vec![self.parse_type_alias(vis)?]);
+            return Ok(vec![self.parse_type_alias(vis, attrs.clone())?]);
         }
         if self.at("extern") {
-            return Ok(vec![self.parse_extern_block(vis)?]);
+            return Ok(vec![self.parse_extern_block(vis, attrs.clone())?]);
         }
         // `macro name(a, b) { expr }`：编译期表达式宏（P1 宏系统）
         if self.at("macro") {
@@ -700,7 +700,7 @@ impl<'a> Parser<'a> {
         Ok(self.nn(t, Item::Import { path, alias, names, c_header }))
     }
 
-    fn parse_const(&mut self, vis: Option<String>) -> PResult<N<Item>> {
+    fn parse_const(&mut self, vis: Option<String>, attrs: Vec<Attr>) -> PResult<N<Item>> {
         let t = self.expect("const", None)?;
         let mut ty: Option<TPtr> = None;
         let m = self.mark();
@@ -720,7 +720,7 @@ impl<'a> Parser<'a> {
         let init = self.parse_expr()?;
         Ok(self.nn(
             t,
-            Item::ConstDecl { vis, ty, name: name.text().to_string(), init },
+            Item::ConstDecl { vis, ty, name: name.text().to_string(), init, attrs },
         ))
     }
 
@@ -1125,11 +1125,11 @@ impl<'a> Parser<'a> {
             } else if self.at("union") {
                 self.parse_struct(sub_vis, Vec::new(), true)?
             } else if self.at("interface") {
-                self.parse_interface(sub_vis)?
+                self.parse_interface(sub_vis, Vec::new())?
             } else if self.at("enum") {
-                self.parse_enum(sub_vis)?
+                self.parse_enum(sub_vis, Vec::new())?
             } else {
-                self.parse_type_alias(sub_vis)?
+                self.parse_type_alias(sub_vis, Vec::new())?
             };
             return Ok(Some(self.nn(it.tok.clone(), Member::Item(Box::new(it)))));
         }
@@ -1283,11 +1283,11 @@ impl<'a> Parser<'a> {
             } else if self.at("union") {
                 self.parse_struct(None, Vec::new(), true)?
             } else if self.at("interface") {
-                self.parse_interface(None)?
+                self.parse_interface(None, Vec::new())?
             } else if self.at("enum") {
-                self.parse_enum(None)?
+                self.parse_enum(None, Vec::new())?
             } else {
-                self.parse_type_alias(None)?
+                self.parse_type_alias(None, Vec::new())?
             };
             return Ok(Some(self.nn(it.tok.clone(), Member::Item(Box::new(it)))));
         }
@@ -1345,7 +1345,7 @@ impl<'a> Parser<'a> {
         )))
     }
 
-    fn parse_interface(&mut self, vis: Option<String>) -> PResult<N<Item>> {
+    fn parse_interface(&mut self, vis: Option<String>, attrs: Vec<Attr>) -> PResult<N<Item>> {
         let t = self.expect("interface", None)?;
         let name = self.expect_ident("interface 名")?;
         let mut extends = Vec::new();
@@ -1379,7 +1379,7 @@ impl<'a> Parser<'a> {
         self.expect("}", None)?;
         Ok(self.nn(
             t,
-            Item::InterfaceDecl { vis, name: name.text().to_string(), extends, methods },
+            Item::InterfaceDecl { vis, name: name.text().to_string(), extends, methods, attrs },
         ))
     }
 
@@ -1409,7 +1409,7 @@ impl<'a> Parser<'a> {
         )))
     }
 
-    fn parse_enum(&mut self, vis: Option<String>) -> PResult<N<Item>> {
+    fn parse_enum(&mut self, vis: Option<String>, attrs: Vec<Attr>) -> PResult<N<Item>> {
         let t = self.expect("enum", None)?;
         let name = self.expect_ident("enum 名")?;
         self.nl();
@@ -1453,11 +1453,11 @@ impl<'a> Parser<'a> {
         self.expect("}", None)?;
         Ok(self.nn(
             t,
-            Item::EnumDecl { vis, name: name.text().to_string(), variants, variant_vals },
+            Item::EnumDecl { vis, name: name.text().to_string(), variants, variant_vals, attrs },
         ))
     }
 
-    fn parse_type_alias(&mut self, vis: Option<String>) -> PResult<N<Item>> {
+    fn parse_type_alias(&mut self, vis: Option<String>, attrs: Vec<Attr>) -> PResult<N<Item>> {
         let t = self.expect("type", None)?;
         let name = self.expect_ident("类型名")?;
         let generics = self.parse_generics()?;
@@ -1471,12 +1471,13 @@ impl<'a> Parser<'a> {
                 name: name.text().to_string(),
                 generics,
                 target,
+                attrs,
             },
         ))
     }
 
     /// `extern "C" { int puts(string s); ... }`：外部 C 函数声明块。
-    fn parse_extern_block(&mut self, _vis: Option<String>) -> PResult<N<Item>> {
+    fn parse_extern_block(&mut self, _vis: Option<String>, attrs: Vec<Attr>) -> PResult<N<Item>> {
         let t = self.expect("extern", None)?;
         self.expect_string_lit("C", None)?;
         self.nl();
@@ -1525,7 +1526,7 @@ impl<'a> Parser<'a> {
         self.expect("}", None)?;
         Ok(self.nn(
             t,
-            Item::ExternBlock { funcs },
+            Item::ExternBlock { funcs, attrs },
         ))
     }
 
