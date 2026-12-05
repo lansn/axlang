@@ -39,6 +39,7 @@ mod diag_msg;
 mod driver;
 mod fmt_spec;
 mod frontend;
+mod lsp;
 mod sema;
 mod types;
 
