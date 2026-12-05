@@ -236,7 +236,7 @@ pub fn builtin_scalar(name: &str) -> Option<Ty> {
         "uint32" => t_int_b(32, false),
         "u32" => t_int_b(32, false),
         "uint64" => t_uint(),
-        "float" => t_float(),
+        "float" => t_float32(),
         "float64" => t_float(),
         "float32" => t_float32(),
         "decimal" => t_decimal(),
