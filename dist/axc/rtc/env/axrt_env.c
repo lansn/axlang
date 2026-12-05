@@ -27,6 +27,7 @@ ax_str ax_env_expand(ax_str s) {
                         namebuf[name_len] = 0;
                         ax_str val = ax_env_utf8(namebuf);
                         ax_sb_push(&sb, val);
+                        ax_str_free(&val);
                     }
                     i = j + 1;
                     continue;
@@ -50,6 +51,7 @@ ax_str ax_env_expand(ax_str s) {
                         namebuf[name_len] = 0;
                         ax_str val = ax_env_utf8(namebuf);
                         ax_sb_push(&sb, val);
+                        ax_str_free(&val);
                     }
                     i = j;
                     continue;

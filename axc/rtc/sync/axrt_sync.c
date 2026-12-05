@@ -204,14 +204,34 @@ void ax_queue_close(ax_queue* q) {
 #ifdef _WIN32
     EnterCriticalSection(&q->lock);
     q->closed = 1;
+    /* 释放尚未弹出的元素副本，避免随队列结构体一并泄漏 */
+    while (q->count > 0) {
+        ax_free(q->items[q->head]);
+        q->items[q->head] = NULL;
+        q->head = (q->head + 1) % AX_QUEUE_CAP;
+        q->count--;
+    }
     WakeAllConditionVariable(&q->not_empty);
+    WakeAllConditionVariable(&q->not_full);
     LeaveCriticalSection(&q->lock);
+    DeleteCriticalSection(&q->lock);
 #else
     pthread_mutex_lock(&q->lock);
     q->closed = 1;
+    while (q->count > 0) {
+        ax_free(q->items[q->head]);
+        q->items[q->head] = NULL;
+        q->head = (q->head + 1) % AX_QUEUE_CAP;
+        q->count--;
+    }
     pthread_cond_broadcast(&q->not_empty);
+    pthread_cond_broadcast(&q->not_full);
     pthread_mutex_unlock(&q->lock);
+    pthread_mutex_destroy(&q->lock);
+    pthread_cond_destroy(&q->not_empty);
+    pthread_cond_destroy(&q->not_full);
 #endif
+    ax_free(q);
 }
 
 /* ================================================================ sync 模块（对标 Go sync，P2） */
