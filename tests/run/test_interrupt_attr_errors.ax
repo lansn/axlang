@@ -1,0 +1,12 @@
+// 测试 #[interrupt] 错误用例（P2）
+
+// 错误：#[interrupt] 不能有参数
+#[interrupt]
+void bad_isr(int x) {
+}
+
+// 错误：#[interrupt] 返回类型必须是 void
+#[interrupt]
+int bad_isr2() {
+    return 0;
+}

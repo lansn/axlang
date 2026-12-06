@@ -1259,7 +1259,7 @@ pub fn compile_multi_c_files(
             return None;
         }
 
-        let obj_path = compile_user_file_to_obj(&cpath, &stem, &workdir, &project_dir, opts)?;
+        let obj_path = compile_user_file_to_obj(&cpath, &stem, &workdir, &project_dir, opts, kind)?;
         user_objs.push(obj_path);
     }
 
@@ -1499,6 +1499,7 @@ fn compile_user_file_to_obj(
     workdir: &std::path::Path,
     project_dir: &std::path::Path,
     opts: &crate::cli::Opts,
+    kind: &str,
 ) -> Option<PathBuf> {
     // 调试标志混入 hash：开/关 --debug-info 得到不同 hash 值，强制重编
     let debug_mix: u64 = if opts.debug_info { 0xDEB061F0 } else { 0 };
@@ -1556,6 +1557,10 @@ fn compile_user_file_to_obj(
         // --debug-info：生成 DWARF 调试信息（P1-6）
         if opts.debug_info {
             cc_cmd.arg("-g");
+        }
+        // shared 库模式：生成位置无关代码（-fPIC），这是 .dll/.so 的前提
+        if kind == "shared" {
+            cc_cmd.arg("-fPIC");
         }
         cc_cmd.arg("-c")
             .arg(cpath)

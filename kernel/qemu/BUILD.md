@@ -117,12 +117,12 @@ axlang bare-metal kernel OK\r\n
 
 | 优先级 | 缺口/功能 | 说明 | 状态 | 落地文件 |
 |--------|-----------|------|------|----------|
-| **P0** | 从整数地址构造指针 | 新增 `ptr_cast<T*>(addr)` 语法，将整数地址转为指针类型，需在 `unsafe` 块中使用 | 规划中 | `rust/src/sema/expr.rs`, `rust/src/backend/codegen_expr.rs` |
-| **P0** | `unsafe` 块语义 | 危险操作（指针造址、原始指针解引用、指针运算）需包裹在 `unsafe { ... }` 中，编译期校验 | 规划中 | `rust/src/sema/expr.rs`, `rust/src/sema/stmt.rs`, `rust/src/sema/mod.rs` |
+| **P0** | 从整数地址构造指针 | 新增 `ptr_cast<T*>(addr)` 语法，将整数地址转为指针类型，需在 `unsafe` 块中使用 | ✓ 已落地 | `rust/src/sema/expr.rs`, `rust/src/backend/codegen_expr.rs` |
+| **P0** | `unsafe` 块语义 | 危险操作（指针造址、原始指针解引用、指针运算）需包裹在 `unsafe { ... }` 中，编译期校验 | ✓ 已落地 | `rust/src/sema/expr.rs`, `rust/src/sema/stmt.rs`, `rust/src/sema/mod.rs` |
 | **P1** | freestanding 字符串支持 | `std.string.len()`/`at()` 在 freestanding 子集中可用，生成 `ax_str_byte_len`/`ax_str_byte_at` | ✓ 已落地 | `rust/src/sema/expr.rs`, `rust/src/backend/codegen_expr.rs`, `axc/std/string.ax`, `axc/rtc/axrt.h`, `axc/rtc/string/axrt_str.c` |
 | **P1** | 链接器节区属性 | `@section(".text.isr")` 已内建（A3 函数属性），codegen 生成 `AX_ATTR((section("...")))`；`#[link_section]` 语法可视需要追加 | ✓ 已覆盖（@section） | `rust/src/frontend/parser.rs`, `rust/src/sema/mod.rs`, `rust/src/backend/codegen_fn.rs`, `rust/src/backend/mod.rs` |
-| **P2** | 中断属性 | `#[interrupt]` 属性，自动生成中断入口与 `iret` | 规划中 | `rust/src/frontend/parser.rs`, `rust/src/backend/codegen_fn.rs` |
-| **P2** | PIC/共享库支持 | 无位置相关代码与动态库导出/导入 | 规划中 | `rust/src/backend/codegen_fn.rs`, `kernel/qemu/linker.ld` |
+| **P2** | 中断属性 | `#[interrupt]` 属性（与 `@interrupt` 等价），自动生成 `.text.isr` 节区函数、中断向量表槽位（16+）、弱 `__irq_handler` | ✓ 已落地 | `rust/src/frontend/parser.rs`, `rust/src/sema/mod.rs`, `rust/src/backend/codegen_fn.rs`, `rust/src/backend/mod.rs` |
+| **P2** | PIC/共享库支持 | `--kind=shared` 构建 .dll/.so/.dylib，`export` 关键字导出符号（`ax_export_*` 前缀），`-fPIC` 位置无关代码，`.def`/`.map` 导出列表 | ✓ 已落地 | `rust/src/driver/compile.rs`, `rust/src/backend/codegen_fn.rs`, `rust/src/backend/mod.rs`, `rust/src/cli.rs` |
 
 ### P0 详细设计：`ptr_cast<T*>(addr)`
 
@@ -131,6 +131,37 @@ axlang bare-metal kernel OK\r\n
 - **Parser**：无需新增语法，复用现有泛型调用解析：`ptr_cast` 作为 callee 标识符，`<uint16*>` 作为类型实参，`(0xB8000)` 作为值实参。
 - **Sema**：校验类型实参必须是 `Ptr(inner)`，值实参必须是整数类型；返回 `Ptr(inner)`；要求 `unsafe_depth > 0`，否则报 E7013。
 - **Codegen**：生成 C 代码 `((inner*)(uintptr_t)addr)`，配合 `uintptr_t`  typedef（无 stdint.h 时手动定义）。
+
+### P2 详细设计：`#[interrupt]` 中断属性
+
+语法：`#[interrupt] void isr_name() { ... }` —— 与 `@interrupt` 等价，标记函数为中断服务程序。
+
+- **Parser**：`#[interrupt]` 被解析为 `Attr { name: "interrupt", args: [] }`，不接受参数（`#[interrupt(x)]` 报 E3060）。`@interrupt` 继续保持兼容。
+- **Sema**：校验函数签名必须是 `void(void)`（无参数、void 返回），否则报 E3054。注册到 `Sema.interrupt_funcs`，注册顺序即中断向量表槽位（16 起）。
+- **Codegen**：
+  - 生成 `__attribute__((section(".text.isr"))) void isr_name(void)`，放入 `.text.isr` 节区，去掉 `static`（供向量表外部引用）。
+  - 生成中断向量表 `__isr_vector`（`.isr_vector` 节区），slot 0-15 为固定异常，slot 16+ 按注册顺序填入 `#[interrupt]` 函数地址。
+  - 生成弱 `__irq_handler()` 默认处理程序，可被用户覆盖。
+- **限制**：仅在 `--freestanding` 模式下生成向量表和 `.text.isr` 节区；hosted 模式下 `#[interrupt]` 函数为普通函数，不产生特殊节区。
+
+### P2 详细设计：PIC 和共享库支持
+
+- **CLI**：`--kind=shared` 产物类型，输出 `.dll`（Windows）/`.so`（Linux）/`.dylib`（macOS）；`--kind=static` 产出 `.a`/`.lib` 静态库。
+- **导出符号**：`export` 关键字（`export int foo()`）标记的顶层函数设置 `is_export = true`，codegen 生成 `ax_export_*` 前缀且不加 `static`，供外部链接。
+- **PIC**：`compile_user_file_to_obj` 在 `kind == "shared"` 时向 gcc 追加 `-fPIC`，生成位置无关代码，是 `.dll`/`.so` 的前提。
+- **导出列表**：driver 扫描所有生成 C 源码中的 `ax_export_` 符号，Windows 生成 `exports.def`（`EXPORTS` 段），Linux/macOS 生成 `exports.map`（版本脚本），链接时通过 `-Wl,--version-script=` 或 `.def` 传入。
+- **私有符号**：未加 `export` 的函数生成 `static`，不进入导出列表，不对外可见。
+- **构建命令示例**：
+  ```bash
+  # ax 源码 → 共享库 DLL
+  axc build --kind=shared mylib.ax -o mylib.dll
+  
+  # 查看生成的 C 代码（确认 ax_export_ 前缀）
+  axc build --kind=shared --emit=c mylib.ax
+  
+  # C 宿主调用示例（Windows MinGW）
+  gcc host.c mylib.dll -o host.exe
+  ```
 
 ### 已知限制
 

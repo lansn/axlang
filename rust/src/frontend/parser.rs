@@ -382,45 +382,63 @@ impl<'a> Parser<'a> {
             attrs.push(Attr { tok: t.clone(), name: t.text().to_string(), args });
             self.nl();
         }
-        // #[cfg(...)] 条件编译属性：复用 Attr 结构，name="cfg"，args[0]=条件原文
+        // #[cfg(...)] 条件编译属性；#[interrupt] 中断服务程序属性（P2）：复用 Attr 结构
+        // #[interrupt] 不带参数，与 @interrupt 等价，sema 端按 name=="interrupt" 识别并注册到 interrupt_funcs。
         while self.at("POUND") {
             let pound_tok = self.advance();
             self.expect("[", None)?;
-            let cfg_tok = self.expect_ident("cfg 属性名")?;
-            if cfg_tok.text() != "cfg" {
-                self.err("E3029", Some(&cfg_tok), "L-23", "未知属性 #[{0}]（只支持 #[cfg(...)]）", &[&cfg_tok.text()]);
-            }
-            let mut cond = String::new();
-            self.expect("(", None)?;
-            self.nl();
-            if !self.at(")") {
-                // 读取条件原文直到匹配的 ')'（支持嵌套括号，如 not(all(...))）
-                let mut depth: u32 = 1;
-                while depth > 0 && !self.at("EOF") {
-                    let t = self.advance();
-                    if t.is("(") { depth += 1; }
-                    else if t.is(")") { depth -= 1; }
-                    if depth > 0 {
-                        if !cond.is_empty() { cond.push(' '); }
-                        // STR 字面量：t.text() 返回空，需从 TokVal::Str 中取文本并加引号
-                        let s = if t.is("STR") {
-                            if let TokVal::Str(parts) = &t.val {
-                                if parts.len() == 1 {
-                                    if let StrPart::Text(txt) = &parts[0] {
-                                        format!("\"{}\"", txt)
+            let attr_tok = self.expect_ident("属性名")?;
+            let attr_name = attr_tok.text().to_string();
+            if attr_name == "cfg" {
+                // #[cfg(freestanding) / #[cfg(not(freestanding))] 条件编译
+                let mut cond = String::new();
+                self.expect("(", None)?;
+                self.nl();
+                if !self.at(")") {
+                    // 读取条件原文直到匹配的 ')'（支持嵌套括号，如 not(all(...))）
+                    let mut depth: u32 = 1;
+                    while depth > 0 && !self.at("EOF") {
+                        let t = self.advance();
+                        if t.is("(") { depth += 1; }
+                        else if t.is(")") { depth -= 1; }
+                        if depth > 0 {
+                            if !cond.is_empty() { cond.push(' '); }
+                            // STR 字面量：t.text() 返回空，需从 TokVal::Str 中取文本并加引号
+                            let s = if t.is("STR") {
+                                if let TokVal::Str(parts) = &t.val {
+                                    if parts.len() == 1 {
+                                        if let StrPart::Text(txt) = &parts[0] {
+                                            format!("\"{}\"", txt)
+                                        } else { t.text().to_string() }
                                     } else { t.text().to_string() }
                                 } else { t.text().to_string() }
-                            } else { t.text().to_string() }
-                        } else {
-                            t.text().to_string()
-                        };
-                        cond.push_str(&s);
+                            } else {
+                                t.text().to_string()
+                            };
+                            cond.push_str(&s);
+                        }
+                        self.nl();
                     }
-                    self.nl();
                 }
+                // while 循环已读取并消耗匹配的 ')'，无需再 expect(")")
+                self.expect("]", None)?;
+                attrs.push(Attr { tok: pound_tok.clone(), name: "cfg".to_string(), args: vec![cond] });
+            } else if attr_name == "interrupt" {
+                // #[interrupt]：无参数，直接 ] 结束
+                if self.accept("(").is_some() {
+                    self.err(
+                        "E3060",
+                        Some(&attr_tok),
+                        "文稿 14",
+                        "`#[interrupt]` 不接受参数",
+                        &[],
+                    );
+                }
+                self.expect("]", None)?;
+                attrs.push(Attr { tok: pound_tok.clone(), name: "interrupt".to_string(), args: vec![] });
+            } else {
+                self.err("E3029", Some(&attr_tok), "L-23", "未知属性 #[{0}]（只支持 #[cfg(...)]、#[interrupt]）", &[&attr_name]);
             }
-            self.expect("]", None)?;
-            attrs.push(Attr { tok: pound_tok.clone(), name: "cfg".to_string(), args: vec![cond] });
             self.nl();
         }
         // B2 编译期断言：`static_assert(cond, "msg");`（顶层，轻量档）。
