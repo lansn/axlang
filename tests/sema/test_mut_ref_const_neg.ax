@@ -1,0 +1,7 @@
+// EXPECT: E7009
+// &mut 不能作用于 const 常量
+const c = 5
+int main() {
+    int* p = &mut c;
+    return 0;
+}

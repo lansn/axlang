@@ -1055,7 +1055,7 @@ fn walk_children(e: &mut Expr, f: &mut dyn FnMut(&mut EPtr)) {
             f(recv);
             f(index);
         }
-        Expr::AddrOf { operand } | Expr::Deref { operand } => f(operand),
+        Expr::AddrOf { operand, .. } | Expr::Deref { operand } => f(operand),
         Expr::Unary { operand, .. } => f(operand),
         Expr::Binary { lhs, rhs, .. } => {
             f(lhs);

@@ -323,12 +323,27 @@ impl<'a> Sema<'a> {
             Expr::ArrayLit { .. } => self.check_array_lit(e, expected),
             Expr::BraceLit { .. } => self.check_brace_lit(e, expected),
             Expr::Unary { .. } => self.check_unary(e, expected),
-            /// 取地址 `&x`：结果类型为 `Ptr(T)`，操作数必须是 place（左值）
-            Expr::AddrOf { operand } => {
+            /// 取地址 `&x` / 可变引用 `&mut x`：结果类型为 `Ptr(T)`，操作数必须是 place（左值）
+            Expr::AddrOf { operand, mutable } => {
                 let t = self.check_expr(operand, None);
                 if let Some(res) = self.res_of(operand.id) {
                     if matches!(res, Res::Const(_)) {
                         self.err("E7009", &e.tok, "O-16", "`const` 不能取地址，应先复制到变量", &[]);
+                    }
+                    // `&mut x`：操作数不能是不可变的局部变量
+                    if *mutable {
+                        if let Res::Local(vi) = res {
+                            let b = vi.borrow();
+                            if b.is_const {
+                                self.err(
+                                    "E7009",
+                                    &e.tok,
+                                    "O-16",
+                                    "不能对 const `{0}` 取可变地址",
+                                    &[&b.name],
+                                );
+                            }
+                        }
                     }
                 }
                 if !self.is_place(operand) {
@@ -1638,6 +1653,21 @@ impl<'a> Sema<'a> {
                     .and_then(|b| b.get(i))
                     .map(|b| b.as_deref() == Some("mut"))
                     .unwrap_or(true);
+                // 用户是否显式写了 `&mut`
+                let user_mutable = match &a.k.expr.k {
+                    Expr::AddrOf { mutable, .. } => *mutable,
+                    _ => false,
+                };
+                // 形参要求可变借用，调用者必须显式写 `&mut`
+                if mutable && !user_mutable {
+                    self.err(
+                        "E7013",
+                        &a.k.expr.tok,
+                        "O-11",
+                        "可变引用参数必须使用 `&mut` 传递",
+                        &[],
+                    );
+                }
                 self.check_borrow(&a.k.expr, mutable);
                 self.record_borrow_use(&a.k.expr, mutable);
             } else if let Some(e) = &exp {
@@ -1662,8 +1692,8 @@ impl<'a> Sema<'a> {
 
     fn check_borrow(&mut self, e: &ast::EPtr, mutable: bool) {
         match &e.k {
-            Expr::AddrOf { operand } => {
-                // `&(&x)` 展开：递归检查内层操作数
+            Expr::AddrOf { operand, .. } => {
+                // `&(&x)` / `&mut(&x)` 展开：递归检查内层操作数
                 self.check_borrow(operand, mutable);
             }
             Expr::Path { segs, .. } => {
@@ -1822,7 +1852,7 @@ impl<'a> Sema<'a> {
     /// 根变量名 + 字段/元素链，同根即可能同存储。
     pub fn place_key(&self, e: &ast::EPtr) -> Option<String> {
         match &e.k {
-            Expr::AddrOf { operand } => self.place_key(operand),
+            Expr::AddrOf { operand, .. } => self.place_key(operand),
             Expr::Path { segs, .. } => Some(segs[0].clone()),
             Expr::FieldAccess { recv, name } => {
                 self.place_key(recv).map(|b| b + "." + name)
@@ -2019,7 +2049,7 @@ impl<'a> Sema<'a> {
             }
             // `&x` 在 parse 阶段已包装为 Expr::AddrOf，此处解包后再匹配 Path
             let inner = match &a.k.expr.k {
-                Expr::AddrOf { operand } => operand.as_ref(),
+                Expr::AddrOf { operand, .. } => operand.as_ref(),
                 _ => &a.k.expr,
             };
             if let Expr::Path { segs, .. } = &inner.k {
@@ -2829,6 +2859,21 @@ impl<'a> Sema<'a> {
             let rejected = self.reject_arena_ref_arg(&a.k.expr);
             if a.k.borrow {
                 let mutable = params.get(i).map(|p| p.2.as_deref() == Some("mut")).unwrap_or(true);
+                // 用户是否显式写了 `&mut`
+                let user_mutable = match &a.k.expr.k {
+                    Expr::AddrOf { mutable, .. } => *mutable,
+                    _ => false,
+                };
+                // 形参要求可变借用，调用者必须显式写 `&mut`
+                if mutable && !user_mutable {
+                    self.err(
+                        "E7013",
+                        &a.k.expr.tok,
+                        "O-11",
+                        "可变引用参数必须使用 `&mut` 传递",
+                        &[],
+                    );
+                }
                 self.check_borrow(&a.k.expr, mutable);
                 self.record_borrow_use(&a.k.expr, mutable);
             } else if let Some(ex) = &exp {

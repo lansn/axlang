@@ -1,0 +1,11 @@
+// EXPECT: E7013
+// &x 不能传给可变引用（ref mut）形参，必须显式写 &mut
+void add_one(ref int x) {
+    x = x + 1;
+}
+
+int main() {
+    int a = 0;
+    add_one(&a);  // 错误：应写 add_one(&mut a)
+    return 0;
+}

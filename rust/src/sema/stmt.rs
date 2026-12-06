@@ -1253,7 +1253,7 @@ impl<'a> Sema<'a> {
             }
         }
         // E7011：禁止返回指向局部变量的指针（会悬垂，局部变量随函数结束而释放）
-        if let Expr::AddrOf { operand } = &value.k {
+        if let Expr::AddrOf { operand, .. } = &value.k {
             if let Some(Res::Local(vi)) = self.res_of(operand.id) {
                 let vi = vi.borrow();
                 if !vi.is_param {

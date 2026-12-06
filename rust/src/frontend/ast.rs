@@ -450,8 +450,8 @@ pub enum Expr {
     SafeAccess { recv: EPtr, name: String },
     SafeCall { recv: EPtr, name: String, args: Vec<N<Arg>> },
     Index { recv: EPtr, index: EPtr },
-    /// 取地址 `&x`
-    AddrOf { operand: EPtr },
+    /// 取地址 `&x` / 可变引用 `&mut x`；mutable 记录用户是否显式写了 `mut`
+    AddrOf { operand: EPtr, mutable: bool },
     /// 解引用 `*p`
     Deref { operand: EPtr },
     /// 模块级全局变量引用：读取全局变量的值
@@ -1128,7 +1128,7 @@ pub fn ex(e: &EPtr) -> String {
             args.iter().map(|a| ex(&a.k.expr)).collect::<Vec<_>>().join(",")
         ),
         Expr::Index { recv, index } => format!("{}[{}]", ex(recv), ex(index)),
-        Expr::AddrOf { operand } => format!("&{}", ex(operand)),
+        Expr::AddrOf { operand, .. } => format!("&{}", ex(operand)),
         Expr::Deref { operand } => format!("*{}", ex(operand)),
         Expr::GlobalRef { name } => format!("GLOBAL({})", name),
         Expr::Unary { op, operand } => format!("({}{})", op, ex(operand)),

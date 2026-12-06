@@ -2798,10 +2798,16 @@ impl<'a> Parser<'a> {
             return self.ne(t.clone(), Expr::Unary { op: t.kind.clone(), operand });
         }
         if t.is("&") {
-            // 取地址 `&x`
+            // 取地址 `&x` 或可变引用 `&mut x`
             self.advance();
+            let mutable = if self.at("IDENT") && self.tok(0).text() == "mut" {
+                self.advance(); // 消耗 `mut` 关键字
+                true
+            } else {
+                false
+            };
             let operand = self.parse_unary()?;
-            return self.ne(t.clone(), Expr::AddrOf { operand });
+            return self.ne(t.clone(), Expr::AddrOf { operand, mutable });
         }
         if t.is("*") {
             // 解引用 `*p`
@@ -3113,13 +3119,19 @@ impl<'a> Parser<'a> {
         let mut args = Vec::new();
         while !self.at(")") {
             self.nl();
-            let mut borrow = false;
-            if self.at("&") && !self.tok(1).is("{") {
-                // `&{ ... }`：块字面量不可借用，`&` 不与块实参组合
-                self.advance();
-                borrow = true;
-                self.nl();
+        let mut borrow = false;
+        let mut arg_mutable = false;
+        if self.at("&") && !self.tok(1).is("{") {
+            // `&{ ... }`：块字面量不可借用，`&` 不与块实参组合
+            self.advance();
+            borrow = true;
+            // `&mut expr`：显式可变引用
+            if self.at("IDENT") && self.tok(0).text() == "mut" {
+                self.advance(); // 消耗 `mut`
+                arg_mutable = true;
             }
+            self.nl();
+        }
             let mut e = if self.at("{") {
                 // P2 宏片段：块字面量实参 `m({ ... })`——`{` 在普通实参
                 // 位置是非法语法，此处接受无歧义；sema/expand 校验它只能
@@ -3135,7 +3147,7 @@ impl<'a> Parser<'a> {
             // 而不是裸的操作数类型。
             if borrow {
                 let tok = e.tok.clone();
-                e = self.ne(tok, Expr::AddrOf { operand: e })?;
+                e = self.ne(tok, Expr::AddrOf { operand: e, mutable: arg_mutable })?;
             }
             let tok = e.tok.clone();
             args.push(self.nn(tok, Arg { expr: e, borrow }));

@@ -78,6 +78,12 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             // 按值形参：沿用原语义（落临时再取地址，不把修改写回局部形参）
             return None;
         }
+        // `&x` / `&mut x` 作为 ref 形参实参：AddrOf 已包装取地址，
+        // 直接生成 &operand，不再走兜底分支（避免把 Ptr(T) 当作 T 处理）。
+        if let Expr::AddrOf { operand, .. } = &e.k {
+            let v = self.gen(operand, None, false, false);
+            return Some(format!("&({})", v));
+        }
         let _ = ty;
         self.ref_lvalue_arg(e)
     }
@@ -1163,8 +1169,8 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
 
     fn unary(&mut self, e: &'a ast::EPtr) -> String {
         match &e.k {
-            Expr::AddrOf { operand } => {
-                // 取地址：操作数必须是左值，生成 C 层 &operand
+            Expr::AddrOf { operand, .. } => {
+                // 取地址 / 可变引用：C 层面均生成 &operand，mutability 仅在语义层区分
                 let v = self.gen(operand, None, false, false);
                 return format!("(&{})", v);
             }
