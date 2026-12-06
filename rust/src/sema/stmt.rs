@@ -622,6 +622,16 @@ impl<'a> Sema<'a> {
                 }
             }
         }
+        // 范围赋值：arr[lo..hi] = rhs / arr[lo..=hi] = rhs
+        if op.as_deref() == Some("=") {
+            if let Expr::Index { recv, index } = &lhs.k {
+                if let Expr::Range { lo, hi, inclusive } = &index.k {
+                    let rhs = rhs.as_ref().unwrap();
+                    self.check_range_assign(lhs, recv, lo, hi, *inclusive, rhs, &s.tok, s.id);
+                    return;
+                }
+            }
+        }
         let t = self.check_expr(lhs, None);
         let op = match op {
             None => {
@@ -788,6 +798,121 @@ impl<'a> Sema<'a> {
                 self.reset_narrow(&segs[0]);
             }
         }
+    }
+
+    /// 范围赋值：`arr[lo..hi] = rhs` / `arr[lo..=hi] = rhs`
+    /// 左侧必须是数组，右侧必须是与范围长度相等的数组，元素类型可赋值。
+    fn check_range_assign(
+        &mut self,
+        lhs: &ast::EPtr,
+        recv: &ast::EPtr,
+        lo: &ast::EPtr,
+        hi: &ast::EPtr,
+        inclusive: bool,
+        rhs: &ast::EPtr,
+        tok: &crate::frontend::lexer::Tok,
+        sid: u32,
+    ) {
+        // 1. 左侧必须是数组
+        let rt = self.check_expr(recv, None);
+        let (et, arr_len) = match &*rt {
+            TyS::Array(elem, len) => (elem.clone(), *len),
+            _ => {
+                self.err(
+                    "E4001",
+                    tok,
+                    "文稿 5.2",
+                    "范围赋值左侧必须是数组，得到 {0}",
+                    &[&self.ts(&rt)],
+                );
+                return;
+            }
+        };
+
+        // 2. 范围两端必须是 int
+        self.check_expr(lo, Some(&t_int()));
+        self.check_expr(hi, Some(&t_int()));
+
+        // 3. 右侧必须是数组
+        self.check_expr(rhs, Some(&t_array(et.clone(), None)));
+        let rhs_ty = self.ty_of(rhs.id).expect("rhs 已 check_expr");
+        let (r_et, r_len) = match &*rhs_ty {
+            TyS::Array(elem, len) => (elem.clone(), *len),
+            _ => {
+                self.err(
+                    "E4001",
+                    &rhs.tok,
+                    "文稿 5.2",
+                    "范围赋值右侧必须是数组，得到 {0}",
+                    &[&self.ts(&rhs_ty)],
+                );
+                return;
+            }
+        };
+
+        // 4. 元素类型可赋值
+        let r = assignable(&r_et, &et, self, true);
+        if matches!(r, AssignResult::No(_)) {
+            self.err(
+                "E4015",
+                &rhs.tok,
+                "T-17",
+                "范围赋值元素类型 {0} 不能赋给 {1}",
+                &[&self.ts(&r_et), &self.ts(&et)],
+            );
+        }
+
+        // 5. 长度匹配（编译期常量可直接比较；动态数组长度留给运行期 Codegen 检查）
+        let range_len = self.calc_range_len_const(lo, hi, inclusive, arr_len);
+        if let (Some(rl), Some(rn)) = (range_len, r_len) {
+            if rl != rn {
+                self.err(
+                    "E4001",
+                    &rhs.tok,
+                    "文稿 5.2",
+                    "范围长度 {0} 与右侧数组长度 {1} 不匹配",
+                    &[&rl.to_string(), &rn.to_string()],
+                );
+            }
+        }
+
+        // 6. 写入使用记录（O-7）
+        if let Some(place) = self.place_key(lhs) {
+            self.stmt_uses.push(StmtUse {
+                place,
+                kind: UseKind::Write,
+                tok: lhs.tok.clone(),
+            });
+        }
+
+        self.sl(sid).ty = Some(t_void());
+    }
+
+    /// 计算范围长度的编译期常量（lo/hi 皆为 IntLit 时）；否则返回 None
+    fn calc_range_len_const(
+        &self,
+        lo: &ast::EPtr,
+        hi: &ast::EPtr,
+        inclusive: bool,
+        arr_len: Option<i64>,
+    ) -> Option<i64> {
+        let lo_val = match &lo.k {
+            ast::Expr::IntLit { value, .. } => *value as i64,
+            _ => return None,
+        };
+        let hi_val = match &hi.k {
+            ast::Expr::IntLit { value, .. } => *value as i64,
+            _ => return None,
+        };
+        let eff_hi = if inclusive { hi_val + 1 } else { hi_val };
+        let len = eff_hi - lo_val;
+        // 边界检查（针对定长数组）
+        if let Some(n) = arr_len {
+            if lo_val < 0 || lo_val >= n || eff_hi < 0 || eff_hi > n {
+                return None; // 越界，交给运行期/已在 check_index 中报错
+            }
+        }
+        Some(len)
     }
 
     pub fn is_place(&self, e: &ast::EPtr) -> bool {

@@ -868,6 +868,16 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             self.emit(format!("if (!{}.has) {{ {}.v = {}; {}.has = 1; }}", lv, lv, rv, lv));
             return;
         }
+        // 范围赋值：arr[lo..hi] = rhs / arr[lo..=hi] = rhs
+        if op.as_deref() == Some("=") {
+            if let Expr::Index { recv, index } = &lhs.k {
+                if let Expr::Range { lo, hi, inclusive } = &index.k {
+                    let r = rhs.as_ref().unwrap();
+                    self.gen_range_assign(recv, lo, hi, *inclusive, r, &lhs.tok);
+                    return;
+                }
+            }
+        }
         let lty = self.ty_or_int(lhs.id);
         let opc = op.as_ref().unwrap().as_bytes()[0] as char;
         if opc == '=' && op.as_ref().unwrap().len() == 1 {
@@ -1132,6 +1142,94 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
 
     fn assign(&mut self, lhs: &'a ast::EPtr, rhs: String, lty: &Ty) {
         self.assign_ast(lhs, rhs, lty, None)
+    }
+
+    /// 范围赋值代码生成：`arr[lo..hi] = rhs` / `arr[lo..=hi] = rhs`
+    /// 生成边界检查 + 逐元素赋值循环。
+    fn gen_range_assign(
+        &mut self,
+        recv: &'a ast::EPtr,
+        lo: &'a ast::EPtr,
+        hi: &'a ast::EPtr,
+        inclusive: bool,
+        rhs: &'a ast::EPtr,
+        tok: &Tok,
+    ) {
+        let rt = self.ty_or_int(recv.id);
+        let (et, arr_len) = match &*rt {
+            TyS::Array(elem, len) => (elem.clone(), *len),
+            _ => return, // sema 已检查，不应到达
+        };
+        let etc = self.cg.ct(&et);
+        let is_fixed = arr_len.is_some();
+
+        // hoist recv 为临时变量（避免多次求值副作用）
+        let m = self.hoist(recv, &rt);
+
+        // 生成 lo, hi 并落为变量
+        let lo_c = self.gen(lo, None, false, false);
+        let hi_c = self.gen(hi, None, false, false);
+        let lo_var = self.declare(&t_int(), &lo_c);
+        let hi_var = self.declare(&t_int(), &hi_c);
+
+        let eff_hi = if inclusive {
+            format!("({} + 1)", hi_var)
+        } else {
+            hi_var.clone()
+        };
+        let slice_len = format!("({} - {})", eff_hi, lo_var);
+        let pa = self.pos_args(tok);
+
+        // 运行期边界检查
+        let bound_check = match arr_len {
+            Some(n) => format!("({} < 0 || {} > {})", lo_var, eff_hi, n),
+            None => format!("({} < 0 || {} > ({}).len)", lo_var, eff_hi, m),
+        };
+        self.emit(format!(
+            "if ({}) ax_trap(R_INDEX, {}, {}, {}, \"slice out of range\");",
+            bound_check, pa, pa, pa
+        ));
+
+        // 生成 rhs 并落为变量
+        let rhs_ty = self.ty_or_int(rhs.id);
+        let rhs_is_fixed = matches!(&*rhs_ty, TyS::Array(_, Some(_)));
+        let rhs_c = self.gen(rhs, Some(&rhs_ty), false, false);
+        let rhs_var = self.declare(&rhs_ty, &rhs_c);
+
+        // 运行期长度检查：若 rhs 是动态数组，长度须等于范围长度
+        if !rhs_is_fixed {
+            self.emit(format!(
+                "if ({}.len != {}) ax_trap(R_INDEX, {}, {}, {}, \"range assign length mismatch\");",
+                rhs_var, slice_len, pa, pa, pa
+            ));
+        }
+
+        // 逐元素赋值循环
+        if is_fixed && rhs_is_fixed {
+            // 定长数组 T[N] = 定长数组 T[N]：C 层均为 axfix_<name>，数据字段 .v[N]
+            self.emit(format!(
+                "for (int64_t i_ = 0; i_ < {}; i_++) {{ {}.v[{}+i_] = {}.v[i_]; }}",
+                slice_len, m, lo_var, rhs_var
+            ));
+        } else if is_fixed && !rhs_is_fixed {
+            // 定长数组 T[N] = 动态数组 T[]：rhs 元素通过 ax_arr_at 访问
+            self.emit(format!(
+                "for (int64_t i_ = 0; i_ < {}; i_++) {{ {}.v[{}+i_] = (*({}*)ax_arr_at(&{}, i_, (int64_t)sizeof({}), {})); }}",
+                slice_len, m, lo_var, etc, rhs_var, etc, pa
+            ));
+        } else if !is_fixed && rhs_is_fixed {
+            // 动态数组 T[] = 定长数组 T[N]：lhs 元素通过 ax_arr_at 访问，rhs 直接 .v[i_]
+            self.emit(format!(
+                "for (int64_t i_ = 0; i_ < {}; i_++) {{ (*({}*)ax_arr_at(&{}, {}+i_, (int64_t)sizeof({}), {})) = {}.v[i_]; }}",
+                slice_len, etc, m, lo_var, etc, pa, rhs_var
+            ));
+        } else {
+            // 动态数组 T[] = 动态数组 T[]：双方均通过 ax_arr_at 访问
+            self.emit(format!(
+                "for (int64_t i_ = 0; i_ < {}; i_++) {{ (*({}*)ax_arr_at(&{}, {}+i_, (int64_t)sizeof({}), {})) = (*({}*)ax_arr_at(&{}, i_, (int64_t)sizeof({}), {})); }}",
+                slice_len, etc, m, lo_var, etc, pa, etc, rhs_var, etc, pa
+            ));
+        }
     }
 
     /// `rhs_ast`：赋值右侧的 AST 节点（可选）。string 值进入 map/数组容器时
