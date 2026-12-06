@@ -1,0 +1,7 @@
+// tests/sema/macro_recur_expr_neg.ax —— 递归表达式宏，应报 E2018 而非 axc 卡死
+// EXPECT: E2018
+macro fact(n) { n == 0 ? 1 : n * fact(n - 1) }
+
+int main() {
+    return fact(5)
+}

@@ -1,0 +1,7 @@
+// tests/sema/type_alias_self_neg.ax —— 类型别名自引用，应报 E3003 而非 axc 卡死
+// EXPECT: E3003
+type A = A
+
+int main() {
+    return 0
+}
