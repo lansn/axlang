@@ -2872,6 +2872,7 @@ impl<'a> Sema<'a> {
 /// 仅处理标量类型和指针；复合类型返回 None（需结构体布局信息，留给后续完善）。
 fn ast_align_of(ast_ty: &ast::TPtr) -> Option<ConstVal> {
     match &ast_ty.k {
+        ast::Ty::Auto => None, // P3-C auto：无法在编译期确定对齐
         ast::Ty::ConstArg { .. } => None, // B1：const 泛型实参无类型对齐
         ast::Ty::Named { path, args } => {
             if !args.is_empty() {

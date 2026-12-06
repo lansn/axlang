@@ -1,0 +1,14 @@
+// 测试 C：auto 类型推断（P3-C）
+import std.io
+import std.strconv
+
+int main() {
+    auto x = 42;
+    auto y = 100;
+    auto z = x + y;
+    io.writeLine("x=")
+    io.writeLine(strconv.formatInt(x, 10))
+    io.writeLine("z=")
+    io.writeLine(strconv.formatInt(z, 10))
+    return 0;
+}

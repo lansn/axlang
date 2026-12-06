@@ -1475,13 +1475,24 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 }
             }
             _ => {
-                // 历史行为（测试钉死）：nullable 分支外的 NullLit 兜底、object/named 与最终兜底
+                // 历史行为（测试钉死）：nullable 分支外的 NullLit 兜底
                 if node.null_lhs || node.null_rhs {
-                    if op == "==" {
-                        return format!("(!{}.has)", a);
-                    }
-                    if op == "!=" {
-                        return format!("({}.has)", a);
+                    // 只有左操作数是 Nullable 时才生成 .has 检查；
+                    // 指针/Object 与 null 比较直接用 == NULL / != NULL
+                    if matches!(k, TyS::Nullable(_)) {
+                        if op == "==" {
+                            return format!("(!{}.has)", a);
+                        }
+                        if op == "!=" {
+                            return format!("({}.has)", a);
+                        }
+                    } else {
+                        if op == "==" {
+                            return format!("({} == {})", a, b);
+                        }
+                        if op == "!=" {
+                            return format!("({} != {})", a, b);
+                        }
                     }
                 }
                 if matches!(k, TyS::Object | TyS::Named(..)) {
@@ -1818,6 +1829,12 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             };
             let icty = self.cg.ct(&inner);
             return format!("(({icty}*)(uintptr_t)({av}))");
+        }
+        if ck == "ptr_cast_ptr_to_int" {
+            // ptr_cast<int>(ptr) -> int：生成 (uintptr_t)(ptr)
+            let addr_arg = &args[0].k.expr;
+            let av = self.gen(addr_arg, None, false, false);
+            return format!("((uintptr_t)({av}))");
         }
         if ck == "typeof" {
             // 编译期常量：直接生成字符串字面量，实参根本不出现在生成代码里
@@ -5609,6 +5626,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
 /// 不依赖 `types::TyS`，避免在 codegen 阶段调用需要 `&mut Sema` 的 `resolve_type`。
 fn ast_ty_to_c(ast_ty: &ast::TPtr) -> String {
     match &ast_ty.k {
+        ast::Ty::Auto => "void*".to_string(), // P3-C auto：不应到达 codegen（sema 已推断具体类型），兜底
         ast::Ty::ConstArg { .. } => "int64_t".to_string(), // B1：const 泛型实参不是真实 C 类型
         ast::Ty::Named { path, args } => {
             if !args.is_empty() {

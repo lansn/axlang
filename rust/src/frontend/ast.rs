@@ -517,6 +517,8 @@ pub enum Expr {
 #[derive(Clone, Debug)]
 pub enum Ty {
     Named { path: Vec<String>, args: Vec<TPtr> },
+    /// P3-C auto 类型推断：`auto x = expr;` 从初始化表达式推断类型
+    Auto,
     /// B1 const 泛型实参：类型参数位置的整数常量（如 `Buffer<int, 4>` 的 4）
     ConstArg { value: i128 },
     Array { elem: TPtr, len: Option<EPtr> },
@@ -1022,6 +1024,7 @@ fn dump_params(ps: &[N<Param>]) -> String {
 
 pub fn ex_ty(t: &TPtr) -> String {
     match &t.k {
+        Ty::Auto => "auto".to_string(),
         Ty::Named { path, args } => {
             let mut s = path.join(".");
             if !args.is_empty() {

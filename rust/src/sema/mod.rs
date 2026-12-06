@@ -2133,6 +2133,11 @@ impl<'a> Sema<'a> {
 
     fn resolve_type_g(&mut self, ast: &ast::TPtr, env: &HashMap<String, Ty>) -> Ty {
         match &ast.k {
+            ast::Ty::Auto => {
+                // auto 类型应在 check_var_decl 中从 init 推断，不应到达 resolve_type
+                self.err("E4001", &ast.tok, "T-11", "`auto` 必须有初始化表达式以推断类型", &[]);
+                return t_object();
+            }
             ast::Ty::Named { path, args } => {
                 if path.len() == 1 {
                     let n = &path[0];

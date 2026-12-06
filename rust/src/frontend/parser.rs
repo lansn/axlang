@@ -1705,6 +1705,11 @@ impl<'a> Parser<'a> {
             let ret = self.parse_type()?;
             return self.ne(t, Ty::Func { params: ps, ret });
         }
+        // P3-C auto 类型推断：`auto x = expr;` 从初始化表达式推断类型
+        if self.at("auto") || (self.at("IDENT") && self.tok(0).text() == "auto") {
+            let t = self.advance();
+            return self.ne(t, Ty::Auto);
+        }
         if self.at("(") {
             let t = self.advance();
             self.nl();

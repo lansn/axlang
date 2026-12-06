@@ -452,7 +452,12 @@ impl<'a> Sema<'a> {
         }
         let mut ty: Option<Ty> = None;
         if let Some(t) = explicit_ty {
-            ty = Some(self.resolve_type(t));
+            // P3-C auto：`auto x = expr;` 从初始化表达式推断类型
+            if matches!(&t.k, ast::Ty::Auto) {
+                // 保持 ty = None，后续从 init 推断
+            } else {
+                ty = Some(self.resolve_type(t));
+            }
         }
         // 禁止声明 void / never 类型的变量：C 层无法表示，会导致 gcc 失败。
         // void 的判定是递归的：`void[]`、`Box<void>`、`(void, int)` 这些"内含 void
