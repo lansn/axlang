@@ -4997,6 +4997,13 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     etc, m, iv, pa
                 )
             }
+            TyS::Ptr(_inner) => {
+                // 指针下标 ptr[i] → C 标准形式 *(ptr + i)，与 *(ptr + offset) 习惯一致
+                let m = self.hoist(recv, &rt);
+                let idx = self.gen(index, None, false, false);
+                let iv = self.declare(&t_int(), &idx);
+                format!("(*({} + {}))", m, iv)
+            }
             _ => "0".to_string(),
         }
     }

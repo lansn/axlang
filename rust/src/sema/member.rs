@@ -478,6 +478,17 @@ impl<'a> Sema<'a> {
                     et.clone()
                 }
             }
+        } else if let TyS::Ptr(inner) = &*rt {
+            // 指针下标 ptr[i]：语法糖，等价 *(ptr + i)，需在 unsafe 块中使用
+            if self.unsafe_depth == 0 {
+                self.err("E7013", &e.tok, "文稿 5.1", "`ptr[i]` 只能在 `unsafe` 块中使用", &[]);
+                return inner.clone();
+            }
+            let it = self.check_expr(index, Some(&t_int()));
+            if !is_int(&it) {
+                self.err("E4009", &index.tok, "文稿 3.3", "指针下标必须是 int，得到 {0}", &[&self.ts(&it)]);
+            }
+            inner.clone()
         } else if matches!(&*rt, TyS::Str) {
             self.err("E4006", &e.tok, "文稿 11.2", "string 不支持 `s[i]`；请用 `s.at(i)`（返回 string?）或 `s[i..j]` 之外的切片方法", &[]);
             t_string()

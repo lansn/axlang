@@ -1275,6 +1275,16 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                             etc, m, iv, pa, rhs_expr
                         ));
                     }
+                    TyS::Ptr(inner) => {
+                        // 指针下标赋值 p[i] = value → *(ptr + i) = value
+                        let m = self.hoist(recv, &rt);
+                        let idx = self.gen(index, None, false, false);
+                        let iv = self.declare(&t_int(), &idx);
+                        let rhs_expr = rhs_ast
+                            .and_then(|r| self.container_elem_dup(inner, r, &rhs))
+                            .unwrap_or(rhs);
+                        self.emit(format!("(*({} + {})) = {};", m, iv, rhs_expr));
+                    }
                     _ => {
                         self.emit("/* unsupported assign */".to_string());
                     }
@@ -1550,6 +1560,13 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                             ),
                             is_ptr,
                         )
+                    }
+                    TyS::Ptr(_) => {
+                        // 指针下标 p[i] 作为左值：*(p + i)
+                        let m = self.hoist(recv, &rt);
+                        let idx = self.gen(index, None, false, false);
+                        let iv = self.declare(&t_int(), &idx);
+                        (format!("(*({} + {}))", m, iv), false)
                     }
                     _ => self.recv_c(node),
                 }
