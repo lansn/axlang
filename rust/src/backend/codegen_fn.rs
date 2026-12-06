@@ -859,6 +859,15 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             }
             return;
         }
+        // ??= 空合并赋值：lhs ??= rhs ≡ if (!lhs.has) { lhs.v = rhs; lhs.has = 1; }
+        // sema 已保证 lhs 为可空类型且可写
+        if op.as_deref() == Some("??=") {
+            let r = rhs.as_ref().unwrap();
+            let (lv, _) = self.lvalue_expr(lhs);
+            let rv = self.gen(r, None, false, false);
+            self.emit(format!("if (!{}.has) {{ {}.v = {}; {}.has = 1; }}", lv, lv, rv, lv));
+            return;
+        }
         let lty = self.ty_or_int(lhs.id);
         let opc = op.as_ref().unwrap().as_bytes()[0] as char;
         if opc == '=' && op.as_ref().unwrap().len() == 1 {

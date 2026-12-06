@@ -2087,6 +2087,7 @@ impl<'a> Parser<'a> {
             || self.at("*=")
             || self.at("/=")
             || self.at("%=")
+            || self.at("??=")
         {
             let op = self.advance().kind.clone();
             self.nl();
@@ -3231,6 +3232,23 @@ impl<'a> Parser<'a> {
                 let kt = self.tok(0).clone();
                 let key: String;
                 if !kt.is("STR") {
+                    // 简写字段：`{ x, y }` ≡ `{ x: x, y: y }`——当键为标识符且
+                    // 后面没有 `:` 时，视为简写字段，key 和 value 均为该标识符。
+                    if kt.is("IDENT") && !self.tok(1).is(":") {
+                        let key = kt.text().to_string();
+                        self.advance();
+                        let v = self.ne(
+                            kt.clone(),
+                            Expr::Path { segs: vec![key.clone()], args: Vec::new() },
+                        )?;
+                        pairs.push((key, v));
+                        self.nl();
+                        if self.accept(",").is_none() {
+                            break;
+                        }
+                        self.nl();
+                        continue;
+                    }
                     self.err("E4033", Some(&kt), "GAP-1", "`{...}` 的键必须是字符串字面量", &[]);
                     key = String::new();
                     self.advance();

@@ -1,0 +1,7 @@
+// EXPECT: E4022
+// ??= 左侧必须是可空值
+int main() {
+    int a = 0;
+    a ??= 100;
+    return 0;
+}

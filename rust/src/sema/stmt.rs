@@ -630,7 +630,7 @@ impl<'a> Sema<'a> {
             }
             Some(o) => o.clone(),
         };
-        if !self.is_place(lhs) && op == "=" {
+        if !self.is_place(lhs) && (op == "=" || op == "??=") {
             self.err("E4001", &lhs.tok, "文稿 11.1", "赋值左侧必须是可写位置", &[]);
         }
         // const 不可写
@@ -643,6 +643,43 @@ impl<'a> Sema<'a> {
             }
         }
         let rhs = rhs.as_ref().unwrap();
+        // ??= 空合并赋值：lhs ??= rhs ≡ if (!lhs.has) { lhs = rhs; }
+        // lhs 必须是可空类型（Nullable/Null）且为可写位置（已在上一行 is_place 检查）
+        if op == "??=" {
+            let inner = match &*t {
+                TyS::Nullable(i) => i.clone(),
+                TyS::Null => t_object(),
+                _ => {
+                    self.err("E4022", &lhs.tok, "T-17", "`??=` 左侧必须是可空值，得到 {0}", &[&self.ts(&t)]);
+                    return;
+                }
+            };
+            self.check_expr(rhs, Some(&inner));
+            let rt = self.ty_of(rhs.id).expect("rhs 已 check_expr");
+            let r = assignable(&rt, &inner, self, true);
+            if matches!(r, AssignResult::No(_)) {
+                self.err("E4015", &rhs.tok, "T-17", "`??=` 右侧类型 {0} 不能赋给 {1}", &[&self.ts(&rt), &self.ts(&inner)]);
+            }
+            // 写入也是独占使用（O-7）
+            if self.is_place(lhs) {
+                if let Some(place) = self.place_key(lhs) {
+                    self.stmt_uses.push(StmtUse {
+                        place,
+                        kind: UseKind::Write,
+                        tok: lhs.tok.clone(),
+                    });
+                }
+            }
+            // 重新赋值复活
+            if let Expr::Path { segs, .. } = &lhs.k {
+                if let Some(v) = self.lookup_var(&segs[0]) {
+                    v.borrow_mut().state = VarState::Live;
+                    self.reset_narrow(&segs[0]);
+                }
+            }
+            self.sl(s.id).ty = Some(inner);
+            return;
+        }
         let rhs_exp = if op == "=" { Some(t.clone()) } else { None };
         self.check_expr(rhs, rhs_exp.as_ref());
         if op == "=" {

@@ -795,6 +795,31 @@ impl<'a> Sema<'a> {
                 }
                 return exp.clone();
             }
+            // struct/named 类型：按 Record 字段检查
+            if let TyS::Named(DefId::Id(id), _) = &**exp {
+                let fields_map = self.typedefs.get(*id as usize).and_then(|td| {
+                    if td.kind == "struct" || td.kind == "union" {
+                        Some(td.fields.iter().map(|(k, t, _, _)| (k.clone(), t.clone())).collect::<HashMap<String, Ty>>())
+                    } else {
+                        None
+                    }
+                });
+                if let Some(fmap) = fields_map {
+                    for (k, v) in pairs {
+                        match fmap.get(k) {
+                            None => {
+                                self.err("E4008", &v.tok, "T-26", "record 没有键 `{0}`（键名固定；要加键请用 map）", &[&k]);
+                                self.check_expr(v, None);
+                            }
+                            Some(ft) => {
+                                self.check_expr(v, Some(ft));
+                                self.coerce(v, ft, "record 字段");
+                            }
+                        }
+                    }
+                    return exp.clone();
+                }
+            }
             if let TyS::Record(fields) = &**exp {
                 let fmap: HashMap<&String, &Ty> = fields.iter().map(|(k, t)| (k, t)).collect();
                 for (k, v) in pairs {
