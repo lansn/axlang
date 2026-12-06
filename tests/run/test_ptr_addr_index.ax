@@ -1,0 +1,15 @@
+// 测试 &p[i] 取地址（P3-剩余）
+// &p[0] 应该等于 p 本身
+import std.io
+import std.strconv
+
+int main() {
+    unsafe {
+        int x = 42;
+        int* p = &x;
+        int same = (ptr_cast<int>(&p[0]) == ptr_cast<int>(p)) ? 1 : 0;
+        io.writeLine("same=")
+        io.writeLine(strconv.formatInt(same, 10))
+    }
+    return 0;
+}

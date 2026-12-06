@@ -1,0 +1,9 @@
+// 简化测试：&p[0] 是否推断为指针
+int main() {
+    unsafe {
+        int x = 42;
+        int* p = &x;
+        int* addr = &p[0];
+        return 0;
+    }
+}

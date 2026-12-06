@@ -1637,6 +1637,10 @@ impl<'a> Sema<'a> {
 
     fn check_borrow(&mut self, e: &ast::EPtr, mutable: bool) {
         match &e.k {
+            Expr::AddrOf { operand } => {
+                // `&(&x)` 展开：递归检查内层操作数
+                self.check_borrow(operand, mutable);
+            }
             Expr::Path { segs, .. } => {
                 if let Some(v) = self.lookup_var(&segs[0]) {
                     let (is_const, name, ty) = {
@@ -1793,6 +1797,7 @@ impl<'a> Sema<'a> {
     /// 根变量名 + 字段/元素链，同根即可能同存储。
     pub fn place_key(&self, e: &ast::EPtr) -> Option<String> {
         match &e.k {
+            Expr::AddrOf { operand } => self.place_key(operand),
             Expr::Path { segs, .. } => Some(segs[0].clone()),
             Expr::FieldAccess { recv, name } => {
                 self.place_key(recv).map(|b| b + "." + name)
@@ -1987,7 +1992,12 @@ impl<'a> Sema<'a> {
                 // ref 形参签名下漏写 `&` 会在实参类型检查时报错，此处不重复
                 return;
             }
-            if let Expr::Path { segs, .. } = &a.k.expr.k {
+            // `&x` 在 parse 阶段已包装为 Expr::AddrOf，此处解包后再匹配 Path
+            let inner = match &a.k.expr.k {
+                Expr::AddrOf { operand } => operand.as_ref(),
+                _ => &a.k.expr,
+            };
+            if let Expr::Path { segs, .. } = &inner.k {
                 if segs.len() == 1 {
                     let name = segs[0].clone();
                     if let Some(v) = self.lookup_var(&name) {

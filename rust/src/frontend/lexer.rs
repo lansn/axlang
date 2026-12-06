@@ -25,7 +25,7 @@ pub const KEYWORDS: &[&str] = &[
     "ref",
     "is",
     "global",
-    "true", "false", "null",
+    "true", "false", "null", "NULL",
 ];
 
 /// 保留类型名：词法上是 IDENT，语义上是根模块内建类型（E3018 用）。

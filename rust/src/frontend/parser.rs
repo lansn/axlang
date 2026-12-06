@@ -160,7 +160,7 @@ impl<'a> Parser<'a> {
         const KEYWORDS: &[&str] = &[
             "var", "const", "class", "type", "if", "for", "while", "match", "return", "try",
             "throw", "defer", "import", "static", "public", "protected", "new", "as",
-            "in", "else", "this", "parent", "true", "false", "null", "constructor",
+            "in", "else", "this", "parent", "true", "false", "null", "NULL", "constructor",
             "interface", "struct", "union", "enum", "extend", "implement", "override",
             "abstract", "final", "export", "macro",
             "break", "continue",
@@ -3119,7 +3119,7 @@ impl<'a> Parser<'a> {
                 borrow = true;
                 self.nl();
             }
-            let e = if self.at("{") {
+            let mut e = if self.at("{") {
                 // P2 宏片段：块字面量实参 `m({ ... })`——`{` 在普通实参
                 // 位置是非法语法，此处接受无歧义；sema/expand 校验它只能
                 // 用于语句宏调用
@@ -3129,6 +3129,13 @@ impl<'a> Parser<'a> {
             } else {
                 self.parse_expr()?
             };
+            // `&expr` 作为实参：borrow 标志已在上面消耗，此处将表达式包装为
+            // Expr::AddrOf，使后续语义检查（如 ptr_cast<int>(&x)）能看到 Ptr(T)
+            // 而不是裸的操作数类型。
+            if borrow {
+                let tok = e.tok.clone();
+                e = self.ne(tok, Expr::AddrOf { operand: e })?;
+            }
             let tok = e.tok.clone();
             args.push(self.nn(tok, Arg { expr: e, borrow }));
             self.nl();
@@ -3173,7 +3180,7 @@ impl<'a> Parser<'a> {
             self.advance();
             return self.ne(t.clone(), Expr::BoolLit { value: k == "true" });
         }
-        if k == "null" {
+        if k == "null" || k == "NULL" {
             self.advance();
             return self.ne(t, Expr::NullLit);
         }

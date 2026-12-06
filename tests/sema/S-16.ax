@@ -1,6 +1,6 @@
 // EXPECT: E3003
-// NULL 不是空值关键字（只认全小写 null），会被当作未定义标识符
+// 未定义标识符（非 null/NULL 关键字）应报 E3003
 int main() {
-    var x = NULL
+    var x = UndefinedIdentifier
     return x
 }
