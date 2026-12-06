@@ -38,6 +38,9 @@ pub enum TyS {
     ConstArg(i64),
     /// 指针类型 `T*`，指向 inner 类型的对象
     Ptr(Ty),
+    /// P4-C 切片类型 `Slice<T>`：数组/动态数组的视图（指针+长度，不拥有底层数据）。
+    /// C 层与 `T[]` 相同，均用 `ax_arr` 表示；语义上为非拥有视图。
+    Slice(Ty),
     Map(Ty, Ty),
     Tuple(Vec<Ty>),
     Func(Vec<Ty>, Ty),
@@ -126,6 +129,11 @@ pub fn t_ptr(inner: Ty) -> Ty {
     Rc::new(TyS::Ptr(inner))
 }
 
+/// P4-C 切片类型 `Slice<T>` 工厂函数。
+pub fn t_slice(elem: Ty) -> Ty {
+    Rc::new(TyS::Slice(elem))
+}
+
 pub fn t_map(k: Ty, v: Ty) -> Ty {
     Rc::new(TyS::Map(k, v))
 }
@@ -177,7 +185,7 @@ pub fn strip_nullable(t: &Ty) -> &Ty {
 pub fn interp_supported(t: &Ty) -> bool {
     match &**t {
         TyS::Int(..) | TyS::Float | TyS::Float32 | TyS::Decimal | TyS::Bool | TyS::Str | TyS::Enum(_) => true,
-        TyS::Array(..) | TyS::Map(..) | TyS::Tuple(..) => true,
+        TyS::Array(..) | TyS::Slice(..) | TyS::Map(..) | TyS::Tuple(..) => true,
         TyS::Nullable(i) => interp_supported(i),
         TyS::Unknown | TyS::Error | TyS::Never => true,
         _ => false,
@@ -306,6 +314,7 @@ pub fn canonical(t: &Ty, namer: Option<Namer>) -> String {
                     }
                 }
                 TyS::Ptr(inner) => format!("ptr_{}", canonical(inner, namer)),
+                TyS::Slice(inner) => format!("slice_{}", canonical(inner, namer)),
                 TyS::Map(a, b) => {
                     format!("map_{}_{}", canonical(a, namer), canonical(b, namer))
                 }
@@ -395,6 +404,7 @@ pub fn ty_str(t: &Ty, namer: Option<Namer>) -> String {
                     Some(n) => format!("{}[{}]", ty_str(inner, namer), n),
                 },
                 TyS::Ptr(inner) => format!("{}*", ty_str(inner, namer)),
+                TyS::Slice(inner) => format!("slice<{}>", ty_str(inner, namer)),
                 TyS::Map(a, b) => {
                     format!("map<{}, {}>", ty_str(a, namer), ty_str(b, namer))
                 }
@@ -588,6 +598,27 @@ pub fn assignable(src: &Ty, dst: &Ty, ctx: &dyn AssignCtx, allow_unbox: bool) ->
             return AssignResult::No("定长数组不能直接赋给可变长数组（C-16），请逐元素复制");
         }
         return AssignResult::No("数组类型不一致");
+    }
+    // P4-C：Slice<T> 与 T[] 之间可相互转换
+    //   T[] -> Slice<T>：视图，不复制底层数据
+    //   Slice<T> -> T[]：复制到堆，拥有底层数据
+    if let (TyS::Slice(de), TyS::Array(se, None)) = (&**dst, &**src) {
+        if de == se {
+            return AssignResult::Conv("slice_from_arr");
+        }
+        return AssignResult::No("切片元素类型不一致");
+    }
+    if let (TyS::Array(de, None), TyS::Slice(se)) = (&**dst, &**src) {
+        if de == se {
+            return AssignResult::Conv("arr_from_slice");
+        }
+        return AssignResult::No("切片元素类型不一致");
+    }
+    if let (TyS::Slice(de), TyS::Slice(se)) = (&**dst, &**src) {
+        if de == se {
+            return AssignResult::Yes;
+        }
+        return AssignResult::No("切片元素类型不一致");
     }
     if let (TyS::Tuple(dt), TyS::Tuple(st)) = (&**dst, &**src) {
         if dt.len() == st.len() && dt.iter().zip(st.iter()).all(|(a, b)| a == b) {

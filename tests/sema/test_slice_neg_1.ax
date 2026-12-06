@@ -1,0 +1,11 @@
+// tests/sema/test_slice_neg_1.ax —— P4-C Slice<T> 负用例：slice 元素类型不一致
+// EXPECT: E4001
+import std.io
+
+int main() {
+    var arr = [1, 2, 3]
+    slice<int> si = arr[0..2]
+    slice<string> ss = si // 切片元素类型不一致：int != string
+    io.writeLine(ss.len)
+    return 0
+}

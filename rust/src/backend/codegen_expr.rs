@@ -4826,6 +4826,15 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             let sep = if deref { "->" } else { "." };
             return format!("{}{}{}", recv_c, sep, name);
         }
+        if matches!(
+            &*rt,
+            TyS::Array(_, None) | TyS::Array(_, Some(_)) | TyS::Slice(_)
+        ) {
+            // P4-C：ax_arr 运行时结构体 { int64_t len, cap; void* data; }，使用原始字段名
+            let (recv_c, deref) = self.recv_c(recv);
+            let sep = if deref { "->" } else { "." };
+            return format!("{}{}{}", recv_c, sep, name);
+        }
         let (recv_c, deref) = self.recv_c(recv);
         let sep = if deref { "->" } else { "." };
         format!("{}{}f_{}", recv_c, sep, san(name))
@@ -4901,13 +4910,13 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     keydesc
                 )
             }
-            TyS::Array(et, len) => {
+            TyS::Array(et, _) | TyS::Slice(et) => {
                 let et = et.clone();
+                let len = match &*rt { TyS::Array(_, l) => *l, _ => None };
                 match &index.k {
                     Expr::Range { lo, hi, inclusive } => {
                         // 数组切片 m[lo..hi] / m[lo..=hi] → 生成一个新的 ax_arr
-                        // 动态数组：浅层共享底层数据（零复制）
-                        // 定长数组 T[N]：深度复制到堆内存（避免悬垂指针，符合值语义）
+                        // Slice<T> 视图切片：深度复制（与动态数组一致，避免悬垂）
                         let m = self.hoist(recv, &rt);
                         let lo_c = self.gen(lo, None, false, false);
                         let hi_c = self.gen(hi, None, false, false);
@@ -4923,7 +4932,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         let slice_len = format!("({} - {})", eff_hi, lo_var);
                         let pa = self.pos_args(&e.tok);
 
-                        // 运行期边界检查：动态数组用 m.len，定长数组用编译期常数 n
+                        // 运行期边界检查：Slice 和动态数组用 m.len，定长数组用编译期常数 n
                         let bound_check = match &len {
                             Some(n) => {
                                 format!("({} < 0 || {} > {})", lo_var, eff_hi, n)
@@ -4937,7 +4946,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
 
                         if len.is_some() {
                             // 定长数组 T[N]：深度复制到堆（ax_alloc + 逐元素复制）
-                            // 避免栈上数组销毁后悬垂，符合值语义
                             self.emit(format!(
                                 "ax_arr {}; ax_arr_init(&{});",
                                 slice_var, slice_var
@@ -4950,19 +4958,12 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                                 "{}.len = {}; {}.cap = {};",
                                 slice_var, slice_len, slice_var, slice_len
                             ));
-                            // 逐元素复制，避免 memcpy 的指针类型问题。
-                            // 定长数组在 C 层是 `typedef struct { T v[N]; } axfix_<name>;`，
-                            // 数据字段是 `.v[N]`，直接下标访问即可（m 已由 hoist 落为左值变量）。
                             self.emit(format!(
                                 "for (int64_t i_ = 0; i_ < {}; i_++) {{ (({}*){}.data)[i_] = {}.v[{} + i_]; }}",
                                 slice_len, etc, slice_var, m, lo_var
                             ));
                         } else {
-                            // 动态数组 T[]：Phase 3 内存治理——切片改为深拷贝。
-                            // 原先浅层共享底层数据，作用域自动 drop 会把共享块
-                            // 双重释放（原数组与切片各持 ax_arr 结构、同一 data）。
-                            // 深拷贝使切片独有缓冲，drop 安全；写穿透别名语义
-                            // 随之消失，与 axlang 数组值语义一致。
+                            // 动态数组 T[] 或 Slice<T>：深拷贝，避免共享 data 导致双重释放
                             self.emit(format!(
                                 "ax_arr {}; ax_arr_init(&{});",
                                 slice_var, slice_var
@@ -5672,6 +5673,7 @@ fn ast_ty_to_c(ast_ty: &ast::TPtr) -> String {
         }
         ast::Ty::Ptr { inner } => format!("{}*", ast_ty_to_c(inner)),
         ast::Ty::Array { .. } => "ax_arr".to_string(),
+        ast::Ty::Slice { .. } => "ax_arr".to_string(), // P4-C：Slice 映射为 ax_arr，与动态数组相同
         ast::Ty::Nullable { inner } => format!("axopt_{}", ast_ty_to_c(inner)),
         ast::Ty::Func { .. } => "void*".to_string(),
         ast::Ty::Tuple { .. } => "void*".to_string(),

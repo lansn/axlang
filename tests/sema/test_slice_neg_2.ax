@@ -1,0 +1,10 @@
+// tests/sema/test_slice_neg_2.ax —— P4-C Slice<T> 负用例：T[] -> Slice<T> 元素类型不一致
+// EXPECT: E4001
+import std.io
+
+int main() {
+    var strs = ["a", "b", "c"]
+    slice<int> si = strs // string[] 不能直接当 slice<int> 用
+    io.writeLine(si.len)
+    return 0
+}

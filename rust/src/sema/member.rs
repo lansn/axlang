@@ -233,6 +233,19 @@ impl<'a> Sema<'a> {
                     t_string()
                 }
             }
+        } else if matches!(
+            &*rt,
+            TyS::Array(_, None) | TyS::Array(_, Some(_)) | TyS::Slice(_)
+        ) {
+            // P4-C：ax_arr 运行时结构体 { int64_t len, cap; void* data; }
+            match name.as_str() {
+                "len" | "cap" => t_int(),
+                "data" => t_ptr(t_void()),
+                _ => {
+                    self.err("E3003", &e.tok, "N-7", "{0} 没有字段 `{1}`", &[&self.ts(&rt), &name]);
+                    t_object()
+                }
+            }
         } else {
             self.err("E3003", &e.tok, "N-7", "{0} 没有字段 `{1}`", &[&self.ts(&rt), &name]);
             t_object()
@@ -445,8 +458,8 @@ impl<'a> Sema<'a> {
         } else if let TyS::Array(et, len) = &*rt {
             match &index.k {
                 Expr::Range { lo, hi, inclusive } => {
-                    // 数组切片 m[lo..hi] / m[lo..=hi] → 返回动态数组 T[]
-                    // 支持动态数组 T[] 和定长数组 T[N]（深度复制到堆）
+                    // 数组切片 m[lo..hi] / m[lo..=hi] → 返回 Slice<T>（视图，不复制底层数据）
+                    // 支持动态数组 T[] 和定长数组 T[N]
                     self.check_expr(lo, Some(&t_int()));
                     self.check_expr(hi, Some(&t_int()));
                     // 对常量下标做编译期边界检查
@@ -463,7 +476,7 @@ impl<'a> Sema<'a> {
                             }
                         }
                     }
-                    return t_array(et.clone(), None);
+                    return t_slice(et.clone());
                 }
                 _ => {
                     let it = self.check_expr(index, Some(&t_int()));
@@ -476,6 +489,23 @@ impl<'a> Sema<'a> {
                         }
                     }
                     et.clone()
+                }
+            }
+        } else if let TyS::Slice(et) = &*rt {
+            // P4-C：Slice<T> 下标访问 / 再切片
+            match &index.k {
+                Expr::Range { lo, hi, inclusive } => {
+                    let _ = inclusive;
+                    self.check_expr(lo, Some(&t_int()));
+                    self.check_expr(hi, Some(&t_int()));
+                    return t_slice(et.clone());
+                }
+                _ => {
+                    let it = self.check_expr(index, Some(&t_int()));
+                    if !is_int(&it) {
+                        self.err("E4009", &index.tok, "文稿 3.3", "切片下标必须是 int，得到 {0}", &[&self.ts(&it)]);
+                    }
+                    return et.clone();
                 }
             }
         } else if let TyS::Ptr(inner) = &*rt {
@@ -2891,6 +2921,7 @@ fn ast_align_of(ast_ty: &ast::TPtr) -> Option<ConstVal> {
         }
         ast::Ty::Ptr { .. } => Some(ConstVal::Int(8)), // 指针对齐为 8（64 位平台）
         ast::Ty::Array { .. } => None, // 数组对齐=元素对齐，需递归，暂不支持
+        ast::Ty::Slice { .. } => None, // P4-C：切片对齐需布局信息，暂不支持
         ast::Ty::Nullable { .. } => None, // 可空类型对齐=内层对齐，暂不支持
         ast::Ty::Func { .. } | ast::Ty::Tuple { .. } => None,
     }
@@ -2933,7 +2964,7 @@ fn ty_size_of(t: &Ty) -> Option<ConstVal> {
         TyS::Enum(_) => Some(ConstVal::Int(4)), // 枚举判别值为 int32
         TyS::Record(_) => None,                 // 记录类型需布局信息
         TyS::Named { .. }
-        | TyS::Map { .. }
+        |         TyS::Map { .. }
         | TyS::Tuple { .. }
         | TyS::Func { .. }
         | TyS::ConstArg { .. }
@@ -2942,7 +2973,8 @@ fn ty_size_of(t: &Ty) -> Option<ConstVal> {
         | TyS::Meta { .. }
         | TyS::ModuleT { .. }
         | TyS::BuiltinT { .. }
-        | TyS::ParentT => None, // 需布局信息或无固定大小
+        | TyS::ParentT
+        | TyS::Slice(_) => None, // 需布局信息或无固定大小（切片为视图，sizeof 不适用）
     }
 }
 

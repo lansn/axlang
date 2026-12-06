@@ -813,16 +813,17 @@ impl<'a> Sema<'a> {
         tok: &crate::frontend::lexer::Tok,
         sid: u32,
     ) {
-        // 1. 左侧必须是数组
+        // 1. 左侧必须是数组或切片
         let rt = self.check_expr(recv, None);
         let (et, arr_len) = match &*rt {
             TyS::Array(elem, len) => (elem.clone(), *len),
+            TyS::Slice(elem) => (elem.clone(), None),
             _ => {
                 self.err(
                     "E4001",
                     tok,
                     "文稿 5.2",
-                    "范围赋值左侧必须是数组，得到 {0}",
+                    "范围赋值左侧必须是数组或切片，得到 {0}",
                     &[&self.ts(&rt)],
                 );
                 return;
@@ -833,21 +834,31 @@ impl<'a> Sema<'a> {
         self.check_expr(lo, Some(&t_int()));
         self.check_expr(hi, Some(&t_int()));
 
-        // 3. 右侧必须是数组
+        // 3. 右侧必须是数组或切片
         self.check_expr(rhs, Some(&t_array(et.clone(), None)));
         let rhs_ty = self.ty_of(rhs.id).expect("rhs 已 check_expr");
         let (r_et, r_len) = match &*rhs_ty {
             TyS::Array(elem, len) => (elem.clone(), *len),
+            TyS::Slice(elem) => (elem.clone(), None),
             _ => {
                 self.err(
                     "E4001",
                     &rhs.tok,
                     "文稿 5.2",
-                    "范围赋值右侧必须是数组，得到 {0}",
+                    "范围赋值右侧必须是数组或切片，得到 {0}",
                     &[&self.ts(&rhs_ty)],
                 );
                 return;
             }
+        };
+        // 当右侧是数组字面量但推断为动态数组（len=None）时，用字面量元素个数作为长度，
+        // 以便编译期比较范围长度（如 `arr[1..3] = [10,20,30]` 应报长度不匹配）。
+        let r_len = match r_len {
+            Some(n) => Some(n),
+            None => match &rhs.k {
+                ast::Expr::ArrayLit { elems } => Some(elems.len() as i64),
+                _ => None,
+            },
         };
 
         // 4. 元素类型可赋值

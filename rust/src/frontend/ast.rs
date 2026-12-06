@@ -526,6 +526,8 @@ pub enum Ty {
     Func { params: Vec<TPtr>, ret: TPtr },
     /// 指针类型 `T*`
     Ptr { inner: TPtr },
+    /// P4-C 切片类型 `Slice<T>`：数组/动态数组的视图（指针+长度，不拥有底层数据）
+    Slice { elem: TPtr },
     Tuple { elems: Vec<TPtr> },
 }
 
@@ -1044,6 +1046,7 @@ pub fn ex_ty(t: &TPtr) -> String {
             ex_ty(ret)
         ),
         Ty::Ptr { inner } => format!("{}*", ex_ty(inner)),
+        Ty::Slice { elem } => format!("slice<{}>", ex_ty(elem)),
         Ty::Tuple { elems } => format!(
             "({})",
             elems.iter().map(ex_ty).collect::<Vec<_>>().join(",")

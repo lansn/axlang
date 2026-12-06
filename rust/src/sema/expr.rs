@@ -2148,7 +2148,7 @@ impl<'a> Sema<'a> {
     fn rt_struct_field_type(&self, obj_ty: &Ty, field: &str) -> Option<Ty> {
         match &**obj_ty {
             // ax_arr: { int64_t len, cap; void* data; }
-            TyS::Array(_, None) => match field {
+            TyS::Array(_, None) | TyS::Slice(_) => match field {
                 "len" | "cap" => Some(t_int()),
                 "data" => Some(t_ptr(t_void())),
                 _ => None,

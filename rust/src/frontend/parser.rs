@@ -1710,6 +1710,16 @@ impl<'a> Parser<'a> {
             let t = self.advance();
             return self.ne(t, Ty::Auto);
         }
+        // P4-C 切片类型：`slice<T>`，如 `slice<int>`、`slice<string>`
+        if self.at("IDENT") && self.tok(0).text() == "slice" && self.tok(1).is("<") {
+            let t = self.advance(); // 消耗 "slice"
+            self.expect("<", None)?;
+            self.nl();
+            let elem = self.parse_type()?;
+            self.nl();
+            self.expect_gt()?;
+            return self.ne(t, Ty::Slice { elem });
+        }
         if self.at("(") {
             let t = self.advance();
             self.nl();

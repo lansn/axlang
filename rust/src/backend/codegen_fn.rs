@@ -1158,6 +1158,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         let rt = self.ty_or_int(recv.id);
         let (et, arr_len) = match &*rt {
             TyS::Array(elem, len) => (elem.clone(), *len),
+            TyS::Slice(elem) => (elem.clone(), None),
             _ => return, // sema 已检查，不应到达
         };
         let etc = self.cg.ct(&et);

@@ -877,6 +877,7 @@ fn walk_ty(t: &mut crate::frontend::ast::N<Ty>, f: &mut dyn FnMut(&mut EPtr)) {
                 f(l);
             }
         }
+        Ty::Slice { elem } => walk_ty(elem, f), // P4-C：递归进入切片元素类型
         Ty::Nullable { inner } => walk_ty(inner, f),
         Ty::Ptr { inner } => walk_ty(inner, f),
         Ty::Tuple { elems } => {

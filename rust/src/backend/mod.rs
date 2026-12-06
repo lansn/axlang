@@ -721,6 +721,8 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                     format!("axfix_{}", self.cn(ty))
                 }
             },
+            /// P4-C：Slice<T> 在 C 层与 T[] 相同，均为 ax_arr（视图，不拥有底层数据）
+            TyS::Slice(_) => "ax_arr".to_string(),
             /// 指针类型 `T*` 映射为 C 层 `T*`，如 `int64_t*`、`ax_str*`、`ax_box**`
             TyS::Ptr(inner) => format!("{}*", self.ct(inner)),
             TyS::Map(..) => "ax_map".to_string(),
@@ -840,6 +842,9 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                         .push(format!("typedef struct {{ {} v[{}]; }} {};", et, n, name));
                 }
             }
+            TyS::Slice(elem) => {
+                self.need(elem);
+            } // P4-C：Slice 无 C 结构体定义（复用 ax_arr），仅确保元素类型被发射
             TyS::Map(k2, v2) => {
                 self.need(k2);
                 self.need(v2);

@@ -2466,6 +2466,10 @@ impl<'a> Sema<'a> {
                 let inner = self.resolve_type_g(inner, env);
                 t_ptr(inner)
             }
+            ast::Ty::Slice { elem } => {
+                let elem = self.resolve_type_g(elem, env);
+                t_slice(elem)
+            }
         }
     }
 
@@ -2524,6 +2528,7 @@ impl<'a> Sema<'a> {
                     Some(es * n)
                 }
             },
+            TyS::Slice(_) => Some(24),
             TyS::Map(..) => Some(48),
             _ => None,
         }
@@ -2540,6 +2545,7 @@ impl<'a> Sema<'a> {
             // struct 又可能活得比区域久 → 与 class 引用同等禁止（T-29）
             TyS::ArenaRef(_) => true,
             TyS::Array(e, _) => self.contains_class(e),
+            TyS::Slice(e) => self.contains_class(e),
             TyS::Map(k, v) => self.contains_class(k) || self.contains_class(v),
             TyS::Tuple(elems) => elems.iter().any(|x| self.contains_class(x)),
             TyS::Nullable(inner) => self.contains_class(inner),
