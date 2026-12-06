@@ -1,0 +1,13 @@
+// tests/lsp/fixture.ax —— LSP 端到端测试用 fixture
+import std.io
+import std.strconv
+
+int add(int a, int b) {
+    return a + b
+}
+
+int main() {
+    int x = add(1, 2)
+    io.writeLine(strconv.itoa(x))
+    return 0
+}

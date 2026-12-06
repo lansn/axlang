@@ -3,10 +3,10 @@
   "created": "2026-12-04",
   "lastUpdated": "2026-12-04",
   "description": "axlang 系统级编程语言差距分析（基线版本 0.0.31，提交 7bfbd4f8）。status 取值：missing（完全缺失）/ partial（部分支持）/ done（已落地）；priority 取值：P0/P1/P2。后续完成某项时更新其 status 与 updatedAt，并在 changelog 数组追加记录。",
-  "summary": {
+    "summary": {
     "total": 14,
-    "done": 13,
-    "partial": 1,
+    "done": 14,
+    "partial": 0,
     "missing": 0,
     "byPriority": {
       "P0": 2,
@@ -257,19 +257,20 @@
         {
           "id": "C3",
           "title": "工具链三件套：axfmt / docgen / LSP",
-          "status": "partial",
+          "status": "done",
           "priority": "P2",
           "evidence": [
             "docgen 已落地：rust/src/frontend/docgen.rs + CLI `axc doc <files> [-o out.md]`，/** */ 注释扫描 + AST 行号就近关联（零侵入设计）",
             "axfmt 已落地：rust/src/frontend/fmt.rs + CLI `axc fmt <files> [-o out]`，词法级行规范化（4 空格缩进/运算符间距/注释重排保真/幂等）；lexer 新增 lex_with_comments 注释 span 采集入口",
             "dogfood：docgen 提取 stdlib 30 模块 299 API 项；axfmt 136 文件幂等 + 格式化后 105 测试文件/全部 std check 通过；回归 tests/docgen + tests/fmt 双 fixture 进 harness",
-            "LSP（依赖 Sema 增量化）未实现——三件套 2/3"
+            "LSP 已落地：rust/src/lsp/ (cache.rs/symbols.rs/server.rs) + CLI `axc lsp` 子命令，手动实现 JSON-RPC Content-Length 分帧，支持 initialize/initialized/shutdown/exit、textDocument/didOpen/didChange/didClose、publishDiagnostics、go-to-definition、hover、completion、rename、codeAction；端到端测试 11/11 全绿（tests/lsp/lsp_e2e_test.py）"
           ],
           "notes": "docgen 最先（parser 已有 AST + 注释位置，提取成本低）；fmt 次之（token 级重排，注意无括号风格）；LSP 最后（依赖 Sema 增量化）。",
           "updatedAt": "2026-12-04",
           "changelog": [
             "2026-12-04：C3 部分落地 —— docgen 完成（三件套 1/3）；missing→partial",
-            "2026-12-04：C3 axfmt 落地（三件套 2/3），保持 partial"
+            "2026-12-04：C3 axfmt 落地（三件套 2/3），保持 partial",
+            "2026-12-06：C3 LSP 落地（三件套 3/3）——rust/src/lsp/ 三模块 + axc lsp 子命令，端到端测试 11/11 全绿；partial→done"
           ]
         }
       ]
