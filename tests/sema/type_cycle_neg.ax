@@ -1,0 +1,8 @@
+// tests/sema/type_cycle_neg.ax —— 类型定义循环引用，应报 E3003 而非 axc 卡死
+// EXPECT: E3003
+type A = B
+type B = A
+
+int main() {
+    return 0
+}

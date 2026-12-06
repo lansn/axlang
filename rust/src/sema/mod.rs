@@ -668,6 +668,9 @@ pub struct Sema<'a> {
     pub cur_mat_depth: u32,
     /// E4038 已报过一次（函数链与类型链各自触顶时只报第一条，避免一屏重复）
     pub depth_err_reported: bool,
+    /// 类型定义递归保护：记录当前正在 resolve_type_g 的 typedef id，
+    /// 防止 `type A = B; type B = A;` 这类循环导致 resolve_type_g 无限递归。
+    type_resolving: HashSet<u32>,
     /// 实例 typedef id → 实例名。实例在构造期间（typedef 尚未 push）被
     /// 自引用时，命名与显示从此表取，避免退化成 `type#4`。
     pub inst_names: HashMap<u32, String>,
@@ -811,6 +814,7 @@ impl<'a> Sema<'a> {
             mat_of: HashMap::new(),
             cur_mat_depth: 0,
             depth_err_reported: false,
+            type_resolving: HashSet::new(),
             inst_names: HashMap::new(),
             inst_registry: HashMap::new(),
             inst_slot_of: HashMap::new(),
@@ -2232,6 +2236,13 @@ impl<'a> Sema<'a> {
                         _ => {}
                     }
                     if let Some(id) = self.lookup_type_name(n, &ast.tok) {
+                        // 递归保护：若该 typedef 正在被 resolve_type_g 递归解析，
+                        // 说明出现了类型定义循环（如 type A = B; type B = A;），
+                        // 直接报 E3003，避免无限递归导致 axc 卡死。
+                        if !self.type_resolving.insert(id) {
+                            self.err("E3003", &ast.tok, "N-22", "类型定义循环引用 `{0}`", &[&n]);
+                            return t_object();
+                        }
                         let args: Vec<Ty> =
                             args.iter().map(|a| self.resolve_type_g(a, env)).collect();
                         let (ngen, dname, dkind) = {
@@ -2241,23 +2252,22 @@ impl<'a> Sema<'a> {
                         if args.len() != ngen {
                             self.err("E4035", &ast.tok, "G-1", "`{0}` 需要 {1} 个类型实参", &[&dname, &ngen]);
                         }
-                        if dkind == "alias" {
-                            return self.expand_alias(id, args);
-                        }
-                        if dkind == "enum" {
-                            return Rc::new(TyS::Enum(id));
-                        }
-                        // 泛型 class/struct + 具体实参 → 单态化实例（GX-04）；
-                        // 模板上下文（实参还是 Param）保持原样
-                        if (dkind == "class" || dkind == "struct")
+                        let result = if dkind == "alias" {
+                            self.expand_alias(id, args)
+                        } else if dkind == "enum" {
+                            Rc::new(TyS::Enum(id))
+                        } else if (dkind == "class" || dkind == "struct")
                             && ngen > 0
                             && args.len() == ngen
                             && !args.iter().any(|a| self.ty_contains_param(a))
                         {
                             let inst = self.materialize(id, &args, &ast.tok);
-                            return t_named(DefId::Id(inst), Vec::new());
-                        }
-                        return t_named(DefId::Id(id), args);
+                            t_named(DefId::Id(inst), Vec::new())
+                        } else {
+                            t_named(DefId::Id(id), args)
+                        };
+                        self.type_resolving.remove(&id);
+                        return result;
                     }
                     if self.active_views.contains_key(n) {
                         self.err("E4035", &ast.tok, "N-20", "`{0}` 是模块，不是类型", &[&n]);
@@ -2287,42 +2297,47 @@ impl<'a> Sema<'a> {
                                     .get(&canon)
                                     .and_then(|m| m.get(export))
                                     .cloned();
-                                return match sym {
+                                let result = match sym {
                                     Some(ExportSym::Type(d)) => {
-                                        let rargs: Vec<Ty> =
-                                            args.iter().map(|a| self.resolve_type_g(a, env)).collect();
-                                        let (ngen, dname, dkind) = {
-                                            let d = &self.typedefs[d as usize];
-                                            (d.generics.len(), d.name.clone(), d.kind)
-                                        };
-                                        if rargs.len() != ngen {
-                                            self.err("E4035", &ast.tok, "G-1", "`{0}` 需要 {1} 个类型实参", &[&dname, &ngen]);
+                                        // 递归保护：若该 typedef 正在被 resolve_type_g 递归解析，
+                                        // 说明出现了类型定义循环，直接报 E3003，避免无限递归。
+                                        if !self.type_resolving.insert(d) {
+                                            self.err("E3003", &ast.tok, "N-22", "类型定义循环引用 `{0}`", &[&export]);
+                                            t_object()
+                                        } else {
+                                            let rargs: Vec<Ty> =
+                                                args.iter().map(|a| self.resolve_type_g(a, env)).collect();
+                                            let (ngen, dname, dkind) = {
+                                                let d = &self.typedefs[d as usize];
+                                                (d.generics.len(), d.name.clone(), d.kind)
+                                            };
+                                            if rargs.len() != ngen {
+                                                self.err("E4035", &ast.tok, "G-1", "`{0}` 需要 {1} 个类型实参", &[&dname, &ngen]);
+                                            }
+                                            let result = if dkind == "alias" {
+                                                self.expand_alias(d, rargs)
+                                            } else if dkind == "enum" {
+                                                Rc::new(TyS::Enum(d))
+                                            } else if (dkind == "class" || dkind == "struct")
+                                                && ngen > 0
+                                                && rargs.len() == ngen
+                                                && !rargs.iter().any(|a| self.ty_contains_param(a))
+                                            {
+                                                let inst = self.materialize(d, &rargs, &ast.tok);
+                                                t_named(DefId::Id(inst), Vec::new())
+                                            } else {
+                                                self.named_of(d, rargs)
+                                            };
+                                            self.type_resolving.remove(&d);
+                                            result
                                         }
-                                        if dkind == "alias" {
-                                            return self.expand_alias(d, rargs);
-                                        }
-                                        if dkind == "enum" {
-                                            return Rc::new(TyS::Enum(d));
-                                        }
-                                        // 泛型 class/struct + 具体实参 → 单态化实例
-                                        // （与单段路径一致；模块限定写法
-                                        // `mod.Box<int>` 同样必须物化，否则类型
-                                        // 会停在模板 `mod__Box<T>` 上）
-                                        if (dkind == "class" || dkind == "struct")
-                                            && ngen > 0
-                                            && rargs.len() == ngen
-                                            && !rargs.iter().any(|a| self.ty_contains_param(a))
-                                        {
-                                            let inst = self.materialize(d, &rargs, &ast.tok);
-                                            return t_named(DefId::Id(inst), Vec::new());
-                                        }
-                                        self.named_of(d, rargs)
                                     }
                                     _ => {
                                         self.err("E3030", &ast.tok, "文稿 9.1", "模块 `{0}` 没有公开类型 `{1}`（文件内符号默认私有，导出需写 `public`）", &[&view, &export]);
                                         t_object()
                                     }
                                 };
+                                return result;
                             } else if k + 1 < path.len() {
                                 // `mod.Outer.Inner`：模块类型 + 嵌套类型
                                 let view = path[..k].join(".");

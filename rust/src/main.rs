@@ -43,6 +43,12 @@ mod lsp;
 mod sema;
 mod types;
 
+use std::time::{Duration, Instant};
+
+/// axc 编译器自身超时（秒）。超时后强制退出，避免 resolve_type_g / 宏展开 /
+/// 解析器死循环导致 axc.exe 卡死不退出。
+const AXC_COMPILE_TIMEOUT_SECS: u64 = 300;
+
 fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     // 两种调试开关写法：
@@ -56,5 +62,25 @@ fn main() {
         (d, argv.into_iter().filter(|a| a != "--debug").collect())
     };
     diag::set_debug(debug);
-    std::process::exit(cli::run(&argv));
+
+    // 全局编译超时：若 axc 编译器自身（sema/parser/frontend）卡死，
+    // 超时后强制退出，避免拖垮构建。
+    let handle = std::thread::spawn(move || cli::run(&argv));
+    let deadline = Instant::now() + Duration::from_secs(AXC_COMPILE_TIMEOUT_SECS);
+    loop {
+        if handle.is_finished() {
+            match handle.join() {
+                Ok(code) => std::process::exit(code),
+                Err(_) => std::process::exit(1),
+            }
+        }
+        if Instant::now() > deadline {
+            eprintln!(
+                "[axc] 编译超过 {} 秒未完成，疑似编译器卡死（resolve_type_g / 宏展开 / 解析器死循环），已强制终止",
+                AXC_COMPILE_TIMEOUT_SECS
+            );
+            std::process::exit(3);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
