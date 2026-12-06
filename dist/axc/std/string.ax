@@ -386,3 +386,31 @@ public int toLowerRune(int c) {
         return ax_str_to_lower_rune(c)
     }
 }
+
+/**
+ * 函数名：len
+ * 功能：返回字符串 s 的字节长度（对标 Go len(s)）。freestanding 子集可用，
+ * 无 UTF-8 解码、无堆分配，O(1)。
+ * 输入参数：s (string) - 待测长度的字符串
+ * 输出参数：int - 字节长度
+ * 修订日期：2026-12-06
+ */
+public int len(string s) {
+    unsafe {
+        return ax_str_byte_len(s)
+    }
+}
+
+/**
+ * 函数名：at
+ * 功能：返回字符串 s 中索引 i 处的字节值（0~255），越界返回 -1。
+ * freestanding 子集可用，无 UTF-8 解码、无堆分配，O(1)。
+ * 输入参数：s (string) - 主字符串；i (int) - 字节索引
+ * 输出参数：int - 索引处的字节值，越界返回 -1
+ * 修订日期：2026-12-06
+ */
+public int at(string s, int i) {
+    unsafe {
+        return ax_str_byte_at(s, i)
+    }
+}

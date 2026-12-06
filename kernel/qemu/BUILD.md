@@ -112,9 +112,28 @@ axlang bare-metal kernel OK\r\n
 | 段/节区控制 | `linker.ld` 定义 .text/.rodata/.data/.bss | ✓ 已验证 |
 | QEMU 可引导 ELF | `i386-elf-ld -T linker.ld` 生成 ELF | ✓ 已验证（ELF32 i386，entry 0x100000） |
 
-## 6. 已知限制
+## 6. 系统级语言完备性改善计划（P0/P1/P2）
+
+| 优先级 | 缺口/功能 | 说明 | 状态 | 落地文件 |
+|--------|-----------|------|------|----------|
+| **P0** | 从整数地址构造指针 | 新增 `ptr_cast<T*>(addr)` 语法，将整数地址转为指针类型，需在 `unsafe` 块中使用 | 规划中 | `rust/src/sema/expr.rs`, `rust/src/backend/codegen_expr.rs` |
+| **P0** | `unsafe` 块语义 | 危险操作（指针造址、原始指针解引用、指针运算）需包裹在 `unsafe { ... }` 中，编译期校验 | 规划中 | `rust/src/sema/expr.rs`, `rust/src/sema/stmt.rs`, `rust/src/sema/mod.rs` |
+| **P1** | freestanding 字符串支持 | `std.string.len()`/`at()` 在 freestanding 子集中可用 | 规划中 | `rust/src/sema/`, `rust/src/backend/` |
+| **P1** | 链接器节区属性 | `#[link_section(".text.isr")]` 等内建节区控制属性 | 规划中 | `rust/src/frontend/parser.rs`, `rust/src/backend/codegen_fn.rs` |
+| **P2** | 中断属性 | `#[interrupt]` 属性，自动生成中断入口与 `iret` | 规划中 | `rust/src/frontend/parser.rs`, `rust/src/backend/codegen_fn.rs` |
+| **P2** | PIC/共享库支持 | 无位置相关代码与动态库导出/导入 | 规划中 | `rust/src/backend/codegen_fn.rs`, `kernel/qemu/linker.ld` |
+
+### P0 详细设计：`ptr_cast<T*>(addr)`
+
+语法：`ptr_cast<uint16*>(0xB8000)` —— 将整数地址 `0xB8000` 构造为 `uint16*` 指针。
+
+- **Parser**：无需新增语法，复用现有泛型调用解析：`ptr_cast` 作为 callee 标识符，`<uint16*>` 作为类型实参，`(0xB8000)` 作为值实参。
+- **Sema**：校验类型实参必须是 `Ptr(inner)`，值实参必须是整数类型；返回 `Ptr(inner)`；要求 `unsafe_depth > 0`，否则报 E7013。
+- **Codegen**：生成 C 代码 `((inner*)(uintptr_t)addr)`，配合 `uintptr_t`  typedef（无 stdint.h 时手动定义）。
+
+### 已知限制（未落地前）
 
 - `std.string` 在 freestanding 子集中无 `len()`/`at()`，故内核字符串输出采用逐字符 `@mmio` 写入，未完全遍历。
 - axlang 指针不支持 `p[i]` 索引语法，需用 `*(ptr + offset)` 形式（C 等价 `*(ptr + offset)`）。
-- **axlang 不支持从整数地址构造指针**：`uint16*(0xB8000)`、`(uint16*)0xB8000` 均不被支持（E4001 类型不匹配）。因此无法用指针运算动态遍历 VGA 缓冲区全部 2000 个位置，内核中采用多个 `@mmio` 变量分别映射不同列的固定物理地址作为替代方案。这是 ax 作为系统级编程语言的已知完备性缺口。
+- axlang 不支持从整数地址构造指针：`uint16*(0xB8000)`、`(uint16*)0xB8000` 均不被支持（E4001 类型不匹配）。因此无法用指针运算动态遍历 VGA 缓冲区全部 2000 个位置，内核中采用多个 `@mmio` 变量分别映射不同列的固定物理地址作为替代方案。
 - QEMU 已从当前环境卸载，需在本地 Windows 环境重新安装后运行验证。

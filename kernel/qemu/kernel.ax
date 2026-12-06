@@ -1,11 +1,13 @@
 // kernel/qemu/kernel.ax —— axlang 裸机内核（x86，QEMU 可引导）
 //
 // 检视点（系统级编程语言完备性）：
-//   1. @mmio 直接物理内存/硬件寄存器访问（VGA 文本缓冲 0xB8000，多列多地址）
-//   2. asm volatile 内联汇编（hlt 空闲）
-//   3. 无运行时/GC（freestanding，仅裸机运行时子集，无 std.io）
-//   4. 指针运算（axlang 支持 *(ptr + offset) 对数组指针，但不支持从整数地址构造指针）
-//   5. 入口点 kernel_main / _start 与链接器脚本节区控制
+//   1. @mmio 直接物理内存/硬件寄存器访问（VGA 文本缓冲 0xB8000，保留演示）
+//   2. ptr_cast<T*>(addr)：从整数地址构造指针（P0，新增），用于遍历 VGA 缓冲
+//   3. unsafe 块：包裹危险操作（ptr_cast、原始指针解引用）（P0，新增）
+//   4. asm volatile 内联汇编（hlt 空闲）
+//   5. 无运行时/GC（freestanding，仅裸机运行时子集，无 std.io）
+//   6. 指针运算：*(ptr + offset) 遍历 VGA 缓冲区
+//   7. 入口点 kernel_main / _start 与链接器脚本节区控制
 //
 // 构建（需先安装 i386-elf-gcc，见 kernel/qemu/BUILD.md）：
 //   axc build kernel/qemu/kernel.ax --target=i386 --freestanding -o kernel.bin
@@ -16,19 +18,8 @@
 // axc check --freestanding 可先验证 axlang 语法与类型正确性。
 // =====================================================================
 
-// VGA 文本缓冲区各列（@mmio 直接访问不同物理地址，每字符 2 字节：属性|ASCII）
-// axlang 不支持从整数地址构造指针（uint16*(0xB8000) 语法不被支持），
-// 故采用多个 @mmio 变量分别映射不同列的物理地址。
+// VGA 文本缓冲区起始地址（@mmio 保留，演示直接物理地址访问能力）
 @mmio(0xB8000) uint16 VGA_COL_0
-@mmio(0xB8002) uint16 VGA_COL_1
-@mmio(0xB8004) uint16 VGA_COL_2
-@mmio(0xB8006) uint16 VGA_COL_3
-@mmio(0xB8008) uint16 VGA_COL_4
-@mmio(0xB800A) uint16 VGA_COL_5
-@mmio(0xB800C) uint16 VGA_COL_6
-@mmio(0xB800E) uint16 VGA_COL_7
-@mmio(0xB8010) uint16 VGA_COL_8
-@mmio(0xB8012) uint16 VGA_COL_9
 
 const int VGA_WIDTH = 80
 const int VGA_HEIGHT = 25
@@ -37,45 +28,50 @@ const int VGA_SIZE = VGA_WIDTH * VGA_HEIGHT
 // 屏幕光标位置（字符索引，0 ~ VGA_SIZE-1）
 int cursor_pos = 0
 
-// 写入一个字符到 VGA 缓冲第 0 列（演示 @mmio 直接硬件写入）
-// axlang 指针不支持 p[i] 索引，需用 *(ptr + offset) 指针运算访问任意列；
-// 此处固定写 VGA_COL_0（第 0 列），演示 @mmio 直接硬件访问。
-void vga_putc(int ch, int attr) {
-    VGA_COL_0 = uint16((attr << 8) | ch)
-    cursor_pos = cursor_pos + 1
-    if cursor_pos >= VGA_SIZE {
-        cursor_pos = 0
+// 写入一个字符到 VGA 缓冲指定索引（使用 ptr_cast 从地址构造指针，然后指针运算）
+// axlang 指针不支持 p[i] 索引语法，故用 *(ptr + offset) 形式。
+// ptr_cast 需在 unsafe 块中使用（系统级语言的内存安全保证）。
+void vga_putc_at(int index, int ch, int attr) {
+    if index < 0 || index >= VGA_SIZE {
+        return
     }
+    unsafe {
+        uint16* vga = ptr_cast<uint16*>(0xB8000)
+        *(vga + index) = uint16((attr << 8) | ch)
+    }
+    cursor_pos = index + 1
 }
 
-// 清屏：将前 10 列填充为空格（黑底白字，0x0F20）
-// 受限于 axlang 不支持从整数地址构造指针，无法用指针遍历 VGA_SIZE 个位置；
-// 此处逐列写入演示 @mmio 多地址访问能力。
+// 清屏：将前 VGA_SIZE 个位置填充为空格（黑底白字，0x0F20）
+// 使用 ptr_cast 构造指针后遍历整个缓冲区，取代原来逐列 @mmio 写入。
 void vga_clear() {
-    VGA_COL_0 = uint16(0x0F20)
-    VGA_COL_1 = uint16(0x0F20)
-    VGA_COL_2 = uint16(0x0F20)
-    VGA_COL_3 = uint16(0x0F20)
-    VGA_COL_4 = uint16(0x0F20)
-    VGA_COL_5 = uint16(0x0F20)
-    VGA_COL_6 = uint16(0x0F20)
-    VGA_COL_7 = uint16(0x0F20)
-    VGA_COL_8 = uint16(0x0F20)
-    VGA_COL_9 = uint16(0x0F20)
+    int i = 0
+    while i < VGA_SIZE {
+        unsafe {
+            uint16* vga = ptr_cast<uint16*>(0xB8000)
+            *(vga + i) = uint16(0x0F20)
+        }
+        i = i + 1
+    }
     cursor_pos = 0
 }
 
 // 输出启动信息到 VGA（逐字符，不依赖 std.string 遍历）
-// freestanding 子集下 std.string 无 len()/at()，故采用逐字符 @mmio 写入。
+// freestanding 子集下 std.string 无 len()/at()，故采用 ptr_cast 逐字符写入。
 // "Axlang" - 黑底白字 (0x0F 高字节)
 //   'A' = 0x41, 'x' = 0x78, 'l' = 0x6C, 'a' = 0x61, 'n' = 0x6E, 'g' = 0x67
 void vga_print_boot_msg() {
-    VGA_COL_0 = uint16(0x0F41)  // 'A'
-    VGA_COL_1 = uint16(0x0F78)  // 'x'
-    VGA_COL_2 = uint16(0x0F6C)  // 'l'
-    VGA_COL_3 = uint16(0x0F61)  // 'a'
-    VGA_COL_4 = uint16(0x0F6E)  // 'n'
-    VGA_COL_5 = uint16(0x0F67)  // 'g'
+    // "Axlang" - 黑底白字 (0x0F 高字节)
+    //   'A' = 0x41, 'x' = 0x78, 'l' = 0x6C, 'a' = 0x61, 'n' = 0x6E, 'g' = 0x67
+    unsafe {
+        uint16* vga = ptr_cast<uint16*>(0xB8000)
+        *(vga + 0) = uint16(0x0F41)  // 'A'
+        *(vga + 1) = uint16(0x0F78)  // 'x'
+        *(vga + 2) = uint16(0x0F6C)  // 'l'
+        *(vga + 3) = uint16(0x0F61)  // 'a'
+        *(vga + 4) = uint16(0x0F6E)  // 'n'
+        *(vga + 5) = uint16(0x0F67)  // 'g'
+    }
     cursor_pos = 6
 }
 

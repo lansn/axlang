@@ -231,6 +231,7 @@ void    ax_str_owned_remember(const void* p);
 void    ax_str_owned_forget(const void* p);
 int64_t ax_str_len_cp(ax_str s);
 int64_t ax_str_byte_len(ax_str s);
+int64_t ax_str_byte_at(ax_str s, int64_t i);
 ax_str  ax_str_concat(ax_str a, ax_str b);
 int     ax_str_eq(ax_str a, ax_str b);
 int     ax_str_cmp(ax_str a, ax_str b);

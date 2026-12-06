@@ -1806,6 +1806,19 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             let offv = self.gen(offset_arg, None, false, false);
             return format!("(({icty}*)((char*)({pv}) + {offv}))");
         }
+        if ck == "ptr_cast" {
+            // ptr_cast<T*>(addr) -> T*：生成 ((T*)(uintptr_t)addr)
+            // 需要 uintptr_t typedef（无 stdint.h 时手动定义，见 kernel.c）
+            let addr_arg = &args[0].k.expr;
+            let av = self.gen(addr_arg, None, false, false);
+            let target_ty = self.ty_or_int(e.id);
+            let inner = match &*target_ty {
+                TyS::Ptr(inner) => inner.clone(),
+                _ => t_object(),
+            };
+            let icty = self.cg.ct(&inner);
+            return format!("(({icty}*)(uintptr_t)({av}))");
+        }
         if ck == "typeof" {
             // 编译期常量：直接生成字符串字面量，实参根本不出现在生成代码里
             let name = self
@@ -3287,6 +3300,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             ("string", "fields") => format!("ax_str_fields({})", a[0]),
             ("string", "toUpperRune") => format!("ax_str_to_upper_rune({})", a[0]),
             ("string", "toLowerRune") => format!("ax_str_to_lower_rune({})", a[0]),
+            /* P1 freestanding 字符串：len() 返回字节长度，at() 返回索引处字节值（越界 -1） */
+            ("string", "len") => format!("ax_str_byte_len({})", a[0]),
+            ("string", "at") => format!("ax_str_byte_at({}, {})", a[0], a[1]),
             /* ---------------- filepath 模块 ---------------- */
             ("filepath", "join") => {
                 let arr = &a[0];

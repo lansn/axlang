@@ -29,6 +29,9 @@ pub fn module_sig(mod_: &str, name: &str) -> Option<(Vec<Option<(Ty, Option<Stri
         /* reflect 模块：编译期类型查询，零运行时开销 */
         ("reflect", "typeOf") => (vec![Some((t_object(), None))], t_string()),
         ("reflect", "numField") => (vec![Some((t_object(), None))], t_int()),
+        /* string 模块（P1 freestanding）：len() 返回字节长度，at() 返回索引处字节值 */
+        ("string", "len") => (vec![Some((t_string(), None))], t_int()),
+        ("string", "at") => (vec![Some((t_string(), None)), Some((t_int(), None))], t_int()),
         /* sort 模块：排序原语。数组参数按 mut 引用传递（原地排序/查找），不消耗原变量，避免 E7001 */
         ("sort", "ints") => (vec![Some((t_array(t_int(), None), Some("mut".to_string())))], t_void()),
         ("sort", "strings") => (vec![Some((t_array(t_string(), None), Some("mut".to_string())))], t_void()),
@@ -1515,6 +1518,9 @@ impl<'a> Sema<'a> {
             if segs.len() == 1 && name == "c_offset" {
                 return self.call_c_offset(e, args, expected);
             }
+            if segs.len() == 1 && name == "ptr_cast" {
+                return self.call_ptr_cast(e, args, targs, expected);
+            }
             if segs.len() == 1 && (name == "print" || name == "println") {
                 return self.call_print(e, args, name);
             }
@@ -2314,6 +2320,89 @@ impl<'a> Sema<'a> {
         self.sl(e.id).ty = Some(ret_ty.clone());
         self.sl(e.id).ckind = Some("c_offset");
         ret_ty
+    }
+
+    /// `ptr_cast<T*>(addr)`：从整数地址构造指针。
+    /// - 类型实参 T* 必须是指针类型（Ptr(inner)）
+    /// - 值实参 addr 必须是整数类型
+    /// - 需在 `unsafe` 块中使用（unsafe_depth > 0），否则报 E7013
+    fn call_ptr_cast(
+        &mut self,
+        e: &ast::EPtr,
+        args: &[ast::N<ast::Arg>],
+        targs: &[ast::TPtr],
+        expected: Option<&Ty>,
+    ) -> Ty {
+        if self.unsafe_depth == 0 {
+            self.err(
+                "E7013",
+                &e.tok,
+                "文稿 11.2",
+                "`ptr_cast` 只能在 `unsafe` 块中使用",
+                &[],
+            );
+            return t_int();
+        }
+        if targs.len() != 1 {
+            self.err(
+                "E4031",
+                &e.tok,
+                "文稿 11.2",
+                "`ptr_cast` 需要 1 个类型实参（指针类型），得到 {0}",
+                &[&targs.len()],
+            );
+            return t_int();
+        }
+        if args.len() != 1 {
+            self.err(
+                "E4031",
+                &e.tok,
+                "文稿 11.2",
+                "`ptr_cast` 需要 1 个值实参（整数地址），得到 {0}",
+                &[&args.len()],
+            );
+            return t_int();
+        }
+        // 解析目标指针类型
+        let target_ty = self.resolve_type(&targs[0]);
+        let _inner = match &*target_ty {
+            TyS::Ptr(_) => target_ty.clone(),
+            _ => {
+                self.err(
+                    "E4001",
+                    &e.tok,
+                    "文稿 11.2",
+                    "`ptr_cast` 的类型实参必须是指针类型（如 `uint16*`），得到 {0}",
+                    &[&self.ts(&target_ty)],
+                );
+                return t_int();
+            }
+        };
+        // 检查值实参是整数类型
+        let addr = &args[0].k.expr;
+        let at = self.check_expr(addr, None);
+        if self.d.error_count > 0 {
+            return t_int();
+        }
+        if !is_int(&at) {
+            self.err(
+                "E4001",
+                &addr.tok,
+                "文稿 11.2",
+                "`ptr_cast` 的值实参必须是整数类型（地址），得到 {0}",
+                &[&self.ts(&at)],
+            );
+            return t_int();
+        }
+        self.sl(addr.id).ty = Some(at);
+        self.sl(e.id).ty = Some(target_ty.clone());
+        self.sl(e.id).ckind = Some("ptr_cast");
+        // 如果 expected 已经是 Ptr(T)，直接使用；否则以推断的 target_ty 为准
+        let ret = match expected {
+            Some(et) if matches!(&**et, TyS::Ptr(_)) => et.clone(),
+            _ => target_ty,
+        };
+        ret
     }
 
     /// `is(T == Type)` / `is(T : Interface)` / `is(typeof(Expr) == Type)`：编译期类型查询，

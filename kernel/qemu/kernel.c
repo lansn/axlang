@@ -5,7 +5,8 @@
  *   - 去掉接口 VTABLE、Mutex/RWMutex/WaitGroup/Semaphore/Channel 等空 struct
  *   - ax_narrow/ax_shl_i64/ax_add_i64 替换为原始 C 运算
  *   - 去掉 ARM 特定的 Reset_Handler / __isr_vector / __irq_handler（由 boot.s 提供入口）
- *   - 手动定义 uint8_t/uint16_t/int64_t/uint64_t（无 stdint.h）
+ *   - 手动定义 uint8_t/uint16_t/int64_t/uint64_t/uintptr_t（无 stdint.h）
+ *   - 使用 ptr_cast 风格：((uint16_t*)(uintptr_t)0xB8000u) 从物理地址构造指针
  */
 
 /* 基础整数类型（裸机无 stdint.h） */
@@ -14,32 +15,28 @@ typedef unsigned short     uint16_t;
 typedef unsigned int       uint32_t;
 typedef unsigned long long uint64_t;
 typedef long long          int64_t;
+typedef unsigned long long uintptr_t;
 
-/* VGA 文本缓冲区各列（@mmio 直接访问不同物理地址，每字符 2 字节：属性|ASCII） */
-/* axlang 不支持从整数地址构造指针，故用多个宏映射不同列的物理地址 */
-#define kernel__VGA_COL_0 (*(volatile uint16_t*)(0xB8000u))
-#define kernel__VGA_COL_1 (*(volatile uint16_t*)(0xB8002u))
-#define kernel__VGA_COL_2 (*(volatile uint16_t*)(0xB8004u))
-#define kernel__VGA_COL_3 (*(volatile uint16_t*)(0xB8006u))
-#define kernel__VGA_COL_4 (*(volatile uint16_t*)(0xB8008u))
-#define kernel__VGA_COL_5 (*(volatile uint16_t*)(0xB800Au))
-#define kernel__VGA_COL_6 (*(volatile uint16_t*)(0xB800Cu))
-#define kernel__VGA_COL_7 (*(volatile uint16_t*)(0xB800Eu))
-#define kernel__VGA_COL_8 (*(volatile uint16_t*)(0xB8010u))
-#define kernel__VGA_COL_9 (*(volatile uint16_t*)(0xB8012u))
+/* VGA 文本缓冲区基址（ptr_cast<uint16*>(0xB8000) 的 C 等价形式） */
+/* axlang 不支持 p[i] 索引，故用 *(ptr + offset) 指针运算访问任意列 */
+#define VGA_BASE ((uint16_t*)(uintptr_t)0xB8000u)
 
 /* 串口 COM1 数据寄存器（0x3F8，用于 -nographic 终端输出） */
 #define SERIAL_DATA 0x3F8
 
 static int64_t kernel__cursor_pos = 0;
 
-/* 写入一个字符到 VGA 缓冲第 0 列（演示 @mmio 直接硬件写入） */
-static void kernel__vga_putc(int64_t p_ch, int64_t p_attr) {
-    kernel__VGA_COL_0 = (uint16_t)(((p_attr << 8) | p_ch));
-    kernel__cursor_pos = (kernel__cursor_pos + 1);
-    if ((kernel__cursor_pos >= 2000LL)) {
-        kernel__cursor_pos = 0LL;
+/* 写入一个字符到 VGA 缓冲指定索引（使用 ptr_cast 风格的指针运算） */
+static void kernel__vga_putc_at(int64_t p_index, int64_t p_ch, int64_t p_attr) {
+    if ((p_index < 0) || (p_index >= 2000LL)) {
+        return;
     }
+    {
+        uint16_t* vga = VGA_BASE;
+        uint16_t* t1 = (vga + p_index);
+        *t1 = (uint16_t)(((p_attr << 8) | p_ch));
+    }
+    kernel__cursor_pos = (p_index + 1LL);
 }
 
 /* 向串口 COM1 写入一个字符（端口 I/O，outb 指令）
@@ -58,34 +55,44 @@ static void kernel__serial_puts(const char* s) {
     }
 }
 
-/* 清屏：将前 10 列填充为空格（黑底白字，0x0F20）
- * 受限于 axlang 不支持从整数地址构造指针，无法用指针遍历 VGA_SIZE 个位置；
- * 此处逐列写入演示 @mmio 多地址访问能力。 */
+/* 清屏：将前 VGA_SIZE 个位置填充为空格（黑底白字，0x0F20）
+ * 使用 ptr_cast 构造指针后遍历整个缓冲区，取代原来逐列 @mmio 写入。 */
 static void kernel__vga_clear(void) {
-    kernel__VGA_COL_0 = (uint16_t)(0x0F20);
-    kernel__VGA_COL_1 = (uint16_t)(0x0F20);
-    kernel__VGA_COL_2 = (uint16_t)(0x0F20);
-    kernel__VGA_COL_3 = (uint16_t)(0x0F20);
-    kernel__VGA_COL_4 = (uint16_t)(0x0F20);
-    kernel__VGA_COL_5 = (uint16_t)(0x0F20);
-    kernel__VGA_COL_6 = (uint16_t)(0x0F20);
-    kernel__VGA_COL_7 = (uint16_t)(0x0F20);
-    kernel__VGA_COL_8 = (uint16_t)(0x0F20);
-    kernel__VGA_COL_9 = (uint16_t)(0x0F20);
+    int64_t i = 0LL;
+    while (1) {
+        if (!((i < 2000LL))) {
+            break;
+        }
+        {
+            uint16_t* vga = VGA_BASE;
+            uint16_t* t3 = (vga + i);
+            *t3 = (uint16_t)(0x0F20);
+        }
+        i = (i + 1LL);
+    }
     kernel__cursor_pos = 0LL;
 }
 
 /* 输出启动信息到 VGA（逐字符，不依赖 std.string 遍历）
- * freestanding 子集下 std.string 无 len()/at()，故采用逐字符 @mmio 写入。
+ * freestanding 子集下 std.string 无 len()/at()，故采用 ptr_cast 逐字符写入。
  * "Axlang" - 黑底白字 (0x0F 高字节)
  *   'A' = 0x41, 'x' = 0x78, 'l' = 0x6C, 'a' = 0x61, 'n' = 0x6E, 'g' = 0x67 */
 static void kernel__vga_print_boot_msg(void) {
-    kernel__VGA_COL_0 = (uint16_t)(0x0F41);  /* 'A' */
-    kernel__VGA_COL_1 = (uint16_t)(0x0F78);  /* 'x' */
-    kernel__VGA_COL_2 = (uint16_t)(0x0F6C);  /* 'l' */
-    kernel__VGA_COL_3 = (uint16_t)(0x0F61);  /* 'a' */
-    kernel__VGA_COL_4 = (uint16_t)(0x0F6E);  /* 'n' */
-    kernel__VGA_COL_5 = (uint16_t)(0x0F67);  /* 'g' */
+    {
+        uint16_t* vga = VGA_BASE;
+        uint16_t* t4 = (vga + 0LL);
+        *t4 = (uint16_t)(0x0F41);  /* 'A' */
+        uint16_t* t5 = (vga + 1LL);
+        *t5 = (uint16_t)(0x0F78);  /* 'x' */
+        uint16_t* t6 = (vga + 2LL);
+        *t6 = (uint16_t)(0x0F6C);  /* 'l' */
+        uint16_t* t7 = (vga + 3LL);
+        *t7 = (uint16_t)(0x0F61);  /* 'a' */
+        uint16_t* t8 = (vga + 4LL);
+        *t8 = (uint16_t)(0x0F6E);  /* 'n' */
+        uint16_t* t9 = (vga + 5LL);
+        *t9 = (uint16_t)(0x0F67);  /* 'g' */
+    }
     kernel__cursor_pos = 6LL;
 }
 

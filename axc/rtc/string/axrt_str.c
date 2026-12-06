@@ -224,6 +224,14 @@ int64_t ax_str_len_cp(ax_str s) {
 
 int64_t ax_str_byte_len(ax_str s) { return s.len; }
 
+/* ax_str_byte_at：返回 s 中索引 i 处的字节值（0~255），越界返回 -1。
+ * 面向 freestanding/裸机场景：无 UTF-8 解码、无堆分配、O(1)，可直接用于
+ * 逐字节遍历字符串（配合 std.string.len 使用），无需 ax_str 输出指针。 */
+int64_t ax_str_byte_at(ax_str s, int64_t i) {
+    if (i < 0 || i >= s.len) return -1;
+    return (int64_t)s.p[i];
+}
+
 
 ax_str ax_str_concat(ax_str a, ax_str b) {
     /* 契约：返回独立持有的新缓冲（或静态空串）。空操作数不能别名返回
