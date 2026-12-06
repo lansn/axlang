@@ -1,0 +1,11 @@
+// 测试 ptr_cast<T*>(addr)：从整数地址构造指针（P0）
+// 需在 unsafe 块中使用
+
+int main() {
+    unsafe {
+        uint16* p = ptr_cast<uint16*>(0xB8000);
+        *p = uint16(0x1234);
+        *(p + 1) = uint16(0x5678);
+    }
+    return 0;
+}

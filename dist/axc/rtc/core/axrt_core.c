@@ -7,6 +7,7 @@
 #endif
 #include <string.h>   /* memcpy：math.big 大数运算所需，标准 C11 */
 #if defined(_WIN32)
+#include <windows.h>   /* CaptureStackBackTrace：泄漏调用栈回溯 */
 #include <ws2tcpip.h> /* getaddrinfo / addrinfo / freeaddrinfo：net.HTTP 实现所需 */
 #endif
 
@@ -449,6 +450,14 @@ void* ax_alloc_tracked(int64_t size, const char* file, int line) {
         ax_alloc_table[ax_alloc_count].size = size;
         ax_alloc_table[ax_alloc_count].file = file;
         ax_alloc_table[ax_alloc_count].line = line;
+#ifdef _WIN32
+        /* 跳过 ax_alloc_tracked 自身，从调用者开始回溯 */
+        ax_alloc_table[ax_alloc_count].callstack_depth =
+            (int)CaptureStackBackTrace(1, 16,
+                                       ax_alloc_table[ax_alloc_count].callstack, NULL);
+#else
+        ax_alloc_table[ax_alloc_count].callstack_depth = 0;
+#endif
         ax_alloc_count++;
     }
     AX_TRACK_UNLOCK();
@@ -463,6 +472,14 @@ void* ax_calloc_tracked(int64_t n, int64_t size, const char* file, int line) {
         ax_alloc_table[ax_alloc_count].size = n * size;
         ax_alloc_table[ax_alloc_count].file = file;
         ax_alloc_table[ax_alloc_count].line = line;
+#ifdef _WIN32
+        /* 跳过 ax_calloc_tracked 自身，从调用者开始回溯 */
+        ax_alloc_table[ax_alloc_count].callstack_depth =
+            (int)CaptureStackBackTrace(1, 16,
+                                       ax_alloc_table[ax_alloc_count].callstack, NULL);
+#else
+        ax_alloc_table[ax_alloc_count].callstack_depth = 0;
+#endif
         ax_alloc_count++;
     }
     AX_TRACK_UNLOCK();
@@ -509,6 +526,15 @@ void ax_rt_dump_leaks(void) {
                 snap[i].file ? snap[i].file : "<unknown>",
                 snap[i].line,
                 snap[i].ptr);
+#ifdef _WIN32
+        if (snap[i].callstack_depth > 0) {
+            fprintf(stderr, "    callstack:");
+            for (int k = 0; k < snap[i].callstack_depth; k++) {
+                fprintf(stderr, " %p", snap[i].callstack[k]);
+            }
+            fprintf(stderr, "\n");
+        }
+#endif
     }
     fprintf(stderr, "axlang: total leaked: %lld bytes\n", (long long)total);
 #else

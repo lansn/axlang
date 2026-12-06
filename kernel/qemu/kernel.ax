@@ -21,6 +21,8 @@
 // VGA 文本缓冲区起始地址（@mmio 保留，演示直接物理地址访问能力）
 @mmio(0xB8000) uint16 VGA_COL_0
 
+import std.string
+
 const int VGA_WIDTH = 80
 const int VGA_HEIGHT = 25
 const int VGA_SIZE = VGA_WIDTH * VGA_HEIGHT
@@ -56,23 +58,22 @@ void vga_clear() {
     cursor_pos = 0
 }
 
-// 输出启动信息到 VGA（逐字符，不依赖 std.string 遍历）
-// freestanding 子集下 std.string 无 len()/at()，故采用 ptr_cast 逐字符写入。
+// 输出启动信息到 VGA（使用 std.string.len()/at() 遍历，不依赖硬编码字符）
+// freestanding 子集下 std.string.len()/at() 可用，无 UTF-8 解码、无堆分配、O(1)。
 // "Axlang" - 黑底白字 (0x0F 高字节)
-//   'A' = 0x41, 'x' = 0x78, 'l' = 0x6C, 'a' = 0x61, 'n' = 0x6E, 'g' = 0x67
 void vga_print_boot_msg() {
-    // "Axlang" - 黑底白字 (0x0F 高字节)
-    //   'A' = 0x41, 'x' = 0x78, 'l' = 0x6C, 'a' = 0x61, 'n' = 0x6E, 'g' = 0x67
-    unsafe {
-        uint16* vga = ptr_cast<uint16*>(0xB8000)
-        *(vga + 0) = uint16(0x0F41)  // 'A'
-        *(vga + 1) = uint16(0x0F78)  // 'x'
-        *(vga + 2) = uint16(0x0F6C)  // 'l'
-        *(vga + 3) = uint16(0x0F61)  // 'a'
-        *(vga + 4) = uint16(0x0F6E)  // 'n'
-        *(vga + 5) = uint16(0x0F67)  // 'g'
+    string msg = "Axlang"
+    int n = std.string.len(msg)
+    int i = 0
+    while i < n {
+        int ch = std.string.at(msg, i)
+        unsafe {
+            uint16* vga = ptr_cast<uint16*>(0xB8000)
+            *(vga + i) = uint16((0x0F << 8) | ch)
+        }
+        i = i + 1
     }
-    cursor_pos = 6
+    cursor_pos = n
 }
 
 // 内核入口：由 boot.s 跳转至此（保护模式，分页已关闭或已设置恒等映射）

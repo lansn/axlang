@@ -73,27 +73,26 @@ static void kernel__vga_clear(void) {
     kernel__cursor_pos = 0LL;
 }
 
-/* 输出启动信息到 VGA（逐字符，不依赖 std.string 遍历）
- * freestanding 子集下 std.string 无 len()/at()，故采用 ptr_cast 逐字符写入。
+/* 输出启动信息到 VGA（使用 C 字符串遍历，对标 std.string.len()/at()）
+ * freestanding 下无 axrt，故用原生 C：while (msg[n]) 计长，msg[i] 取字节。
  * "Axlang" - 黑底白字 (0x0F 高字节)
  *   'A' = 0x41, 'x' = 0x78, 'l' = 0x6C, 'a' = 0x61, 'n' = 0x6E, 'g' = 0x67 */
 static void kernel__vga_print_boot_msg(void) {
-    {
-        uint16_t* vga = VGA_BASE;
-        uint16_t* t4 = (vga + 0LL);
-        *t4 = (uint16_t)(0x0F41);  /* 'A' */
-        uint16_t* t5 = (vga + 1LL);
-        *t5 = (uint16_t)(0x0F78);  /* 'x' */
-        uint16_t* t6 = (vga + 2LL);
-        *t6 = (uint16_t)(0x0F6C);  /* 'l' */
-        uint16_t* t7 = (vga + 3LL);
-        *t7 = (uint16_t)(0x0F61);  /* 'a' */
-        uint16_t* t8 = (vga + 4LL);
-        *t8 = (uint16_t)(0x0F6E);  /* 'n' */
-        uint16_t* t9 = (vga + 5LL);
-        *t9 = (uint16_t)(0x0F67);  /* 'g' */
+    const char* msg = "Axlang";
+    int64_t n = 0LL;
+    while (msg[n]) {
+        n = (n + 1LL);
     }
-    kernel__cursor_pos = 6LL;
+    int64_t i = 0LL;
+    while (i < n) {
+        {
+            uint16_t* vga = VGA_BASE;
+            uint16_t* t = (vga + i);
+            *t = (uint16_t)(((INT64_C(15) << 8) | (uint8_t)msg[i]));
+        }
+        i = (i + 1LL);
+    }
+    kernel__cursor_pos = n;
 }
 
 /* 内核主入口：由 boot.s 跳转至此（保护模式，分页已关闭或已设置恒等映射） */

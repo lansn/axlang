@@ -1,0 +1,32 @@
+// 测试 std.string.len() / std.string.at()（P1 freestanding 字符串支持）
+import std.io
+import std.strconv
+import std.string
+
+int main() {
+    string s = "Axlang"
+    int n = std.string.len(s)
+    io.writeLine("len=")
+    io.writeLine(strconv.formatInt(n, 10))
+
+    // 逐字节遍历并输出每个字节值
+    int i = 0
+    while i < n {
+        int ch = std.string.at(s, i)
+        io.writeLine(strconv.formatInt(ch, 10))
+        i = i + 1
+    }
+
+    // 越界返回 -1
+    int oob = std.string.at(s, 100)
+    io.writeLine("oob=")
+    io.writeLine(strconv.formatInt(oob, 10))
+
+    // 空字符串长度为 0
+    string empty = ""
+    int elen = std.string.len(empty)
+    io.writeLine("empty=")
+    io.writeLine(strconv.formatInt(elen, 10))
+
+    return 0;
+}

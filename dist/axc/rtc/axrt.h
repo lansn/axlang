@@ -186,6 +186,10 @@ typedef struct {
     int64_t     size;
     const char* file;
     int         line;
+#ifdef _WIN32
+    void*       callstack[16];
+    int         callstack_depth;
+#endif
 } ax_alloc_record;
 
 void* ax_alloc_tracked(int64_t size, const char* file, int line);

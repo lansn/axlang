@@ -105,8 +105,9 @@ axlang bare-metal kernel OK\r\n
 | 多地址 MMIO 访问 | 10 个 `@mmio` 变量映射 VGA 不同列（0xB8000~0xB8012） | ✓ 已验证 |
 | 内联汇编 | `asm volatile("hlt")` 空闲；`asm volatile("outb ...")` 串口 I/O | ✓ 已验证 |
 | 无运行时/GC | `--freestanding` 子集，无 std.io/线程/文件系统 | ✓ 已验证 |
-| 指针运算 | `*(ptr + offset)` 对数组指针（ptr_arith_test.ax 验证通过） | ✓ 语法通过 |
-| 从地址构造指针 | `uint16*(0xB8000)` / `(uint16*)0xB8000` **不被 axlang 支持** | ✗ 不支持 |
+| 指针运算 | `*(ptr + offset)` 对数组指针（ptr_arith_test.ax 验证通过） | ✓ 已验证 |
+| 从地址构造指针 | `ptr_cast<uint16*>(0xB8000)` → `((uint16_t*)(uintptr_t)0xB8000u)`，需 `unsafe` 块 | ✓ P0 已落地 |
+| freestanding 字符串 | `std.string.len(s)` → `ax_str_byte_len(s)`；`std.string.at(s, i)` → `ax_str_byte_at(s, i)` | ✓ P1 已落地 |
 | 显式类型转换 | `uint16(...)`, `uint8(...)` 函数式转换 | ✓ 已验证 |
 | 入口点控制 | `_start` → `kernel_main`，链接器脚本 `ENTRY(_start)` | ✓ 已验证 |
 | 段/节区控制 | `linker.ld` 定义 .text/.rodata/.data/.bss | ✓ 已验证 |
@@ -118,8 +119,8 @@ axlang bare-metal kernel OK\r\n
 |--------|-----------|------|------|----------|
 | **P0** | 从整数地址构造指针 | 新增 `ptr_cast<T*>(addr)` 语法，将整数地址转为指针类型，需在 `unsafe` 块中使用 | 规划中 | `rust/src/sema/expr.rs`, `rust/src/backend/codegen_expr.rs` |
 | **P0** | `unsafe` 块语义 | 危险操作（指针造址、原始指针解引用、指针运算）需包裹在 `unsafe { ... }` 中，编译期校验 | 规划中 | `rust/src/sema/expr.rs`, `rust/src/sema/stmt.rs`, `rust/src/sema/mod.rs` |
-| **P1** | freestanding 字符串支持 | `std.string.len()`/`at()` 在 freestanding 子集中可用 | 规划中 | `rust/src/sema/`, `rust/src/backend/` |
-| **P1** | 链接器节区属性 | `#[link_section(".text.isr")]` 等内建节区控制属性 | 规划中 | `rust/src/frontend/parser.rs`, `rust/src/backend/codegen_fn.rs` |
+| **P1** | freestanding 字符串支持 | `std.string.len()`/`at()` 在 freestanding 子集中可用，生成 `ax_str_byte_len`/`ax_str_byte_at` | ✓ 已落地 | `rust/src/sema/expr.rs`, `rust/src/backend/codegen_expr.rs`, `axc/std/string.ax`, `axc/rtc/axrt.h`, `axc/rtc/string/axrt_str.c` |
+| **P1** | 链接器节区属性 | `@section(".text.isr")` 已内建（A3 函数属性），codegen 生成 `AX_ATTR((section("...")))`；`#[link_section]` 语法可视需要追加 | ✓ 已覆盖（@section） | `rust/src/frontend/parser.rs`, `rust/src/sema/mod.rs`, `rust/src/backend/codegen_fn.rs`, `rust/src/backend/mod.rs` |
 | **P2** | 中断属性 | `#[interrupt]` 属性，自动生成中断入口与 `iret` | 规划中 | `rust/src/frontend/parser.rs`, `rust/src/backend/codegen_fn.rs` |
 | **P2** | PIC/共享库支持 | 无位置相关代码与动态库导出/导入 | 规划中 | `rust/src/backend/codegen_fn.rs`, `kernel/qemu/linker.ld` |
 
@@ -131,9 +132,7 @@ axlang bare-metal kernel OK\r\n
 - **Sema**：校验类型实参必须是 `Ptr(inner)`，值实参必须是整数类型；返回 `Ptr(inner)`；要求 `unsafe_depth > 0`，否则报 E7013。
 - **Codegen**：生成 C 代码 `((inner*)(uintptr_t)addr)`，配合 `uintptr_t`  typedef（无 stdint.h 时手动定义）。
 
-### 已知限制（未落地前）
+### 已知限制
 
-- `std.string` 在 freestanding 子集中无 `len()`/`at()`，故内核字符串输出采用逐字符 `@mmio` 写入，未完全遍历。
 - axlang 指针不支持 `p[i]` 索引语法，需用 `*(ptr + offset)` 形式（C 等价 `*(ptr + offset)`）。
-- axlang 不支持从整数地址构造指针：`uint16*(0xB8000)`、`(uint16*)0xB8000` 均不被支持（E4001 类型不匹配）。因此无法用指针运算动态遍历 VGA 缓冲区全部 2000 个位置，内核中采用多个 `@mmio` 变量分别映射不同列的固定物理地址作为替代方案。
 - QEMU 已从当前环境卸载，需在本地 Windows 环境重新安装后运行验证。
