@@ -552,18 +552,20 @@ pub fn probe_openssl_available(cc: &str) -> bool {
         Some(d) => d.to_string(),
         None => return false,
     };
-    let src = format!("{}/axc_probe_openssl.c", tmp_dir);
-    let out = format!("{}/axc_probe_openssl", tmp_dir);
+    // 唯一临时文件名，避免多 axc 进程并发探测时的文件名冲突
+    let tag = format!("{}-{}", std::process::id(), now_nanos());
+    let src = format!("{}/axc_probe_openssl_{}.c", tmp_dir, tag);
+    let out = format!("{}/axc_probe_openssl_{}", tmp_dir, tag);
     let code = r#"#include <openssl/evp.h>
 int main(void){ return (int)EVP_aes_256_ecb(); }
 "#;
-    if fs::File::create(&src)
+    let write_ok = fs::File::create(&src)
         .and_then(|mut f| f.write_all(code.as_bytes()))
-        .is_err()
-    {
+        .is_ok();
+    if !write_ok {
         return false;
     }
-    let ok = Command::new(cc)
+    let mut ok = Command::new(cc)
         .arg("-std=c11")
         .arg(&src)
         .arg("-o")
@@ -572,6 +574,18 @@ int main(void){ return (int)EVP_aes_256_ecb(); }
         .output()
         .map(|o| o.status.success())
         .unwrap_or(false);
+    // 首次失败时重试一次（临时目录竞态等瞬态问题）
+    if !ok {
+        ok = Command::new(cc)
+            .arg("-std=c11")
+            .arg(&src)
+            .arg("-o")
+            .arg(&out)
+            .arg("-lcrypto")
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+    }
     let _ = fs::remove_file(&src);
     let _ = fs::remove_file(&out);
     ok
@@ -584,18 +598,19 @@ pub fn probe_zlib_available(cc: &str) -> bool {
         Some(d) => d.to_string(),
         None => return false,
     };
-    let src = format!("{}/axc_probe_zlib.c", tmp_dir);
-    let out = format!("{}/axc_probe_zlib", tmp_dir);
+    let tag = format!("{}-{}", std::process::id(), now_nanos());
+    let src = format!("{}/axc_probe_zlib_{}.c", tmp_dir, tag);
+    let out = format!("{}/axc_probe_zlib_{}", tmp_dir, tag);
     let code = r#"#include <zlib.h>
 int main(void){ return (int)compressBound(0); }
 "#;
-    if fs::File::create(&src)
+    let write_ok = fs::File::create(&src)
         .and_then(|mut f| f.write_all(code.as_bytes()))
-        .is_err()
-    {
+        .is_ok();
+    if !write_ok {
         return false;
     }
-    let ok = Command::new(cc)
+    let mut ok = Command::new(cc)
         .arg("-std=c11")
         .arg(&src)
         .arg("-o")
@@ -604,6 +619,17 @@ int main(void){ return (int)compressBound(0); }
         .output()
         .map(|o| o.status.success())
         .unwrap_or(false);
+    if !ok {
+        ok = Command::new(cc)
+            .arg("-std=c11")
+            .arg(&src)
+            .arg("-o")
+            .arg(&out)
+            .arg("-lz")
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+    }
     let _ = fs::remove_file(&src);
     let _ = fs::remove_file(&out);
     ok

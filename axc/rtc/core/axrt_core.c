@@ -1503,7 +1503,7 @@ ax_str ax_base64_encode(ax_arr input) {
         out[j++] = (i + 2 < len) ? (uint8_t)base64_table[octet & 0x3F] : (uint8_t)'=';
     }
     out[j] = 0;
-    ax_str_owned_remember(out);
+    ax_str_owned_remember(out, j);
     ax_str s; s.p = out; s.len = j;
     return s;
 }
@@ -1552,7 +1552,7 @@ ax_str ax_hex_encode(ax_arr input) {
         out[i * 2 + 1] = (uint8_t)hex_chars[b & 0x0F];
     }
     out[len * 2] = 0;
-    ax_str_owned_remember(out);
+    ax_str_owned_remember(out, len * 2);
     ax_str s; s.p = out; s.len = len * 2;
     return s;
 }
@@ -1625,7 +1625,7 @@ ax_str ax_std_encoding_base32_encode(ax_arr input) {
         out[j++] = (uint8_t)'=';
     }
     out[j] = 0;
-    ax_str_owned_remember(out);
+    ax_str_owned_remember(out, j);
     ax_str s; s.p = out; s.len = j;
     return s;
 }
@@ -3522,7 +3522,7 @@ ax_str ax_std_locale_localeconv(void) {
         lc->p_cs_precedes, lc->p_sep_by_space,
         lc->n_cs_precedes, lc->n_sep_by_space,
         lc->p_sign_posn, lc->n_sign_posn);
-    ax_str_owned_remember(buf);
+    ax_str_owned_remember(buf, pos);
     ax_str s; s.p = (const uint8_t*)buf; s.len = (int64_t)pos;
     return s;
 #endif /* AX_FREESTANDING —— locale 裸机桩结束 */

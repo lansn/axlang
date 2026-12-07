@@ -8,7 +8,7 @@
 
 ## 一、模块概览
 
-axlang 标准库共 **16 个模块**，全部位于 `axc/std/*.ax`，通过 `import std.xxx` 导入。成员名统一使用 camelCase（如 `std.io.readLine`）。
+axlang 标准库共 **17 个模块**，全部位于 `axc/std/*.ax`，通过 `import std.xxx` 导入。成员名统一使用 camelCase（如 `std.io.readLine`）。
 
 与编译器内建模块（`INTERNAL_BUILTINS`：db/fmt/log/maps/reflect/sort/unique）严格互斥，不得并存。
 
@@ -31,8 +31,9 @@ axlang 标准库共 **16 个模块**，全部位于 `axc/std/*.ax`，通过 `imp
 | `std.filepath` | `axc/std/filepath.ax` | 12 | 路径操作（rel/join/dir/base/ext/split/clean/abs 等） |
 | `std.atomic` | `axc/std/atomic.ax` | 4 | 原子操作（addInt/loadInt/storeInt/compareAndSwapInt） |
 | `std.alloc` | `axc/std/alloc.ax` | 3 | 自定义分配器（use/reset/release：bump 静态池切换全局分配后端） |
+| `std.net.url` | `axc/std/net/url.ax` | 2 | URL 解析与百分比编码（parseUrl/urlEncode，纯 ax 实现） |
 
-**合计：16 个模块，约 149 个 public 函数**
+**合计：17 个模块，约 151 个 public 函数**
 
 ---
 
@@ -407,12 +408,25 @@ axlang 标准库共 **16 个模块**，全部位于 `axc/std/*.ax`，通过 `imp
 
 ---
 
+### 2.19 std.net.url —— URL 解析与百分比编码
+
+源文件：`axc/std/net/url.ax`
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `parseUrl` | `parseUrl(url: string) -> string[]` | 解析 URL，返回 [host, portStr, path]；无路径时 path 默认 "/"，无端口时 portStr 默认 "80" | `url` (string) - 目标 URL，如 "http://example.com:8080/api/data" | `string[]` - [host, portStr, path] |
+| `urlEncode` | `urlEncode(s: string) -> string` | URL 百分比编码；空格编码为 %20，保留字母、数字及 -_.~，其余字符编码为 %HH | `s` (string) - 待编码字符串 | `string` - 百分比编码后的字符串 |
+
+**Bug 修复（2026-12-07）**：`urlEncode` 此前对非保留字符使用 `strconv.parseInt(ch, 10)` 获取字节值，非数字字符（如 `/`、`?`、`=`、`&`）解析失败返回 0，导致错误输出 `%00`。已改为使用 `ch.codepointAt(0) ?? 0` 获取字符真实码点，现 `urlEncode("a/b?c=d&e=f")` 正确输出 `a%2Fb%3Fc%3De%26f`。
+
+---
+
 ## 三、与编译器内建模块的区分
 
 | 类别 | 模块 | 实现方式 | 是否需 import | 示例 |
 |------|------|----------|---------------|------|
 | 编译器内建 | db/fmt/log/maps/reflect/sort/unique | Rust 编译器端硬编码，无 ax 源码 | 否（裸模块名直接使用） | `sort.ints(arr)`、`log.print(...)`、`fmt.printf(...)` |
-| 标准库 | std.*（16 个模块） | ax 语法编写，位于 `axc/std/*.ax` | 是（`import std.xxx`） | `import std.io; io.writeLine(...)` |
+| 标准库 | std.*（17 个模块） | ax 语法编写，位于 `axc/std/*.ax` | 是（`import std.xxx`） | `import std.io; io.writeLine(...)` |
 
 **铁律**：编译器内建模块与标准库模块严格互斥，不得并存；BUILTIN_MODULES 已清空，不保留单段兼容别名。
 

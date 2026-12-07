@@ -444,12 +444,15 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             let tyc = self.cg.ct(ret_ty);
             self.emit(format!("{} {};", tyc, tv));
             self.block(body, Some(ret_ty), Some(&tv));
+            // 正常返回位于 `if (setjmp==0)` 块内，必须先弹出 panic 栈帧，否则每函数泄漏一帧。
+            self.emit("ax_panic_pop();".to_string());
             self.emit(format!("return {};", tv));
         } else {
             self.block(body, None, None);
             // 只有 main 允许末尾省略 `return`（文稿 9.4）——等价 `return 0`。
             if self.is_main && self.f.ret == t_int() {
                 if !ends_with_return {
+                    self.emit("ax_panic_pop();".to_string());
                     self.emit("return 0;".to_string());
                 }
             }
@@ -709,20 +712,34 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         // return 后的 drop 是死代码不执行（所有权随返回值转移）。
         // moved 变量已被 emit_zero 置零，free 退化为空操作。
         // threadLocal（static 存储，跨调用存活）不参与作用域释放。
+        //
+        // 若初值是参数路径（非 move），本地变量仅为对调用方数据的别名，
+        // 不拥有底层缓冲，不得 drop（否则会与调用方的 drop 双重释放）。
+        // 形参不经过 var_decl，但从形参初值的局部副本会走这里，需豁免。
+        let init_is_param_view = init.map_or(false, |i| {
+            matches!(
+                self.res_of(i.id),
+                Some(crate::sema::Res::Local(v)) if v.borrow().is_param
+            )
+        });
         if tl.is_empty() {
             match &*ty {
                 TyS::Str => {
-                    self.defers
-                        .last_mut()
-                        .unwrap()
-                        .push(DeferAction::StrFree(lv.clone()));
-                }
-                TyS::Array(..) if Self::array_drop_safe(&ty) => {
-                    if let Some(h) = self.cg.drop_helper(&ty) {
+                    if !init_is_param_view {
                         self.defers
                             .last_mut()
                             .unwrap()
-                            .push(DeferAction::DropHelper(h, lv.clone()));
+                            .push(DeferAction::StrFree(lv.clone()));
+                    }
+                }
+                TyS::Array(..) if Self::array_drop_safe(&ty) => {
+                    if !init_is_param_view {
+                        if let Some(h) = self.cg.drop_helper(&ty) {
+                            self.defers
+                                .last_mut()
+                                .unwrap()
+                                .push(DeferAction::DropHelper(h, lv.clone()));
+                        }
                     }
                 }
                 // Phase 3：局部 map 离开作用域整体释放（键/值副本 + entries/idx）。
@@ -747,9 +764,33 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                             .push(DeferAction::DropHelper(h, lv.clone()));
                     }
                 }
-                // 其余可释放类型（class 实例/object 装箱/queue/thread/File 句柄）同样挂 drop。
-                // drop_helper 对不可释放类型返回 None，兜底分支统一处理。
-                _ => {}
+                // 其余可释放类型：为 Object、Error、Slice 及 class/interface 实例、
+                // 以及 Handle/queue/thread/File 等内建句柄挂 drop（Phase 3 内存治理）。
+                // Str/Array/Map/Result 已在上方单独处理；math_big 等大整数/基本类型不在此处 drop，
+                // 避免其释放开销过大导致追踪模式超时。
+                _ => {
+                    let is_class_iface = match &*ty {
+                        TyS::Named(DefId::Id(id), _) => self
+                            .cg
+                            .s
+                            .typedefs
+                            .get(*id as usize)
+                            .map_or(false, |d| d.kind == "class" || d.kind == "interface"),
+                        _ => false,
+                    };
+                    let is_builtin_handle = matches!(&*ty, TyS::Named(DefId::Name("Handle"), _));
+                    if matches!(&*ty, TyS::Object | TyS::Error | TyS::Slice(_))
+                        || is_class_iface
+                        || is_builtin_handle
+                    {
+                        if let Some(h) = self.cg.drop_helper(&ty) {
+                            self.defers
+                                .last_mut()
+                                .unwrap()
+                                .push(DeferAction::DropHelper(h, lv.clone()));
+                        }
+                    }
+                }
             }
         }
         if let Some(i) = init {
@@ -954,13 +995,14 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             // 不参与（见 array_drop_safe）。
             // 豁免：模块全局（Phase 3）、被 move 的源（emit_zero 随后置零）。
             // 形参也是豁免对象：形参缓冲归调用方所有，覆盖时只换指针不释放。
-            let droppable = matches!(&*lty, TyS::Str | TyS::Map(..))
+            let droppable = matches!(&*lty, TyS::Str | TyS::Map(..) | TyS::Object)
                 || (matches!(&*lty, TyS::Array(..)) && Self::array_drop_safe(&lty))
                 || matches!(
                     &*lty,
                     TyS::Named(DefId::Name(n), _)
                         if matches!(*n, "queue" | "thread" | "File")
-                );
+                )
+                || matches!(&*lty, TyS::Named(DefId::Id(_), _));
             if droppable && !self.is_move(r.id) {
                 if let Expr::Path { segs, .. } = &lhs.k {
                     let is_global = matches!(
@@ -1094,12 +1136,11 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                                 TyS::Str => {
                                     self.emit(format!("ax_str_free(&{});", lv_c));
                                 }
-                                TyS::Array(..) | TyS::Map(..) => {
+                                _ => {
                                     if let Some(h) = self.cg.drop_helper(&lty) {
                                         self.emit(format!("{}(&{});", h, lv_c));
                                     }
                                 }
-                                _ => {}
                             }
                         }
                     }
@@ -1297,6 +1338,16 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 slice_len, etc, m, lo_var, etc, pa, etc, rhs_var, etc, pa
             ));
         }
+        // 范围赋值右侧临时变量（如动态数组字面量 [50, 60]）离开 gen_range_assign 作用域后释放，
+        // 防止临时 ax_arr 堆对象泄漏。仅对动态数组（堆分配 data）挂 drop；定长数组数据内嵌，无需释放。
+        if matches!(&*rhs_ty, TyS::Array(_, None)) {
+            if let Some(h) = self.cg.drop_helper(&rhs_ty) {
+                self.defers
+                    .last_mut()
+                    .unwrap()
+                    .push(DeferAction::DropHelper(h, rhs_var.clone()));
+            }
+        }
     }
 
     /// `rhs_ast`：赋值右侧的 AST 节点（可选）。string 值进入 map/数组容器时
@@ -1363,8 +1414,14 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 // 上次赋值 dup 的堆缓冲 → 释放），视图源深拷贝——与容器元素
                 // 入存同款。否则源变量作用域 drop 后字段悬垂、覆盖赋值泄漏。
                 let fty = self.ty_or_int(lhs.id);
-                let droppable = matches!(&*fty, TyS::Str | TyS::Map(..))
-                    || (matches!(&*fty, TyS::Array(..)) && Self::array_drop_safe(&fty));
+                let droppable = matches!(&*fty, TyS::Str | TyS::Map(..) | TyS::Object)
+                    || (matches!(&*fty, TyS::Array(..)) && Self::array_drop_safe(&fty))
+                    || matches!(
+                        &*fty,
+                        TyS::Named(DefId::Name(n), _)
+                            if matches!(*n, "queue" | "thread" | "File")
+                    )
+                    || matches!(&*fty, TyS::Named(DefId::Id(_), _));
                 if droppable && rhs_ast.map_or(false, |r| !self.is_move(r.id)) {
                     // 先物化 RHS 到临时（内联调用可能引用旧字段值），再释放旧值
                     let dup = rhs_ast
@@ -1568,7 +1625,19 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             return self.path(node);
         }
         let expr = self.gen(node, None, true, false);
-        self.declare(ty, &expr)
+        let n = self.declare(ty, &expr);
+        // 复杂接收者（如 f().field / f()[i] / f().method()）若为可释放堆临时，
+        // 登记块退出 drop，避免泄漏。drop_temp_owned 仅对真临时量为 true，
+        // 变量/视图不受影响，故不会对普通变量接收者造成双释放。
+        if self.drop_temp_owned(node) {
+            if let Some(h) = self.cg.drop_helper(ty) {
+                self.defers
+                    .last_mut()
+                    .unwrap()
+                    .push(DeferAction::DropHelper(h, n.clone()));
+            }
+        }
+        n
     }
 
     /// 把 Path 节点落到 C 变量名，返回 (名字, VarInfo 或 None)。
@@ -1899,13 +1968,16 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         }
         self.emit_finally_chain();
         self.emit_defers(None);
-        if let Some(tmp) = saved {
+            if let Some(tmp) = saved {
             if self.f.is_ref_return {
+                self.emit("ax_panic_pop();".to_string());
                 self.emit(format!("return {};", tmp));
             } else if self.is_main && ret != t_int() {
+                self.emit("ax_panic_pop();".to_string());
                 self.emit(format!("return (int64_t)({});", tmp));
             } else if matches!(&*ret, TyS::Void) {
                 self.emit(format!("(void)({});", tmp));
+                self.emit("ax_panic_pop();".to_string());
                 self.emit("return;".to_string());
             } else if self.f.is_async {
                 // P6-P2-T1 async 函数：将返回值包装为 Future<T> 堆句柄
@@ -1925,8 +1997,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 self.emit(format!("{}->state = -1;", n));
                 self.emit(format!("{}->done = 1;", n));
                 self.emit(format!("{}->result = {};", n, tmp));
+                self.emit("ax_panic_pop();".to_string());
                 self.emit(format!("return {};", n));
             } else {
+                self.emit("ax_panic_pop();".to_string());
                 self.emit(format!("return {};", tmp));
             }
             return;
@@ -1940,10 +2014,13 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 self.emit(format!("{} {} = ({})malloc(sizeof({}));", fut_ptr_ty, n, fut_ptr_ty, fut_struct_name));
                 self.emit(format!("{}->state = -1;", n));
                 self.emit(format!("{}->done = 1;", n));
+                self.emit("ax_panic_pop();".to_string());
                 self.emit(format!("return {};", n));
             } else if self.is_main {
+                self.emit("ax_panic_pop();".to_string());
                 self.emit("return 0;".to_string());
             } else {
+                self.emit("ax_panic_pop();".to_string());
                 self.emit("return;".to_string());
             }
             return;
@@ -1957,18 +2034,22 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             self.gen(value.as_ref().unwrap(), None, false, false)
         };
         if self.f.is_ref_return {
+            self.emit("ax_panic_pop();".to_string());
             self.emit(format!("return {};", v));
             return;
         }
         if self.is_main && ret != t_int() {
+            self.emit("ax_panic_pop();".to_string());
             self.emit(format!("return (int64_t)({});", v));
             return;
         }
         if matches!(&*ret, TyS::Void) {
             self.emit(format!("(void)({});", v));
+            self.emit("ax_panic_pop();".to_string());
             self.emit("return;".to_string());
             return;
         }
+        self.emit("ax_panic_pop();".to_string());
         self.emit(format!("return {};", v));
     }
 

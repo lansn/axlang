@@ -1,0 +1,14 @@
+// tests/run/Robust-RT-div-zero-int.ax —— 运行时鲁棒性：整数除零
+// 预期：int 除零触发 R_DIVZERO trap，退出码 2
+import std.io
+import std.strconv
+
+int main() {
+    int a = 10
+    int b = 0
+    io.writeLine("div_int=")
+    int r = a / b
+    io.writeLine(strconv.itoa(r))
+    io.writeLine("should_not_reach")
+    return 0
+}

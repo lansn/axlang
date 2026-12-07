@@ -249,8 +249,11 @@ ax_str  ax_str_empty(void);
  * 局部 string 离开作用域自动 ax_str_free——语言层 copy 语义由运行时落实。 */
 void    ax_str_free(ax_str* s);
 /* 登记表维护（一般由运行时自动调用；ax_arena_adopt 收养块时注销，
- * 使该块改由 arena 统一释放，free() 对它退化为空操作） */
-void    ax_str_owned_remember(const void* p);
+ * 使该块改由 arena 统一释放，free() 对它退化为空操作）。
+ * ax_str_owned_remember 按 (指针, 长度) 登记，ax_str_free 仅在两者均匹配时释放——
+ * 从而避免 index-0 view（指针相同但长度更小）误释放整个 buffer。
+ * ax_str_owned_forget 按指针注销（长度不限），供 ax_free 调用。 */
+void    ax_str_owned_remember(const void* p, int64_t len);
 void    ax_str_owned_forget(const void* p);
 int64_t ax_str_len_cp(ax_str s);
 int64_t ax_str_byte_len(ax_str s);

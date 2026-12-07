@@ -1,0 +1,7 @@
+// EXPECT: E3027
+// 鲁棒性：导入不存在的模块应报 E3027，不应导致编译器崩溃
+import does_not_exist_module_xyz
+
+int main() {
+    return 0
+}

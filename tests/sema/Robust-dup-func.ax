@@ -1,0 +1,8 @@
+// EXPECT: E4040
+// 鲁棒性：重名同签名函数在重载系统下被允许，调用时若无法区分应报 E4040（不崩溃）
+int foo() { return 1 }
+int foo() { return 2 }
+
+int main() {
+    return foo()
+}

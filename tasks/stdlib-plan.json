@@ -3335,14 +3335,43 @@
           "ref": "go:net/http.Response.StatusCode"
         }
       ]
+    },
+    {
+      "id": "std.net.url",
+      "category": "net",
+      "sourceFile": "axc/std/net/url.ax",
+      "status": "implemented",
+      "progress": 100,
+      "impl": "pure_ax",
+      "reference": [
+        "go:net/url",
+        "RFC 3986"
+      ],
+      "description": "URL 解析与百分比编码（纯 ax 实现，无 extern C，无 unsafe），依赖 std.strconv",
+      "functions": [
+        {
+          "name": "parseUrl",
+          "sig": "parseUrl(url: string) -> string[]",
+          "desc": "解析 URL，返回 [host, portStr, path]",
+          "status": "implemented",
+          "ref": "go:net/url.Parse"
+        },
+        {
+          "name": "urlEncode",
+          "sig": "urlEncode(s: string) -> string",
+          "desc": "URL 百分比编码（空格编码为 %20，保留 -_.~ 和字母数字）",
+          "status": "implemented",
+          "ref": "go:net/url.QueryEscape"
+        }
+      ]
     }
   ],
   "summary": {
-    "totalModules": 50,
-    "implementedModules": 48,
+    "totalModules": 51,
+    "implementedModules": 49,
     "plannedModules": 2,
-    "totalFunctions": 333,
-    "implementedFunctions": 329,
+    "totalFunctions": 335,
+    "implementedFunctions": 331,
     "plannedFunctions": 4
   }
 }

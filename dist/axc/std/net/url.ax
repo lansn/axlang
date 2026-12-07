@@ -1,0 +1,102 @@
+// axc/std/net/url.ax —— axlang 标准库 net.url 子模块（纯 ax 实现，无 extern "C"，无 unsafe）
+//
+// 对标 Go net/url，提供 URL 解析与编码能力。
+// 纯 ax 实现：仅依赖 string/int 类型、strconv.itoa/parseInt、
+// 字符串 split/at/len、数组 push/[]/len，无需在 module_sig()、
+// codegen_expr.rs、compile.rs stdlib_prefixes、axc_stdlib.h、axrt 中注册。
+//
+// 导出函数命名采用 camelCase 风格，如 parseUrl / urlEncode / urlDecode。
+// ax 代码中通过 std.net.url.parseUrl(...) 调用模块级函数。
+
+import std.strconv
+
+// ---------- 内部辅助函数 ----------
+
+// 将单个字符按百分比编码（%HH），保留字母、数字及 -_.~ 等不编码字符。
+string pctEncodeChar(string ch) {
+    string unreserved = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~"
+    int i = 0
+    while i < unreserved.len() {
+        string c = unreserved.at(i) ?? ""
+        if c == ch {
+            return ch
+        }
+        i = i + 1
+    }
+    // 非保留字符：获取字符码点并 %HH 编码
+    int code = int(ch.codepointAt(0) ?? 0)
+    string hex = "0123456789ABCDEF"
+    string hi = hex.at(code / 16) ?? "0"
+    string lo = hex.at(code % 16) ?? "0"
+    return "%" + hi + lo
+}
+
+// ---------- 模块级函数（camelCase 命名） ----------
+
+/**
+ * 函数名：parseUrl
+ * 功能：解析 URL，返回 [host, portStr, path]
+ * 输入参数：url (string) - 目标 URL，如 "http://example.com:8080/api/data"
+ * 输出参数：string[] - [host, portStr, path]，无路径时 path 默认 "/"
+ * 修订日期：2026-12-03
+ */
+public string[] parseUrl(string url) {
+    string[] result = []
+    result.resize(3)
+
+    // 分离 scheme 和其余部分：url.split("://") -> ["http", "host:port/path"]
+    string[] schemeParts = url.split("://")
+    string rest = schemeParts[1]
+
+    // 分离 host:port 和 path：rest.split("/") -> ["host:port", "path1", "path2", ...]
+    string[] pathParts = rest.split("/")
+    string hostPort = pathParts[0]
+
+    // 重建 path（确保以 "/" 开头，无路径时默认 "/")
+    string path = ""
+    int i = 1
+    int n = pathParts.len()
+    while i < n {
+        path = path + "/"
+        path = path + pathParts[i]
+        i = i + 1
+    }
+    if path == "" {
+        path = "/"
+    }
+
+    // 分离 host 和 port：hostPort.split(":") -> ["host", "port"] 或 ["host"]
+    string[] hostParts = hostPort.split(":")
+    string host = hostParts[0]
+    string portStr = "80"
+    if hostParts.len() > 1 {
+        portStr = hostParts[1]
+    }
+
+    result[0] = host
+    result[1] = portStr
+    result[2] = path
+    return result
+}
+
+/**
+ * 函数名：urlEncode
+ * 功能：对字符串进行 URL 百分比编码（application/x-www-form-urlencoded 风格，空格编码为 %20）
+ * 输入参数：s (string) - 待编码字符串
+ * 输出参数：string - 百分比编码后的字符串
+ * 修订日期：2026-12-03
+ */
+public string urlEncode(string s) {
+    string result = ""
+    int i = 0
+    while i < s.len() {
+        string ch = s.at(i) ?? ""
+        if ch == " " {
+            result = result + "%20"
+        } else {
+            result = result + pctEncodeChar(ch)
+        }
+        i = i + 1
+    }
+    return result
+}

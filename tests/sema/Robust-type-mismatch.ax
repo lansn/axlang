@@ -1,0 +1,6 @@
+// EXPECT: E4001
+// 鲁棒性：string 赋给 int 应报 E4001
+int main() {
+    int x = "hello"
+    return 0
+}

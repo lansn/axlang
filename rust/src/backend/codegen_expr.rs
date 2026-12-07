@@ -88,7 +88,8 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         // self.gen(operand) 已返回指针值，不再额外取地址，避免双重引用。
         if let Expr::AddrOf { operand, .. } = &e.k {
             let v = self.gen(operand, None, false, false);
-            return Some(v);
+            // v 是操作数的值（如 v_tmp），需加 & 才得到地址（如 &v_tmp = ax_str*）
+            return Some(format!("&{}", v));
         }
         let _ = ty;
         self.ref_lvalue_arg(e)
@@ -2095,8 +2096,14 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                                     continue;
                                 }
                             }
-                            // 非左值实参：创建临时变量，传其地址
+                            // 非左值实参：创建临时变量，传其地址。
+                            // 若实参已是 &x（AddrOf），gen 已生成 &v，直接传 val，
+                            // 避免 &(&x) 产生 ax_str** 而非 ax_str*。
                             let val = self.gen(&arg.k.expr, Some(&ty), false, false);
+                            if val.starts_with('&') || val.starts_with("(*") {
+                                out.push(val);
+                                continue;
+                            }
                             let temp = self.declare(&ty, &val);
                             if matches!(&*ty, TyS::Array(_, None)) {
                                 if let Some(h) = self.cg.drop_helper(&ty) {
@@ -2111,12 +2118,21 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         }
                         let mut val = {
                             // 对按值传递的句柄/对象类型（C 层已是指针，如 File），若实参
-                            // 已显式取地址（&x），不应再传 &x（ax_file**），而应直接传
-                            // x（ax_file*）。避免 file.close(&w) 生成 file__close(&v_w)
-                            // 而期望 file__close(v_w)。
-                            if matches!(&arg.k.expr.k, Expr::AddrOf { .. }) && self.cg.is_ref_type(&ty) {
+                            // 已显式取地址（&x）：
+                            //   - 操作数本身已是指针类型（如 File 句柄）：直接传 x（ax_file*），
+                            //     避免生成 ax_file**；
+                            //   - 操作数是值类型（如 string）：需取地址 &gen(x)，如 &v_tmp = ax_str*。
+                            // 判断依据是操作数类型而非形参类型，避免把 string* 形参的 &tmp
+                            // 误生成 v_tmp（ax_str）而非 &v_tmp（ax_str*），这会导致
+                            // ax_net_socket_recv(sock, v_tmp, ...) 类型不匹配。
+                            if matches!(&arg.k.expr.k, Expr::AddrOf { .. }) {
                                 if let Expr::AddrOf { operand, .. } = &arg.k.expr.k {
-                                    self.gen(operand, None, false, false)
+                                    let ot = self.ty_or_int(operand.id);
+                                    if self.cg.is_ref_type(&ot) {
+                                        self.gen(operand, None, false, false)
+                                    } else {
+                                        format!("&{}", self.gen(operand, None, false, false))
+                                    }
                                 } else {
                                     self.gen(&arg.k.expr, Some(&ty), false, false)
                                 }
@@ -2169,7 +2185,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                             val = temp;
                         }
                         if arg.k.borrow {
-                            eprintln!("DEBUG borrow_arg: borrow={}, expr_is_path={}, expr_is_addr={}, ty={:?}", arg.k.borrow, matches!(&arg.k.expr.k, Expr::Path { .. }), matches!(&arg.k.expr.k, Expr::AddrOf { .. }), ty);
                             // ref 实参：优先使用 ref_arg_c，对句柄类型（C 层已是指针，
                             // 如 File）不再重复取地址；若 ref_arg_c 返回 None，则按原
                             // 逻辑补上 &。避免对 File 句柄生成 ax_file** 而期望 ax_file*。
@@ -2644,6 +2659,17 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             let recv_ty = self.ty_or_int(recv.id);
             let rv = self.gen(recv, None, false, false);
             let tv = self.declare(&recv_ty, &rv);
+            // 临时接收者（如 f().method()）若为可释放堆临时，登记块退出 drop，
+            // 避免泄漏。drop_temp_owned 仅对真临时量为 true，变量/视图不受影响，
+            // 故不会对普通变量接收者造成双释放。
+            if self.drop_temp_owned(recv) {
+                if let Some(h) = self.cg.drop_helper(&recv_ty) {
+                    self.defers
+                        .last_mut()
+                        .unwrap()
+                        .push(DeferAction::DropHelper(h, tv.clone()));
+                }
+            }
             let mut out = vec![format!("(void*){}", tv)];
             for (i, a) in args.iter().enumerate() {
                 let v = self.method_arg_c(params.get(i), &a.k.expr);
@@ -2735,6 +2761,16 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         let recv_ty = self.ty_or_int(recv.id);
         let rv = self.gen(recv, None, false, false);
         let tv = self.declare(&recv_ty, &rv);
+        // 临时接收者（如 f().method()）若为可释放堆临时，登记块退出 drop，
+        // 避免泄漏。drop_temp_owned 仅对真临时量为 true，变量/视图不受影响。
+        if self.drop_temp_owned(recv) {
+            if let Some(h) = self.cg.drop_helper(&recv_ty) {
+                self.defers
+                    .last_mut()
+                    .unwrap()
+                    .push(DeferAction::DropHelper(h, tv.clone()));
+            }
+        }
         let mut out = vec![format!("(void*){}", tv)];
         for (i, a) in args.iter().enumerate() {
             let v = self.method_arg_c(params.get(i), &a.k.expr);
@@ -2809,6 +2845,16 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         let rv = self.gen(recv, None, false, false);
         let recv_ty = self.ty_or_int(recv.id);
         let tv = self.declare(&recv_ty, &rv);
+        // 临时接收者（如 f().method()）若为可释放堆临时，登记块退出 drop，
+        // 避免泄漏。
+        if self.drop_temp_owned(recv) {
+            if let Some(h) = self.cg.drop_helper(&recv_ty) {
+                self.defers
+                    .last_mut()
+                    .unwrap()
+                    .push(DeferAction::DropHelper(h, tv.clone()));
+            }
+        }
         let b = self
             .cg
             .slot(&e.id)
@@ -4117,10 +4163,19 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             a.push(v);
         }
         match &*rt {
-            TyS::Str => {
-                let tv = self.declare(&rt, &rv);
-                match name_pc.as_str() {
-                    "len" => format!("ax_str_len_cp({})", tv),
+        TyS::Str => {
+            let tv = self.declare(&rt, &rv);
+            // 临时接收者（如 get_str().len()）若为可释放堆临时，登记块退出 drop。
+            if self.drop_temp_owned(recv) {
+                if let Some(h) = self.cg.drop_helper(&rt) {
+                    self.defers
+                        .last_mut()
+                        .unwrap()
+                        .push(DeferAction::DropHelper(h, tv.clone()));
+                }
+            }
+            match name_pc.as_str() {
+                "len" => format!("ax_str_len_cp({})", tv),
                     "byteLen" => format!("({}).len", tv),
                     "toString" => tv,
                     "trim" => format!("ax_str_trim({})", tv),
@@ -4314,6 +4369,17 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 } else {
                     self.declare(&rt, &rv)
                 };
+                // 临时接收者（如 f().len() / f().push() 等）若为可释放堆临时，
+                // 登记块退出 drop，避免泄漏。is_lvalue 的路径（变量）drop_temp_owned 为 false，
+                // 故不会对普通变量接收者造成双释放。
+                if self.drop_temp_owned(recv) {
+                    if let Some(h) = self.cg.drop_helper(&rt) {
+                        self.defers
+                            .last_mut()
+                            .unwrap()
+                            .push(DeferAction::DropHelper(h, tv.clone()));
+                    }
+                }
                 match name_pc.as_str() {
                     // 定长数组没有 .len 成员：长度是类型的一部分，直接编译期常数
                     "len" => match &*rt {
@@ -4610,6 +4676,15 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 } else {
                     self.declare(&rt, &rv)
                 };
+                // 临时接收者（如 f().len()）若为可释放堆临时，登记块退出 drop。
+                if self.drop_temp_owned(recv) {
+                    if let Some(h) = self.cg.drop_helper(&rt) {
+                        self.defers
+                            .last_mut()
+                            .unwrap()
+                            .push(DeferAction::DropHelper(h, tv.clone()));
+                    }
+                }
                 match name.as_str() {
                     "len" => format!("{}.len", tv),
                     "has" => {

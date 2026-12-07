@@ -384,7 +384,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
     /// ax_file_close_ref，释放后置 NULL，重复 drop 退化为空操作。
     pub fn drop_supported(&self, ty: &Ty) -> bool {
         match &**ty {
-            TyS::Str | TyS::Array(..) | TyS::Map(..) | TyS::Object | TyS::Result(_) => true,
+            TyS::Str | TyS::Array(..) | TyS::Slice(_) | TyS::Map(..) | TyS::Object | TyS::Error | TyS::Result(_) => true,
             TyS::Named(DefId::Name(n), _) => match *n {
                 "queue" | "thread" | "File" | "Handle" => true,
                 _ => false,
@@ -498,6 +498,20 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                 s.push_str("  ax_free(v->data); v->data = NULL; v->len = 0; v->cap = 0;\n");
                 s
             }
+            // slice<T>：与变长数组同款，data 为 heap 分配，离开作用域释放 data 缓冲。
+            // 切片视图（arr[lo..hi] 不拥有数据）在移动后会被 emit_zero 置零，drop 退化为空操作。
+            TyS::Slice(elem) => {
+                let mut s = String::new();
+                if let Some(h) = self.drop_helper(elem) {
+                    let ect = self.ct(elem);
+                    s.push_str(&format!(
+                        "  if (v->data) {{ {0}* e = ({0}*)v->data; for (int64_t i = 0; i < v->len; i++) {1}(&e[i]); }}\n",
+                        ect, h
+                    ));
+                }
+                s.push_str("  ax_free(v->data); v->data = NULL; v->len = 0; v->cap = 0;\n");
+                s
+            }
             TyS::Map(kt, vt) => {
                 // 键/值副本由 ax_map_free 释放；若键/值是 string，其字节缓冲区
                 // 另经由登记表释放（字面量键自动空操作）。登记表使重复键缓冲区、
@@ -526,7 +540,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             TyS::Named(DefId::Name(n), _) => match *n {
                 "queue" => "  if (*v) { ax_queue_close(*v); *v = NULL; }\n".to_string(),
                 "thread" => "  if (*v) { ax_thread_join(*v); *v = NULL; }\n".to_string(),
-                "File" => "  if (*v) { ax_file_close_ref(v); *v = NULL; }\n".to_string(),
+                "File" => "  if (*v) { ax_file_close_ref(*v); *v = NULL; }\n".to_string(),
                 "Handle" => "  if (*v) { ax_box_free(*v); *v = NULL; }\n".to_string(),
                 _ => "  if (*v) { ax_free(*v); *v = NULL; }\n".to_string(),
             },
@@ -583,6 +597,9 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                 ));
                 s
             }
+            // error：ax_err 栈结构体本身不释放，仅释放其 .msg 字符串堆缓冲。
+            // ax_str_free 对字面量/视图/已空字符串退化为空操作，安全无操作。
+            TyS::Error => "  ax_str_free(&v->msg); v->msg = ax_str_empty();\n".to_string(),
             _ => "  if (*v) { ax_free(*v); *v = NULL; }\n".to_string(),
         }
     }

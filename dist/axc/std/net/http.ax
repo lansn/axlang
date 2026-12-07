@@ -11,52 +11,13 @@
 // 响应按 Connection: close 读取，不支持 Keep-Alive、分块传输或 HTTPS。
 
 import std.net.socket
+import std.net.url
 import std.strconv
-
-// ---------- 内部辅助函数 ----------
-
-// 解析 URL，返回 [host, portStr, path]。
-// 支持 http://host[:port]/path 格式，无路径时默认 path 为 "/"。
-string[] parseUrl(string url) {
-    string[] result = []
-    result.resize(3)
-
-    // 分离 scheme 和其余部分：url.split("://") -> ["http", "host:port/path"]
-    string[] schemeParts = url.split("://")
-    string rest = schemeParts[1]
-
-    // 分离 host:port 和 path：rest.split("/") -> ["host:port", "path1", "path2", ...]
-    string[] pathParts = rest.split("/")
-    string hostPort = pathParts[0]
-
-    // 重建 path（确保以 "/" 开头）
-    string path = "/"
-    int i = 1
-    int n = pathParts.len()
-    while i < n {
-        path = path + "/"
-        path = path + pathParts[i]
-        i = i + 1
-    }
-
-    // 分离 host 和 port：hostPort.split(":") -> ["host", "port"] 或 ["host"]
-    string[] hostParts = hostPort.split(":")
-    string host = hostParts[0]
-    string portStr = "80"
-    if hostParts.len() > 1 {
-        portStr = hostParts[1]
-    }
-
-    result[0] = host
-    result[1] = portStr
-    result[2] = path
-    return result
-}
 
 // 执行 HTTP 请求，返回 [statusCode, body]。
 // statusCode 为十进制字符串，body 为响应体。
 string[] doRequest(string method, string url, string contentType, string body) {
-    string[] parts = parseUrl(url)
+    string[] parts = std.net.url.parseUrl(url)
     string host = parts[0]
     int port = strconv.parseInt(parts[1], 10)
     string path = parts[2]

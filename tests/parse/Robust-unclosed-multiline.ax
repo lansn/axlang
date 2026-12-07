@@ -1,0 +1,6 @@
+// EXPECT: E1003
+// 鲁棒性：未闭合多行字符串 """...""" 应报 E1003
+int main() {
+    int x = """unterminated
+    return 0
+}

@@ -17,7 +17,7 @@ import std.strconv
 // 执行 HTTP 请求，返回 [statusCode, body]。
 // statusCode 为十进制字符串，body 为响应体。
 string[] doRequest(string method, string url, string contentType, string body) {
-    string[] parts = parseUrl(url)
+    string[] parts = std.net.url.parseUrl(url)
     string host = parts[0]
     int port = strconv.parseInt(parts[1], 10)
     string path = parts[2]

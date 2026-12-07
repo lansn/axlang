@@ -1,0 +1,19 @@
+// tests/run/tmp_div_test.ax —— 临时隔离测试 div / bigStripSign / bigSignOf
+import std.io
+import std.strconv
+import std.math.big
+
+int main() {
+    string s17 = std.math.big.bigStripSign("17")
+    string s5 = std.math.big.bigStripSign("5")
+    int n17 = std.math.big.bigSignOf("17")
+    int n5 = std.math.big.bigSignOf("5")
+    io.writeLine("bigStripSign 17 = " + s17)
+    io.writeLine("bigStripSign 5 = " + s5)
+    io.writeLine("bigSignOf 17 = " + strconv.itoa(n17))
+    io.writeLine("bigSignOf 5 = " + strconv.itoa(n5))
+    io.writeLine("div 17/5 = " + std.math.big.div("17", "5"))
+    io.writeLine("div 20/4 = " + std.math.big.div("20", "4"))
+    io.writeLine("div 3/10 = " + std.math.big.div("3", "10"))
+    return 0
+}

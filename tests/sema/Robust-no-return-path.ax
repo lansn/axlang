@@ -1,0 +1,7 @@
+// EXPECT: E2006
+// 鲁棒性：函数存在没有 return 的路径应报 E2006
+int foo(int x) {
+    if x > 0 {
+        return 1
+    }
+}

@@ -1,0 +1,12 @@
+// tests/run/Robust-RT-narrow-oor.ax —— 运行时鲁棒性：窄化转换越界
+// 预期：int8(300) 超出 int8 范围触发 R_CONVERT trap，退出码 2
+import std.io
+import std.strconv
+
+int main() {
+    io.writeLine("narrow=")
+    int8 v = int8(300)
+    io.writeLine(strconv.itoa(int(v)))
+    io.writeLine("should_not_reach")
+    return 0
+}

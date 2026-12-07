@@ -1,0 +1,6 @@
+// EXPECT: E1003
+// 鲁棒性：未闭合块注释应报 E1003，不应导致编译器崩溃
+int main() {
+    /* unterminated comment
+    return 0
+}

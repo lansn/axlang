@@ -1,0 +1,14 @@
+// tests/run/Robust-RT-shift-neg.ax —— 运行时鲁棒性：负移位
+// 预期：int64 << -1 触发 R_SHIFT trap，退出码 2
+import std.io
+import std.strconv
+
+int main() {
+    int64 a = 1
+    int64 s = -1
+    io.writeLine("shl=")
+    int64 r = a << s
+    io.writeLine(strconv.itoa(r))
+    io.writeLine("should_not_reach")
+    return 0
+}

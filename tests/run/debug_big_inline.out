@@ -1,0 +1,77 @@
+=== 10/5 ===
+  initial cmp=1
+i=0 remainder after append=1
+i=0 remainder after strip=1
+  subcmp: r[0]=1 b[0]=5
+  subCmp=-1 rLen=1 bLen=1
+i=0 count=0 result=0
+i=1 remainder after append=10
+i=1 remainder after strip=10
+  subCmp=1 rLen=2 bLen=1
+  sub: pi=1 da=0 pj=0 db=5 borrow=0
+  diff so far=5
+  sub: pi=0 da=1 pj=-1 db=0 borrow=1
+  diff so far=05
+  diff after strip=5 count was=0
+  remainder=5 count=1
+  subcmp: r[0]=5 b[0]=5
+  subCmp=0 rLen=1 bLen=1
+  sub: pi=0 da=5 pj=0 db=5 borrow=0
+  diff so far=0
+  diff after strip=0 count was=1
+  remainder=0 count=2
+  subcmp: r[0]=0 b[0]=5
+  subCmp=-1 rLen=1 bLen=1
+i=1 count=2 result=02
+final result=2
+10/5 = 2
+=== 17/5 ===
+  initial cmp=1
+i=0 remainder after append=1
+i=0 remainder after strip=1
+  subcmp: r[0]=1 b[0]=5
+  subCmp=-1 rLen=1 bLen=1
+i=0 count=0 result=0
+i=1 remainder after append=17
+i=1 remainder after strip=17
+  subCmp=1 rLen=2 bLen=1
+  sub: pi=1 da=7 pj=0 db=5 borrow=0
+  diff so far=2
+  sub: pi=0 da=1 pj=-1 db=0 borrow=0
+  diff so far=12
+  diff after strip=12 count was=0
+  remainder=12 count=1
+  subCmp=1 rLen=2 bLen=1
+  sub: pi=1 da=2 pj=0 db=5 borrow=0
+  diff so far=7
+  sub: pi=0 da=1 pj=-1 db=0 borrow=1
+  diff so far=07
+  diff after strip=7 count was=1
+  remainder=7 count=2
+  subcmp: r[0]=7 b[0]=5
+  subCmp=1 rLen=1 bLen=1
+  sub: pi=0 da=7 pj=0 db=5 borrow=0
+  diff so far=2
+  diff after strip=2 count was=2
+  remainder=2 count=3
+  subcmp: r[0]=2 b[0]=5
+  subCmp=-1 rLen=1 bLen=1
+i=1 count=3 result=03
+final result=3
+17/5 = 3
+=== 5/5 ===
+  cmp: a[0]=5 b[0]=5
+  initial cmp=0
+i=0 remainder after append=5
+i=0 remainder after strip=5
+  subcmp: r[0]=5 b[0]=5
+  subCmp=0 rLen=1 bLen=1
+  sub: pi=0 da=5 pj=0 db=5 borrow=0
+  diff so far=0
+  diff after strip=0 count was=0
+  remainder=0 count=1
+  subcmp: r[0]=0 b[0]=5
+  subCmp=-1 rLen=1 bLen=1
+i=0 count=1 result=1
+final result=1
+5/5 = 1

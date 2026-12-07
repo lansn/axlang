@@ -351,7 +351,7 @@ int64_t ax_net_socket_recv(int64_t sock, ax_str* out_buf, int64_t max_len, int64
     }
 #endif
 
-    ax_str_owned_remember(buf);
+    ax_str_owned_remember(buf, rc);
     out_buf->p = buf;
     out_buf->len = (int64_t)rc;
     return (int64_t)rc;

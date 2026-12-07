@@ -1,0 +1,6 @@
+// EXPECT: E1007
+// 鲁棒性：非法 \u 转义应报 E1007
+int main() {
+    int x = "\uZZZ"
+    return 0
+}

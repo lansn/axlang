@@ -1,0 +1,31 @@
+// tests/run/net_url_test.ax —— 验证 std.net.url：parseUrl / urlEncode
+import std.io
+import std.net.url
+import std.strconv
+
+int main() {
+    // ---------- parseUrl：基本 URL ----------
+    string[] p1 = std.net.url.parseUrl("http://example.com:8080/api/data")
+    io.writeLine("parseUrl host=" + p1[0] + " port=" + p1[1] + " path=" + p1[2])
+
+    // ---------- parseUrl：无端口，默认 80 ----------
+    string[] p2 = std.net.url.parseUrl("http://example.com/")
+    io.writeLine("parseUrl2 host=" + p2[0] + " port=" + p2[1] + " path=" + p2[2])
+
+    // ---------- parseUrl：无路径 ----------
+    string[] p3 = std.net.url.parseUrl("http://example.com")
+    io.writeLine("parseUrl3 host=" + p3[0] + " port=" + p3[1] + " path=" + p3[2])
+
+    // ---------- parseUrl：多段路径 ----------
+    string[] p4 = std.net.url.parseUrl("http://example.com/a/b/c")
+    io.writeLine("parseUrl4 host=" + p4[0] + " port=" + p4[1] + " path=" + p4[2])
+
+    // ---------- urlEncode：空格和特殊字符 ----------
+    string e1 = std.net.url.urlEncode("hello world")
+    io.writeLine("urlEncode1=" + e1)
+
+    string e2 = std.net.url.urlEncode("a/b?c=d&e=f")
+    io.writeLine("urlEncode2=" + e2)
+
+    return 0
+}
