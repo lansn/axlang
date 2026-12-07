@@ -22,6 +22,12 @@ pub fn module_sig(mod_: &str, name: &str) -> Option<(Vec<Option<(Ty, Option<Stri
         ("fmt", "print") => (vec![Some((t_string(), None))], t_void()),
         ("fmt", "println") => (vec![Some((t_string(), None))], t_void()),
         ("fmt", "printf") => (vec![Some((t_string(), None)), none], t_void()),
+        /* fmt 模块 P0 补齐：sprint/sprintf/fprintf/errorf/scanf，后端 codegen 已就绪，仅需 sema 签名 */
+        ("fmt", "sprint") => (vec![none], t_string()),
+        ("fmt", "sprintf") => (vec![Some((t_string(), None)), none], t_string()),
+        ("fmt", "fprintf") => (vec![Some((t_file(), None)), Some((t_string(), None)), none], t_int()),
+        ("fmt", "errorf") => (vec![Some((t_string(), None)), none], t_error()),
+        ("fmt", "scanf") => (vec![Some((t_string(), None)), none], t_int()),
         /* log 模块：纯内建，Print/Fatal 走多实参 print，printf 复用 fmt.printf */
         ("log", "print") => (vec![none], t_void()),
         ("log", "printf") => (vec![Some((t_string(), None)), none], t_void()),

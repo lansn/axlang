@@ -61,9 +61,9 @@ public void worker(object ctx) {
         i = i + 1
     }
 
-    std.sync.mutexLock(&mu)
+    std.sync.mutexLock(&mut mu)
     doneCount = doneCount + 1
-    std.sync.mutexUnlock(&mu)
+    std.sync.mutexUnlock(&mut mu)
 }
 
 int main() {

@@ -123,14 +123,14 @@ axc 语言需要系统 C 编译器来生成最终可执行文件，但未能找�
 自动查找顺序：
   1. AX_CC 环境变量
   2. CC 环境变量
-  3. axc 同目录的 .axc_cc_cache 缓存文件
+  3. axc 同目录的 axc.json 配置文件（如 dist/axc.json）
   4. axc 可执行文件所在目录及其 bin/、gcc/bin/、clang/bin/ 子目录
   5. 系统 PATH 环境变量
   6. Windows：常见 VC++ 安装目录
   7. 回退到裸 "gcc"
 
 建议操作：{}
-{} 缓存文件路径：<axc 同目录>/.axc_cc_cache
+{} 配置文件路径：<axc 同目录>/axc.json
 示例：axc env --set=AX_CC=<你的编译器路径>
      axc build <file.ax> --cc=<你的编译器路径>"#,
         cc,

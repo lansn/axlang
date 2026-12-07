@@ -333,3 +333,56 @@ public string div(string a, string b) {
     }
     return quot
 }
+
+/**
+ * 函数名：mod
+ * 功能：大整数取模（a % b，结果符号与被除数 a 相同，除数为 0 时返回 "0"）
+ * 输入参数：a (string), b (string) - 大整数字符串
+ * 输出参数：string - 取模余数
+ * 修订日期：2026-12-03
+ */
+public string mod(string a, string b) {
+    if b == "0" {
+        return "0"
+    }
+    int aNeg = bigSignOf(a)
+    string aAbs = bigStripSign(a)
+    string bAbs = bigStripSign(b)
+    // 商 q = floor(aAbs / bAbs)，余数 r = aAbs - q * bAbs
+    string quot = bigDivAbs(aAbs, bAbs)
+    string prod = bigMulAbs(quot, bAbs)
+    string rem = bigSubAbs(aAbs, prod)
+    if rem == "0" {
+        return "0"
+    }
+    if aNeg == 1 {
+        return "-" + rem
+    }
+    return rem
+}
+
+/**
+ * 函数名：gcd
+ * 功能：两大整数最大公约数（欧几里得算法，结果始终为正）
+ * 输入参数：a (string), b (string) - 大整数字符串
+ * 输出参数：string - 最大公约数
+ * 修订日期：2026-12-03
+ */
+public string gcd(string a, string b) {
+    string aAbs = bigStripSign(a)
+    string bAbs = bigStripSign(b)
+    // gcd(a, 0) = |a|，gcd(0, b) = |b|
+    if aAbs == "0" {
+        return bAbs
+    }
+    if bAbs == "0" {
+        return aAbs
+    }
+    // 欧几里得算法：gcd(a, b) = gcd(b, a mod b)
+    while bAbs != "0" {
+        string rem = mod(aAbs, bAbs)
+        aAbs = bAbs
+        bAbs = rem
+    }
+    return bigStripLeadingZeros(aAbs)
+}

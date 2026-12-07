@@ -482,21 +482,18 @@ impl CompilerKind {
     }
 }
 
-/// 缓存文件名：KEY=VALUE 格式，如 `AX_CC=D:/mingw/bin/gcc.exe`。
+/// 配置文件名：JSON 格式键值对，如 `{"AX_CC": "D:/mingw/bin/gcc.exe"}`。
 /// 类似 Go 语言的 `go env -w` 持久化机制。
-const CC_CACHE_FILE: &str = ".axc_cc_cache";
+const CC_CONFIG_FILE: &str = "axc.json";
 
-/// 缓存文件所在的子目录名。
-const CC_CACHE_SUBDIR: &str = "tmp";
-
-/// 获取 axc 可执行文件所在目录。
+/// 获取 axc 可执行文件所在目录（如 `dist/`，即 `dist/axc.exe` 所在目录）。
 pub fn axc_exe_dir() -> Option<std::path::PathBuf> {
     std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf()))
 }
 
-/// 获取缓存文件的完整路径：`<axc 所在目录>/tmp/.axc_cc_cache`。
-fn cc_cache_path() -> Option<std::path::PathBuf> {
-    axc_exe_dir().map(|d| d.join(CC_CACHE_SUBDIR).join(CC_CACHE_FILE))
+/// 获取配置文件的完整路径：`<axc 所在目录>/axc.json`（如 `dist/axc.json`）。
+fn cc_config_path() -> Option<std::path::PathBuf> {
+    axc_exe_dir().map(|d| d.join(CC_CONFIG_FILE))
 }
 
 /// 检查给定路径是否为存在的可执行文件。
@@ -520,57 +517,76 @@ fn find_compiler_in_dir(dir: &Path, kind: CompilerKind) -> Option<std::path::Pat
     None
 }
 
-/// 从缓存文件读取指定 KEY 的值。
-fn read_cc_cache(key: &str) -> Option<String> {
-    let cache_path = cc_cache_path()?;
-    let content = std::fs::read_to_string(&cache_path).ok()?;
+/// 从配置文件读取指定 KEY 的值（JSON 格式）。
+fn read_cc_config(key: &str) -> Option<String> {
+    let config_path = cc_config_path()?;
+    let content = std::fs::read_to_string(&config_path).ok()?;
+    // 简单 JSON 解析：按行查找 "KEY": "VALUE" 模式
     for line in content.lines() {
         let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
+        if line.is_empty() || line.starts_with("//") || line.starts_with('#') {
             continue;
         }
-        if let Some((k, v)) = line.split_once('=') {
-            if k.trim() == key {
-                return Some(v.trim().to_string());
+        // 匹配 "KEY": "VALUE" 或 "KEY": VALUE
+        let pattern = format!("\"{}\"", key);
+        if let Some(idx) = line.find(&pattern) {
+            let after = &line[idx + pattern.len()..];
+            let after = after.trim_start();
+            if after.starts_with(':') {
+                let val = after[1..].trim_start();
+                // 去掉尾部的逗号
+                let val = val.trim_end_matches(',').trim();
+                // 去掉引号
+                if let Some(v) = val.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
+                    return Some(v.to_string());
+                } else {
+                    return Some(val.to_string());
+                }
             }
         }
     }
     None
 }
 
-/// 将 KEY=VALUE 写入缓存文件（更新已有 key，或追加新行）。
+/// 将 KEY=VALUE 写入配置文件（JSON 格式，更新已有 key，或追加新行）。
 /// 类似 `go env -w KEY=VALUE` 的持久化机制。
-fn write_cc_cache(key: &str, value: &str) {
-    if let Some(cache_path) = cc_cache_path() {
-        // 确保 cache 目录存在
-        if let Some(parent) = cache_path.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        let mut entries: Vec<String> = Vec::new();
-        let mut found = false;
-        if let Ok(content) = std::fs::read_to_string(&cache_path) {
+fn write_cc_config(key: &str, value: &str) {
+    if let Some(config_path) = cc_config_path() {
+        // 确保目录存在（axc_exe_dir 已存在，无需 create_dir_all）
+        let mut entries: std::collections::BTreeMap<String, String> =
+            std::collections::BTreeMap::new();
+        if let Ok(content) = std::fs::read_to_string(&config_path) {
+            // 简单解析现有 JSON
             for line in content.lines() {
                 let line = line.trim();
-                if line.is_empty() || line.starts_with('#') {
-                    entries.push(line.to_string());
+                if line.is_empty() || line.starts_with('{') || line.starts_with('}') {
                     continue;
                 }
-                if let Some((k, _)) = line.split_once('=') {
-                    if k.trim() == key {
-                        entries.push(format!("{}={}", key, value));
-                        found = true;
-                    } else {
-                        entries.push(line.to_string());
-                    }
-                } else {
-                    entries.push(line.to_string());
+                if line.starts_with("//") || line.starts_with('#') {
+                    continue;
+                }
+                // 去掉尾部逗号
+                let line = line.trim_end_matches(',').trim();
+                if let Some((k, v)) = line.split_once(':') {
+                    let k = k.trim().trim_matches('"');
+                    let v = v.trim().trim_matches('"');
+                    entries.insert(k.to_string(), v.to_string());
                 }
             }
         }
-        if !found {
-            entries.push(format!("{}={}", key, value));
+        entries.insert(key.to_string(), value.to_string());
+        // 序列化为 JSON
+        let mut json = String::from("{\n");
+        let mut first = true;
+        for (k, v) in &entries {
+            if !first {
+                json.push_str(",\n");
+            }
+            json.push_str(&format!("  \"{}\": \"{}\"", k, v));
+            first = false;
         }
-        let _ = std::fs::write(&cache_path, entries.join("\n"));
+        json.push_str("\n}\n");
+        let _ = std::fs::write(&config_path, json);
     }
 }
 
@@ -579,7 +595,7 @@ fn write_cc_cache(key: &str, value: &str) {
 /// 优先级：
 /// 1. `AX_CC` 环境变量（用户显式设置，最高优先级）
 /// 2. `CC` 环境变量（POSIX 习惯）
-/// 3. `.axc_cc_cache` 缓存文件中的 `AX_CC` / `CC`
+/// 3. `axc.json` 配置文件中的 `AX_CC` / `CC`（位于 axc 同目录，如 `dist/axc.json`）
 /// 4. axc 编译器所在目录及其常见子目录（按 gcc → clang → cl 顺序）
 /// 5. 系统 `PATH` 环境变量中的编译器
 /// 6. Windows 特定：常见 VC++ 安装目录下的 cl.exe
@@ -597,9 +613,9 @@ pub fn default_cc() -> String {
             return v;
         }
     }
-    // 3. 缓存文件（上次自动发现或用户手动设置的路径）
+    // 3. 配置文件（上次自动发现或用户手动设置的路径）
     for key in &["AX_CC", "CC"] {
-        if let Some(cached) = read_cc_cache(key) {
+        if let Some(cached) = read_cc_config(key) {
             if Path::new(&cached).exists() {
                 return cached;
             }
@@ -610,7 +626,7 @@ pub fn default_cc() -> String {
         for kind in CompilerKind::all() {
             if let Some(compiler) = find_compiler_in_dir(&dir, kind) {
                 let compiler_str = compiler.to_string_lossy().to_string();
-                write_cc_cache("AX_CC", &compiler_str);
+                write_cc_config("AX_CC", &compiler_str);
                 return compiler_str;
             }
         }
@@ -625,7 +641,7 @@ pub fn default_cc() -> String {
                 let p = Path::new(entry).join(kind.binary_name());
                 if path_is_executable(&p) {
                     let compiler_str = p.to_string_lossy().to_string();
-                    write_cc_cache("AX_CC", &compiler_str);
+                    write_cc_config("AX_CC", &compiler_str);
                     return compiler_str;
                 }
             }
@@ -642,7 +658,7 @@ pub fn default_cc() -> String {
         ];
         for p in &vs_candidates {
             if Path::new(p).exists() {
-                write_cc_cache("AX_CC", p);
+                write_cc_config("AX_CC", p);
                 return p.to_string();
             }
         }
@@ -1082,6 +1098,12 @@ pub fn parse_args(argv: &[String]) -> Opts {
                     o.link_dirs.push(argv[i].clone());
                 }
             }
+            "--set" => {
+                i += 1;
+                if i < argv.len() {
+                    o.env_set = Some(argv[i].clone());
+                }
+            }
             "--" => after_dashdash = true,
             _ => {
                 if let Some(v) = a.strip_prefix("--diag=") {
@@ -1093,7 +1115,7 @@ pub fn parse_args(argv: &[String]) -> Opts {
                 o.cc_explicit = true;
                 // 用户显式指定的编译器路径持久化缓存，供后续启动复用
                 // （交叉目标下缓存无意义——cross cc 不会走 host 缓存链）
-                write_cc_cache("AX_CC", &v);
+                write_cc_config("AX_CC", &v);
             } else if let Some(v) = a.strip_prefix("--set=") {
                 o.env_set = Some(v.to_string());
             } else if let Some(v) = a.strip_prefix("--lang=") {
@@ -1163,8 +1185,8 @@ pub fn print_help() {
     println!("  --diag=text|json    诊断格式，json 为 JSONL");
     println!("  -Werror             警告视为错误");
     println!("  --cc=<path>         指定 C 编译器（默认取 $AX_CC/$CC，或自动在 axc 同目录及系统 PATH 中查找；");
-    println!("                      设置后会持久化缓存到 axc 同目录的 tmp/.axc_cc_cache 文件）");
-    println!("  --set=KEY=VALUE     axc env 子命令：持久化设置编译器路径（如 --set AX_CC=D:/mingw/bin/gcc.exe）");
+    println!("                      设置后会持久化缓存到 axc 同目录的 axc.json 配置文件）");
+    println!("  --set=KEY=VALUE     axc env 子命令：持久化设置编译器路径（如 --set AX_CC=D:/mingw/bin/gcc.exe，写入 axc.json）");
     println!("  --lang=en|zh        诊断文案语言（默认 en；也可用 AXC_LANG 环境变量或 axc.toml）");
     println!("  -k | --keep         保留构建目录（排查生成代码用）");
     println!("  --debug-info        用户代码加 -g 编译并保留 DWARF 调试信息（配合 gdb/lldb 使用）");
@@ -1218,11 +1240,11 @@ fn print_env_info() {
     println!("CC={}", cc);
     println!("AXC_CC={} ({})", resolved, kind.display_name());
     let cache_dir = axc_exe_dir().map(|d| d.display().to_string()).unwrap_or_else(|| "(未知)".to_string());
-    println!("AXC_CACHE_DIR={}", cache_dir);
-    let cache_file = cc_cache_path()
+    println!("AXC_CONFIG_DIR={}", cache_dir);
+    let config_file = cc_config_path()
         .map(|d| d.display().to_string())
         .unwrap_or_else(|| "(未知)".to_string());
-    println!("AXC_CACHE_FILE={}", cache_file);
+    println!("AXC_CONFIG_FILE={}", config_file);
 }
 
 /// `axc env` 子命令处理。
@@ -1237,8 +1259,8 @@ fn run_env_cmd(opts: &Opts) -> i32 {
                 eprintln!("axc: --set 格式无效，期望 KEY=VALUE，如 --set AX_CC=D:/mingw/bin/gcc.exe");
                 return 1;
             }
-            write_cc_cache(key, value);
-            println!("axc: 已设置 {}={}（已持久化到 .axc_cc_cache）", key, value);
+            write_cc_config(key, value);
+            println!("axc: 已设置 {}={}（已持久化到 axc.json）", key, value);
             return 0;
         } else {
             eprintln!("axc: --set 格式无效，期望 KEY=VALUE，如 --set AX_CC=D:/mingw/bin/gcc.exe");
@@ -1741,10 +1763,8 @@ pub fn run(argv: &[String]) -> i32 {
         return if opts.help { 0 } else { 1 };
     }
 
-    // axc 初始运行时：检查并创建 tmp 目录（无 axc 路径时不创建）
-    if let Some(tmp_dir) = axc_exe_dir().map(|d| d.join(CC_CACHE_SUBDIR)) {
-        let _ = std::fs::create_dir_all(&tmp_dir);
-    }
+    // axc 初始运行时：配置文件 axc.json 直接位于 axc 同目录（如 dist/axc.json），
+    // 无需创建子目录，写入时会自动处理。
 
     let lang = crate::diag_msg::Lang::resolve(opts.lang.as_deref());
 

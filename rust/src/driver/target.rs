@@ -3,8 +3,8 @@
 //! 职责：
 //! 1. 把 `--target=<spec>` 解析为 `TargetInfo`（规范三元组、OS 类别、gcc 前缀）
 //! 2. 按目标发现交叉工具链（`<prefix>gcc`），支持 `--gcc-prefix=` 与 `AXC_CROSS_GCC`
-//! 3. 区分 host 构建与交叉构建——host 路径保持旧行为（AX_CC/.axc_cc_cache 缓存），
-//!    交叉路径不写 cc 缓存（避免污染 host 工具链记录）
+//! 3. 区分 host 构建与交叉构建——host 路径保持旧行为（AX_CC/axc.json 配置文件），
+//!    交叉路径不写 cc 配置（避免污染 host 工具链记录）
 
 use std::path::{Path, PathBuf};
 

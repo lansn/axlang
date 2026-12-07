@@ -19,9 +19,9 @@ Thumbs.db
 # Windows 保留设备名，无法删除，也绝不应入库
 nul
 
-# 编译器自身 cc 缓存（<axc_dir>/tmp/.axc_cc_cache），不应入库
-# tmp 目录由 write_cc_cache() 自动 create_dir_all，无需入库，编译器无 tmp 目录也不会报错
-/dist/tmp/
+# 编译器自身 cc 配置（<axc_dir>/axc.json），不应入库
+# axc.json 由 `axc env --set KEY=VALUE` 生成，为用户个人配置，运行时产物
+/dist/axc.json
 /dist/cache/
 /release/bin/cache/
 # 用户项目编译缓存（<项目>/cache/ 下的 .o/.hash 不应入库）

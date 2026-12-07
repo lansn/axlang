@@ -3937,9 +3937,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         }
         let t = self.tmpn();
         self.emit(format!("ax_str {} = ax_sb_finish(&{});", t, sb));
-        self.emit(format!("ax_file_write({}, {});", wv, t));
+        let n = self.tmpn();
+        self.emit(format!("int {} = ax_file_write({}, {});", n, wv, t));
         self.emit(format!("ax_str_free(&{});", t));
-        "0".to_string()
+        n
     }
 
     /// `fmt.errorf(format, args...)`：与 `fmt_sprintf` 同款格式解析，但返回 `ax_err`（error），
