@@ -34,6 +34,10 @@ pub enum TyS {
     /// (bits, signed)
     Int(i32, bool),
     Array(Ty, Option<i64>),
+    /// B3 显式 SIMD 向量类型 `vector<T, N>`：N 路 T 类型元素（完整档）。
+    Vector(Ty, i64),
+    /// P6-P2-T1 `Future<T>`：异步句柄，表示一个将产生 T 类型结果的异步计算。
+    Future(Ty),
     /// B1 const 泛型实参：`Buffer<int, 4>` 的 4（编译期整数，类型层面的值）
     ConstArg(i64),
     /// 指针类型 `T*`，指向 inner 类型的对象
@@ -122,6 +126,16 @@ pub fn t_int_b(bits: i32, signed: bool) -> Ty {
 
 pub fn t_array(elem: Ty, length: Option<i64>) -> Ty {
     Rc::new(TyS::Array(elem, length))
+}
+
+/// SIMD 向量类型 `vector<T, N>` 工厂函数。
+pub fn t_vector(elem: Ty, lanes: i64) -> Ty {
+    Rc::new(TyS::Vector(elem, lanes))
+}
+
+/// P6-P2-T1 `Future<T>` 工厂函数。
+pub fn t_future(inner: Ty) -> Ty {
+    Rc::new(TyS::Future(inner))
 }
 
 /// 指针类型 `T*` 工厂函数。

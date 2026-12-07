@@ -1465,9 +1465,21 @@ fn run_librtcompile(opts: &Opts) -> i32 {
         crate::driver::compile::rt_dir(),
         crate::driver::compile::rtc_obj_dir(target_sub.as_deref(), tracked),
     ) {
-        let result = crate::driver::compile::rt_obj_files(&rt, &odir, cc, baremetal, tracked);
+        let has_openssl = crate::driver::compile::probe_openssl_available(cc);
+        let has_zlib = crate::driver::compile::probe_zlib_available(cc);
+        let result = crate::driver::compile::rt_obj_files(&rt, &odir, cc, baremetal, tracked, has_openssl, has_zlib);
         total_objs += result.objs.len();
         total_fails += result.fail_count;
+        println!(
+            "axc: OpenSSL 开发库{}，对 aes/hmac {}",
+            if has_openssl { "可用" } else { "不可用（走 stub）" },
+            if has_openssl { "启用真实加密实现" } else { "保持 stub 返回" }
+        );
+        println!(
+            "axc: zlib 开发库{}，对 gzip/zlib/flate {}",
+            if has_zlib { "可用" } else { "不可用（走 stub）" },
+            if has_zlib { "启用真实压缩实现" } else { "保持 stub 返回" }
+        );
         println!(
             "axc: 预编译 axrt 运行时 {} 个成功，{} 个失败 -> {}",
             result.objs.len(),
@@ -1497,7 +1509,9 @@ fn run_librtcompile(opts: &Opts) -> i32 {
             crate::driver::compile::rt_dir(),
             crate::driver::compile::lib_header_dir(),
         ) {
-            let result = crate::driver::compile::lib_obj_files(&sdir, &odir, cc, &rt, &hdir, opts.freestanding);
+            let has_openssl = crate::driver::compile::probe_openssl_available(cc);
+            let has_zlib = crate::driver::compile::probe_zlib_available(cc);
+            let result = crate::driver::compile::lib_obj_files(&sdir, &odir, cc, &rt, &hdir, opts.freestanding, has_openssl, has_zlib);
             total_objs += result.objs.len();
             total_fails += result.fail_count;
             println!(
@@ -1530,9 +1544,21 @@ fn run_rtcompile(opts: &Opts) -> i32 {
         crate::driver::compile::rt_dir(),
         crate::driver::compile::rtc_obj_dir(target_sub.as_deref(), tracked),
     ) {
-        let result = crate::driver::compile::rt_obj_files(&rt, &odir, cc, tinfo.is_baremetal(), tracked);
+        let has_openssl = crate::driver::compile::probe_openssl_available(cc);
+        let has_zlib = crate::driver::compile::probe_zlib_available(cc);
+        let result = crate::driver::compile::rt_obj_files(&rt, &odir, cc, tinfo.is_baremetal(), tracked, has_openssl, has_zlib);
         total_objs += result.objs.len();
         total_fails += result.fail_count;
+        println!(
+            "axc: OpenSSL 开发库{}，对 aes/hmac {}",
+            if has_openssl { "可用" } else { "不可用（走 stub）" },
+            if has_openssl { "启用真实加密实现" } else { "保持 stub 返回" }
+        );
+        println!(
+            "axc: zlib 开发库{}，对 gzip/zlib/flate {}",
+            if has_zlib { "可用" } else { "不可用（走 stub）" },
+            if has_zlib { "启用真实压缩实现" } else { "保持 stub 返回" }
+        );
         println!(
             "axc: 预编译 axrt 运行时 {} 个成功，{} 个失败 -> {}",
             result.objs.len(),
@@ -1577,7 +1603,9 @@ fn run_libcompile(opts: &Opts) -> i32 {
             crate::driver::compile::rt_dir(),
             crate::driver::compile::lib_header_dir(),
         ) {
-            let result = crate::driver::compile::lib_obj_files(&sdir, &odir, cc, &rt, &hdir, opts.freestanding);
+            let has_openssl = crate::driver::compile::probe_openssl_available(cc);
+            let has_zlib = crate::driver::compile::probe_zlib_available(cc);
+            let result = crate::driver::compile::lib_obj_files(&sdir, &odir, cc, &rt, &hdir, opts.freestanding, has_openssl, has_zlib);
             total_objs += result.objs.len();
             total_fails += result.fail_count;
             println!(

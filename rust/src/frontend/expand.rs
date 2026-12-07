@@ -878,6 +878,8 @@ fn walk_ty(t: &mut crate::frontend::ast::N<Ty>, f: &mut dyn FnMut(&mut EPtr)) {
             }
         }
         Ty::Slice { elem } => walk_ty(elem, f), // P4-C：递归进入切片元素类型
+        /// B3：递归进入向量元素类型
+        Ty::Vector { elem, .. } => walk_ty(elem, f),
         Ty::Nullable { inner } => walk_ty(inner, f),
         Ty::Ptr { inner } => walk_ty(inner, f),
         Ty::Tuple { elems } => {
@@ -896,6 +898,8 @@ fn walk_ty(t: &mut crate::frontend::ast::N<Ty>, f: &mut dyn FnMut(&mut EPtr)) {
                 walk_ty(a, f);
             }
         }
+        /// P6-P2-T1：递归进入 Future 元素类型
+        Ty::Future { inner } => walk_ty(inner, f),
     }
 }
 

@@ -35,6 +35,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <math.h>
+#include <setjmp.h>     /* C11 非局部跳转：setjmp/longjmp，用于 panic/recover */
 #include <stdatomic.h>   /* C11 原子：atomic_load/atomic_store/atomic_compare_exchange_strong */
 
 #if defined(AX_FREESTANDING)
@@ -207,6 +208,28 @@ typedef struct { ax_i128 coeff; int32_t scale; int32_t _pad; } ax_dec;
 
 /* ---------------- 字符串（Rt-6） ---------------- */
 typedef struct { const uint8_t* p; int64_t len; } ax_str;
+
+/* ---------------- panic/recover（P6-P2-T2）---------------
+ * axlang 的 panic 恢复机制，对标 Go panic/recover。
+ *
+ * panic(msg)：设置全局 panic 消息，弹出当前函数的 jmp_buf，
+ *   然后 longjmp 到最近的恢复点（外层函数的 setjmp）。
+ *   若无恢复点，回退 ax_trap(R_PANIC, ...)，exit(2)。
+ * recover()：仅在 defer 中合法。返回当前 panic 消息（ax_str），
+ *   并清除 panic 状态；若无 panic 发生，返回空字符串。
+ * ax_panic_push/pop：管理每线程的 jmp_buf 恢复点栈（标准 C11 setjmp）。
+ */
+#define AX_MAX_PANIC_STACK 64
+
+extern jmp_buf* ax_panic_jmp_stack[AX_MAX_PANIC_STACK];
+extern int      ax_panic_jmp_top;
+extern ax_str   ax_panic_msg;
+
+void  ax_panic_push(jmp_buf* b);
+void  ax_panic_pop(void);
+ax_str ax_recover(void);
+_Noreturn void ax_panic_begin(const char* msg);
+_Noreturn void ax_panic_rethrow(void);
 
 #define AX_S(lit) ((ax_str){ (const uint8_t*)(lit), (int64_t)(sizeof(lit) - 1) })
 
@@ -610,7 +633,7 @@ int     ax_file_read_line(ax_file* f, ax_str* out);  /* 0=读到一行 1=EOF 或
 int64_t ax_file_write(ax_file* f, ax_str s);         /* >=0 写入字节数，<0 失败 */
 int64_t ax_file_write_line(ax_file* f, ax_str s);    /* 同上，末尾补 '\n' */
 void    ax_file_close(ax_file* f);                   /* 内部用：按值关闭；调用后原指针不可再解引用 */
-void    ax_file_close_ref(ax_file** f);              /* ref 语义关闭：关闭后 *f=NULL，double close 安全 no-op */
+void    ax_file_close_ref(ax_file* f);              /* 关闭文件句柄 */
 
 /* 文件/目录操作（对标 C <stdio.h>/<stdlib.h> remove/rename/mkdir） */
 int     ax_file_remove(ax_str path);                 /* 0=成功 1=失败 */

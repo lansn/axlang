@@ -92,10 +92,9 @@ string[] doRequest(string method, string url, string contentType, string body) {
     // 接收响应（按 Connection: close，直到连接关闭）
     string response = ""
     string chunk = ""
-    int n = 0
     while true {
-        n = socket.recv(sock, &chunk, 4096, 10000)
-        if n <= 0 {
+        chunk = socket.recv(sock, 4096, 10000)
+        if chunk == "" {
             break
         }
         response = response + chunk

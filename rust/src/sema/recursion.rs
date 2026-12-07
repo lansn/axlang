@@ -818,8 +818,11 @@ impl<'a> Sema<'a> {
                     resolved_fid = Some(fid);
                 } else if let ast::Expr::Path { segs, .. } = &callee.k {
                     if segs.len() == 1 {
-                        if let Some(&fid) = self.func_by_name.get(segs[0].as_str()) {
-                            resolved_fid = Some(fid);
+                        if let Some(fids) = self.func_by_name.get(segs[0].as_str()) {
+                            // P6-P1-T1：函数重载，取首个 fid 作为递归检测回退
+                            if let Some(&fid) = fids.first() {
+                                resolved_fid = Some(fid);
+                            }
                         }
                     }
                 }
@@ -936,8 +939,11 @@ impl<'a> Sema<'a> {
                     target_fid = Some(fid2);
                 } else if let ast::Expr::Path { segs, .. } = &callee.k {
                     if segs.len() == 1 {
-                        if let Some(&fid2) = self.func_by_name.get(segs[0].as_str()) {
-                            target_fid = Some(fid2);
+                        if let Some(fids) = self.func_by_name.get(segs[0].as_str()) {
+                            // P6-P1-T1：函数重载，取首个 fid 作为递归检测回退
+                            if let Some(&fid2) = fids.first() {
+                                target_fid = Some(fid2);
+                            }
                         }
                     }
                 }

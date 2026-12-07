@@ -1,0 +1,19 @@
+// P6-P0-T1 回归：定长数组 T[N] 作为 struct 字段，用数组字面量 [1,2,3,4]
+// 通过构造器初始化，再按下标读取字段元素。之前 codegen 会把字面量误发为
+// ax_arr_of（动态数组），导致 C 层 incompatible types；修复后应生成
+// (axfix_fix_int_4){ .v = { 1, 2, 3, 4 } } 定长初始化。
+import std.io
+import std.strconv
+
+struct Point {
+    int[4] coords
+}
+
+int main() {
+    Point p = Point([1, 2, 3, 4])
+    io.writeLine(strconv.itoa(p.coords[0]))
+    io.writeLine(strconv.itoa(p.coords[1]))
+    io.writeLine(strconv.itoa(p.coords[2]))
+    io.writeLine(strconv.itoa(p.coords[3]))
+    return 0
+}

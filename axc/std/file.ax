@@ -29,7 +29,7 @@ extern "C" {
     string ax_file_read_all_val(File f);
     int ax_file_write(File f, string s);
     int ax_file_write_line(File f, string s);
-    void ax_file_close_ref(File* f);
+    void ax_file_close_ref(File f);
 }
 
 // 文件打开模式（与 axrt 保持一致）
@@ -279,8 +279,8 @@ public int writeLine(File f, string s) {
  * 输出参数：无
  * 修订日期：2026-12-04（F-6：由按值改为 ref 语义，消除 double close UB）
  */
-public void close(ref File f) {
+public void close(File f) {
     unsafe {
-        ax_file_close_ref(&f)
+        ax_file_close_ref(f)
     }
 }

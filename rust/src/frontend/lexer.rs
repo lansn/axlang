@@ -25,6 +25,7 @@ pub const KEYWORDS: &[&str] = &[
     "ref",
     "is",
     "global",
+    "async", "await",
     "true", "false", "null", "NULL",
 ];
 

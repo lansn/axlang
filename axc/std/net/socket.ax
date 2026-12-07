@@ -53,13 +53,16 @@ public int send(int sock, string data) {
 
 /**
  * 函数名：recv
- * 功能：从 socket 接收数据，结果写入 out_buf
- * 输入参数：sock (int) - socket 句柄；out_buf (ref string) - 接收缓冲区（输出参数）；max_len (int) - 最大接收字节数；timeout_ms (int) - 接收超时（毫秒）
- * 输出参数：int - 成功返回已接收字节数 (>0)，连接关闭返回 0，失败返回 -1
+ * 功能：从 socket 接收数据，返回接收到的字符串
+ * 输入参数：sock (int) - socket 句柄；max_len (int) - 最大接收字节数；timeout_ms (int) - 接收超时（毫秒）
+ * 输出参数：string - 接收到的数据；连接关闭返回空字符串；失败返回空字符串
  */
-public int recv(int sock, ref string out_buf, int max_len, int timeout_ms) {
+public string recv(int sock, int max_len, int timeout_ms) {
     unsafe {
-        return ax_net_socket_recv(sock, &out_buf, max_len, timeout_ms)
+        string tmp = ""
+        int n = ax_net_socket_recv(sock, &tmp, max_len, timeout_ms)
+        if n <= 0 { return "" }
+        return tmp
     }
 }
 

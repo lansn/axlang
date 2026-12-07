@@ -414,6 +414,8 @@ impl std::fmt::Debug for ConstCell {
     pub is_nogc: bool,
     /// @deprecated：函数已弃用，引用时发 W1004 警告
     pub is_deprecated: bool,
+    /// P6-P2-T1：异步函数标记
+    pub is_async: bool,
     pub body: Option<&'a ast::Block>,
     /// 隐式 `main`：入口文件的顶层语句包出来的（文稿 9.4）
     pub implicit: bool,
@@ -494,6 +496,9 @@ pub struct TypeDef {
     pub is_union: bool,
     /// P0-8：位域宽度，与 fields 按下标对齐（None 表示普通字段）
     pub bit_widths: Vec<Option<u32>>,
+    /// B1 const 泛型数组长度：与 fields 按下标对齐，Some(参数名) 表示该字段
+    /// 的定长数组长度由该 const 泛型参数提供（声明期占位 None，materialize 填充）。
+    pub field_const_params: Vec<Option<String>>,
     pub alias_target: Option<Ty>,
     pub alias_node: Option<ast::TPtr>,
     pub nested: BTreeMap<String, u32>,
@@ -619,7 +624,8 @@ pub struct Sema<'a> {
     pub types: HashMap<String, u32>,
     pub typedefs: Vec<TypeDef>,
     pub funcs: Vec<FuncInfo<'a>>,
-    pub func_by_name: HashMap<String, usize>,
+    /// 函数名 → 所有同名重载的 fid 列表（P6-P1-T1 函数重载：同名不同签名可共存）
+    pub func_by_name: HashMap<String, Vec<usize>>,
     pub consts: HashMap<String, Rc<ConstCell>>,
     pub globals: HashMap<String, Rc<RefCell<VarInfo>>>,
     pub imports: HashSet<String>,
@@ -630,13 +636,23 @@ pub struct Sema<'a> {
     pub current_func: Option<usize>,
     pub cur_class: Option<u32>,
     pub generic_env: HashMap<String, Ty>,
+    /// 当前 class/struct 的 const 泛型参数名集合，供 `resolve_type_g` 判断
+    /// 数组长度表达式是否为 const 参数标识符（声明期 N 无具体值，允许占位）。
+    pub const_param_names: HashSet<String>,
+    /// 最近一次被 `resolve_type_g` 标记为 const 参数占位的数组长度参数名，
+    /// 由 `resolve_typedef` 字段循环立即消费（写入 field_const_params）。
+    pub last_array_const_param: Option<String>,
     pub generic_cons: HashMap<String, Vec<String>>,
     pub narrow: Vec<HashMap<String, bool>>,
     pub in_result: bool,
     pub in_main: bool,
+    /// P6-P2-T1：当前是否在 async 函数体内，>0 时允许使用 await
+    pub in_async_fn: u32,
     /// `try { }` 块的嵌套深度。>0 时 `throw` / `try` 有就地捕获目标，
     /// 不再要求所在函数返回 `result<...>`；同时 `result<T>` 可隐式展开为 `T`。
     pub try_depth: usize,
+    /// P6-P2-T2：当前是否在 defer 调用链内，>0 时允许使用 recover()
+    pub in_defer: u32,
     /// 每层 try 块进入时的 `loop_depth`（E6013 判据基准）。
     /// `break`/`continue` 若当前 `loop_depth` 不深于该基准，说明目标是 try 块
     /// **之外**的循环，跳转会越过 finally —— 那时报 E6013。
@@ -796,10 +812,14 @@ impl<'a> Sema<'a> {
             current_func: None,
             cur_class: None,
             generic_env: HashMap::new(),
+            const_param_names: HashSet::new(),
+            last_array_const_param: None,
             generic_cons: HashMap::new(),
             narrow: Vec::new(),
             in_result: false,
             in_main: false,
+            in_async_fn: 0,
+            in_defer: 0,
             try_depth: 0,
             try_loop_base: Vec::new(),
             loop_depth: 0,
@@ -875,6 +895,7 @@ impl<'a> Sema<'a> {
                 alignment: None,
                 is_union: false,
                 bit_widths: Vec::new(),
+                field_const_params: Vec::new(),
                 alias_target: None,
                 alias_node: None,
                 nested: BTreeMap::new(),
@@ -918,6 +939,7 @@ impl<'a> Sema<'a> {
                 alignment: None,
                 is_union: false,
                 bit_widths: Vec::new(),
+                field_const_params: Vec::new(),
                 alias_target: None,
                 alias_node: None,
                 nested: BTreeMap::new(),
@@ -967,6 +989,7 @@ impl<'a> Sema<'a> {
                 is_ref_return: false,
                 is_nogc: false,
                 is_deprecated: false,
+                is_async: false,
                 body: None,
                 implicit: false,
                 gdepth: 0,
@@ -1400,6 +1423,7 @@ impl<'a> Sema<'a> {
                 alignment: None,
                 is_union: false,
                 bit_widths: Vec::new(),
+            field_const_params: Vec::new(),
             alias_target: None,
             alias_node: None,
             nested: BTreeMap::new(),
@@ -1766,8 +1790,8 @@ impl<'a> Sema<'a> {
         if name == "main" {
             return true;
         }
-        if self.types.contains_key(name) || self.func_by_name.contains_key(name) {
-            self.err("E3018", tok, "N-14", "`{0}` 与已声明的{1}重名（类型名与函数名共用一个命名空间）", &[&name, &if is_type { "类型" } else { "函数" }]);
+        if self.types.contains_key(name) {
+            self.err("E3018", tok, "N-14", "`{0}` 与已声明的类型名重名（类型名与函数名共用一个命名空间）", &[&name]);
             return false;
         }
         true
@@ -1815,7 +1839,7 @@ impl<'a> Sema<'a> {
     }
 
     fn register_func(&mut self, item: &'a ast::N<Item>) {
-        let (name, vis, generics, body, implicit, attrs, is_ref_return, is_export) =
+        let (name, vis, generics, body, implicit, attrs, is_ref_return, is_async, is_export) =
             match &item.k {
                 Item::FuncDecl {
                     vis,
@@ -1825,6 +1849,7 @@ impl<'a> Sema<'a> {
                     implicit,
                     attrs,
                     is_ref_return,
+                    is_async,
                     is_export,
                     ..
                 } => (
@@ -1835,6 +1860,7 @@ impl<'a> Sema<'a> {
                     *implicit,
                     attrs,
                     *is_ref_return,
+                    *is_async,
                     *is_export,
                 ),
                 _ => return,
@@ -2012,6 +2038,8 @@ impl<'a> Sema<'a> {
                 );
             }
         }
+        // P6-P1-T1：在 fn_attrs 被 move 进 FuncInfo 前，先保存 alias 用于 func_by_name 注册
+        let oper_alias = fn_attrs.as_ref().and_then(|fa| fa.alias.clone());
         let f = FuncInfo {
             name: reg.clone(),
             tok: item.tok.clone(),
@@ -2032,6 +2060,7 @@ impl<'a> Sema<'a> {
             is_ref_return,
             is_nogc,
             is_deprecated,
+            is_async: is_async,
             body: Some(body),
             implicit,
             gdepth: 0,
@@ -2051,7 +2080,12 @@ impl<'a> Sema<'a> {
         if is_interrupt {
             self.interrupt_funcs.push(self.funcs.len() - 1);
         }
-        self.func_by_name.insert(reg.clone(), self.funcs.len() - 1);
+        self.func_by_name.entry(reg.clone()).or_default().push(self.funcs.len() - 1);
+        // P6-P1-T1：@alias("operator<op>") 也注册到 func_by_name，供 try_binary_operator_overload 查找
+        if let Some(alias_name) = oper_alias {
+            let areg = self.reg_name(&alias_name);
+            self.func_by_name.entry(areg).or_default().push(self.funcs.len() - 1);
+        }
         if let Some(canon) = self.export_canon() {
             self.mod_syms
                 .entry(canon.clone())
@@ -2097,6 +2131,7 @@ impl<'a> Sema<'a> {
             is_ref_return: false,
             is_nogc: false,
             is_deprecated: false,
+            is_async: false,
             body: None,
             implicit: false,
             gdepth: 0,
@@ -2111,7 +2146,7 @@ impl<'a> Sema<'a> {
             mutual_rec_transform: None,
         };
         self.funcs.push(f);
-        self.func_by_name.insert(reg.clone(), self.funcs.len() - 1);
+        self.func_by_name.entry(reg.clone()).or_default().push(self.funcs.len() - 1);
         if let Some(canon) = self.export_canon() {
             self.mod_syms
                 .entry(canon.clone())
@@ -2421,6 +2456,15 @@ impl<'a> Sema<'a> {
                 let v = match self.eval_const(&len) {
                     Some(ConstVal::Int(i)) => i,
                     _ => {
+                        // B1 const 泛型参数作为数组长度：声明期 N 无具体值（存为 TyS::Param 占位），
+                        // eval_const 找不到；若 len 是单段标识符且为 const 泛型参数名，
+                        // 声明期返回 None 作为占位（materialize 单态化时再按 const 实参填充）。
+                        if let ast::Expr::Path { segs, .. } = &len.k {
+                            if segs.len() == 1 && self.const_param_names.contains(&segs[0]) {
+                                self.last_array_const_param = Some(segs[0].clone());
+                                return t_array(elem, None);
+                            }
+                        }
                         let _ = self.check_expr(&len, None);
                         match self.eval_const(&len) {
                             Some(ConstVal::Int(i)) => i,
@@ -2469,6 +2513,14 @@ impl<'a> Sema<'a> {
             ast::Ty::Slice { elem } => {
                 let elem = self.resolve_type_g(elem, env);
                 t_slice(elem)
+            }
+            ast::Ty::Vector { elem, lanes } => {
+                let elem = self.resolve_type_g(elem, env);
+                t_vector(elem, *lanes)
+            }
+            ast::Ty::Future { inner } => {
+                let inner = self.resolve_type_g(inner, env);
+                t_future(inner)
             }
         }
     }
@@ -2558,13 +2610,21 @@ impl<'a> Sema<'a> {
     fn resolve_decls(&mut self) {
         let items: Vec<&'a ast::N<Item>> = self.decl_order.clone();
         let mods = self.decl_mod.clone();
+        // P6-P1-T1：同名函数重载，resolve_decls 需按注册顺序将每个 FuncDecl item
+        // 对应到 func_by_name vec 中的对应 fid（避免同名不同签名互相覆盖 params/ret）。
+        let mut func_decl_idx: HashMap<String, usize> = HashMap::new();
         for (item, modc) in items.into_iter().zip(mods.iter()) {
             self.set_active_module(modc);
             match &item.k {
                 Item::FuncDecl { name, .. } => {
                     let reg = self.reg_name(name);
-                    let f = self.func_by_name.get(&reg).copied();
-                    self.resolve_func_sig(f, item);
+                    let count = func_decl_idx.entry(reg.clone()).or_insert(0);
+                    let fids = self.func_by_name.get(&reg).cloned().unwrap_or_default();
+                    if *count < fids.len() {
+                        let f = fids[*count];
+                        *count += 1;
+                        self.resolve_func_sig(Some(f), item);
+                    }
                 }
                 Item::ClassDecl { name, .. }
                 | Item::StructDecl { name, .. }
@@ -2581,10 +2641,16 @@ impl<'a> Sema<'a> {
                 Item::VarDecl { .. } => {}
                 Item::Import { .. } => {}
                 Item::ExternBlock { funcs, .. } => {
+                        // P6-P1-T1：同名 extern 函数重载，按注册顺序对应 fid
+                        let mut ext_idx: HashMap<String, usize> = HashMap::new();
                         for fn_item in funcs {
                             if let Item::FuncDecl { name, .. } = &fn_item.k {
                                 let reg = self.reg_name(name);
-                                if let Some(&fid) = self.func_by_name.get(&reg) {
+                                let count = ext_idx.entry(reg.clone()).or_insert(0);
+                                let fids = self.func_by_name.get(&reg).cloned().unwrap_or_default();
+                                if *count < fids.len() {
+                                    let fid = fids[*count];
+                                    *count += 1;
                                     self.resolve_func_sig(Some(fid), fn_item);
                                 }
                             }
@@ -2601,8 +2667,8 @@ impl<'a> Sema<'a> {
             Some(f) => f,
             None => return,
         };
-        let (params, ret, generics) = match &item.k {
-            Item::FuncDecl { params, ret, generics, .. } => (params, ret, generics),
+        let (params, ret, generics, is_async) = match &item.k {
+            Item::FuncDecl { params, ret, generics, is_async, .. } => (params, ret, generics, *is_async),
             _ => return,
         };
         let old = self.generic_env.clone();
@@ -2626,7 +2692,8 @@ impl<'a> Sema<'a> {
         }
         self.funcs[f].params = ps;
         self.funcs[f].varargs = varargs;
-        self.funcs[f].ret = self.resolve_type(ret);
+        let ret_ty = self.resolve_type(ret);
+        self.funcs[f].ret = if is_async { t_future(ret_ty) } else { ret_ty };
         // 声明期校验：约束必须是 interface 名（GX-07）
         // 裸名约束需经 lookup_type_name 解析，才能识别跨模块导入的接口（#9）
         for gp in generics {
@@ -2679,6 +2746,13 @@ impl<'a> Sema<'a> {
         self.generic_env = generics
             .iter()
             .map(|g| (g.name.clone(), Rc::new(TyS::Param(g.name.clone())) as Ty))
+            .collect();
+        // B1 const 泛型参数名集：声明期解析字段 `T[N]` 时，N 作为数组长度
+        // 标识符可被识别（无具体值，允许占位，materialize 再填充）。
+        self.const_param_names = generics
+            .iter()
+            .filter(|g| g.is_const)
+            .map(|g| g.name.clone())
             .collect();
         // 类型参数约束校验：约束必须是 interface（#9 跨模块泛型约束）
         for gp in &generics {
@@ -2872,12 +2946,14 @@ impl<'a> Sema<'a> {
                             if dup {
                                 self.err("E3004", &m.tok, "N-4", "字段 `{0}` 重复声明", &[&name]);
                             }
+                            let cp = self.last_array_const_param.take();
                             self.typedefs[d as usize].fields.push((
                                 name.clone(),
                                 ft.clone(),
                                 vis.clone(),
                                 idx,
                             ));
+                            self.typedefs[d as usize].field_const_params.push(cp);
                             self.typedefs[d as usize].bit_widths.push(*bit_width);
                             self.sl(m.id).field_idx = idx;
                             idx += 1;
@@ -2919,6 +2995,7 @@ impl<'a> Sema<'a> {
                                 is_ref_return: false,
                                 is_nogc: false,
                                 is_deprecated: false,
+                                is_async: false,
                                 implicit: false,
                                 gdepth: 0,
                                 mangle: None,
@@ -2999,6 +3076,7 @@ let ty = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, p.k.varargs);
                                 is_ref_return: false,
                                 is_nogc: false,
                                 is_deprecated: false,
+                                is_async: false,
                                 implicit: false,
                                 gdepth: 0,
                                 mangle: None,
@@ -3048,6 +3126,7 @@ let ty = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, p.k.varargs);
                         is_ref_return: false,
                         is_nogc: false,
                         is_deprecated: false,
+                        is_async: false,
                         implicit: false,
                 gdepth: 0,
                 mangle: None,
@@ -3250,11 +3329,17 @@ let ty = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, p.k.varargs);
             }
         }
         // 函数体（泛型模板的体不在此查——按实例重查，GX-01/02）
+        // P6-P1-T1：同名函数重载，按注册顺序对应 fid
+        let mut check_func_idx: HashMap<String, usize> = HashMap::new();
         for (item, modc) in items.iter().zip(mods.iter()) {
             self.set_active_module(modc);
             if let Item::FuncDecl { name, .. } = &item.k {
                 let reg = self.reg_name(name);
-                if let Some(&f) = self.func_by_name.get(&reg) {
+                let count = check_func_idx.entry(reg.clone()).or_insert(0);
+                let fids = self.func_by_name.get(&reg).cloned().unwrap_or_default();
+                if *count < fids.len() {
+                    let f = fids[*count];
+                    *count += 1;
                     if self.funcs[f].generics.is_empty() {
                         self.check_func(f);
                     }
@@ -3478,11 +3563,15 @@ let ty = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, p.k.varargs);
         let saved_narrow = std::mem::replace(&mut self.narrow, vec![HashMap::new()]);
         let saved_in_result = self.in_result;
         let saved_in_main = self.in_main;
+        let saved_in_async = self.in_async_fn;
+        let saved_in_defer = self.in_defer;
         let saved_loop_depth = self.loop_depth;
         let saved_labels = std::mem::take(&mut self.loop_labels);
         let saved_iters = std::mem::take(&mut self.iter_targets);
         self.in_result = matches!(&*ret, TyS::Result(_));
         self.in_main = name == "main";
+        self.in_async_fn = if self.funcs[f].is_async { 1 } else { 0 };
+        self.in_defer = 0;
         self.loop_depth = 0;
         // ctor：parent(...) 必须是首条语句
         if name == "constructor" {
@@ -3530,6 +3619,8 @@ let ty = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, p.k.varargs);
         self.narrow = saved_narrow;
         self.in_result = saved_in_result;
         self.in_main = saved_in_main;
+        self.in_async_fn = saved_in_async;
+        self.in_defer = saved_in_defer;
         self.loop_depth = saved_loop_depth;
         self.loop_labels = saved_labels;
         self.iter_targets = saved_iters;

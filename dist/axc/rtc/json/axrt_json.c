@@ -323,6 +323,7 @@ ax_res_map ax_json_parse_result(ax_str s) {
        仅释放 box 封装层（payload 结构体拷贝 + box 本身），不释放内部条目。 */
     r.tag = 1;
     memcpy(&r.u.ok, v->payload, sizeof(ax_map));
+    v->payload = NULL;   /* 所有权已转移：让 ax_box_free 只释放 box 封装层，不深释放 map 内部 */
     ax_box_free(v);
     return r;
 }

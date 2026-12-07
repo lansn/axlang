@@ -267,6 +267,51 @@ _Noreturn void ax_oom(void) {
     exit(2);
 }
 
+/* ---------------- panic/recover 运行时状态 ----------------
+ * 每线程的 jmp_buf 恢复点栈 + 当前 panic 消息。
+ * 使用标准 C11 setjmp.h，无 GNU/Clang 扩展。 */
+jmp_buf* ax_panic_jmp_stack[AX_MAX_PANIC_STACK];
+int      ax_panic_jmp_top = -1;
+ax_str   ax_panic_msg = {NULL, 0};
+
+void ax_panic_push(jmp_buf* b) {
+    if (ax_panic_jmp_top >= AX_MAX_PANIC_STACK - 1) {
+        ax_trap(R_PANIC, "<axrt>", 0, 0, "panic stack overflow (max %d)", AX_MAX_PANIC_STACK);
+    }
+    ax_panic_jmp_stack[++ax_panic_jmp_top] = b;
+}
+
+void ax_panic_pop(void) {
+    if (ax_panic_jmp_top >= 0) {
+        ax_panic_jmp_top--;
+    }
+}
+
+ax_str ax_recover(void) {
+    ax_str msg = ax_panic_msg;
+    ax_panic_msg = (ax_str){NULL, 0};
+    return msg;
+}
+
+_Noreturn void ax_panic_begin(const char* msg) {
+    ax_panic_msg = ax_str_from_cstr(msg);
+    if (ax_panic_jmp_top >= 0) {
+        longjmp(*ax_panic_jmp_stack[ax_panic_jmp_top], 1);
+    }
+    /* 无恢复点：回退为不可恢复 trap */
+    ax_trap(R_PANIC, "<axrt>", 0, 0, "%s", msg);
+}
+
+/* 将当前未被 recover 消费的 panic 重新抛给外层恢复点。
+ * 当前函数的 jmp_buf 已由 codegen 在 else 分支中 ax_panic_pop 掉，
+ * 这里直接 longjmp 到新的栈顶（外层函数）。 */
+_Noreturn void ax_panic_rethrow(void) {
+    if (ax_panic_jmp_top >= 0) {
+        longjmp(*ax_panic_jmp_stack[ax_panic_jmp_top], 1);
+    }
+    ax_trap(R_PANIC, "<axrt>", 0, 0, "uncaught panic");
+}
+
 /* ---- B4 自定义分配器后端：默认 NULL = malloc/calloc/free ---- */
 static ax_alloc_fn   ax_backend_alloc  = NULL;
 static ax_calloc_fn  ax_backend_calloc = NULL;

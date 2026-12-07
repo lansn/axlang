@@ -13,6 +13,7 @@ use std::fs;
 use std::hash::{Hash, Hasher};
 use std::io::Read;
 use std::path::PathBuf;
+use std::process::Command;
 
 /// 返回当前平台标识：win / linux / macos
 /// 用于确定 dist/obj/<platform>/lib/ 和 dist/obj/<platform>/rtc/ 下的 .o 文件路径。
@@ -60,8 +61,6 @@ fn baremetal_rt_allowed(rel: &str) -> bool {
     let norm = rel.replace('\\', "/");
     BAREMETAL_RTC_ALLOW.iter().any(|a| *a == norm)
 }
-use std::process::Command;
-
 use crate::backend::CodeGen;
 use crate::diag::Diags;
 use crate::diag_msg::Lang;
@@ -445,6 +444,8 @@ pub fn lib_obj_files(
     rt_include: &std::path::Path,
     header_include: &std::path::Path,
     freestanding: bool,
+    has_openssl: bool,
+    has_zlib: bool,
 ) -> CompileResult {
     let mut result = Vec::new();
     let mut fail_count = 0usize;
@@ -495,6 +496,13 @@ pub fn lib_obj_files(
                     if freestanding {
                         cmd.arg("-DAX_FREESTANDING").arg("-ffreestanding");
                     }
+                    // OpenSSL/zlib 宏守卫：系统有对应开发库时定义宏，使 stdlib .c 走真实实现而非 stub
+                    if has_openssl {
+                        cmd.arg("-DHAVE_OPENSSL");
+                    }
+                    if has_zlib {
+                        cmd.arg("-DHAVE_ZLIB_H");
+                    }
                     cmd.arg("-c")
                         .arg(&path)
                         .arg("-o")
@@ -535,19 +543,89 @@ pub fn lib_obj_files(
     }
 }
 
+/// 探测系统是否安装了 OpenSSL 开发库（头文件 + 编译器能找到 <openssl/evp.h>）。
+/// 可用时返回 true，构建时会对 axrt_aes.c / axrt_hmac.c 定义 -DHAVE_OPENSSL，
+/// 并在链接时加上 -lcrypto；不可用时保持 stub 行为。
+pub fn probe_openssl_available(cc: &str) -> bool {
+    use std::io::Write;
+    let tmp_dir = match std::env::temp_dir().to_str() {
+        Some(d) => d.to_string(),
+        None => return false,
+    };
+    let src = format!("{}/axc_probe_openssl.c", tmp_dir);
+    let out = format!("{}/axc_probe_openssl", tmp_dir);
+    let code = r#"#include <openssl/evp.h>
+int main(void){ return (int)EVP_aes_256_ecb(); }
+"#;
+    if fs::File::create(&src)
+        .and_then(|mut f| f.write_all(code.as_bytes()))
+        .is_err()
+    {
+        return false;
+    }
+    let ok = Command::new(cc)
+        .arg("-std=c11")
+        .arg(&src)
+        .arg("-o")
+        .arg(&out)
+        .arg("-lcrypto")
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false);
+    let _ = fs::remove_file(&src);
+    let _ = fs::remove_file(&out);
+    ok
+}
+
+/// 探测系统 zlib 开发库是否可用：编译含 <zlib.h> 的测试程序。
+pub fn probe_zlib_available(cc: &str) -> bool {
+    use std::io::Write;
+    let tmp_dir = match std::env::temp_dir().to_str() {
+        Some(d) => d.to_string(),
+        None => return false,
+    };
+    let src = format!("{}/axc_probe_zlib.c", tmp_dir);
+    let out = format!("{}/axc_probe_zlib", tmp_dir);
+    let code = r#"#include <zlib.h>
+int main(void){ return (int)compressBound(0); }
+"#;
+    if fs::File::create(&src)
+        .and_then(|mut f| f.write_all(code.as_bytes()))
+        .is_err()
+    {
+        return false;
+    }
+    let ok = Command::new(cc)
+        .arg("-std=c11")
+        .arg(&src)
+        .arg("-o")
+        .arg(&out)
+        .arg("-lz")
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false);
+    let _ = fs::remove_file(&src);
+    let _ = fs::remove_file(&out);
+    ok
+}
+
 /// 将 axrt_*.c 运行时源文件预编译为 .o 并缓存至 obj_dir，返回成功的 .o 路径列表和失败计数。
 /// 若缓存的 .o 对应的源文件内容未变（内容 hash 一致），则直接复用；否则调用 gcc -c 编译后缓存。
 /// 会递归进入子目录查找所有 axrt_*.c 文件。
+/// has_openssl：系统是否有 OpenSSL 开发库，true 时对 aes/hmac 定义 -DHAVE_OPENSSL。
+/// has_zlib：系统是否有 zlib 开发库，true 时对 gzip/zlib/flate 定义 -DHAVE_ZLIB_H。
 pub fn rt_obj_files(
     rt_dir: &std::path::Path,
     obj_dir: &std::path::Path,
     cc: &str,
     baremetal: bool,
     tracked: bool,
+    has_openssl: bool,
+    has_zlib: bool,
 ) -> CompileResult {
     let mut result = Vec::new();
     let mut fail_count = 0usize;
-    rt_obj_files_recursive(rt_dir, obj_dir, cc, rt_dir, baremetal, tracked, &mut result, &mut fail_count);
+    rt_obj_files_recursive(rt_dir, obj_dir, cc, rt_dir, baremetal, tracked, has_openssl, has_zlib, &mut result, &mut fail_count);
     result.sort();
     CompileResult {
         objs: result,
@@ -565,6 +643,8 @@ fn rt_obj_files_recursive(
     rt_include: &std::path::Path,
     baremetal: bool,
     tracked: bool,
+    has_openssl: bool,
+    has_zlib: bool,
     result: &mut Vec<PathBuf>,
     fail_count: &mut usize,
 ) {
@@ -572,7 +652,7 @@ fn rt_obj_files_recursive(
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {
-                rt_obj_files_recursive(&path, obj_dir, cc, rt_include, baremetal, tracked, result, fail_count);
+                rt_obj_files_recursive(&path, obj_dir, cc, rt_include, baremetal, tracked, has_openssl, has_zlib, result, fail_count);
             } else if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
                 if name.starts_with("axrt_") && name.ends_with(".c") {
                     // axrt_bm.c 是裸机专用基础层（静态堆/mem 家族/mini printf 桩），
@@ -637,6 +717,16 @@ fn rt_obj_files_recursive(
                         // 生成的 main 退出前 ax_rt_dump_leaks() 报告未释放分配
                         if tracked {
                             cmd.arg("-DAX_TRACK_MEM");
+                        }
+                        // OpenSSL 变体：系统有 OpenSSL 开发库时，对 aes/hmac 定义
+                        // HAVE_OPENSSL，使其走真实加密实现而非 stub。
+                        if has_openssl {
+                            cmd.arg("-DHAVE_OPENSSL");
+                        }
+                        // zlib 变体：系统有 zlib 开发库时，对 gzip/zlib/flate 定义
+                        // HAVE_ZLIB_H，使其走真实压缩实现而非 stub。
+                        if has_zlib {
+                            cmd.arg("-DHAVE_ZLIB_H");
                         }
                         cmd.arg("-c")
                             .arg(&path)
@@ -1075,6 +1165,9 @@ pub fn compile_multi_c_files(
     // 目标信息：host 或交叉（决定缓存子目录、AX_FREESTANDING、链接库选择）
     let tinfo = crate::driver::target::resolve(opts.target.as_deref());
     let target_sub = tinfo.cache_subdir();
+    // 探测 OpenSSL/zlib 开发库：可用时对应模块走真实实现，链接 -lcrypto / -lz
+    let has_openssl = probe_openssl_available(&opts.cc);
+    let has_zlib = probe_zlib_available(&opts.cc);
     let rt = match rt_dir() {
         Some(r) => r,
         None => {
@@ -1122,7 +1215,9 @@ pub fn compile_multi_c_files(
                 rt_dir(),
                 rtc_obj_dir(target_sub.as_deref(), true),
             ) {
-                let res = rt_obj_files(&rt, &odir, &opts.cc, false, true);
+                let has_openssl = probe_openssl_available(&opts.cc);
+                let has_zlib = probe_zlib_available(&opts.cc);
+                let res = rt_obj_files(&rt, &odir, &opts.cc, false, true, has_openssl, has_zlib);
                 if res.fail_count == 0 {
                     odir
                 } else {
@@ -1414,20 +1509,34 @@ pub fn compile_multi_c_files(
         cmd.arg(obj);
     }
 
+    cmd.current_dir(&workdir);
+
+    // 添加所有标准库 .o（预编译缓存，直接链接）
+    for obj in &lib_objs {
+        cmd.arg(obj);
+    }
+
     if !opts.freestanding {
         cmd.arg("-lm");
+        // OpenSSL 可用时链接 -lcrypto（aes/hmac 真实 EVP 实现所需）——置于所有 .o 之后，保证符号解析顺序
+        if has_openssl {
+            cmd.arg("-lcrypto");
+            // OpenSSL 在 Windows 上还需要 -lcrypt32 -lbcrypt -lmsvcrt -lmsvcrt-os（BCryptGenRandom / CertFindCertificateInStore / vsnprintf 等 Windows API）。
+            // 注意：__imp__vsnprintf 由 libmsvcrt-os.a 提供，而非 libmsvcrt.a，必须两者都带。
+            if cfg!(windows) {
+                cmd.arg("-lcrypt32").arg("-lbcrypt").arg("-lmsvcrt").arg("-lmsvcrt-os");
+            }
+        }
+        // zlib 可用时链接 -lz（gzip/zlib/flate 真实压缩实现所需）
+        if has_zlib {
+            cmd.arg("-lz");
+        }
         // 线程/网络库按目标 OS 选择：Linux 交叉用 pthread，Windows host 用 winsock2
         if tinfo.os == crate::driver::target::TargetOs::Linux {
             cmd.arg("-lpthread");
         } else if cfg!(windows) {
             cmd.arg("-lws2_32"); /* Winsock2：运行时 net.HTTP 实现所需 */
         }
-    }
-    cmd.current_dir(&workdir);
-
-    // 添加所有标准库 .o（预编译缓存，直接链接）
-    for obj in &lib_objs {
-        cmd.arg(obj);
     }
 
     // 裸机：libgcc 提供 __aeabi_ldivmod/__aeabi_uldivmod 等 ARM ABI 助手

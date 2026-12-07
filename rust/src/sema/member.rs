@@ -491,6 +491,18 @@ impl<'a> Sema<'a> {
                     et.clone()
                 }
             }
+        } else if let TyS::Vector(et, _lanes) = &*rt {
+            // B3：显式 SIMD 向量下标访问 v[i] → 返回元素类型
+            let it = self.check_expr(index, Some(&t_int()));
+            if !is_int(&it) {
+                self.err("E4009", &index.tok, "文稿 3.3", "向量下标必须是 int，得到 {0}", &[&self.ts(&it)]);
+            }
+            if let Expr::IntLit { value, .. } = &index.k {
+                if *value < 0 || *value >= (*_lanes as i128) {
+                    self.err("E4005", &index.tok, "S-1", "向量长度为 {0}，常量下标 {1} 越界（合法范围 0..{2}）", &[_lanes, &value, &(_lanes - 1)]);
+                }
+            }
+            et.clone()
         } else if let TyS::Slice(et) = &*rt {
             // P4-C：Slice<T> 下标访问 / 再切片
             match &index.k {
@@ -2050,6 +2062,21 @@ impl<'a> Sema<'a> {
                     ("toString",  vec![], t_string()),
                 ])
             }
+            /// B3 显式 SIMD 向量类型 `vector<T, N>` 的内建方法（intrinsic）。
+            TyS::Vector(elem, lanes) => {
+                let el = elem.clone();
+                let n = *lanes;
+                Some(vec![
+                    /* 向量长度（车道数） */
+                    ("len",  vec![], t_int()),
+                    /* 将标量广播到所有车道：v.splat(x) → {x, x, ..., x} */
+                    ("splat",  vec![el.clone()], t_vector(elem.clone(), n)),
+                    /* 提取第 i 个车道：v.extract(i) → T */
+                    ("extract",  vec![t_int()], el.clone()),
+                    /* 设置第 i 个车道并返回新向量：v.insert(i, x) → vector<T, N> */
+                    ("insert",  vec![t_int(), el.clone()], t_vector(elem.clone(), n)),
+                ])
+            }
             TyS::Map(k, v) => {
                 let (k1, v1) = (k.clone(), v.clone());
                 Some(vec![
@@ -2922,8 +2949,12 @@ fn ast_align_of(ast_ty: &ast::TPtr) -> Option<ConstVal> {
         ast::Ty::Ptr { .. } => Some(ConstVal::Int(8)), // 指针对齐为 8（64 位平台）
         ast::Ty::Array { .. } => None, // 数组对齐=元素对齐，需递归，暂不支持
         ast::Ty::Slice { .. } => None, // P4-C：切片对齐需布局信息，暂不支持
+        /// B3：向量对齐=元素对齐，需布局信息，暂不支持
+        ast::Ty::Vector { .. } => None,
         ast::Ty::Nullable { .. } => None, // 可空类型对齐=内层对齐，暂不支持
         ast::Ty::Func { .. } | ast::Ty::Tuple { .. } => None,
+        /// P6-P2-T1：Future 对齐需布局信息，暂不支持
+        ast::Ty::Future { .. } => None,
     }
 }
 
@@ -2975,6 +3006,17 @@ fn ty_size_of(t: &Ty) -> Option<ConstVal> {
         | TyS::BuiltinT { .. }
         | TyS::ParentT
         | TyS::Slice(_) => None, // 需布局信息或无固定大小（切片为视图，sizeof 不适用）
+        /// B3：显式 SIMD 向量类型 `vector<T, N>` 的大小 = 元素大小 × 车道数
+        TyS::Vector(elem, lanes) => {
+            let es = ty_size_of(elem)?;
+            if let ConstVal::Int(es) = es {
+                Some(ConstVal::Int(es * lanes))
+            } else {
+                None
+            }
+        }
+        /// P6-P2-T1：`Future<T}` 大小需布局信息，暂不支持
+        TyS::Future(_) => None,
     }
 }
 

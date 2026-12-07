@@ -238,9 +238,9 @@ impl<'a> Sema<'a> {
                     }
                     return lit_ty;
                 }
-                // 无期望类型时，裸浮点字面量保持 float64（与 C 层 double 一致，供 sqrt/sin/cos 等
-                // C 数学函数使用）；如目标为 float（float32），由上一分支的上下文推断处理。
-                t_float()
+                // 无期望类型时，带 f32 后缀的字面量为 float32，其余保持 float64
+                //（与 C 层 double 一致，供 sqrt/sin/cos 等 C 数学函数使用）。
+                if *is_f32 { t_float32() } else { t_float() }
             }
             Expr::DecLit { .. } => {
                 if let Some(exp) = expected {
@@ -606,6 +606,33 @@ impl<'a> Sema<'a> {
             Expr::SafeCall { .. } => self.check_safe_call(e, expected),
             Expr::Index { .. } => self.check_index(e, expected),
             Expr::New { .. } => self.check_new(e, expected),
+            /// P6-P2-T1 `await expr`：expr 必须为 Future<T> 类型，返回 T；仅限 async 函数内（in_async_fn > 0）
+            Expr::Await { inner } => {
+                if self.in_async_fn == 0 {
+                    self.err(
+                        "E6001",
+                        &e.tok,
+                        "P6-P2-T1",
+                        "`await` 只能在 `async` 函数内使用",
+                        &[],
+                    );
+                    return t_object();
+                }
+                let it = self.check_expr(inner, None);
+                match &*it {
+                    TyS::Future(inner_ty) => inner_ty.clone(),
+                    _ => {
+                        self.err(
+                            "E4001",
+                            &e.tok,
+                            "T-9",
+                            "`await` 的操作数必须是 Future<T> 类型，得到 {0}",
+                            &[&self.ts(&it)],
+                        );
+                        t_object()
+                    }
+                }
+            }
             Expr::IsType { .. } => self.check_is_type(e),
             Expr::If(n) => {
                 self.check_if(e.id, &e.tok, n, expected);
@@ -660,6 +687,7 @@ impl<'a> Sema<'a> {
                     is_ref_return: false,
                     is_nogc: false,
                     is_deprecated: false,
+                    is_async: false,
                     implicit: false,
                 gdepth: 0,
                 mangle: None,
@@ -739,6 +767,10 @@ impl<'a> Sema<'a> {
             if let TyS::Array(et, fl) = &**exp {
                 elem_ty = Some(et.clone());
                 fixed = *fl;
+            } else if let TyS::Vector(et, lanes) = &**exp {
+                // B3：向量字面量 [1,2,3,4] 赋给 vector<T, N>，按定长数组处理
+                elem_ty = Some(et.clone());
+                fixed = Some(*lanes);
             }
         }
         if elems.is_empty() {
@@ -777,6 +809,12 @@ impl<'a> Sema<'a> {
             if elems.len() as i64 != f {
                 self.err("E4001", &e.tok, "T-15", "定长数组 `{0}` 需要 {1} 个元素，得到 {2}", &[&self.ts(&elem_ty), &f, &elems.len()]);
                 return t_array(elem_ty, None);
+            }
+        }
+        // 如果期望类型是 Vector，返回 Vector 类型；否则返回 Array
+        if let Some(exp) = expected {
+            if let TyS::Vector(_, lanes) = &**exp {
+                return t_vector(elem_ty, *lanes);
             }
         }
         t_array(elem_ty, fixed)
@@ -1075,6 +1113,13 @@ impl<'a> Sema<'a> {
             if matches!(&*lt, TyS::Func(..)) {
                 self.err("E4024", &lhs.tok, "文稿 4.1", "函数值不能用 `{0}`", &[&op]);
             }
+            // P6-P1-T1 运算符重载：class/struct 类型的 == / != 优先走 operator== / operator!=
+            if (matches!(&*lt, TyS::Named(..)) || matches!(&*rt, TyS::Named(..)))
+                && self.try_binary_operator_overload(eid, op, lhs, rhs, &lt, &rt).is_some()
+            {
+                let f = self.sl(eid).func.unwrap();
+                return self.funcs[f].ret.clone();
+            }
             return t_bool();
         }
         if matches!(op, "<" | "<=" | ">" | ">=") {
@@ -1101,6 +1146,13 @@ impl<'a> Sema<'a> {
             } else {
                 self.err("E4017", &lhs.tok, "文稿 7.1", "{0} 不实现 Comparable", &[&self.ts(&lt)]);
             }
+            // P6-P1-T1 运算符重载：class/struct 类型的 < <= > >= 优先走 operator< / operator<= / operator> / operator>=
+            if (matches!(&*lt, TyS::Named(..)) || matches!(&*rt, TyS::Named(..)))
+                && self.try_binary_operator_overload(eid, op, lhs, rhs, &lt, &rt).is_some()
+            {
+                let f = self.sl(eid).func.unwrap();
+                return self.funcs[f].ret.clone();
+            }
             return t_bool();
         }
         if op == "+" {
@@ -1113,6 +1165,13 @@ impl<'a> Sema<'a> {
                 }
                 return t_string();
             }
+        }
+        // P6-P1-T1 运算符重载：class/struct 类型的 + 优先走 operator+
+        if (matches!(&*lt, TyS::Named(..)) || matches!(&*rt, TyS::Named(..)))
+            && self.try_binary_operator_overload(eid, op, lhs, rhs, &lt, &rt).is_some()
+        {
+            let f = self.sl(eid).func.unwrap();
+            return self.funcs[f].ret.clone();
         }
         if matches!(op, "+" | "-" | "*" | "/" | "%") {
             if is_int(&lt) && is_int(&rt) {
@@ -1188,6 +1247,13 @@ impl<'a> Sema<'a> {
             if matches!(&*lt, TyS::Param(_)) || matches!(&*rt, TyS::Param(_)) {
                 return if matches!(&*lt, TyS::Param(_)) { lt } else { rt };
             }
+            // P6-P1-T1 运算符重载：class/struct 类型的 + - * / % 优先走 operator+ / operator- / operator* / operator/ / operator%
+            if (matches!(&*lt, TyS::Named(..)) || matches!(&*rt, TyS::Named(..)))
+                && self.try_binary_operator_overload(eid, op, lhs, rhs, &lt, &rt).is_some()
+            {
+                let f = self.sl(eid).func.unwrap();
+                return self.funcs[f].ret.clone();
+            }
             self.err("E4009", &lhs.tok, "文稿 11.1", "`{0}` 的操作数类型不允许：{1} 与 {2}", &[&op, &self.ts(&lt), &self.ts(&rt)]);
             return lt;
         }
@@ -1198,6 +1264,13 @@ impl<'a> Sema<'a> {
             }
             if lt != rt {
                 self.err("E4003", &lhs.tok, "T-8", "整数类型不一致：{0} 与 {1}", &[&self.ts(&lt), &self.ts(&rt)]);
+            }
+            // P6-P1-T1 运算符重载：class/struct 类型的 & | ^ 优先走 operator& / operator| / operator^
+            if (matches!(&*lt, TyS::Named(..)) || matches!(&*rt, TyS::Named(..)))
+                && self.try_binary_operator_overload(eid, op, lhs, rhs, &lt, &rt).is_some()
+            {
+                let f = self.sl(eid).func.unwrap();
+                return self.funcs[f].ret.clone();
             }
             return lt;
         }
@@ -1215,10 +1288,103 @@ impl<'a> Sema<'a> {
                     self.err("E4012", &lhs.tok, "S-1", "常量移位量 {0} 越界（0 <= n < {1}）", &[&value, &bits]);
                 }
             }
+            // P6-P1-T1 运算符重载：class/struct 类型的 << >> 优先走 operator<< / operator>>
+            if (matches!(&*lt, TyS::Named(..)) || matches!(&*rt, TyS::Named(..)))
+                && self.try_binary_operator_overload(eid, op, lhs, rhs, &lt, &rt).is_some()
+            {
+                let f = self.sl(eid).func.unwrap();
+                return self.funcs[f].ret.clone();
+            }
             return lt;
         }
         self.err("E4009", &lhs.tok, "文稿 11.1", "未知运算符 `{0}`", &[&op]);
         t_int()
+    }
+
+    // ---------------------------------------------------------------- P6-P1-T1 运算符重载
+
+    /// 二元运算符重载：查找 `operator<op>`，按参数类型精确匹配。
+    /// 成功设置 slot（ckind="oper", func=fid）并返回 Some(fid)，否则返回 None。
+    fn try_binary_operator_overload(
+        &mut self,
+        eid: u32,
+        op: &str,
+        lhs: &ast::EPtr,
+        rhs: &ast::EPtr,
+        lhs_ty: &Ty,
+        rhs_ty: &Ty,
+    ) -> Option<usize> {
+        let op_name = format!("operator{}", op);
+        let mod_key = self.cur_mod_prefix.as_ref().map(|p| format!("{}__{}", p, &op_name));
+        let cands: Vec<usize> = mod_key
+            .as_deref()
+            .and_then(|k| self.func_by_name.get(k).cloned())
+            .unwrap_or_else(|| self.func_by_name.get(&op_name).cloned().unwrap_or_default());
+
+        if cands.is_empty() {
+            return None;
+        }
+
+        // 按参数数量筛选：二元运算符必须恰好 2 个参数
+        let mut viable: Vec<usize> = Vec::new();
+        for &f in &cands {
+            let fi = &self.funcs[f];
+            if fi.params.len() == 2 {
+                viable.push(f);
+            }
+        }
+        if viable.is_empty() {
+            return None;
+        }
+
+        // 按参数类型精确匹配
+        let mut best: Option<usize> = None;
+        let mut match_count = 0usize;
+        for &f in &viable {
+            let fi = &self.funcs[f];
+            if fi.params[0].1 == *lhs_ty && fi.params[1].1 == *rhs_ty {
+                match_count += 1;
+                best = Some(f);
+            }
+        }
+
+        match match_count {
+            0 => None,
+            1 => {
+                let f = best.unwrap();
+                // pure 函数检查
+                if let Some(cur_f) = self.current_func {
+                    if self.funcs[cur_f].is_pure && !self.funcs[f].is_pure {
+                        let cur_fname = self.funcs[cur_f].name.clone();
+                        let fname = self.funcs[f].name.clone();
+                        self.err(
+                            "E6015",
+                            &lhs.tok,
+                            "文稿 10.1",
+                            "`pure` 函数 `{0}` 不能调用非纯函数 `{1}`",
+                            &[&cur_fname, &fname],
+                        );
+                    }
+                }
+                let s = self.sl(eid);
+                s.ckind = Some("oper");
+                s.func = Some(f);
+                Some(f)
+            }
+            _ => {
+                self.err(
+                    "E4040",
+                    &lhs.tok,
+                    "文稿 8.3",
+                    "调用 `{0}` 存在歧义：{1} 个重载与实参签名均匹配",
+                    &[&op_name, &match_count],
+                );
+                let s = self.sl(eid);
+                s.ckind = Some("oper");
+                s.func = Some(viable[0]);
+                Some(viable[0])
+            }
+        }
     }
 
     fn check_try(&mut self, e: &ast::EPtr) -> Ty {
@@ -1293,8 +1459,9 @@ impl<'a> Sema<'a> {
                 return c.ty.borrow().clone();
             }
         }
-        if let Some(&f) = self.qual_lookup(&self.func_by_name, name) {
-            let f: usize = f;
+        if let Some(fids) = self.func_by_name.get(name) {
+            // P6-P1-T1 函数重载：函数作为值时，取首个同名 fid（跨模块可见性由下方 vis 检查）
+            let f = fids[0];
             let (vis, module, is_deprecated, params, ret) = {
                 let fi = &self.funcs[f];
                 (
@@ -1316,8 +1483,9 @@ impl<'a> Sema<'a> {
         }
         // 具名导入兜底：`import m.{f}` 之后裸 `f` 也要能解析；多模块同名时报 E3045（文稿 9.2，#15）。
         else if let Some(canon) = self.named_import_canon(name, &e.tok) {
-            if let Some(&f) = self.func_by_name.get(&format!("{}__{}", canon, name)) {
-                let f: usize = f;
+            if let Some(fids) = self.func_by_name.get(&format!("{}__{}", canon, name)) {
+                // P6-P1-T1：函数作为值，取首个 fid
+                let f = fids[0];
                 let (vis, module, is_deprecated, params, ret) = {
                     let fi = &self.funcs[f];
                     (
@@ -1521,13 +1689,123 @@ impl<'a> Sema<'a> {
                 return self.conversion(e, args, name, expected);
             }
             if segs.len() == 1 {
-                if let Some(&f) = self.qual_lookup(&self.func_by_name, name) {
-                    return self.call_func(e, f, args, targs);
+                // P6-P1-T1 函数重载：收集所有同名 fid，按实参签名匹配
+                // 查找顺序：先当前模块限定名（module__name），再裸名（name）——与 qual_lookup 一致
+                let mod_key = self.cur_mod_prefix.as_ref().map(|p| format!("{}__{}", p, name));
+                let cands: Vec<usize> = mod_key
+                    .as_deref()
+                    .and_then(|k| self.func_by_name.get(k).cloned())
+                    .unwrap_or_else(|| self.func_by_name.get(name).cloned().unwrap_or_default());
+                if !cands.is_empty() {
+                    let arg_count = args.len();
+                    // 按参数数量筛选可行候选
+                    let mut viable: Vec<usize> = Vec::new();
+                    for &f in &cands {
+                        let fi = &self.funcs[f];
+                        let min_params = if fi.varargs { fi.params.len().saturating_sub(1) } else { fi.params.len() };
+                        let max_params = if fi.varargs { usize::MAX } else { fi.params.len() };
+                        if arg_count >= min_params && arg_count <= max_params {
+                            viable.push(f);
+                        }
+                    }
+                    match viable.len() {
+                        0 => {} // 参数数量均不匹配，继续往下看
+                        1 => return self.call_func(e, viable[0], args, targs),
+                        _ => {
+                            // 多个候选：先预查实参类型，再按签名精确匹配
+                            let mut arg_tys: Vec<Ty> = Vec::with_capacity(args.len());
+                            for a in args {
+                                if matches!(a.k.expr.k, Expr::AnonFunc { .. }) {
+                                    arg_tys.push(t_object());
+                                    continue;
+                                }
+                                arg_tys.push(self.check_expr(&a.k.expr, None));
+                            }
+                            let mut best: Option<usize> = None;
+                            let mut match_count = 0usize;
+                            for &f in &viable {
+                                let fi = &self.funcs[f];
+                                let params = &fi.params;
+                                let mut ok = true;
+                                for (i, at) in arg_tys.iter().enumerate() {
+                                    if i >= params.len() {
+                                        if fi.varargs { break; } else { ok = false; break; }
+                                    }
+                                    let pt = &params[i].1;
+                                    if pt != at {
+                                        ok = false;
+                                        break;
+                                    }
+                                }
+                                if ok {
+                                    match_count += 1;
+                                    best = Some(f);
+                                }
+                            }
+                            if match_count == 1 {
+                                return self.call_func(e, best.unwrap(), args, targs);
+                            } else if match_count > 1 {
+                                self.err("E4040", &e.tok, "文稿 8.3", "调用 `{0}` 存在歧义：{1} 个重载与实参签名均匹配", &[&name, &match_count]);
+                                return t_object();
+                            }
+                            // match_count == 0：无类型匹配的重载，继续往下看
+                        }
+                    }
                 }
                 // 具名导入兜底：`import m.{f}` 之后裸 `f` 也要能解析；多模块同名时报 E3045（文稿 9.2，#15）。
                 if let Some(canon) = self.named_import_canon(name, &callee.tok) {
-                    if let Some(&f) = self.func_by_name.get(&format!("{}__{}", canon, name)) {
-                        return self.call_func(e, f, args, targs);
+                    let canon_key = format!("{}__{}", canon, name);
+                    if let Some(fids) = self.func_by_name.get(&canon_key) {
+                        // P6-P1-T1：具名导入的重载同样按签名匹配
+                        let arg_count = args.len();
+                        let mut viable: Vec<usize> = Vec::new();
+                        for &f in fids {
+                            let fi = &self.funcs[f];
+                            let min_params = if fi.varargs { fi.params.len().saturating_sub(1) } else { fi.params.len() };
+                            let max_params = if fi.varargs { usize::MAX } else { fi.params.len() };
+                            if arg_count >= min_params && arg_count <= max_params {
+                                viable.push(f);
+                            }
+                        }
+                        if viable.len() == 1 {
+                            return self.call_func(e, viable[0], args, targs);
+                        } else if viable.len() > 1 {
+                            let mut arg_tys: Vec<Ty> = Vec::with_capacity(args.len());
+                            for a in args {
+                                if matches!(a.k.expr.k, Expr::AnonFunc { .. }) {
+                                    arg_tys.push(t_object());
+                                    continue;
+                                }
+                                arg_tys.push(self.check_expr(&a.k.expr, None));
+                            }
+                            let mut best: Option<usize> = None;
+                            let mut match_count = 0usize;
+                            for &f in &viable {
+                                let fi = &self.funcs[f];
+                                let params = &fi.params;
+                                let mut ok = true;
+                                for (i, at) in arg_tys.iter().enumerate() {
+                                    if i >= params.len() {
+                                        if fi.varargs { break; } else { ok = false; break; }
+                                    }
+                                    let pt = &params[i].1;
+                                    if pt != at {
+                                        ok = false;
+                                        break;
+                                    }
+                                }
+                                if ok {
+                                    match_count += 1;
+                                    best = Some(f);
+                                }
+                            }
+                            if match_count == 1 {
+                                return self.call_func(e, best.unwrap(), args, targs);
+                            } else if match_count > 1 {
+                                self.err("E4040", &e.tok, "文稿 8.3", "调用 `{0}` 存在歧义：{1} 个重载与实参签名均匹配", &[&name, &match_count]);
+                                return t_object();
+                            }
+                        }
                     }
                 }
             }
@@ -1542,6 +1820,9 @@ impl<'a> Sema<'a> {
             }
             if segs.len() == 1 && name == "panic" {
                 return self.call_panic(e, args);
+            }
+            if segs.len() == 1 && name == "recover" {
+                return self.call_recover(e, args);
             }
             if segs.len() == 1 && name == "unreachable" {
                 return self.call_unreachable(e, args);
@@ -2093,6 +2374,35 @@ impl<'a> Sema<'a> {
         }
         self.sl(e.id).ckind = Some("panic");
         t_void()
+    }
+
+    /// `recover()`：仅在 `defer` 调用链内合法（P6-P2-T2）。
+    /// 返回当前 panic 消息（`string`），并清除 panic 状态；
+    /// 若无 panic 发生，返回空字符串 `""`。
+    /// 在 defer 外调用报 E6002。
+    fn call_recover(&mut self, e: &ast::EPtr, args: &[ast::N<ast::Arg>]) -> Ty {
+        if !args.is_empty() {
+            self.err(
+                "E4001",
+                &e.tok,
+                "文稿 14",
+                "`recover` 不接受实参，得到 {1} 个",
+                &[&"recover", &args.len().to_string()],
+            );
+            return t_string();
+        }
+        if self.in_defer == 0 {
+            self.err(
+                "E6002",
+                &e.tok,
+                "文稿 14",
+                "`recover` 只能在 `defer` 调用链内使用",
+                &[],
+            );
+            return t_string();
+        }
+        self.sl(e.id).ckind = Some("recover");
+        t_string()
     }
 
     /// `unreachable()`：标记逻辑上不可达的分支；运行到达即 trap（P1-2）。
@@ -2807,6 +3117,7 @@ impl<'a> Sema<'a> {
                         is_ref_return: fi.is_ref_return,
                         is_nogc: fi.is_nogc,
                         is_deprecated: fi.is_deprecated,
+                        is_async: fi.is_async,
                         body: fi.body,
                         implicit: false,
                         gdepth: depth,
@@ -2858,7 +3169,7 @@ impl<'a> Sema<'a> {
             }
             let rejected = self.reject_arena_ref_arg(&a.k.expr);
             if a.k.borrow {
-                let mutable = params.get(i).map(|p| p.2.as_deref() == Some("mut")).unwrap_or(true);
+                let mutable = params.get(i).map(|p| p.2.as_deref() == Some("mut")).unwrap_or(false);
                 // 用户是否显式写了 `&mut`
                 let user_mutable = match &a.k.expr.k {
                     Expr::AddrOf { mutable, .. } => *mutable,
@@ -2992,7 +3303,7 @@ impl<'a> Sema<'a> {
             );
             self.depth_err_reported = true;
         }
-        let (f_tok, f_mod, f_params, f_ret, f_vis, f_static, f_override, f_abstract, f_pure, f_nothrow, f_refret, f_nogc, f_deprecated, f_body, f_parent, f_varargs) = {
+        let (f_tok, f_mod, f_params, f_ret, f_vis, f_static, f_override, f_abstract, f_pure, f_nothrow, f_refret, f_nogc, f_deprecated, f_async, f_body, f_parent, f_varargs) = {
             let fi = &self.funcs[m];
             (
                 fi.tok.clone(),
@@ -3008,6 +3319,7 @@ impl<'a> Sema<'a> {
                 fi.is_ref_return,
                 fi.is_nogc,
                 fi.is_deprecated,
+                fi.is_async,
                 fi.body,
                 fi.parent,
                 fi.varargs,
@@ -3038,6 +3350,7 @@ impl<'a> Sema<'a> {
             is_ref_return: f_refret,
             is_nogc: f_nogc,
             is_deprecated: f_deprecated,
+            is_async: f_async,
             body: f_body,
             implicit: false,
             gdepth: depth,
@@ -3072,7 +3385,7 @@ impl<'a> Sema<'a> {
 
     /// 类型 → C 安全的 mangle 片段（`int` / `uint8` / `map_string_int` /
     /// `Dog_Animal` / `opt_int` …）。与显示名分离：显示名给人看，这个给 C。
-    fn mangle_ty(&self, t: &Ty) -> String {
+    pub(crate) fn mangle_ty(&self, t: &Ty) -> String {
         match &**t {
             TyS::Bool => "bool".to_string(),
             TyS::Str => "string".to_string(),
@@ -3084,6 +3397,10 @@ impl<'a> Sema<'a> {
             TyS::Int(w, s) => format!("{}int{}", if *s { "" } else { "u" }, w),
             TyS::Array(e, None) => format!("arr_{}", self.mangle_ty(e)),
             TyS::Array(e, Some(n)) => format!("fix{}_{}", n, self.mangle_ty(e)),
+            /// B3 显式 SIMD 向量类型 `vector<T, N>` 的 mangle：`vec<lanes>_<elem_mangle>`
+            TyS::Vector(e, n) => format!("vec{}_{}", n, self.mangle_ty(e)),
+            /// P6-P2-T1 `Future<T>` 的 mangle：`fut_<elem_mangle>`
+            TyS::Future(e) => format!("fut_{}", self.mangle_ty(e)),
             TyS::Map(k, v) => format!("map_{}_{}", self.mangle_ty(k), self.mangle_ty(v)),
             TyS::Nullable(i) => format!("opt_{}", self.mangle_ty(i)),
             TyS::Result(r) => format!("res_{}", self.mangle_ty(r)),
@@ -3386,6 +3703,7 @@ impl<'a> Sema<'a> {
             alignment: None,
             is_union: false,
             bit_widths: Vec::new(),
+            field_const_params: Vec::new(),
             alias_target: None,
             alias_node: None,
             nested: std::collections::BTreeMap::new(),
@@ -3404,9 +3722,24 @@ impl<'a> Sema<'a> {
         let iid = self.next_inst;
         self.next_inst += 1;
         let mut fields = Vec::new();
-        for (fn_, ft, vis, idx) in &tmpl.fields {
-            let ft2 = self.subst_ty(ft, &subst);
-            let ft2 = self.concretize(&ft2, tok);
+        for (i, (fn_, ft, vis, idx)) in tmpl.fields.iter().enumerate() {
+            let mut ft2 = self.subst_ty(ft, &subst);
+            let mut ft2 = self.concretize(&ft2, tok);
+            // B1：声明期占位 Array(e, None) —— 由 const 泛型参数作为数组长度，
+            // materialize 单态化时按 const 实参填充具体长度
+            if let Some(cp_name) = tmpl
+                .field_const_params
+                .get(i)
+                .and_then(|o| o.clone())
+            {
+                if let TyS::Array(e, None) = &*ft2 {
+                    if let Some(TyS::ConstArg(n)) =
+                        subst.get(&cp_name).map(|t| &**t)
+                    {
+                        ft2 = t_array(e.clone(), Some(*n));
+                    }
+                }
+            }
             fields.push((fn_.clone(), ft2, vis.clone(), *idx));
         }
         // 方法 / ctor：签名替换，体共享 AST，入队按实例重查。
@@ -3460,6 +3793,7 @@ impl<'a> Sema<'a> {
                 is_ref_return: frefret,
                 is_nogc: fnogc,
                 is_deprecated: fdeprecated,
+                is_async: false,
                 body: fbody,
                 implicit: false,
                 gdepth: depth,
@@ -3527,6 +3861,7 @@ impl<'a> Sema<'a> {
                 is_ref_return: frefret,
                 is_nogc: fnogc,
                 is_deprecated: fdeprecated,
+                is_async: false,
                 body: fbody,
                 implicit: false,
                 gdepth: depth,

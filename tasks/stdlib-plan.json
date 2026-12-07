@@ -1404,7 +1404,7 @@
       "category": "compress",
       "sourceFile": "axc/std/compress/gzip.ax",
       "status": "implemented",
-      "progress": 80,
+      "progress": 100,
       "impl": "c_wrapper",
       "note": "需 C 原语：zlib 压缩/解压（RFC 1952），无法纯 ax 实现",
       "reference": [
@@ -1448,7 +1448,7 @@
       "category": "compress",
       "sourceFile": "axc/std/compress/zlib.ax",
       "status": "implemented",
-      "progress": 80,
+      "progress": 100,
       "impl": "c_wrapper",
       "note": "需 C 原语：zlib 压缩/解压（RFC 1950），无法纯 ax 实现",
       "reference": [
@@ -1499,7 +1499,7 @@
       "category": "crypto",
       "sourceFile": "axc/std/crypto/aes.ax",
       "status": "implemented",
-      "progress": 70,
+      "progress": 100,
       "impl": "c_wrapper",
       "note": "需 C 原语：OpenSSL AES 加密/解密，无法纯 ax 实现",
       "reference": [
@@ -1550,7 +1550,7 @@
       "category": "crypto",
       "sourceFile": "axc/std/crypto/hmac.ax",
       "status": "implemented",
-      "progress": 80,
+      "progress": 100,
       "impl": "c_wrapper",
       "note": "需 C 原语：OpenSSL HMAC 消息认证码，无法纯 ax 实现",
       "reference": [
@@ -2371,7 +2371,7 @@
       "category": "data",
       "sourceFile": "axc/std/json.ax",
       "status": "implemented",
-      "progress": 90,
+      "progress": 100,
       "impl": "c_wrapper",
       "note": "需 C 原语：object 类型运行时分发（ax_json_stringify/marshal_indent/valid/parse_result），无法纯 ax 实现",
       "reference": [

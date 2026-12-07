@@ -68,6 +68,8 @@ pub enum Item {
         is_pure: bool,
         /// D 语言风格属性：nothrow 函数不抛出错误，不调用可能 throw 的函数
         is_nothrow: bool,
+        /// P6-P2-T1：异步函数标记，调用点需用 await 获取结果，返回类型自动包装为 Future<T>
+        is_async: bool,
         /// D 语言风格：ref 返回值，按引用返回
         is_ref_return: bool,
         /// 导出符号：shared library 模式下会被放进导出列表（def/version script）
@@ -462,6 +464,8 @@ pub enum Expr {
     Coalesce { lhs: EPtr, rhs: EPtr },
     Range { lo: EPtr, hi: EPtr, inclusive: bool },
     Try { inner: EPtr },
+    /// `await expr`：在 async 函数内等待异步结果，仅限 async 函数体内出现（sema 校验）
+    Await { inner: EPtr },
     /// `new T(...)` / `new T<args>(...)`（P1 泛型特化：显式类型实参）
     New { path: Vec<String>, targs: Vec<TPtr>, args: Vec<N<Arg>> },
     If(Box<IfNode>),
@@ -528,6 +532,12 @@ pub enum Ty {
     Ptr { inner: TPtr },
     /// P4-C 切片类型 `Slice<T>`：数组/动态数组的视图（指针+长度，不拥有底层数据）
     Slice { elem: TPtr },
+    /// B3 显式 SIMD 向量类型 `vector<T, N>`：N 路相同元素类型的向量（完整档）。
+    /// C 层按 struct { T data[N]; } 表示，运算由 ax_simd_* 运行期原语或裸 C 运算符实现。
+    Vector { elem: TPtr, lanes: i64 },
+    /// P6-P2-T1：`Future<T>` 异步句柄类型，表示一个将产生 T 类型结果的异步计算。
+    /// C 层按 `typedef struct { int state; int done; T result; } ax_future_<T>;` 表示。
+    Future { inner: TPtr },
     Tuple { elems: Vec<TPtr> },
 }
 
@@ -1047,6 +1057,10 @@ pub fn ex_ty(t: &TPtr) -> String {
         ),
         Ty::Ptr { inner } => format!("{}*", ex_ty(inner)),
         Ty::Slice { elem } => format!("slice<{}>", ex_ty(elem)),
+        /// B3 显式 SIMD 向量类型 `vector<T, N>`
+        Ty::Vector { elem, lanes } => format!("vector<{}, {}>", ex_ty(elem), lanes),
+        /// P6-P2-T1 `Future<T>`
+        Ty::Future { inner } => format!("future<{}>", ex_ty(inner)),
         Ty::Tuple { elems } => format!(
             "({})",
             elems.iter().map(ex_ty).collect::<Vec<_>>().join(",")
@@ -1160,6 +1174,8 @@ pub fn ex(e: &EPtr) -> String {
                 args.iter().map(|a| ex(&a.k.expr)).collect::<Vec<_>>().join(",")
             )
         }
+        /// P6-P2-T1 `await expr`
+        Expr::Await { inner } => format!("AWAIT({})", ex(inner)),
         Expr::If(n) => format!("IF({}){{...}}", ex(&n.cond)),
         Expr::Match(n) => format!("MATCH({}){{...}}", ex(&n.scrutinee)),
         Expr::AnonFunc { params, .. } => format!("ANON{}", dump_params(params)),

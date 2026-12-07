@@ -67,6 +67,8 @@ pub fn kind_name(e: &ast::Expr) -> &'static str {
         ast::Expr::SizeOf { .. } => "SizeOf",
         ast::Expr::BlockLit { .. } => "BlockLit",
         ast::Expr::OffsetOf { .. } => "OffsetOf",
+        /// P6-P2-T1 `await expr`
+        ast::Expr::Await { .. } => "Await",
     }
 }
 
@@ -285,6 +287,8 @@ pub struct CodeGen<'s, 'a> {
     /// 函数体生成期间临时派生的文件级定义（如 `Sort(cmp)` 的 qsort 适配器），
     /// 拼接时排在 fns 之后（其引用的 axfn_/元素类型定义在 type_defs，先于此处）。
     pub extra_fns: Vec<String>,
+    /// B3 显式 SIMD 向量助手函数缓存：`ax_simd_<op>_<ctype>_<lanes>` → 已生成，避免重复 emit。
+    pub vector_simd_cache: HashSet<String>,
     /// `free(x)` 的类型专用释放函数：类型键（TyS 的 Debug 形式）→ C 函数名。
     /// 同名函数只生成一次，供同一 TU 内多处 free 复用。
     pub drop_names: HashMap<String, String>,
@@ -344,6 +348,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             forward: Vec::new(),
             fn_decls: Vec::new(),
             extra_fns: Vec::new(),
+            vector_simd_cache: HashSet::new(),
             drop_names: HashMap::new(),
             drop_fns: Vec::new(),
             tmp_n: 0,
@@ -598,7 +603,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
         match &**ty {
             TyS::Object => true,
             TyS::Named(nm, _) => match nm {
-                DefId::Name("queue") | DefId::Name("thread") => true,
+                DefId::Name("queue") | DefId::Name("thread") | DefId::Name("File") | DefId::Name("Handle") => true,
                 DefId::Id(i) => {
                     // class 实例：在 C 层为 T* 指针，可擦除为 void*。
                     // interface 在 C 层是胖指针结构体 { obj, vt }，按值传递，不是指针，
@@ -721,6 +726,16 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                     format!("axfix_{}", self.cn(ty))
                 }
             },
+            /// B3 SIMD 向量类型 `vector<T, N>`：C 层为 struct { T data[N]; }，typedef 名 `axvec_<elem>_<N>`。
+            TyS::Vector(elem, lanes) => {
+                let _ = elem;
+                format!("axvec_{}_{}", self.cn(elem), lanes)
+            }
+            /// P6-P2-T1 `Future<T>`：C 层为堆分配句柄 `ax_future_<mangle>*`。
+            TyS::Future(inner) => {
+                let _ = inner;
+                format!("ax_future_{}*", self.cn(ty))
+            }
             /// P4-C：Slice<T> 在 C 层与 T[] 相同，均为 ax_arr（视图，不拥有底层数据）
             TyS::Slice(_) => "ax_arr".to_string(),
             /// 指针类型 `T*` 映射为 C 层 `T*`，如 `int64_t*`、`ax_str*`、`ax_box**`
@@ -845,6 +860,29 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             TyS::Slice(elem) => {
                 self.need(elem);
             } // P4-C：Slice 无 C 结构体定义（复用 ax_arr），仅确保元素类型被发射
+            /// B3：`vector<T, N>` → `typedef struct { T data[N]; } axvec_<elem>_<N>;`
+            TyS::Vector(elem, lanes) => {
+                self.need(elem);
+                let name = format!("axvec_{}_{}", self.cn(elem), lanes);
+                let et = self.ct(elem);
+                self.type_defs
+                    .push(format!("typedef struct {{ {} data[{}]; }} {};", et, lanes, name));
+            }
+            /// P6-P2-T1：`Future<T}` → `typedef struct { int state; int done; T result; } ax_future_<mangle>;`
+            TyS::Future(inner) => {
+                self.need(inner);
+                let name = format!("ax_future_{}", self.cn(ty));
+                // Void 内层类型不能生成 `void result` 字段（非法 C），用 int 占位
+                let it = if matches!(&**inner, TyS::Void) {
+                    "int".to_string()
+                } else {
+                    self.ct(inner)
+                };
+                self.type_defs.push(format!(
+                    "typedef struct {{ int state; int done; {} result; }} {};",
+                    it, name
+                ));
+            }
             TyS::Map(k2, v2) => {
                 self.need(k2);
                 self.need(v2);
@@ -948,6 +986,44 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                 }
             }
         }
+    }
+
+    /// B3 生成显式 SIMD 向量算术助手函数，缓存后追加到 `extra_fns`。
+    /// 生成形如：
+    ///   static axvec_int64_t_4 ax_simd_add_int64_t_4(const axvec_int64_t_4* a, const axvec_int64_t_4* b) {
+    ///       axvec_int64_t_4 r;
+    ///       r.data[0] = a->data[0] + b->data[0]; ...
+    ///       return r;
+    ///   }
+    pub fn need_vector_simd(&mut self, op: &str, elem_ty: &Ty, lanes: i64) -> String {
+        let etc = self.ct(elem_ty);
+        let vname = format!("axvec_{}_{}", etc, lanes);
+        let key = format!("{}_{}_{}", op, etc, lanes);
+        if self.vector_simd_cache.contains(&key) {
+            return key.clone();
+        }
+        self.vector_simd_cache.insert(key.clone());
+        let mut body = String::new();
+        body.push_str(&format!("static {} {}(const {}* a, const {}* b) {{\n", vname, key, vname, vname));
+        body.push_str(&format!("    {} r;\n", vname));
+        for i in 0..lanes {
+            let c_op = match op {
+                "+" => "+",
+                "-" => "-",
+                "*" => "*",
+                "/" => "/",
+                "%" => "%",
+                _ => op,
+            };
+            body.push_str(&format!(
+                "    r.data[{}] = a->data[{}] {} b->data[{}];\n",
+                i, i, c_op, i
+            ));
+        }
+        body.push_str("    return r;\n");
+        body.push_str("}\n");
+        self.extra_fns.push(body);
+        key
     }
 
     /// 继承链上的字段按「父类在前」拉平（C 布局前缀兼容）。
@@ -1368,6 +1444,11 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             }
             let Some(fa) = &f.fn_attrs else { continue };
             let Some(alias_name) = &fa.alias else { continue };
+            // 别名若含非 C 标识符字符（如 operator+ / operator==），跳过别名声明；
+            // C 层符号由 fn_name_idx 基于 f.name 生成，func_by_name 仅用于语义查找。
+            if san(alias_name) != alias_name.as_str() {
+                continue;
+            }
             if self.skip_stdlib && !self.should_gen_func(i) {
                 continue;
             }
@@ -1554,6 +1635,27 @@ void Reset_Handler(void) {
         if f.is_extern {
             return f.name.clone();
         }
+        // P6-P1-T1 函数重载：同名多个时，基于参数类型生成 mangle 后缀，
+        // 避免 C 层符号冲突（如 add(int,int) vs add(int,int,int)）。
+        let overload_suffix = if self
+            .s
+            .func_by_name
+            .get(&f.name)
+            .map_or(false, |v| v.len() > 1)
+        {
+            if f.params.is_empty() {
+                "_void".to_string()
+            } else {
+                let sig: Vec<String> = f
+                    .params
+                    .iter()
+                    .map(|(_, ty, _)| self.s.mangle_ty(ty))
+                    .collect();
+                format!("_{}", sig.join("_"))
+            }
+        } else {
+            String::new()
+        };
         // 单态化实例：函数名后拼 mangle 后缀（`max$int` → `ax__max_int`）
         let inst_suffix = match &f.mangle {
             Some(m) => format!("_{}", san(&m.replace('$', "_"))),
@@ -1563,9 +1665,10 @@ void Reset_Handler(void) {
             Some(o) => {
                 let d = self.s.typedefs[o as usize].clone();
                 format!(
-                    "{}__{}{}",
+                    "{}__{}{}{}",
                     self.class_name(&d),
                     san(&f.name),
+                    overload_suffix,
                     inst_suffix
                 )
             }
@@ -1573,7 +1676,13 @@ void Reset_Handler(void) {
                 if f.module.is_empty() {
                     // 入口文件函数：f.name 为裸名（如 `main`），
                     // 加 module_prefix（入口文件 stem）前缀避免与 C wrapper 冲突。
-                    format!("{}__{}{}", self.module_prefix, san(&f.name), inst_suffix)
+                    format!(
+                        "{}__{}{}{}",
+                        self.module_prefix,
+                        san(&f.name),
+                        overload_suffix,
+                        inst_suffix
+                    )
                 } else {
                     // extras（用户 import 的本地模块，如 `import utils`）：
                     // f.name 已是 reg_name 输出（如 "utils__sayHello"，含 canon 前缀）。
@@ -1583,7 +1692,13 @@ void Reset_Handler(void) {
                     let canon = f.module.strip_prefix("std.").unwrap_or(&f.module);
                     let c_mod_prefix = canon.split('.').last().unwrap_or(canon);
                     let bare = f.name.split("__").last().unwrap_or(&f.name);
-                    format!("{}__{}{}", c_mod_prefix, bare, inst_suffix)
+                    format!(
+                        "{}__{}{}{}",
+                        c_mod_prefix,
+                        bare,
+                        overload_suffix,
+                        inst_suffix
+                    )
                 }
             }
         };

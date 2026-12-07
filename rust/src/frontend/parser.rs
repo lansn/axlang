@@ -285,6 +285,7 @@ impl<'a> Parser<'a> {
                 is_pure: false,
                 is_nothrow: false,
                 is_ref_return: false,
+                is_async: false,
                 is_export: false,
             });
             items.push(f);
@@ -623,6 +624,10 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_func(&mut self, attrs: Vec<Attr>, vis: Option<String>, is_export: bool) -> PResult<N<Item>> {
+        let is_async = self.at("async");
+        if is_async {
+            self.advance(); // 消耗 `async` 修饰符
+        }
         let is_ref_return = self.at("ref");
         if is_ref_return {
             self.advance();
@@ -650,6 +655,7 @@ impl<'a> Parser<'a> {
                 is_pure,
                 is_nothrow,
                 is_ref_return,
+                is_async,
                 is_export,
             },
         ))
@@ -1568,6 +1574,7 @@ impl<'a> Parser<'a> {
                     is_pure: false,
                     is_nothrow: false,
                     is_ref_return: false,
+                    is_async: false,
                     is_export: false,
                 },
             ));
@@ -1719,6 +1726,41 @@ impl<'a> Parser<'a> {
             self.nl();
             self.expect_gt()?;
             return self.ne(t, Ty::Slice { elem });
+        }
+        // B3 SIMD 向量类型：`vector<T, N>`，如 `vector<int,4>`、`vector<float,4>`
+        if self.at("IDENT") && self.tok(0).text() == "vector" && self.tok(1).is("<") {
+            let t = self.advance(); // 消耗 "vector"
+            self.expect("<", None)?;
+            self.nl();
+            let elem = self.parse_type()?;
+            self.nl();
+            self.expect(",", None)?;
+            self.nl();
+            if !self.at("INT") {
+                return self.fail("E4036", self.tok(0), "B3", "vector 类型第二个实参必须是整数车道数（如 vector<int,4>）", &[]);
+            }
+            let lanes_tok = self.advance();
+            let lanes = if let TokVal::Int { value, .. } = &lanes_tok.val {
+                *value as i64
+            } else {
+                unreachable!()
+            };
+            self.nl();
+            self.expect_gt()?;
+            if lanes <= 0 {
+                return self.fail("E4036", &lanes_tok, "B3", "vector 车道数必须是正整数", &[]);
+            }
+            return self.ne(t, Ty::Vector { elem, lanes });
+        }
+        // P6-P2-T1 Future 类型：`Future<T>`，如 `Future<string>`、`Future<int>`
+        if self.at("IDENT") && self.tok(0).text() == "Future" && self.tok(1).is("<") {
+            let t = self.advance(); // 消耗 "Future"
+            self.expect("<", None)?;
+            self.nl();
+            let inner = self.parse_type()?;
+            self.nl();
+            self.expect_gt()?;
+            return self.ne(t, Ty::Future { inner });
         }
         if self.at("(") {
             let t = self.advance();
@@ -2848,6 +2890,12 @@ impl<'a> Parser<'a> {
             self.advance();
             let operand = self.parse_unary()?;
             return self.ne(t.clone(), Expr::Unary { op: t.kind.clone(), operand });
+        }
+        // P6-P2-T1 `await expr`：仅限 async 函数体内（sema 后续校验）
+        if t.is("await") {
+            self.advance();
+            let inner = self.parse_unary()?;
+            return self.ne(t.clone(), Expr::Await { inner });
         }
         self.parse_postfix()
     }

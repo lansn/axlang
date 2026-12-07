@@ -1354,21 +1354,36 @@ impl<'a> Sema<'a> {
             Some(f) => self.funcs[f].ret.clone(),
             None => t_void(),
         };
+        let is_async_func = self.current_func.map_or(false, |f| self.funcs[f].is_async);
+
+        // P6-P2-T1：async 函数的 `return expr` 检查 expr 与 Future 内层类型匹配，
+        // 由 codegen 负责将值包装为 Future 堆句柄；`return;` 在 async void 中合法。
+        let (check_ty, skip_coerce) = if is_async_func {
+            match &*ret {
+                TyS::Future(inner) => (Some(inner.clone()), true),
+                _ => (Some(ret.clone()), false),
+            }
+        } else if matches!(&*ret, TyS::Void) {
+            (None, false)
+        } else {
+            (Some(ret.clone()), false)
+        };
+
         let value = match value {
             None => {
                 if !matches!(&*ret, TyS::Void) && !self.in_main {
-                    self.err("E4001", &s.tok, "T-5", "函数需要返回 {0}，但 `return` 没有值", &[&self.ts(&ret)]);
+                    // async void 函数的 `return;` 是合法的（Future<Void> 不需要值）
+                    let ok_empty = is_async_func
+                        && matches!(&*ret, TyS::Future(inner) if matches!(&**inner, TyS::Void));
+                    if !ok_empty {
+                        self.err("E4001", &s.tok, "T-5", "函数需要返回 {0}，但 `return` 没有值", &[&self.ts(&ret)]);
+                    }
                 }
                 return;
             }
             Some(v) => v,
         };
-        let exp = if matches!(&*ret, TyS::Void) {
-            None
-        } else {
-            Some(ret.clone())
-        };
-        let t = self.check_expr(value, exp.as_ref());
+        let t = self.check_expr(value, check_ty.as_ref());
         // E7010：ref 返回函数不得返回局部变量的引用（会悬垂，局部变量随函数结束而释放）
         if let Some(f) = self.current_func {
             if self.funcs[f].is_ref_return {
@@ -1421,6 +1436,10 @@ impl<'a> Sema<'a> {
             } else if !matches!(&*t, TyS::Void | TyS::Never) {
                 self.err("E4001", &value.tok, "T-5", "void 函数不能返回值", &[]);
             }
+            return;
+        }
+        // P6-P2-T1：async 函数由 codegen 将返回值包装为 Future，此处跳过 coercion
+        if skip_coerce {
             return;
         }
         if self.in_main && ret != t_int() && t == t_int() {
@@ -1524,7 +1543,9 @@ impl<'a> Sema<'a> {
         if !matches!(&call.k, Expr::Call { .. } | Expr::MethodCall { .. } | Expr::SafeCall { .. }) {
             self.err("E2013", &call.tok, "文稿 5.4", "`defer` 后必须是一次调用", &[]);
         }
+        self.in_defer += 1;
         self.check_expr(call, None);
+        self.in_defer -= 1;
         self.sl(s.id).ty = Some(t_void());
         // E7008：此检查自首次发布即不可达（见 sema/mod.rs 行为契约），保留不触发
     }
@@ -1679,6 +1700,7 @@ impl<'a> Sema<'a> {
                                 is_ref_return: self.funcs[f].is_ref_return,
                                 is_nogc: is_nogc,
                                 is_deprecated: is_deprecated,
+                                is_async: self.funcs[f].is_async,
                                 body,
                                     implicit: false,
                                     gdepth: depth,

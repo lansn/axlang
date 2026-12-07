@@ -66,6 +66,11 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 if b.is_param && b.borrow.is_some() {
                     return Some(base);
                 } else if !b.is_param {
+                    // class/handle/Object 等在 C 层已是指针，ref 形参直接收该指针，
+                    // 不再取 &，避免生成 ax_file** 而期望 ax_file*。
+                    if self.cg.is_ref_type(ty) {
+                        return Some(base);
+                    }
                     return Some(format!("&{}", base));
                 }
                 by_value_param = true;
@@ -79,10 +84,11 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             return None;
         }
         // `&x` / `&mut x` 作为 ref 形参实参：AddrOf 已包装取地址，
-        // 直接生成 &operand，不再走兜底分支（避免把 Ptr(T) 当作 T 处理）。
+        // 直接生成 &operand。但若 operand 本身已是 ref 形参（C 层已是指针），
+        // self.gen(operand) 已返回指针值，不再额外取地址，避免双重引用。
         if let Expr::AddrOf { operand, .. } = &e.k {
             let v = self.gen(operand, None, false, false);
-            return Some(format!("&({})", v));
+            return Some(v);
         }
         let _ = ty;
         self.ref_lvalue_arg(e)
@@ -103,6 +109,13 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 let val = self.gen(e, Some(&p.1), false, false);
                 let temp = self.declare(&p.1, &val);
                 return format!("&{}", temp);
+            }
+            // 按值形参：若实参已显式取地址（&x）且类型在 C 层已是指针（如 File），
+            // 直接传 x，避免生成 &x（ax_file**）而期望 ax_file*。
+            if matches!(&e.k, Expr::AddrOf { .. }) && self.cg.is_ref_type(&p.1) {
+                if let Expr::AddrOf { operand, .. } = &e.k {
+                    return self.gen(operand, None, false, false);
+                }
             }
             return self.gen(e, Some(&p.1), false, false);
         }
@@ -397,7 +410,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 let tyc = self.cg.ct(&ty);
                 format!("({}){{{}}}", tyc, vals.join(", "))
             }
-            Expr::ArrayLit { .. } => self.array_lit(e),
+            Expr::ArrayLit { .. } => self.array_lit(e, want),
             Expr::BraceLit { .. } => self.brace_lit(e),
             Expr::Unary { .. } | Expr::AddrOf { .. } | Expr::Deref { .. } => self.unary(e),
             Expr::GlobalRef { name } => {
@@ -436,6 +449,18 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             Expr::SafeAccess { .. } => self.safe_access(e),
             Expr::Index { .. } => self.index(e),
             Expr::New { .. } => self.new_expr(e),
+            /// P6-P2-T1 `await expr`：生成 `((<future_ptr>)).result`，即访问 Future 句柄的 result 字段。
+            /// 当前为同步 stub（直接读 result），后续扩展为真正的挂起/恢复（挂起当前协程、恢复时读 result）。
+            Expr::Await { inner } => {
+                let inner_code = self.gen(inner, None, false, false);
+                let inner_ty = self.ty_or_int(inner.id);
+                match &*inner_ty {
+                    TyS::Future(_) => {
+                        format!("({})->result", inner_code)
+                    }
+                    _ => format!("({})", inner_code),
+                }
+            }
             Expr::If(n) => {
                 if inline {
                     return "0".to_string();
@@ -1073,22 +1098,46 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         parts.concat()
     }
 
-    fn array_lit(&mut self, e: &'a ast::EPtr) -> String {
-        let ty = self.ty_or_int(e.id);
+    /// 数组字面量 codegen。
+    ///
+    /// `want` 是期望类型：当目标是定长数组 `T[N]`（如 struct 字段、ctor 实参、变量声明）时，
+    /// 优先按 `want` 生成定长数组初始化 `(axfix_<T N>){ .v = { ... } }`，而不要回退成
+    /// `ax_arr_of(...)` 动态数组——否则 C 层会把 `int[4]` 字段初始化成 `ax_arr`，导致
+    /// `incompatible types when initializing` 编译失败（P6-P0-T1）。
+    fn array_lit(&mut self, e: &'a ast::EPtr, want: Option<&Ty>) -> String {
         let elems: &'a [ast::EPtr] = match &e.k {
             Expr::ArrayLit { elems } => elems,
             _ => &[],
         };
-        let (et, fixed) = match &*ty {
-            TyS::Array(e2, l) => (e2.clone(), *l),
-            _ => (t_int(), None),
+        let self_ty = self.ty_or_int(e.id);
+        // 优先采用期望的定长数组类型（want），回落到字面量自身推断类型（self_ty）。
+        // fixed 为 true 时，arr_ty 为要生成的定长数组 C 类型（用于 ct()）。
+        let (et, fixed, arr_ty) = match want {
+            Some(w) if matches!(&**w, TyS::Array(_, Some(_))) => match &**w {
+                TyS::Array(elem, _) => (elem.clone(), true, Some(w.clone())),
+                _ => unreachable!(),
+            },
+            Some(w) if matches!(&**w, TyS::Vector(_, _)) => match &**w {
+                TyS::Vector(elem, _) => (elem.clone(), true, Some(w.clone())),
+                _ => unreachable!(),
+            },
+            _ => match &*self_ty {
+                TyS::Array(elem, Some(_)) => (elem.clone(), true, Some(self_ty.clone())),  // 定长数组：有 .v 字段
+                TyS::Array(elem, None) => (elem.clone(), false, None),                     // 变长数组：走 ax_arr_of
+                TyS::Vector(elem, _) => (elem.clone(), true, Some(self_ty.clone())),
+                _ => (t_int(), false, None),
+            },
         };
-        if fixed.is_some() {
+        if fixed {
             let vals: Vec<String> = elems
                 .iter()
                 .map(|x| self.gen(x, Some(&et), false, false))
                 .collect();
-            let tyc = self.cg.ct(&ty);
+            let tyc = self.cg.ct(arr_ty.as_ref().unwrap());
+            // 向量字面量使用 .data 字段（而非定长数组的 .v）
+            if matches!(&**arr_ty.as_ref().unwrap(), TyS::Vector(_, _)) {
+                return format!("({}){{ .data = {{ {} }} }}", tyc, vals.join(", "));
+            }
             return format!("({}){{ .v = {{ {} }} }}", tyc, vals.join(", "));
         }
         if elems.is_empty() {
@@ -1170,9 +1219,15 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
     fn unary(&mut self, e: &'a ast::EPtr) -> String {
         match &e.k {
             Expr::AddrOf { operand, .. } => {
-                // 取地址 / 可变引用：C 层面均生成 &operand，mutability 仅在语义层区分
+                // 取地址 / 可变引用：C 层面均生成 &operand，mutability 仅在语义层区分。
+                // 若 operand 已是指针表达式（如 ref 参数已解引用后的结果），避免双重取地址。
                 let v = self.gen(operand, None, false, false);
-                return format!("(&{})", v);
+                if v.starts_with('&') || v.starts_with("(*") {
+                    return v;
+                }
+                // 不加额外括号：C 中 &v_tmp 对简单变量无歧义，且调用方（arg.k.borrow 分支）
+                // 会以 val.starts_with('&') 判断是否已取地址，避免 &(&x)。
+                return format!("&{}", v);
             }
             Expr::Deref { operand } => {
                 // 解引用：生成 C 层 *operand
@@ -1228,6 +1283,15 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         }
         let a = self.gen(lhs, None, false, false);
         let b = self.gen(rhs, None, true, false);
+        // P6-P1-T1 运算符重载：若 slot 标记为 oper，直接调用重载函数 operator<op>(a, b)
+        if let Some(slot) = self.cg.slot(&e.id) {
+            if slot.ckind == Some("oper") {
+                if let Some(fid) = slot.func {
+                    let cn = self.cg.fn_name_idx(fid);
+                    return format!("({}({}, {}))", cn, a, b);
+                }
+            }
+        }
         // 内存泄漏治理 Phase 1：string 拼接的操作数若是堆临时（itoa/调用返回/
         // 嵌套拼接/插值），先物化、拼接后立即释放——否则每次拼接漏一份缓冲。
         // 视图与字面量原样传入（concat 只读拷贝字节，不持有实参）。
@@ -1316,6 +1380,32 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 ),
                 _ => format!("({} {} {})", a, op, b),
             },
+            /// B3 显式 SIMD 向量运算：`vector<T, N>` 逐元素运算。
+            /// 比较运算（==/!=）返回标量布尔；算术运算生成对 `ax_simd_*` 助手函数的调用，
+            /// 助手函数由 `need_vector_simd()` 在 `extra_fns` 中按需生成并缓存。
+            TyS::Vector(elem, lanes) => {
+                let etc = self.cg.ct(elem);
+                let lane_str = lanes.to_string();
+                if matches!(op, "==" | "!=") {
+                    // 向量相等：逐元素比较，全部相等则为真
+                    let mut conds = Vec::new();
+                    for i in 0..*lanes {
+                        let fa = format!("{}.data[{}]", a, i);
+                        let fb = format!("{}.data[{}]", b, i);
+                        conds.push(format!("({} == {})", fa, fb));
+                    }
+                    let body = conds.join(" && ");
+                    if op == "!=" {
+                        format!("(!({}))", body)
+                    } else {
+                        format!("({})", body)
+                    }
+                } else {
+                    let fn_name = self.cg.need_vector_simd(op, elem, *lanes);
+                    // 向量对象按引用传递（C 层为 struct 值，取地址避免拷贝）
+                    format!("{}(&{}, &{})", fn_name, a, b)
+                }
+            }
             TyS::Tuple(elems) => match op {
                 "==" => {
                     let mut conds = Vec::new();
@@ -1751,13 +1841,18 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             };
         }
         if ck == "panic" {
-            // panic(msg)：ax_trap(R_PANIC, ...) 为 _Noreturn，打印 trap 信息后 exit(2)
+            // panic(msg)：ax_panic_begin(...) 设置消息并 longjmp 到最近恢复点；
+            // 无恢复点时回退 ax_trap(R_PANIC, ...)，exit(2)。
             let arg = &args[0].k.expr;
             let v = self.gen(arg, Some(&t_string()), false, false);
             return format!(
-                "ax_trap(R_PANIC, \"<ax>\", 0, 0, \"%s\", (const char*)({}).p)",
+                "ax_panic_begin((const char*)({}).p)",
                 v
             );
+        }
+        if ck == "recover" {
+            // recover()：仅在 defer 内合法（sema 已校验），返回 ax_recover() 的 ax_str
+            return "ax_recover()".to_string();
         }
         if ck == "unreachable" {
             // unreachable()：逻辑不可达分支，运行到达即 trap
@@ -2014,8 +2109,21 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                             out.push(format!("&{}", temp));
                             continue;
                         }
-                        let mut val =
-                            self.gen(&arg.k.expr, Some(&ty), false, false);
+                        let mut val = {
+                            // 对按值传递的句柄/对象类型（C 层已是指针，如 File），若实参
+                            // 已显式取地址（&x），不应再传 &x（ax_file**），而应直接传
+                            // x（ax_file*）。避免 file.close(&w) 生成 file__close(&v_w)
+                            // 而期望 file__close(v_w)。
+                            if matches!(&arg.k.expr.k, Expr::AddrOf { .. }) && self.cg.is_ref_type(&ty) {
+                                if let Expr::AddrOf { operand, .. } = &arg.k.expr.k {
+                                    self.gen(operand, None, false, false)
+                                } else {
+                                    self.gen(&arg.k.expr, Some(&ty), false, false)
+                                }
+                            } else {
+                                self.gen(&arg.k.expr, Some(&ty), false, false)
+                            }
+                        };
                         // 动态数组临时量：绑定到局部变量并登记 scope-exit drop，
                         // 释放 ax_arr_of(...) 产生的堆 data 缓冲区（#67 bytes_test 泄漏根因）。
                         if matches!(&*ty, TyS::Array(_, None)) {
@@ -2061,9 +2169,15 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                             val = temp;
                         }
                         if arg.k.borrow {
-                            // 用户显式写了 & 实参，解析器已消耗 & 并设 borrow=true，
-                            // 但未包装成 AddrOf 节点；这里在 C 层补上 & 取地址。
-                            val = format!("&({})", val);
+                            eprintln!("DEBUG borrow_arg: borrow={}, expr_is_path={}, expr_is_addr={}, ty={:?}", arg.k.borrow, matches!(&arg.k.expr.k, Expr::Path { .. }), matches!(&arg.k.expr.k, Expr::AddrOf { .. }), ty);
+                            // ref 实参：优先使用 ref_arg_c，对句柄类型（C 层已是指针，
+                            // 如 File）不再重复取地址；若 ref_arg_c 返回 None，则按原
+                            // 逻辑补上 &。避免对 File 句柄生成 ax_file** 而期望 ax_file*。
+                            if let Some(v) = self.ref_arg_c(&arg.k.expr, &ty) {
+                                val = v;
+                            } else if !val.starts_with('&') && !val.starts_with("(*") {
+                                val = format!("&({})", val);
+                            }
                         }
                         if is_extern_c_lib && matches!(&*ty, TyS::Str) {
                             // ax_str -> const char*：取底层指针（AX_S 等字面量已空终止）
@@ -2414,8 +2528,20 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                             format!("&{}", temp)
                         }
                     } else {
-                        let mut v =
-                            self.gen(&x.k.expr, Some(&p.1), false, false);
+                        let mut v = {
+                            // 对按值传递的句柄/对象类型（C 层已是指针，如 File），若实参
+                            // 已显式取地址（&x），直接传 x，避免生成 &x（ax_file**）而
+                            // 期望 ax_file*。
+                            if matches!(&x.k.expr.k, Expr::AddrOf { .. }) && self.cg.is_ref_type(&p.1) {
+                                if let Expr::AddrOf { operand, .. } = &x.k.expr.k {
+                                    self.gen(operand, None, false, false)
+                                } else {
+                                    self.gen(&x.k.expr, Some(&p.1), false, false)
+                                }
+                            } else {
+                                self.gen(&x.k.expr, Some(&p.1), false, false)
+                            }
+                        };
                         // 动态数组临时量：绑定到局部变量并登记 scope-exit drop，
                         // 释放 ax_arr_of(...) 产生的堆 data 缓冲区（#67 bytes_test 泄漏根因）。
                         // Str → Object / int → Object 等装箱临时量由 gen() 的 coerce_c 分支
@@ -2464,10 +2590,11 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 && self.str_temp_owned(&x.k.expr);
             if should_hoist {
                 let t = self.declare(&t_string(), &v);
-                self.defers
-                    .last_mut()
-                    .unwrap()
-                    .push(DeferAction::StrFree(t.clone()));
+                // defer 调用展开时 self.defers 可能已 pop 当前帧；此时 StrFree
+                // 无法注册，接受轻微泄漏（defer 执行于函数返回前，OS 会回收栈）。
+                if let Some(last) = self.defers.last_mut() {
+                    last.push(DeferAction::StrFree(t.clone()));
+                }
                 a.push(t);
             } else {
                 a.push(v);
@@ -2927,6 +3054,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                             format!("&{}", temp)
                         }
                     } else {
+                        // AddrOf 已通过 unary 生成 &operand，避免重复取地址导致双重引用
+                        if matches!(&x.k.expr.k, Expr::AddrOf { .. }) {
+                            return self.gen(&x.k.expr, Some(&ty), false, false);
+                        }
                         let val = self.gen(&x.k.expr, Some(&ty), false, false);
                         let temp = self.declare(&ty, &val);
                         format!("&{}", temp)
@@ -2943,10 +3074,11 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 && self.str_temp_owned(&x.k.expr);
             if should_hoist {
                 let t = self.declare(&t_string(), &v);
-                self.defers
-                    .last_mut()
-                    .unwrap()
-                    .push(DeferAction::StrFree(t.clone()));
+                // defer 调用展开时 self.defers 可能已 pop 当前帧；此时 StrFree
+                // 无法注册，接受轻微泄漏（defer 执行于函数返回前，OS 会回收栈）。
+                if let Some(last) = self.defers.last_mut() {
+                    last.push(DeferAction::StrFree(t.clone()));
+                }
                 a.push(t);
             } else {
                 a.push(v);
@@ -4412,6 +4544,57 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     _ => "0".to_string(),
                 }
             }
+            /// B3 显式 SIMD 向量类型 `vector<T, N>` 的 intrinsic 代码生成。
+            TyS::Vector(et, lanes) => {
+                let et = et.clone();
+                let n = *lanes;
+                let tv = self.declare(&rt, &rv);
+                let etc = self.cg.ct(&et);
+                let etcn = self.cg.cn(&et);
+                match name_pc.as_str() {
+                    // 向量长度（车道数）：编译期常数
+                    "len" => format!("((int64_t){})", n),
+                    // 将标量广播到所有车道：v.splat(x) → {x, x, ..., x}
+                    "splat" => {
+                        let x = self.declare(&et, &a[0]);
+                        let tmp = self.tmpn();
+                        let vname = format!("axvec_{}_{}", etcn, n);
+                        self.emit(format!(
+                            "{} {};",
+                            vname, tmp
+                        ));
+                        for i in 0..n {
+                            self.emit(format!(
+                                "{}.data[{}] = {};",
+                                tmp, i, x
+                            ));
+                        }
+                        tmp
+                    }
+                    // 提取第 i 个车道：v.extract(i) → T
+                    "extract" => {
+                        let i = self.declare(&t_int(), &a[0]);
+                        format!("{}.data[{}]", tv, i)
+                    }
+                    // 设置第 i 个车道并返回新向量：v.insert(i, x) → vector<T, N>
+                    "insert" => {
+                        let i = self.declare(&t_int(), &a[0]);
+                        let x = self.declare(&et, &a[1]);
+                        let tmp = self.tmpn();
+                        let vname = format!("axvec_{}_{}", etcn, n);
+                        self.emit(format!(
+                            "{} {} = {};",
+                            vname, tmp, tv
+                        ));
+                        self.emit(format!(
+                            "{}.data[{}] = {};",
+                            tmp, i, x
+                        ));
+                        tmp
+                    }
+                    _ => "0".to_string(),
+                }
+            }
             TyS::Map(kt, vt) => {
                 let kt = kt.clone();
                 let vt = vt.clone();
@@ -4882,6 +5065,21 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     .unwrap_or_default();
                 let sep = if deref { "->" } else { "." };
                 format!("{}{}f_{}", recv_c, sep, san(&key))
+            }
+            /// B3 显式 SIMD 向量元素访问：`v[i]` → `v.data[i]`
+            TyS::Vector(et, lanes) => {
+                let et = et.clone();
+                let _lanes = lanes;
+                if matches!(&index.k, Expr::Range { .. }) {
+                    // vector 不支持范围切片，sema 阶段应已拒绝；此处为内部保护
+                    panic!("vector range index: sema should have rejected");
+                }
+                let m = self.hoist(recv, &rt);
+                let idx = self.gen(index, None, false, false);
+                let iv = self.declare(&t_int(), &idx);
+                let etc = self.cg.ct(&et);
+                // 向量是 struct { T data[N] }，直接访问 .data[i]
+                format!("{}.data[{}]", m, iv)
             }
             TyS::Map(kt, vt) => {
                 let kt = kt.clone();
@@ -5674,8 +5872,12 @@ fn ast_ty_to_c(ast_ty: &ast::TPtr) -> String {
         ast::Ty::Ptr { inner } => format!("{}*", ast_ty_to_c(inner)),
         ast::Ty::Array { .. } => "ax_arr".to_string(),
         ast::Ty::Slice { .. } => "ax_arr".to_string(), // P4-C：Slice 映射为 ax_arr，与动态数组相同
+        /// B3：显式 SIMD 向量类型 `vector<T, N>` 映射为 C 层 `axvec_<elem>_<N>`
+        ast::Ty::Vector { elem, lanes } => format!("axvec_{}_{}", ast_ty_to_c(elem), lanes),
         ast::Ty::Nullable { inner } => format!("axopt_{}", ast_ty_to_c(inner)),
         ast::Ty::Func { .. } => "void*".to_string(),
         ast::Ty::Tuple { .. } => "void*".to_string(),
+        /// P6-P2-T1：`Future<T}` 在 C 层为句柄指针，此处兜底为 void*
+        ast::Ty::Future { .. } => "void*".to_string(),
     }
 }

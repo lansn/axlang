@@ -174,13 +174,12 @@ void ax_file_close(ax_file* f) {
 }
 
 
-/* ref 语义关闭（供 ax std.file.close(ref File) 使用）：
- * 关闭后把调用方句柄置 NULL，double close 与 close 后使用均为安全 no-op。 */
-void ax_file_close_ref(ax_file** f) {
-    if (f && *f) {
-        if ((*f)->fp) { fclose((*f)->fp); (*f)->fp = NULL; }
-        ax_free(*f);
-        *f = NULL;
+/* 关闭文件句柄（供 ax std.file.close(File) 使用）：
+ * 关闭后释放内存。注：按值传递，无法将调用方句柄置 NULL。 */
+void ax_file_close_ref(ax_file* f) {
+    if (f) {
+        if (f->fp) { fclose(f->fp); f->fp = NULL; }
+        ax_free(f);
     }
 }
 

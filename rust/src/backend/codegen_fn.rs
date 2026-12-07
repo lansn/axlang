@@ -83,6 +83,9 @@ pub struct FnGen<'s, 'a, 'c> {
     /// 发布 `lv = f(t1, t2);` 后做别名空指针化，避免 t1/t2 与 lv 指向同一
     /// 堆块时的 double free。call_expr 起始处清零，var_decl 使用后清零。
     pub hoisted_call_args: Vec<String>,
+    /// P6-P2-T2：panic 恢复点标签，在 body() 中设置，block() 中用于在 defer
+    /// 前插入标签，以便 else 分支 goto 过去执行 defer。
+    pub panic_defer_label: Option<String>,
 }
 
 impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
@@ -113,6 +116,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             param_init: std::collections::HashMap::new(),
             pending_param_guards: Vec::new(),
             hoisted_call_args: Vec::new(),
+            panic_defer_label: None,
         }
     }
 
@@ -422,6 +426,19 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             self.ind += 1;
         }
 
+        // P6-P2-T2：panic 恢复点。每个函数入口设置 setjmp，panic 时 longjmp 回这里。
+        // 正常路径（setjmp 返回 0）：执行函数体，执行 defer，ax_panic_pop，返回。
+        // panic 路径（setjmp 返回非零）：goto defer 标签，执行 defer，ax_panic_pop，
+        //   若 ax_panic_msg 仍未清空则 ax_panic_rethrow 传播到外层。
+        let jmp_id = self.tmpn();
+        let jmp_var = format!("ax_panic_jmp_{}", jmp_id);
+        let defer_label = format!("L_defer_{}", jmp_id);
+        self.emit(format!("jmp_buf {};", jmp_var));
+        self.emit(format!("if (setjmp({}) == 0) {{", jmp_var));
+        self.ind += 1;
+        self.emit(format!("ax_panic_push(&{});", jmp_var));
+        self.panic_defer_label = Some(defer_label.clone());
+
         if !self.is_main && !is_void && !ends_with_return && last_is_match {
             let tv = self.tmpn();
             let tyc = self.cg.ct(ret_ty);
@@ -431,13 +448,28 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         } else {
             self.block(body, None, None);
             // 只有 main 允许末尾省略 `return`（文稿 9.4）——等价 `return 0`。
-            // 少了这一句，C 的函数会"掉出末尾"，返回值是寄存器里的残留，退出码随机。
             if self.is_main && self.f.ret == t_int() {
                 if !ends_with_return {
                     self.emit("return 0;".to_string());
                 }
             }
         }
+
+        // 正常路径或 panic 路径（经 goto 到达）都会执行到这里：
+        // 先弹出当前 jmp_buf，再检查是否有未被 recover 消费的 panic 需要传播。
+        self.emit("ax_panic_pop();".to_string());
+        self.emit("if (ax_panic_msg.p != NULL) {".to_string());
+        self.ind += 1;
+        self.emit("ax_panic_rethrow();".to_string());
+        self.ind -= 1;
+        self.emit("}".to_string());
+
+        self.ind -= 1;
+        self.emit("} else {".to_string());
+        self.ind += 1;
+        self.emit(format!("goto {};", defer_label));
+        self.ind -= 1;
+        self.emit("}".to_string());
 
         if self.has_tail_recursion {
             self.ind -= 1;
@@ -536,6 +568,11 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             self.stmt(sp);
         }
         let frame: Vec<DeferAction<'a>> = self.defers.pop().unwrap_or_default();
+        // P6-P2-T2：若本层为函数体级 block 且设置了 panic 恢复标签，
+        // 在 defer 前插入标签，以便 panic 路径的 else 分支 goto 过来执行 defer。
+        if let Some(label) = self.panic_defer_label.take() {
+            self.emit(format!("{}:;", label));
+        }
         for act in frame.iter().rev() {
             self.emit_defer_action(act);
         }
@@ -691,9 +728,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 // Phase 3：局部 map 离开作用域整体释放（键/值副本 + entries/idx）。
                 // 形参不经过 var_decl，天然豁免——形参 map 归调用方所有；
                 // move 进来的源变量已被 emit_zero 置零，drop 容空安全。
-                // 其余可释放类型（class 实例/object 装箱）同样挂 drop：
-                // drop_helper 对不可释放类型返回 None，兜底分支统一处理。
-                _ => {
+                TyS::Map(..) => {
                     if let Some(h) = self.cg.drop_helper(&ty) {
                         self.defers
                             .last_mut()
@@ -701,6 +736,19 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                             .push(DeferAction::DropHelper(h, lv.clone()));
                     }
                 }
+                // Stage 3：局部 result<T> 离开作用域整体释放。tag==AX_OK 时释放
+                // 内层值（若内层可释放）；tag==AX_FAIL 时释放错误消息字符串。
+                // Void/Never 内层的 Result 被 typedef 为 void，drop_helper 返回 None，安全无操作。
+                TyS::Result(..) => {
+                    if let Some(h) = self.cg.drop_helper(&ty) {
+                        self.defers
+                            .last_mut()
+                            .unwrap()
+                            .push(DeferAction::DropHelper(h, lv.clone()));
+                    }
+                }
+                // 其余可释放类型（class 实例/object 装箱/queue/thread/File 句柄）同样挂 drop。
+                // drop_helper 对不可释放类型返回 None，兜底分支统一处理。
                 _ => {}
             }
         }
@@ -843,6 +891,24 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 }
                 TyS::Array(..) | TyS::Map(..) => {
                     if !v.is_empty()
+                        && v != "0"
+                        && matches!(
+                            &lhs.k,
+                            Expr::Call { .. } | Expr::MethodCall { .. }
+                        )
+                    {
+                        let t = self.declare(&ty, &v);
+                        if let Some(h) = self.cg.drop_helper(&ty) {
+                            self.emit(format!("{}(&{});", h, t));
+                        }
+                    }
+                }
+                // Stage 3：result<T> 表达式级自动 drop。result 作为语句且未被
+                // `?` / match 消费时，tag==AX_OK 下释放内层值，tag==AX_FAIL 下
+                // 释放错误消息字符串（ax_str_free 对字面量/视图退化为空操作）。
+                TyS::Result(inner) => {
+                    if !matches!(&**inner, TyS::Void | TyS::Never)
+                        && !v.is_empty()
                         && v != "0"
                         && matches!(
                             &lhs.k,
@@ -1792,7 +1858,12 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         //   已置零的局部。
         let saved: Option<String> = match value {
             Some(v) if !self.f.is_ref_return => {
-                let vt = if matches!(&*ret, TyS::Void) {
+                let vt = if self.f.is_async {
+                    match &*ret {
+                        TyS::Future(inner) => inner.clone(),
+                        _ => ret.clone(),
+                    }
+                } else if matches!(&*ret, TyS::Void) {
                     t_int()
                 } else {
                     ret.clone()
@@ -1836,13 +1907,41 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             } else if matches!(&*ret, TyS::Void) {
                 self.emit(format!("(void)({});", tmp));
                 self.emit("return;".to_string());
+            } else if self.f.is_async {
+                // P6-P2-T1 async 函数：将返回值包装为 Future<T> 堆句柄
+                // C: { ax_future_<m>* __fut = malloc(sizeof(ax_future_<m>));
+                //      __fut->state = -1; __fut->done = 1; __fut->result = tmp;
+                //      return __fut; }
+                let fut_ptr_ty = self.cg.ct(&ret); // ax_future_<m>*
+                // 去掉末尾的 * 得到 struct 名：ax_future_<m>
+                let fut_struct_name = fut_ptr_ty.strip_suffix('*').unwrap_or(&fut_ptr_ty);
+                let inner_ty = match &*ret {
+                    TyS::Future(t) => t.clone(),
+                    _ => ret.clone(),
+                };
+                let result_ct = self.cg.ct(&inner_ty);
+                let n = format!("__fut_{}", self.tmpn());
+                self.emit(format!("{} {} = ({})malloc(sizeof({}));", fut_ptr_ty, n, fut_ptr_ty, fut_struct_name));
+                self.emit(format!("{}->state = -1;", n));
+                self.emit(format!("{}->done = 1;", n));
+                self.emit(format!("{}->result = {};", n, tmp));
+                self.emit(format!("return {};", n));
             } else {
                 self.emit(format!("return {};", tmp));
             }
             return;
         }
         if value.is_none() {
-            if self.is_main {
+            if self.f.is_async {
+                // P6-P2-T1 async 函数无返回值：返回完成的 Future<Void>
+                let fut_ptr_ty = self.cg.ct(&ret); // ax_future_void*
+                let fut_struct_name = fut_ptr_ty.strip_suffix('*').unwrap_or(&fut_ptr_ty);
+                let n = format!("__fut_{}", self.tmpn());
+                self.emit(format!("{} {} = ({})malloc(sizeof({}));", fut_ptr_ty, n, fut_ptr_ty, fut_struct_name));
+                self.emit(format!("{}->state = -1;", n));
+                self.emit(format!("{}->done = 1;", n));
+                self.emit(format!("return {};", n));
+            } else if self.is_main {
                 self.emit("return 0;".to_string());
             } else {
                 self.emit("return;".to_string());
