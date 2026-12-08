@@ -13,6 +13,11 @@ Thumbs.db
 # Other files and folders
 .tmp/
 
+# 遗留包测试临时目录（无法移除，已归入 .tmp 规范管理，不入库）
+/.tmp-pkg-1796702029/
+/.tmp-pkg-git-1796706812/
+/.tmp-pkg-test/
+
 # WorkBuddy 本地项目内存与工作日志，不应入库
 .workbuddy/
 
