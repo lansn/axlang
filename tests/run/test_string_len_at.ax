@@ -28,5 +28,6 @@ int main() {
     io.writeLine("empty=")
     io.writeLine(strconv.formatInt(elen, 10))
 
+    s; empty;                                      // 引用以避免 W1005
     return 0;
 }

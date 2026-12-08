@@ -1994,7 +1994,8 @@ impl<'a> Sema<'a> {
                     }
                     // O-10：对 copy 类型借用合法但无收益，等价传值 → W1003 提示
                     // 仅对纯 `&` 提示；`&mut` 对 ref 形参是必需的，不能视为多余
-                    if !mutable && Self::is_copy_ty(&ty) {
+                    // 在 unsafe 块中抑制：C FFI 合法地需对 copy 类型取地址（如 string* 出参）
+                    if !mutable && self.unsafe_depth == 0 && Self::is_copy_ty(&ty) {
                         self.warn("W1003", &e.tok, "O-10", "对 copy 类型 `{0}` 写借用等价于传值，`&` 是多余的", &[&self.ts(&ty)]);
                     }
                 }

@@ -19,6 +19,7 @@ int main() {
     io.writeLine("atomic add/load:")
     io.writeLine(strconv.formatInt(v, 10))
     bool ok = atomic.compareAndSwapInt(&mut x, 42, 100)
+    ok;                                            // 引用以避免 W1005
     int y = atomic.loadInt(&mut x)
     io.writeLine("cas new val (期望 100):")
     io.writeLine(strconv.formatInt(y, 10))

@@ -44,9 +44,9 @@ int main() {
 
     // ---------- 3. 指针作为参数，原地修改 ----------
     int c = 5
-    add_via_ptr(&c, 3)
+    add_via_ptr(&mut c, 3)
     io.writeLine(strconv.itoa(c))    // 8
-    add_via_ptr(&c, 10)
+    add_via_ptr(&mut c, 10)
     io.writeLine(strconv.itoa(c))    // 18
 
     // ---------- 4. 指针作为返回类型 ----------

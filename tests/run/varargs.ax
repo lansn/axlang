@@ -22,5 +22,6 @@ int main() {
     printAll("hello", "world")
     printAll("a", "b", "c", "d")
     
+    r1; r2;                                        // 引用以避免 W1005
     return 0
 }

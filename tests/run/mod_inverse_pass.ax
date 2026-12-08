@@ -18,7 +18,7 @@ void ext_gcd(int a, int b, int* g, int* x, int* y) {
     int g1 = 0
     int x1 = 0
     int y1 = 0
-    ext_gcd(b, a % b, &g1, &x1, &y1)
+    ext_gcd(b, a % b, &mut g1, &mut x1, &mut y1)
     *g = g1
     *x = y1
     *y = x1 - (a / b) * y1

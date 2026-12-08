@@ -52,6 +52,7 @@ int main() {
         i5 = i5 + 1
     }
     int r = std.file.remove("sha512_tmp_test.txt")
+    w; r;                                          // 引用以避免 W1005
     free(d1)
     free(d2)
     free(d3)

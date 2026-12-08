@@ -54,11 +54,11 @@ int main() {
     // 取地址后立即解引用
     int c = 42
     io.writeLine("int_ptr_addr_deref=")
-    io.writeLine(strconv.itoa(*(&c)))  // 42
+    io.writeLine(strconv.itoa(*(&mut c)))  // 42
 
     // ========== 2. int 指针作为函数参数 ==========
     int d = 5
-    add_via_int_ptr(&d, 10)
+    add_via_int_ptr(&mut d, 10)
     io.writeLine("int_ptr_func_param=")
     io.writeLine(strconv.itoa(d))     // 15
 
@@ -104,7 +104,7 @@ int main() {
 
     // ========== 7. string 指针作为函数参数 ==========
     string s3 = "origin"
-    set_via_str_ptr(&s3, "changed")
+    set_via_str_ptr(&mut s3, "changed")
     io.writeLine("str_ptr_func_param=")
     io.writeLine(s3)                  // changed
 

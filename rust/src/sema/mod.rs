@@ -2123,6 +2123,11 @@ impl<'a> Sema<'a> {
     /// 返回类型与参数类型会被真正解析，以便后续调用点做类型检查与 C 代码生成。
     fn register_extern_func(&mut self, item: &'a ast::N<Item>, name: &str, ret: &ast::TPtr, params: &Vec<N<ast::Param>>) {
         let reg = name.to_string();
+        // 避免重复注册：C.bind 自动绑定与显式 extern "C" 块可能声明同一函数，
+        // C 层不支持重载，同名即跳过后续注册。
+        if self.func_by_name.contains_key(&reg) {
+            return;
+        }
         if !self.declare_name(&reg, &item.tok, false) {
             return;
         }

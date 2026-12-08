@@ -22,6 +22,7 @@ int main() {
     Plain p = Plain()
     Packed pk = Packed()
     Aligned al = Aligned()
+    p; pk; al;                                     // 引用以避免 W1005
     io.writeLine("plain size (期望 16 = 1+7pad+8):")
     io.writeLine(strconv.formatInt(sizeof(p), 10))
     io.writeLine("packed size (期望 9 = 1+8):")

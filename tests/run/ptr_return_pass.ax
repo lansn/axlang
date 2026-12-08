@@ -18,7 +18,7 @@ int main() {
     int* gp = get_global_ptr()
     io.writeLine(strconv.itoa(*gp))   // 42
     int local = 7
-    int* lp = pass_through(&local)    // &x 作为实参传递
+    int* lp = pass_through(&mut local)    // &x 作为实参传递
     io.writeLine(strconv.itoa(*lp))   // 7
     return 0
 }
