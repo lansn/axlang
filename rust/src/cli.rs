@@ -1253,8 +1253,9 @@ pub fn run_get() -> i32 {
                     "vendor/.tmp_index_{}",
                     dep.name
                 ));
+                let tmp_index_str = tmp_index.to_str().unwrap().replace('\\', "/");
                 let index_ok = std::process::Command::new("curl")
-                    .args(["-sS", "-L", "--fail", "-o", tmp_index.to_str().unwrap(), index_url])
+                    .args(["-sS", "-L", "--fail", "-o", &tmp_index_str, index_url])
                     .status()
                     .map(|s| s.success())
                     .unwrap_or(false);
@@ -1333,8 +1334,9 @@ pub fn run_get() -> i32 {
                     "vendor/.tmp_pkg_{}_{}.tar.gz",
                     dep.name, ver_str
                 ));
+                let tmp_pkg_str = tmp_pkg.to_str().unwrap().replace('\\', "/");
                 let dl_ok = std::process::Command::new("curl")
-                    .args(["-sS", "-L", "--fail", "-o", tmp_pkg.to_str().unwrap(), &url])
+                    .args(["-sS", "-L", "--fail", "-o", &tmp_pkg_str, &url])
                     .status()
                     .map(|s| s.success())
                     .unwrap_or(false);
@@ -1345,9 +1347,9 @@ pub fn run_get() -> i32 {
                     continue;
                 }
 
-                // 校验 sha256（sha256sum 是 MSYS2 工具，使用相对路径避免 Windows 路径问题）
+                // 校验 sha256（sha256sum 是 MSYS2 工具，使用正斜杠相对路径避免 Windows 路径问题）
                 let sha_ok = std::process::Command::new("sha256sum")
-                    .arg(&tmp_pkg)
+                    .arg(&tmp_pkg_str)
                     .output()
                     .map(|o| {
                         let out = String::from_utf8_lossy(&o.stdout);
@@ -1367,8 +1369,9 @@ pub fn run_get() -> i32 {
                 std::fs::create_dir_all(&dir).unwrap_or_else(|e| {
                     eprintln!("axc get: 创建依赖目录失败：{}", e);
                 });
+                let dir_str = dir.to_str().unwrap().replace('\\', "/");
                 let tar_ok = std::process::Command::new("tar")
-                    .args(["-xzf", tmp_pkg.to_str().unwrap(), "-C", dir.to_str().unwrap()])
+                    .args(["-xzf", &tmp_pkg_str, "-C", &dir_str])
                     .status()
                     .map(|s| s.success())
                     .unwrap_or(false);
