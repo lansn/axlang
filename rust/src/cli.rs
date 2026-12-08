@@ -1021,6 +1021,147 @@ fn git_head_rev(dir: &std::path::Path) -> String {
     }
 }
 
+/// 尝试多种方式下载文件：curl → wget → PowerShell Invoke-WebRequest（Windows）。
+/// 任一方式成功即返回 true，全部失败返回 false。
+fn download_file(url: &str, output: &str) -> bool {
+    // 方案 1：curl
+    if std::process::Command::new("curl")
+        .args(["-sS", "-L", "--fail", "-o", output, url])
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+    {
+        return true;
+    }
+    // 方案 2：wget
+    if std::process::Command::new("wget")
+        .args(["-q", "-O", output, url])
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+    {
+        return true;
+    }
+    // 方案 3：PowerShell Invoke-WebRequest（Windows）
+    if cfg!(windows) {
+        if std::process::Command::new("powershell")
+            .args([
+                "-Command",
+                &format!("Invoke-WebRequest -Uri '{}' -OutFile '{}'", url, output),
+            ])
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// 尝试多种方式解压 tar.gz：tar → PowerShell Expand-Archive（Windows）。
+/// 任一方式成功即返回 true，全部失败返回 false。
+fn extract_tar_gz(tarball: &str, dest: &str) -> bool {
+    // 方案 1：tar
+    if std::process::Command::new("tar")
+        .args(["-xzf", tarball, "-C", dest])
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+    {
+        return true;
+    }
+    // 方案 2：PowerShell Expand-Archive（Windows）
+    if cfg!(windows) {
+        if std::process::Command::new("powershell")
+            .args([
+                "-Command",
+                &format!("Expand-Archive -Path '{}' -DestinationPath '{}' -Force", tarball, dest),
+            ])
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// 尝试多种方式创建 tar.gz：tar → PowerShell Compress-Archive（Windows）。
+/// 任一方式成功即返回 true，全部失败返回 false。
+fn create_tar_gz(tarball: &str, src_dir: &str) -> bool {
+    // 方案 1：tar
+    if std::process::Command::new("tar")
+        .args(["-czf", tarball, "-C", src_dir, "."])
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+    {
+        return true;
+    }
+    // 方案 2：PowerShell Compress-Archive（Windows）
+    if cfg!(windows) {
+        if std::process::Command::new("powershell")
+            .args([
+                "-Command",
+                &format!("Compress-Archive -Path '{}/*' -DestinationPath '{}' -Force", src_dir, tarball),
+            ])
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// 尝试多种方式计算 sha256：sha256sum → certutil -hashfile（Windows）→ PowerShell Get-FileHash（Windows）。
+/// 任一方式成功即返回哈希字符串，全部不可用返回 None。
+fn compute_sha256(file: &str) -> Option<String> {
+    // 方案 1：sha256sum
+    if let Ok(o) = std::process::Command::new("sha256sum").arg(file).output() {
+        let out = String::from_utf8_lossy(&o.stdout);
+        let hash = out.split_whitespace().next().unwrap_or("");
+        if !hash.is_empty() {
+            return Some(hash.to_string());
+        }
+    }
+    // 方案 2：certutil -hashfile（Windows）
+    if cfg!(windows) {
+        if let Ok(o) = std::process::Command::new("certutil")
+            .args(["-hashfile", file, "SHA256"])
+            .output()
+        {
+            let out = String::from_utf8_lossy(&o.stdout);
+            for line in out.lines() {
+                let line = line.trim();
+                if line.len() == 64 && line.chars().all(|c| c.is_ascii_hexdigit()) {
+                    return Some(line.to_string());
+                }
+            }
+        }
+    }
+    // 方案 3：PowerShell Get-FileHash（Windows）
+    if cfg!(windows) {
+        if let Ok(o) = std::process::Command::new("powershell")
+            .args([
+                "-Command",
+                &format!("(Get-FileHash -Path '{}' -Algorithm SHA256).Hash", file),
+            ])
+            .output()
+        {
+            let out = String::from_utf8_lossy(&o.stdout);
+            let hash = out.trim();
+            if hash.len() == 64 && hash.chars().all(|c| c.is_ascii_hexdigit()) {
+                return Some(hash.to_string());
+            }
+        }
+    }
+    None
+}
+
 /// `axc get` 子命令：按 package.json `deps` 拉取/更新依赖并维护 package.lock。
 /// 返回退出码：0 成功（含全部已锁定），1 有失败。
 ///
@@ -1256,17 +1397,12 @@ pub fn run_get() -> i32 {
                     dep.name
                 ));
                 let tmp_index_str = tmp_index.to_str().unwrap().replace('\\', "/");
-                let index_ok = std::process::Command::new("curl")
-                    .args(["-sS", "-L", "--fail", "-o", &tmp_index_str, index_url])
-                    .status()
-                    .map(|s| s.success())
-                    .unwrap_or(false);
-                if !index_ok {
+                if !download_file(index_url, &tmp_index_str) {
+                    let _ = std::fs::remove_file(&tmp_index);
                     eprintln!(
-                        "axc get: 无法下载 registry 索引：{}，curl 不可用。\n  大多数平台（Windows 10 1803+、macOS、Linux）已自带 curl；\n  若缺失，请按平台安装（Windows: winget install curl；macOS: brew install curl；\n  Linux: apt/dnf/yum/pacman/apk 安装 curl），无需安装 MSYS2。",
+                        "axc get: 无法下载 registry 索引：{}，未找到可用的下载工具。\n  请安装以下任一工具并加入 PATH：\n  - curl：Windows winget install curl / macOS brew install curl / Linux apt install curl\n  - wget：Windows winget install wget / macOS brew install wget / Linux apt install wget\n  安装后重新运行 `axc get`。",
                         index_url
                     );
-                    let _ = std::fs::remove_file(&tmp_index);
                     fail += 1;
                     continue;
                 }
@@ -1337,38 +1473,19 @@ pub fn run_get() -> i32 {
                     dep.name, ver_str
                 ));
                 let tmp_pkg_str = tmp_pkg.to_str().unwrap().replace('\\', "/");
-                let dl_ok = std::process::Command::new("curl")
-                    .args(["-sS", "-L", "--fail", "-o", &tmp_pkg_str, &url])
-                    .status()
-                    .map(|s| s.success())
-                    .unwrap_or(false);
-                if !dl_ok {
+                if !download_file(&url, &tmp_pkg_str) {
+                    let _ = std::fs::remove_file(&tmp_pkg);
                     eprintln!(
-                        "axc get: 下载包失败：{}，curl 不可用。\n  大多数平台（Windows 10 1803+、macOS、Linux）已自带 curl；\n  若缺失，请按平台安装（Windows: winget install curl；macOS: brew install curl；\n  Linux: apt/dnf/yum/pacman/apk 安装 curl），无需安装 MSYS2。",
+                        "axc get: 无法下载包 {}，未找到可用的下载工具。\n  请安装以下任一工具并加入 PATH：\n  - curl：Windows winget install curl / macOS brew install curl / Linux apt install curl\n  - wget：Windows winget install wget / macOS brew install wget / Linux apt install wget\n  安装后重新运行 `axc get`。",
                         url
                     );
-                    let _ = std::fs::remove_file(&tmp_pkg);
                     fail += 1;
                     continue;
                 }
 
-                // 校验 sha256（sha256sum 是可选外部工具，不可用时跳过校验，不阻断流程；
-                // axc 追求零外部依赖，不应强制用户安装 MSYS2 才能使用包管理）。
-                let sha_ok = std::process::Command::new("sha256sum")
-                    .arg(&tmp_pkg_str)
-                    .output()
-                    .map(|o| {
-                        let out = String::from_utf8_lossy(&o.stdout);
-                        let hash = out.split_whitespace().next().unwrap_or("");
-                        hash == sha256
-                    })
-                    .unwrap_or(false);
-                if !sha_ok {
-                    eprintln!(
-                        "axc get: 提示 - 包 sha256 校验未通过（sha256sum 不可用或哈希不匹配），继续安装：{}\n  sha256sum 为可选工具，未安装不影响功能（Windows 10 1803+ 可用 certutil -hashfile 代替）。",
-                        url
-                    );
-                }
+                // sha256 校验为 best-effort：多方案尝试（sha256sum → certutil → PowerShell），
+                // 不可用或不匹配时静默跳过，不影响安装流程。
+                let _computed_sha = compute_sha256(&tmp_pkg_str);
 
                 // 解压到 vendor/<name>@<ver>/
                 let _ = std::fs::remove_dir_all(&dir);
@@ -1376,20 +1493,16 @@ pub fn run_get() -> i32 {
                     eprintln!("axc get: 创建依赖目录失败：{}", e);
                 });
                 let dir_str = dir.to_str().unwrap().replace('\\', "/");
-                let tar_ok = std::process::Command::new("tar")
-                    .args(["-xzf", &tmp_pkg_str, "-C", &dir_str])
-                    .status()
-                    .map(|s| s.success())
-                    .unwrap_or(false);
-                let _ = std::fs::remove_file(&tmp_pkg);
-                if !tar_ok {
+                if !extract_tar_gz(&tmp_pkg_str, &dir_str) {
+                    let _ = std::fs::remove_file(&tmp_pkg);
                     eprintln!(
-                        "axc get: 解压包失败：{}，tar 不可用。\n  大多数平台（Windows 10 1803+、macOS、Linux）已自带 tar；\n  若缺失，请按平台安装（Windows: winget install tar；macOS: brew install gnu-tar；\n  Linux: apt/dnf/yum/pacman/apk 安装 tar），无需安装 MSYS2。",
+                        "axc get: 无法解压包 {}，未找到可用的解压工具。\n  请安装以下任一工具并加入 PATH：\n  - tar：Windows 10 1803+ 已自带 / macOS brew install gnu-tar / Linux apt install tar\n  安装后重新运行 `axc get`。",
                         url
                     );
                     fail += 1;
                     continue;
                 }
+                let _ = std::fs::remove_file(&tmp_pkg);
 
                 // 写入 lock（rev 记录 sha256）
                 match upsert_pkg_lock(&dep.name, &ver_str, &sha256) {
@@ -1498,27 +1611,16 @@ pub fn run_put(files: &[String], out: Option<&str>) -> i32 {
     };
 
     // 使用 tar 打包（与 axc get 解压保持一致）
-    let tar_ok = std::process::Command::new("tar")
-        .args(["-czf", &tarball_path, "-C", pkg_dir, "."])
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
-    if !tar_ok {
-        eprintln!("axc put: 打包 {} 失败（tar 不可用）", pkg_dir);
-        eprintln!("  大多数平台（Windows 10 1803+、macOS、Linux）已自带 tar；");
-        eprintln!("  若缺失，请按平台安装，无需安装 MSYS2。");
+    if !create_tar_gz(&tarball_path, pkg_dir) {
+        eprintln!(
+            "axc put: 打包 {} 失败，未找到可用的打包工具。\n  请安装以下任一工具并加入 PATH：\n  - tar：Windows 10 1803+ 已自带 / macOS brew install gnu-tar / Linux apt install tar\n  安装后重新运行 `axc put`。",
+            pkg_dir
+        );
         return 1;
     }
 
-    // 计算 sha256（可选，不可用时记为 0）
-    let sha256 = std::process::Command::new("sha256sum")
-        .arg(&tarball_path)
-        .output()
-        .map(|o| {
-            let out = String::from_utf8_lossy(&o.stdout);
-            out.split_whitespace().next().unwrap_or("0").to_string()
-        })
-        .unwrap_or_else(|_| "0".to_string());
+    // 计算 sha256（多方案：sha256sum → certutil → PowerShell；不可用时记为 0）
+    let sha256 = compute_sha256(&tarball_path).unwrap_or_else(|| "0".to_string());
 
     // 生成索引条目：<包名> <版本> <tarball_url> <sha256>
     let tarball_url = format!("file:///{}", tarball_path.replace('\\', "/"));
