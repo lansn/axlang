@@ -29,7 +29,7 @@ if [ ! -x "$AXC" ]; then
 fi
 
 # 需外部夹具 / 有网络依赖 / 太慢，跳过
-SKIP_NAMES="net_socket_test.ax link_control_test.ax math_big.ax math_test.ax net_http_get.ax"
+SKIP_NAMES="net_socket_test.ax link_control_test.ax math_test.ax net_http_get.ax"
 
 RUN_TIMEOUT=30  # 秒
 

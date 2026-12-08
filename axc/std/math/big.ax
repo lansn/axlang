@@ -198,6 +198,7 @@ public string bigMulAbs(string a, string b) {
         resultStr = resultStr + strconv.itoa(result[idx])
         idx = idx + 1
     }
+    free(result)
     return resultStr
 }
 
