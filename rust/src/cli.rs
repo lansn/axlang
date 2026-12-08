@@ -1839,10 +1839,10 @@ pub fn print_help() {
     println!("  env     显示或设置编译器环境（类似 go env）");
     println!("  targets 列出已知目标与交叉工具链可用状态");
     println!("  doctor  当前目标（host 或 --target）的工具链与运行时自检，");
-    println!("  compile-core  预编译 axrt 运行时和标准库为 .o 缓存，");
+    println!("  compile-core  预编译 axc 运行时和标准库为 .o 缓存，");
     println!("            后续 axc run/build 将直接复用，无需重新编译库代码");
-    println!("  compile-rtc   仅预编译 axrt 运行时为 .o 缓存（不含标准库）");
-    println!("  compile-std   仅预编译标准库为 .o 缓存（不含运行时）");
+    println!("  compile-rtc   仅预编译 axc 运行时为 .o 缓存（不含标准库）");
+    println!("  compile-std   仅预编译 axc 标准库为 .o 缓存（不含运行时）");
     println!("  doc       C3 工具链：/** */ 文档注释 → Markdown API 文档");
     println!("  fmt       C3 工具链：源码格式化");
     println!("  lsp       C3 工具链：语言服务器协议（通过 stdin/stdout JSON-RPC 通信）");
@@ -2180,7 +2180,7 @@ fn run_compile_core(opts: &Opts) -> i32 {
             if has_sqlite3 { "启用真实 SQLite 实现" } else { "保持 stub 返回" }
         );
         println!(
-            "axc: 预编译 axrt 运行时 {} 个成功，{} 个失败 -> {}",
+            "axc: 预编译 axc 运行时 {} 个成功，{} 个失败 -> {}",
             result.objs.len(),
             result.fail_count,
             odir.display()
@@ -2214,7 +2214,7 @@ fn run_compile_core(opts: &Opts) -> i32 {
             total_objs += result.objs.len();
             total_fails += result.fail_count;
             println!(
-                "axc: 预编译 lib 标准库 {} 个成功，{} 个失败 -> {}",
+                "axc: 预编译 axc 标准库 {} 个成功，{} 个失败 -> {}",
                 result.objs.len(),
                 result.fail_count,
                 odir.display()
@@ -2265,7 +2265,7 @@ fn run_compile_rtc(opts: &Opts) -> i32 {
             if has_sqlite3 { "启用真实 SQLite 实现" } else { "保持 stub 返回" }
         );
         println!(
-            "axc: 预编译 axrt 运行时 {} 个成功，{} 个失败 -> {}",
+            "axc: 预编译 axc 运行时 {} 个成功，{} 个失败 -> {}",
             result.objs.len(),
             result.fail_count,
             odir.display()
@@ -2276,7 +2276,7 @@ fn run_compile_rtc(opts: &Opts) -> i32 {
     }
 
     println!(
-        "axc: 运行时预编译完成，成功 {} 个 .o，失败 {} 个，后续 axc run/build 将复用缓存",
+        "axc: axc 运行时预编译完成，成功 {} 个 .o，失败 {} 个，后续 axc run/build 将复用缓存",
         total_objs, total_fails
     );
     0
@@ -2314,7 +2314,7 @@ fn run_compile_std(opts: &Opts) -> i32 {
             total_objs += result.objs.len();
             total_fails += result.fail_count;
             println!(
-                "axc: 预编译 lib 标准库 {} 个成功，{} 个失败 -> {}",
+                "axc: 预编译 axc 标准库 {} 个成功，{} 个失败 -> {}",
                 result.objs.len(),
                 result.fail_count,
                 odir.display()
@@ -2326,7 +2326,7 @@ fn run_compile_std(opts: &Opts) -> i32 {
     }
 
     println!(
-        "axc: 标准库预编译完成，成功 {} 个 .o，失败 {} 个，后续 axc run/build 将复用缓存",
+        "axc: axc 标准库预编译完成，成功 {} 个 .o，失败 {} 个，后续 axc run/build 将复用缓存",
         total_objs, total_fails
     );
     0
@@ -2349,6 +2349,9 @@ pub fn run_debug(debug_args: &[String]) -> i32 {
         }
     }
 }
+
+/// `axc run` / `axc build` / `axc check` 主分发：解析参数、加载模块、语义分析、C 代码生成、编译链接运行。
+pub fn run(argv: &[String]) -> i32 {
     let mut opts = parse_args(argv);
     if opts.version {
         // 版本号单一来源是 rust/Cargo.toml 的 version（雏形期 0.0.x 每里程碑 +1；
