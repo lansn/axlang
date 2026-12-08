@@ -1,14 +1,14 @@
 # axlang 标准库参考（基于实际 ax 源码）
 
-> **生成依据**：`axc/std/*.ax` 实际源码（v0.0.28），与编译器源码 `rust/src/sema/` 同步核对。
-> **修订日期**：2026-11-27
+> **生成依据**：`axc/std/*.ax` 实际源码（v0.0.31），与编译器源码 `rust/src/sema/mod.rs` 的 `STDLIB_MODULES` 同步核对。
+> **修订日期**：2026-12-08
 > **跨项目铁律**：所有涉及及生成的 C 代码 / GCC 源码，均必须使用标准 C（C11），不得使用任何 GNU/Clang 扩展。
 
 ---
 
 ## 一、模块概览
 
-axlang 标准库共 **17 个模块**，全部位于 `axc/std/*.ax`，通过 `import std.xxx` 导入。成员名统一使用 camelCase（如 `std.io.readLine`）。
+axlang 标准库共 **53 个模块**，全部位于 `axc/std/` 目录及其子目录，通过 `import std.xxx` 导入。成员名统一使用 camelCase（如 `std.io.readLine`）。
 
 与编译器内建模块（`INTERNAL_BUILTINS`：db/fmt/log/maps/reflect/sort/unique）严格互斥，不得并存。
 
@@ -32,8 +32,46 @@ axlang 标准库共 **17 个模块**，全部位于 `axc/std/*.ax`，通过 `imp
 | `std.atomic` | `axc/std/atomic.ax` | 4 | 原子操作（addInt/loadInt/storeInt/compareAndSwapInt） |
 | `std.alloc` | `axc/std/alloc.ax` | 3 | 自定义分配器（use/reset/release：bump 静态池切换全局分配后端） |
 | `std.net.url` | `axc/std/net/url.ax` | 2 | URL 解析与百分比编码（parseUrl/urlEncode，纯 ax 实现） |
+| `std.flag` | `axc/std/flag.ax` | 12 | 命令行标志解析（defineBool/defineInt/defineString/parse/getBool/getInt/getString/nFlag/arg/nArg/args/cleanup，纯 ax） |
+| `std.env` | `axc/std/env.ax` | 4 | 环境变量增值（expand/clearenv/exists/all，C 原语包装） |
+| `std.log` | `axc/std/log.ax` | 10 | 日志输出（print/println/printf/fatal/fatalf/panic/panicf/setPrefix/setFlags/setOutput，C 原语包装） |
+| `std.signal` | `axc/std/signal.ax` | 6 | 信号处理（signal/ignore/reset/raise/kill/sigprocmask，C 原语包装） |
+| `std.slices` | `axc/std/slices.ax` | 19 | 切片操作（containsInt/indexInt/reverse/cloneInt/fillInt/insertInt/deleteRangeInt/minInt/maxInt/sumInt/minFloat/maxFloat/sumFloat 等，纯 ax） |
+| `std.base64` | `axc/std/base64.ax` | 2 | Base64 编解码（encode/decode，纯 ax） |
+| `std.hex` | `axc/std/hex.ax` | 2 | 十六进制编解码（encode/decode，纯 ax） |
+| `std.crypto.sha1` | `axc/std/crypto/sha1.ax` | 3 | SHA-1 哈希（sum/sumString/sumFile，C 原语包装） |
+| `std.crypto.sha256` | `axc/std/crypto/sha256.ax` | 3 | SHA-256 哈希（sum/sumString/sumFile，C 原语包装） |
+| `std.crypto.sha512` | `axc/std/crypto/sha512.ax` | 3 | SHA-512 哈希（sum/sumString/sumFile，C 原语包装） |
+| `std.crypto.md5` | `axc/std/crypto/md5.ax` | 3 | MD5 哈希（sum/sumString/sumFile，C 原语包装，stub） |
+| `std.crypto.aes` | `axc/std/crypto/aes.ax` | 5 | AES 加密（newCipher/encrypt/decrypt/encryptFile/decryptFile，C 原语包装，需 OpenSSL） |
+| `std.crypto.hmac` | `axc/std/crypto/hmac.ax` | 4 | HMAC 消息认证码（newMac/sum/sumString/sumFile，C 原语包装，需 OpenSSL） |
+| `std.crypto.tls` | `axc/std/crypto/tls.ax` | 7 | TLS 客户端（ctxNew/ctxSetCaFile/ctxFree/connect/send/recv/close，C 原语包装，需 OpenSSL） |
+| `std.crypto.rand` | `axc/std/crypto/rand.ax` | 3 | 加密安全随机数（intN/bytes/read，C 原语包装） |
+| `std.hash` | `axc/std/hash.ax` | 10 | 哈希算法（adler32/crc32/crc64/fnv32/fnv64 及其 Update/String 变体，纯 ax） |
+| `std.math.cmp` | `axc/std/math/cmp.ax` | 2 | 有序值比较（compare/less，C 原语包装） |
+| `std.encoding.base32` | `axc/std/encoding/base32.ax` | 2 | Base32 编解码（encode/decode，纯 ax） |
+| `std.encoding.xml` | `axc/std/encoding/xml.ax` | 2 | XML 序列化（marshal/unmarshal，纯 ax stub） |
+| `std.path` | `axc/std/path.ax` | 6 | 斜杠分隔路径操作（join/dir/base/ext/clean/isAbs，纯 ax） |
+| `std.locale` | `axc/std/locale.ax` | 2 | 本地化（setlocale/localeconv，C 原语包装） |
+| `std.unicode.utf8` | `axc/std/unicode/utf8.ax` | 14 | UTF-8 处理（valid/runeCount/decodeRune/runeStart/encodeRune/runeLen/isDigit/isAlpha/isSpace/isLower/isUpper/isAlnum/toUpper/toLower，纯 ax） |
+| `std.unicode.utf16` | `axc/std/unicode/utf16.ax` | 3 | UTF-16 编解码（encode/decode/runeCount，纯 ax） |
+| `std.regexp` | `axc/std/regexp.ax` | 7 | 正则表达式（compile/isMatch/find/findIndex/replace/split/free，C 原语包装） |
+| `std.compress.gzip` | `axc/std/compress/gzip.ax` | 4 | gzip 压缩（compress/decompress/compressFile/decompressFile，C 原语包装，需 zlib） |
+| `std.compress.zlib` | `axc/std/compress/zlib.ax` | 5 | zlib 压缩（compress/decompress/compressLevel/compressFile/decompressFile，C 原语包装，需 zlib） |
+| `std.compress.bzip2` | `axc/std/compress/bzip2.ax` | 2 | bzip2 压缩（compress/decompress，C 原语包装，需 libbzip2） |
+| `std.compress.flate` | `axc/std/compress/flate.ax` | 2 | DEFLATE 压缩（compress/decompress，C 原语包装，需 zlib） |
+| `std.compress.zip` | `axc/std/compress/zip.ax` | 3 | ZIP 归档（open/read/close，C 原语包装，stub） |
+| `std.compress.tar` | `axc/std/compress/tar.ax` | 2 | TAR 归档（read/write，C 原语包装，stub） |
+| `std.math.big` | `axc/std/math/big.ax` | 14 | 任意精度整数（bigStripSign/bigStripLeadingZeros/bigCmpAbs/bigAddAbs/bigSubAbs/bigMulAbs/bigDivAbs/bigSignOf/add/mul/div/mod/bigModAbs/gcd，纯 ax） |
+| `std.iter` | `axc/std/iter.ax` | 4 | 迭代器（seq/rangeSeq/mapIter/filter，纯 ax） |
+| `std.net.http` | `axc/std/net/http.ax` | 4 | HTTP/HTTPS 客户端（get/post/getStatus/postStatus，纯 ax，依赖 std.net.socket + std.crypto.tls） |
+| `std.net.socket` | `axc/std/net/socket.ax` | 4 | TCP Socket（connect/send/recv/close，C 原语包装） |
+| `os.exec` | `axc/std/os/exec.ax` | 3 | 外部命令执行（command/run/output，纯 ax stub） |
+| `os.user` | `axc/std/os/user.ax` | 2 | 用户信息查询（current/lookup，纯 ax stub） |
+| `std.assert` | `axc/std/assert.ax` | 4 | 测试断言（assertTrue/assertFalse/assertEqInt/assertEqStr，纯 ax） |
+| `std.db.sqlite` | `axc/std/db/sqlite.ax` | 11 | SQLite 数据库（open/exec/prepare/bindText/bindInt/step/columnText/columnInt/columnCount/finalize/close，C 原语包装，需 libsqlite3） |
 
-**合计：17 个模块，约 151 个 public 函数**
+**合计：53 个模块，约 376 个 public 函数**
 
 ---
 
@@ -79,7 +117,7 @@ axlang 标准库共 **17 个模块**，全部位于 `axc/std/*.ax`，通过 `imp
 
 ---
 
-### 2.4 std.io —— 标准输入输出
+### 2.3 std.io —— 标准输入输出
 
 源文件：`axc/std/io.ax`
 
@@ -92,7 +130,7 @@ axlang 标准库共 **17 个模块**，全部位于 `axc/std/*.ax`，通过 `imp
 
 ---
 
-### 2.5 std.json —— JSON 解析与序列化
+### 2.4 std.json —— JSON 解析与序列化
 
 源文件：`axc/std/json.ax`
 
@@ -117,7 +155,7 @@ axlang 标准库共 **17 个模块**，全部位于 `axc/std/*.ax`，通过 `imp
 
 ---
 
-### 2.6 std.math —— 数学函数
+### 2.5 std.math —— 数学函数
 
 源文件：`axc/std/math.ax`
 
@@ -164,7 +202,7 @@ axlang 标准库共 **17 个模块**，全部位于 `axc/std/*.ax`，通过 `imp
 
 ---
 
-### 2.7 std.os —— 操作系统接口
+### 2.6 std.os —— 操作系统接口
 
 源文件：`axc/std/os.ax`
 
@@ -193,7 +231,7 @@ axlang 标准库共 **17 个模块**，全部位于 `axc/std/*.ax`，通过 `imp
 
 ---
 
-### 2.8 std.rand —— 随机数生成
+### 2.7 std.rand —— 随机数生成
 
 源文件：`axc/std/rand.ax`
 
@@ -205,7 +243,7 @@ axlang 标准库共 **17 个模块**，全部位于 `axc/std/*.ax`，通过 `imp
 
 ---
 
-### 2.9 std.strconv —— 字符串转数值
+### 2.8 std.strconv —— 字符串转数值
 
 源文件：`axc/std/strconv.ax`
 
@@ -225,7 +263,7 @@ axlang 标准库共 **17 个模块**，全部位于 `axc/std/*.ax`，通过 `imp
 
 ---
 
-### 2.10 std.string —— 字符串操作
+### 2.9 std.string —— 字符串操作
 
 源文件：`axc/std/string.ax`
 
@@ -262,7 +300,7 @@ axlang 标准库共 **17 个模块**，全部位于 `axc/std/*.ax`，通过 `imp
 
 ---
 
-### 2.11 std.sync —— 同步原语
+### 2.10 std.sync —— 同步原语
 
 源文件：`axc/std/sync.ax`
 
@@ -283,7 +321,7 @@ axlang 标准库共 **17 个模块**，全部位于 `axc/std/*.ax`，通过 `imp
 
 ---
 
-### 2.12 std.time —— 时间处理
+### 2.11 std.time —— 时间处理
 
 源文件：`axc/std/time.ax`
 
@@ -308,7 +346,7 @@ axlang 标准库共 **17 个模块**，全部位于 `axc/std/*.ax`，通过 `imp
 
 ---
 
-### 2.13 std.bytes —— 字节数组操作
+### 2.12 std.bytes —— 字节数组操作
 
 源文件：`axc/std/bytes.ax`
 
@@ -325,7 +363,7 @@ axlang 标准库共 **17 个模块**，全部位于 `axc/std/*.ax`，通过 `imp
 
 ---
 
-### 2.14 std.bufio —— 缓冲 I/O
+### 2.13 std.bufio —— 缓冲 I/O
 
 源文件：`axc/std/bufio.ax`
 
@@ -337,7 +375,7 @@ axlang 标准库共 **17 个模块**，全部位于 `axc/std/*.ax`，通过 `imp
 
 ---
 
-### 2.15 std.csv —— CSV 读写
+### 2.14 std.csv —— CSV 读写
 
 源文件：`axc/std/csv.ax`
 
@@ -348,7 +386,7 @@ axlang 标准库共 **17 个模块**，全部位于 `axc/std/*.ax`，通过 `imp
 
 ---
 
-### 2.16 std.filepath —— 路径操作
+### 2.15 std.filepath —— 路径操作
 
 源文件：`axc/std/filepath.ax`
 
@@ -369,7 +407,7 @@ axlang 标准库共 **17 个模块**，全部位于 `axc/std/*.ax`，通过 `imp
 
 ---
 
-### 2.17 std.atomic —— 原子操作
+### 2.16 std.atomic —— 原子操作
 
 源文件：`axc/std/atomic.ax`
 
@@ -382,7 +420,9 @@ axlang 标准库共 **17 个模块**，全部位于 `axc/std/*.ax`，通过 `imp
 | `storeInt` | `storeInt(addr: ref int, val: int) -> void` | 原子地将 val 存入 *addr | `addr` (ref int) - 目标整数变量的引用；`val` (int) - 要存储的值 | 无 |
 | `compareAndSwapInt` | `compareAndSwapInt(addr: ref int, old: int, replacement: int) -> bool` | 原子比较并交换，*addr 等于 old 时替换为 replacement | `addr` (ref int) - 目标整数变量的引用；`old` (int) - 期望的旧值；`replacement` (int) - 新值 | `bool` - true 表示交换成功，false 表示失败 |
 
-### 2.18 std.alloc —— 自定义分配器（B4）
+---
+
+### 2.17 std.alloc —— 自定义分配器（B4）
 
 源文件：`axc/std/alloc.ax`
 
@@ -408,7 +448,7 @@ axlang 标准库共 **17 个模块**，全部位于 `axc/std/*.ax`，通过 `imp
 
 ---
 
-### 2.19 std.net.url —— URL 解析与百分比编码
+### 2.18 std.net.url —— URL 解析与百分比编码
 
 源文件：`axc/std/net/url.ax`
 
@@ -421,12 +461,713 @@ axlang 标准库共 **17 个模块**，全部位于 `axc/std/*.ax`，通过 `imp
 
 ---
 
+### 2.19 std.flag —— 命令行标志解析
+
+源文件：`axc/std/flag.ax`
+
+> 对标 Go flag。在 ax 层实现标志注册表和命令行参数解析逻辑，命令行参数通过 `import std.os` 获取（`std.os.args()` 返回 argv[1..]）。纯 ax 实现，无 extern "C"，无 unsafe，无需在编译器 Rust 源码中注册。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `defineBool` | `defineBool(name: string, def_val: int, usage: string) -> int` | 注册一个 bool 类型命令行标志 | `name` (string) - 标志名；`def_val` (int) - 默认值（1=true, 0=false）；`usage` (string) - 用法说明 | `int` - 0 表示注册成功，非 0 表示失败（如重复注册或超出上限） |
+| `defineInt` | `defineInt(name: string, def_val: int, usage: string) -> int` | 注册一个 int 类型命令行标志 | `name` (string) - 标志名；`def_val` (int) - 默认值；`usage` (string) - 用法说明 | `int` - 0 表示注册成功，非 0 表示失败 |
+| `defineString` | `defineString(name: string, def_val: string, usage: string) -> int` | 注册一个 string 类型命令行标志 | `name` (string) - 标志名；`def_val` (string) - 默认值；`usage` (string) - 用法说明 | `int` - 0 表示注册成功，非 0 表示失败 |
+| `parse` | `parse() -> int` | 解析命令行参数，设置已注册标志的值；支持 `-name=value` 和 `-name value` 两种形式 | 无 | `int` - 0 表示解析成功，非 0 表示解析失败（如未知标志或缺少值） |
+| `getBool` | `getBool(name: string) -> int` | 获取已注册 bool 标志的当前值 | `name` (string) - 标志名 | `int` - 标志的当前 bool 值（1=true, 0=false） |
+| `getInt` | `getInt(name: string) -> int` | 获取已注册 int 标志的当前值 | `name` (string) - 标志名 | `int` - 标志的当前 int 值 |
+| `getString` | `getString(name: string) -> string` | 获取已注册 string 标志的当前值 | `name` (string) - 标志名 | `string` - 标志的当前 string 值 |
+| `nFlag` | `nFlag() -> int` | 返回已通过命令行设置的标志数量 | 无 | `int` - 已设置的标志数量 |
+| `arg` | `arg(i: int) -> string` | 返回第 i 个非标志位置参数 | `i` (int) - 位置参数索引（从 0 开始） | `string` - 位置参数值，索引越界返回空字符串 |
+| `nArg` | `nArg() -> int` | 返回非标志位置参数的数量 | 无 | `int` - 位置参数数量 |
+| `args` | `args() -> string[]` | 返回所有非标志位置参数 | 无 | `string[]` - 所有位置参数 |
+| `cleanup` | `cleanup() -> void` | 释放 flag 模块所有全局注册表占用的内存（字符串元素与数组缓冲区） | 无 | 无 |
+
+---
+
+### 2.20 std.env —— 环境变量增值
+
+源文件：`axc/std/env.ax`
+
+> 与用户库一样，由 ax 编译器直接解析，生成对应的 C 源码供 gcc 编译。对标 Go os 环境变量增值功能。ax 层仅包装 axrt C 原语，通过 extern "C" 声明 + unsafe 块调用，不引入 ax 编译器内建能力。
+> 注：`std.os` 已提供 `getenv`/`setenv`/`unsetenv`/`environ` 基础环境变量操作，`std.env` 互补提供展开、清除、存在性判断、全部枚举等增值功能。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `expand` | `expand(s: string) -> string` | 展开字符串中的环境变量引用（$VAR 或 ${VAR}，对标 Go os.ExpandEnv） | `s` (string) - 待展开的字符串 | `string` - 展开后的字符串；未设置的变量展开为空字符串 |
+| `clearenv` | `clearenv() -> int` | 清除所有环境变量（对标 Go os.Clearenv） | 无 | `int` - 0 表示成功，非 0 表示失败 |
+| `exists` | `exists(key: string) -> int` | 判断环境变量是否存在 | `key` (string) - 环境变量名 | `int` - 1 表示存在，0 表示不存在 |
+| `all` | `all() -> string[]` | 返回所有环境变量 "KEY=VALUE" 数组（对标 Go os.Environ） | 无 | `string[]` - 所有环境变量，每项为 "KEY=VALUE" |
+
+---
+
+### 2.21 std.log —— 日志输出
+
+源文件：`axc/std/log.ax`
+
+> 对标 Go log / C stdio 日志输出。ax 层仅包装 axrt C 原语，通过 extern "C" 声明 + unsafe 块调用。
+
+日志级别标志位（与 C 层 axrt 保持一致）：
+
+| 常量 | 值 | 说明 |
+|------|-----|------|
+| `Ldate` | 1 | 日期：2026-01-02 |
+| `Ltime` | 2 | 时间：15:04:05 |
+| `Lmicroseconds` | 4 | 微秒分辨率 |
+| `Llongfile` | 8 | 完整文件路径和行号 |
+| `Lshortfile` | 16 | 最终文件元素和行号 |
+| `LUTC` | 32 | 使用 UTC 时区 |
+| `LstdFlags` | `Ldate \| Ltime` | 默认标志：日期+时间 |
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `print` | `print(s: string) -> void` | 向标准错误输出日志，不换行 | `s` (string) - 待输出的日志消息 | 无 |
+| `println` | `println(s: string) -> void` | 向标准错误输出日志，换行 | `s` (string) - 待输出的日志消息 | 无 |
+| `printf` | `printf(format: string, s: string) -> void` | 按格式化字符串输出日志，不换行 | `format` (string) - 格式化模板；`s` (string) - 参数值（当前仅支持单字符串参数） | 无 |
+| `fatal` | `fatal(s: string) -> void` | 输出致命错误日志后调用 exit(1) 终止程序 | `s` (string) - 致命错误消息 | 无 |
+| `fatalf` | `fatalf(format: string, s: string) -> void` | 按格式化字符串输出致命错误日志后终止程序 | `format` (string) - 格式化模板；`s` (string) - 参数值 | 无 |
+| `panic` | `panic(s: string) -> void` | 输出恐慌日志后调用 abort() 终止程序 | `s` (string) - 恐慌消息 | 无 |
+| `panicf` | `panicf(format: string, s: string) -> void` | 按格式化字符串输出恐慌日志后终止程序 | `format` (string) - 格式化模板；`s` (string) - 参数值 | 无 |
+| `setPrefix` | `setPrefix(prefix: string) -> void` | 设置日志输出的前缀字符串 | `prefix` (string) - 日志前缀 | 无 |
+| `setFlags` | `setFlags(flags: int) -> void` | 设置日志输出标志位（Ldate/Ltime/Lmicroseconds 等的组合） | `flags` (int) - 标志位组合 | 无 |
+| `setOutput` | `setOutput(path: string) -> void` | 将日志输出重定向到指定文件路径 | `path` (string) - 目标文件路径 | 无 |
+
+---
+
+### 2.22 std.signal —— 信号处理
+
+源文件：`axc/std/signal.ax`
+
+> 对标 Go os/signal，以及 C signal.h 信号处理。ax 层仅包装 axrt C 原语，通过 extern "C" 声明 + unsafe 块调用。
+
+标准信号常量（对标 C signal.h / Go os/signal）：
+
+| 常量 | 值 | 说明 |
+|------|-----|------|
+| SIGHUP | 1 | 终端挂起 |
+| SIGINT | 2 | 终端中断（Ctrl+C） |
+| SIGQUIT | 3 | 终端退出（Ctrl+\） |
+| SIGILL | 4 | 非法指令 |
+| SIGTRAP | 5 | 跟踪陷阱 |
+| SIGABRT | 6 | 进程异常终止 |
+| SIGBUS | 7 | 总线错误 |
+| SIGFPE | 8 | 浮点异常 |
+| SIGKILL | 9 | 强制终止 |
+| SIGUSR1 | 10 | 用户定义信号 1 |
+| SIGSEGV | 11 | 段错误 |
+| SIGUSR2 | 12 | 用户定义信号 2 |
+| SIGPIPE | 13 | 破碎的管道 |
+| SIGALRM | 14 | 定时器超时 |
+| SIGTERM | 15 | 终止请求 |
+| SIGCHLD | 17 | 子进程状态改变 |
+| SIGCONT | 18 | 继续执行 |
+| SIGSTOP | 19 | 停止执行 |
+| SIGTSTP | 20 | 终端停止 |
+| SIGTTIN | 21 | 后台进程读取终端 |
+| SIGTTOU | 22 | 后台进程写入终端 |
+| SIGURG | 23 | 紧急数据 |
+| SIGXCPU | 24 | CPU 时间超限 |
+| SIGXFSZ | 25 | 文件大小超限 |
+
+信号处理句柄常量：`SIG_DFL = 0`（默认处理），`SIG_IGN = 1`（忽略信号）。
+
+sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`（解除阻塞），`SIG_SETMASK = 2`（设置掩码）。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `signal` | `signal(signum: int, handler: int) -> int` | 为指定信号设置处理句柄（SIG_DFL 或 SIG_IGN） | `signum` (int) - 信号编号；`handler` (int) - 处理句柄（SIG_DFL/SIG_IGN） | `int` - 0 表示成功，非 0 表示失败 |
+| `ignore` | `ignore(signum: int) -> int` | 忽略指定信号 | `signum` (int) - 信号编号 | `int` - 0 表示成功，非 0 表示失败 |
+| `reset` | `reset(signum: int) -> int` | 将指定信号恢复为默认处理行为 | `signum` (int) - 信号编号 | `int` - 0 表示成功，非 0 表示失败 |
+| `raise` | `raise(signum: int) -> int` | 向当前进程发送指定信号 | `signum` (int) - 信号编号 | `int` - 0 表示成功，非 0 表示失败 |
+| `kill` | `kill(pid: int, signum: int) -> int` | 向指定 PID 的进程发送信号 | `pid` (int) - 目标进程 ID；`signum` (int) - 信号编号 | `int` - 0 表示成功，非 0 表示失败 |
+| `sigprocmask` | `sigprocmask(how: int, set: int[], old_set: int[]) -> int` | 检查或修改当前线程的信号掩码 | `how` (int) - 操作方式（SIG_BLOCK/SIG_UNBLOCK/SIG_SETMASK）；`set` (int[]) - 新掩码集合；`old_set` (int[]) - 输出旧掩码集合 | `int` - 0 表示成功，非 0 表示失败 |
+
+---
+
+### 2.23 std.slices —— 切片操作
+
+源文件：`axc/std/slices.ax`
+
+> 对标 Go slices。本模块为纯 ax 实现，无 extern "C"，无 unsafe，所有函数仅依赖 ax 层的数组方法（len/push/resize/索引）和元素比较，不依赖 axrt C 原语，无需在编译器 Rust 源码中注册。
+> int[] 在 ax 层表现为 int[]，C 层对应 ax_arr（元素为 int64_t）。string[] 在 ax 层表现为 string[]，C 层对应 ax_arr（元素为 ax_str）。float[] 在 ax 层表现为 float[]，C 层对应 ax_arr（元素为 double）。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `containsInt` | `containsInt(s: int[], x: int) -> int` | 判断 int[] 是否包含指定值 | `s` (int[]) - 整数数组；`x` (int) - 待查找的值 | `int` - 1 表示包含，0 表示不包含 |
+| `containsString` | `containsString(s: string[], x: string) -> int` | 判断 string[] 是否包含指定值 | `s` (string[]) - 字符串数组；`x` (string) - 待查找的值 | `int` - 1 表示包含，0 表示不包含 |
+| `indexInt` | `indexInt(s: int[], x: int) -> int` | 在 int[] 中查找指定值的下标 | `s` (int[]) - 整数数组；`x` (int) - 待查找的值 | `int` - 找到返回下标，未找到返回 -1 |
+| `indexString` | `indexString(s: string[], x: string) -> int` | 在 string[] 中查找指定值的下标 | `s` (string[]) - 字符串数组；`x` (string) - 待查找的值 | `int` - 找到返回下标，未找到返回 -1 |
+| `reverse` | `reverse(s: ref int[]) -> void` | 原地反转 int[] 数组 | `s` (ref int[]) - 待反转的数组（必须是左值） | 无 |
+| `reverseStr` | `reverseStr(s: ref string[]) -> void` | 原地反转 string[] 数组 | `s` (ref string[]) - 待反转的数组（必须是左值） | 无 |
+| `cloneInt` | `cloneInt(s: int[]) -> int[]` | 返回 int[] 的独立副本 | `s` (int[]) - 整数数组 | `int[]` - 数组副本 |
+| `cloneStr` | `cloneStr(s: string[]) -> string[]` | 返回 string[] 的独立副本 | `s` (string[]) - 字符串数组 | `string[]` - 数组副本 |
+| `fillInt` | `fillInt(s: ref int[], v: int) -> void` | 将 int[] 的所有元素设为指定值 | `s` (ref int[]) - 待填充的数组（必须是左值）；`v` (int) - 填充值 | 无 |
+| `fillStr` | `fillStr(s: ref string[], v: string) -> void` | 将 string[] 的所有元素设为指定值 | `s` (ref string[]) - 待填充的数组（必须是左值）；`v` (string) - 填充值 | 无 |
+| `insertInt` | `insertInt(s: ref int[], i: int, v: int) -> void` | 在 int[] 指定索引处插入元素，后续元素后移 | `s` (ref int[]) - 待插入的数组（必须是左值）；`i` (int) - 索引；`v` (int) - 插入值 | 无 |
+| `insertStr` | `insertStr(s: ref string[], i: int, v: string) -> void` | 在 string[] 指定索引处插入元素，后续元素后移 | `s` (ref string[]) - 待插入的数组（必须是左值）；`i` (int) - 索引；`v` (string) - 插入值 | 无 |
+| `deleteRangeInt` | `deleteRangeInt(s: ref int[], i: int, j: int) -> void` | 删除 int[] 中索引 [i, j) 范围的元素 | `s` (ref int[]) - 待删除的数组（必须是左值）；`i` (int) - 起始索引；`j` (int) - 结束索引 | 无 |
+| `deleteRangeStr` | `deleteRangeStr(s: ref string[], i: int, j: int) -> void` | 删除 string[] 中索引 [i, j) 范围的元素 | `s` (ref string[]) - 待删除的数组（必须是左值）；`i` (int) - 起始索引；`j` (int) - 结束索引 | 无 |
+| `minInt` | `minInt(s: int[]) -> int` | 返回 int[] 中的最小值，空数组返回 0 | `s` (int[]) - 整数数组 | `int` - 最小值 |
+| `maxInt` | `maxInt(s: int[]) -> int` | 返回 int[] 中的最大值，空数组返回 0 | `s` (int[]) - 整数数组 | `int` - 最大值 |
+| `sumInt` | `sumInt(s: int[]) -> int` | 返回 int[] 的所有元素之和，空数组返回 0 | `s` (int[]) - 整数数组 | `int` - 元素之和 |
+| `minFloat` | `minFloat(s: float[]) -> float` | 返回 float[] 中的最小值，空数组返回 0 | `s` (float[]) - 浮点数数组 | `float` - 最小值 |
+| `maxFloat` | `maxFloat(s: float[]) -> float` | 返回 float[] 中的最大值，空数组返回 0 | `s` (float[]) - 浮点数数组 | `float` - 最大值 |
+| `sumFloat` | `sumFloat(s: float[]) -> float` | 返回 float[] 的所有元素之和，空数组返回 0 | `s` (float[]) - 浮点数数组 | `float` - 元素之和 |
+
+---
+
+### 2.24 std.base64 —— Base64 编解码
+
+源文件：`axc/std/base64.ax`
+
+> 对标 Go encoding/base64（RFC 4648 标准编码，无换行）。纯 ax 实现：仅依赖 string/int 类型、string.codepointAt()、string.fromCodepoint()、字符串拼接、int[] 数组、位运算。无需 C 原语包装，无需修改编译器 Rust 源码。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `encode` | `encode(input: int[]) -> string` | 对字节数组进行 Base64 标准编码（RFC 4648，无换行） | `input` (int[]) - 待编码的字节数组（每个元素 0-255） | `string` - Base64 编码后的字符串 |
+| `decode` | `decode(input: string) -> int[]` | 对 Base64 字符串进行解码，返回原始字节数组 | `input` (string) - Base64 编码的字符串 | `int[]` - 解码后的字节数组，解码失败返回空数组 |
+
+---
+
+### 2.25 std.hex —— 十六进制编解码
+
+源文件：`axc/std/hex.ax`
+
+> 对标 Go encoding/hex（小写十六进制）。纯 ax 实现，模仿 base32.ax 模式。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `encode` | `encode(input: int[]) -> string` | 对字节数组进行十六进制编码（小写） | `input` (int[]) - 待编码的字节数组 | `string` - 十六进制编码后的字符串 |
+| `decode` | `decode(input: string) -> int[]` | 对十六进制字符串进行解码，返回原始字节数组 | `input` (string) - 十六进制编码的字符串 | `int[]` - 解码后的字节数组，解码失败返回空数组 |
+
+---
+
+### 2.26 std.crypto.sha1 —— SHA-1 哈希
+
+源文件：`axc/std/crypto/sha1.ax`
+
+> 对标 Go crypto/sha1（RFC 3174，摘要 20 字节）。ax 层仅定义接口，C 层负责 SHA-1 哈希计算。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `sum` | `sum(data: int[]) -> int[]` | 计算字节数组的 SHA-1 摘要 | `data` (int[]) - 待计算的字节数组（每个元素取低 8 位） | `int[]` - SHA-1 摘要字节数组（20 字节） |
+| `sumString` | `sumString(s: string) -> int[]` | 计算字符串的 SHA-1 摘要 | `s` (string) - 待计算的字符串 | `int[]` - SHA-1 摘要字节数组（20 字节） |
+| `sumFile` | `sumFile(path: string) -> int[]` | 计算文件的 SHA-1 摘要 | `path` (string) - 文件路径 | `int[]` - SHA-1 摘要字节数组（20 字节） |
+
+---
+
+### 2.27 std.crypto.sha256 —— SHA-256 哈希
+
+源文件：`axc/std/crypto/sha256.ax`
+
+> 对标 Go crypto/sha256（FIPS 180-4，摘要 32 字节）。ax 层仅定义接口，C 层负责 SHA-256 哈希计算。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `sum` | `sum(data: int[]) -> int[]` | 计算字节数组的 SHA-256 摘要 | `data` (int[]) - 待计算的字节数组（每个元素取低 8 位） | `int[]` - SHA-256 摘要字节数组（32 字节） |
+| `sumString` | `sumString(s: string) -> int[]` | 计算字符串的 SHA-256 摘要 | `s` (string) - 待计算的字符串 | `int[]` - SHA-256 摘要字节数组（32 字节） |
+| `sumFile` | `sumFile(path: string) -> int[]` | 计算文件的 SHA-256 摘要 | `path` (string) - 文件路径 | `int[]` - SHA-256 摘要字节数组（32 字节） |
+
+---
+
+### 2.28 std.crypto.sha512 —— SHA-512 哈希
+
+源文件：`axc/std/crypto/sha512.ax`
+
+> 对标 Go crypto/sha512（FIPS 180-4）。ax 层仅包装 axrt C 原语，通过 extern "C" 声明 + unsafe 块调用，不引入 ax 编译器内建能力。
+> int[] 在 ax 层用于表示字节数组，C 层对应 ax_arr（元素为 uint8_t）。sum 返回 64 字节的 SHA512 摘要（int[]，长度为 64）。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `sum` | `sum(data: int[]) -> int[]` | 计算数据的 SHA512 哈希摘要（FIPS 180-4） | `data` (int[]) - 待哈希的字节数据（每个元素 0-255） | `int[]` - 64 字节的 SHA512 摘要 |
+| `sumString` | `sumString(s: string) -> int[]` | 计算字符串的 SHA512 哈希摘要（FIPS 180-4） | `s` (string) - 待哈希的字符串 | `int[]` - 64 字节的 SHA512 摘要 |
+| `sumFile` | `sumFile(path: string) -> int[]` | 计算文件的 SHA512 哈希摘要（FIPS 180-4） | `path` (string) - 文件路径 | `int[]` - 64 字节的 SHA512 摘要 |
+
+---
+
+### 2.29 std.crypto.md5 —— MD5 哈希
+
+源文件：`axc/std/crypto/md5.ax`
+
+> 对标 Go crypto/md5（RFC 1321，摘要 16 字节）。ax 层仅定义接口，C 层负责 MD5 哈希计算。
+> 当前为 stub 实现，sum/sumString/sumFile 均返回空数组（len=0）。后续如需真实实现，可在 axrt_md5.c 中填充 MD5 核心算法。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `sum` | `sum(data: int[]) -> int[]` | 计算字节数组的 MD5 摘要 | `data` (int[]) - 待计算的字节数组（每个元素取低 8 位） | `int[]` - MD5 摘要字节数组（16 字节） |
+| `sumString` | `sumString(s: string) -> int[]` | 计算字符串的 MD5 摘要 | `s` (string) - 待计算的字符串 | `int[]` - MD5 摘要字节数组（16 字节） |
+| `sumFile` | `sumFile(path: string) -> int[]` | 计算文件的 MD5 摘要 | `path` (string) - 文件路径 | `int[]` - MD5 摘要字节数组（16 字节） |
+
+---
+
+### 2.30 std.crypto.aes —— AES 加密
+
+源文件：`axc/std/crypto/aes.ax`
+
+> 对标 Go crypto/aes（FIPS 197，AES 加密标准）。ax 层仅定义接口，C 层依赖 OpenSSL 或类似密码库实现 AES。
+> 注意：本模块需要链接密码库（如 -lssl -lcrypto），使用前请确保系统已安装 OpenSSL 开发库。
+
+密钥长度常量（字节）：`AES_KEY_128 = 16`，`AES_KEY_192 = 24`，`AES_KEY_256 = 32`。
+块大小（字节）：`AES_BLOCK_SIZE = 16`。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `newCipher` | `newCipher(key: int[]) -> int[]` | 使用给定密钥创建 AES 加密器句柄 | `key` (int[]) - 密钥字节数组（长度必须为 16/24/32） | `int[]` - AES 加密器句柄，创建失败返回空数组 |
+| `encrypt` | `encrypt(cipher: int[], plaintext: int[]) -> int[]` | 使用 AES 加密器对明文进行 ECB 模式加密 | `cipher` (int[]) - AES 加密器句柄；`plaintext` (int[]) - 明文字节数组 | `int[]` - 密文字节数组 |
+| `decrypt` | `decrypt(cipher: int[], ciphertext: int[]) -> int[]` | 使用 AES 加密器对密文进行 ECB 模式解密 | `cipher` (int[]) - AES 加密器句柄；`ciphertext` (int[]) - 密文字节数组 | `int[]` - 明文字节数组 |
+| `encryptFile` | `encryptFile(key_file: string, src: string, dst: string) -> int` | 使用密钥文件对指定文件进行 AES 加密 | `key_file` (string) - 密钥文件路径；`src` (string) - 源文件路径；`dst` (string) - 目标文件路径 | `int` - 0 表示成功，非 0 表示失败 |
+| `decryptFile` | `decryptFile(key_file: string, src: string, dst: string) -> int` | 使用密钥文件对指定文件进行 AES 解密 | `key_file` (string) - 密钥文件路径；`src` (string) - 加密文件路径；`dst` (string) - 目标文件路径 | `int` - 0 表示成功，非 0 表示失败 |
+
+---
+
+### 2.31 std.crypto.hmac —— HMAC 消息认证码
+
+源文件：`axc/std/crypto/hmac.ax`
+
+> 对标 Go crypto/hmac（FIPS 198-1，基于哈希的消息认证码）。ax 层仅定义接口，C 层依赖 OpenSSL 或类似密码库实现 HMAC。
+> 注意：本模块需要链接密码库（如 -lssl -lcrypto），使用前请确保系统已安装 OpenSSL 开发库。
+
+哈希类型常量：`HMAC_MD5 = 0`，`HMAC_SHA1 = 1`，`HMAC_SHA256 = 2`，`HMAC_SHA512 = 3`。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `newMac` | `newMac(key: int[], hash_type: int) -> int[]` | 使用给定密钥和哈希算法创建 HMAC 计算器句柄 | `key` (int[]) - 密钥字节数组；`hash_type` (int) - 哈希类型（HMAC_MD5/SHA1/SHA256/SHA512） | `int[]` - HMAC 计算器句柄，创建失败返回空数组 |
+| `sum` | `sum(mac: int[], data: int[]) -> int[]` | 使用 HMAC 计算器对数据计算消息认证码 | `mac` (int[]) - HMAC 计算器句柄；`data` (int[]) - 待计算的数据字节数组 | `int[]` - HMAC 摘要字节数组 |
+| `sumString` | `sumString(key: int[], hash_type: int, data: string) -> int[]` | 使用给定密钥和哈希算法对字符串计算 HMAC 摘要 | `key` (int[]) - 密钥字节数组；`hash_type` (int) - 哈希类型；`data` (string) - 待计算的字符串数据 | `int[]` - HMAC 摘要字节数组 |
+| `sumFile` | `sumFile(key: int[], hash_type: int, path: string) -> int[]` | 使用给定密钥和哈希算法对文件计算 HMAC 摘要 | `key` (int[]) - 密钥字节数组；`hash_type` (int) - 哈希类型；`path` (string) - 文件路径 | `int[]` - HMAC 摘要字节数组 |
+
+---
+
+### 2.32 std.crypto.tls —— TLS 客户端
+
+源文件：`axc/std/crypto/tls.ax`
+
+> 对标 Go crypto/tls，提供 TLS 客户端能力（底层基于 OpenSSL SSL）。
+> 需要在 axc.toml / 发行包中启用 OpenSSL（HAVE_OPENSSL）；未安装 OpenSSL 时所有函数返回错误码/空，不崩溃。
+> 句柄约定：ctx/ssl 均以 int 作为 opaque 句柄（底层 SSL_CTX* / ax_tls_conn*）。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `ctxNew` | `ctxNew(verifyPeer: int) -> int` | 创建 TLS 上下文。verifyPeer：1=验证对端证书，0=不验证（自签名/测试用） | `verifyPeer` (int) - 是否验证对端证书 | `int` - 返回 ctx 句柄；失败返回 -1 |
+| `ctxSetCaFile` | `ctxSetCaFile(ctx: int, caFile: string) -> int` | 设置 CA 证书文件（用于验证对端证书链） | `ctx` (int) - TLS 上下文句柄；`caFile` (string) - CA 证书文件路径 | `int` - 0 表示成功，-1 表示失败 |
+| `ctxFree` | `ctxFree(ctx: int) -> void` | 释放 TLS 上下文 | `ctx` (int) - TLS 上下文句柄 | 无 |
+| `connect` | `connect(ctx: int, host: string, port: int, timeoutMs: int) -> int` | 建立 TLS 连接（TCP + TLS 握手） | `ctx` (int) - TLS 上下文句柄；`host` (string) - 目标主机名或 IP；`port` (int) - 目标端口；`timeoutMs` (int) - 连接超时（毫秒） | `int` - 返回 ssl 会话句柄；失败返回 -1 |
+| `send` | `send(ssl: int, data: string) -> int` | 通过 TLS 会话发送数据 | `ssl` (int) - TLS 会话句柄；`data` (string) - 要发送的数据 | `int` - 返回已发送字节数；失败返回 -1 |
+| `recv` | `recv(ssl: int, maxLen: int, timeoutMs: int) -> string` | 从 TLS 会话接收数据 | `ssl` (int) - TLS 会话句柄；`maxLen` (int) - 最大接收字节数；`timeoutMs` (int) - 接收超时（毫秒） | `string` - 接收到的数据；连接关闭返回 ""；失败返回 "" |
+| `close` | `close(ssl: int) -> void` | 关闭 TLS 连接，释放会话句柄及底层 socket | `ssl` (int) - TLS 会话句柄 | 无 |
+
+---
+
+### 2.33 std.crypto.rand —— 加密安全随机数
+
+源文件：`axc/std/crypto/rand.ax`
+
+> 对标 Go crypto/rand（加密安全随机数）。ax 层仅包装 axrt C 原语，通过 extern "C" 声明 + unsafe 块调用，不引入 ax 编译器内建能力。
+> int[] 在 ax 层用于表示字节数组，C 层对应 ax_arr（元素为 uint8_t）。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `intN` | `intN(n: int) -> int` | 生成 [0, n) 范围内的加密安全随机整数；n<=0 时返回 0 | `n` (int) - 上限（不包含） | `int` - [0, n) 范围内的随机整数 |
+| `bytes` | `bytes(n: int) -> int[]` | 生成 n 个加密安全随机字节 | `n` (int) - 字节数 | `int[]` - n 个随机字节（每个元素 0-255） |
+| `read` | `read(buf: int[]) -> int` | 将加密安全随机字节读入缓冲区 | `buf` (int[]) - 目标缓冲区 | `int` - 实际读取的字节数 |
+
+---
+
+### 2.34 std.hash —— 哈希算法
+
+源文件：`axc/std/hash.ax`
+
+> 所有函数均采用纯 ax 语法实现，无需 extern "C"，无需修改编译器 Rust 源码，所有运算在 ax 语言层完成，64 位哈希使用 uint64 类型，采用包装语义，不触发 ax_trap(R_OVERFLOW)。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `adler32` | `adler32(data: int[]) -> int` | 计算整数数组的 Adler-32 校验和（RFC 1950，Go hash/adler32） | `data` (int[]) - 待计算的字节数组（每个元素取低 8 位） | `int` - Adler-32 校验和值 |
+| `adler32Update` | `adler32Update(old: int, data: int[]) -> int` | 基于旧校验和值增量计算 Adler-32 | `old` (int) - 旧的校验和值；`data` (int[]) - 新增数据 | `int` - 更新后的 Adler-32 校验和 |
+| `crc32` | `crc32(data: int[]) -> int` | 计算整数数组的 CRC-32 校验和（ISO 3309，Go hash/crc32） | `data` (int[]) - 待计算的字节数组 | `int` - CRC-32 校验和值 |
+| `crc32Update` | `crc32Update(old: int, data: int[]) -> int` | 基于旧校验和值增量计算 CRC-32 | `old` (int) - 旧的校验和值；`data` (int[]) - 新增数据 | `int` - 更新后的 CRC-32 校验和 |
+| `crc64` | `crc64(data: uint64[]) -> uint64` | 计算整数数组的 CRC-64 校验和（ECMA-182，Go hash/crc64） | `data` (uint64[]) - 待计算的字节数组（每个元素取低 8 位） | `uint64` - CRC-64 校验和值 |
+| `crc64Update` | `crc64Update(old: uint64, data: uint64[]) -> uint64` | 基于旧校验和值增量计算 CRC-64 | `old` (uint64) - 旧的校验和值；`data` (uint64[]) - 新增数据 | `uint64` - 更新后的 CRC-64 校验和 |
+| `fnv32` | `fnv32(data: int[]) -> int` | 计算整数数组的 FNV-1a 32 位哈希（Go hash/fnv） | `data` (int[]) - 待计算的字节数组 | `int` - 32 位哈希值（以 int 形式返回） |
+| `fnv32String` | `fnv32String(s: string) -> int` | 计算字符串的 FNV-1a 32 位哈希（Go hash/fnv） | `s` (string) - 待计算的字符串 | `int` - 32 位哈希值（以 int 形式返回） |
+| `fnv64` | `fnv64(data: uint64[]) -> uint64` | 计算整数数组的 FNV-1a 64 位哈希（Go hash/fnv） | `data` (uint64[]) - 待计算的字节数组（每个元素取低 8 位） | `uint64` - 64 位哈希值 |
+| `fnv64String` | `fnv64String(s: string) -> uint64` | 计算字符串的 FNV-1a 64 位哈希（Go hash/fnv） | `s` (string) - 待计算的字符串 | `uint64` - 64 位哈希值 |
+
+---
+
+### 2.35 std.math.cmp —— 有序值比较
+
+源文件：`axc/std/math/cmp.ax`
+
+> 对标 Go cmp 包，提供有序值比较。ax 层仅包装 axrt C 原语，通过 extern "C" 声明 + unsafe 块调用。C 层实现在 axc/rt/math/cmp/，通过 axrt.h 声明 ax_std_math_cmp_* 原语。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `compare` | `compare(a: object, b: object) -> int` | 比较两个有序值 a 和 b | `a` (object) - 第一个值；`b` (object) - 第二个值 | `int` - -1 表示 a < b，0 表示 a == b，1 表示 a > b |
+| `less` | `less(a: object, b: object) -> int` | 判断 a 是否小于 b | `a` (object) - 第一个值；`b` (object) - 第二个值 | `int` - 1 表示 a < b，0 表示 a >= b |
+
+---
+
+### 2.36 std.encoding.base32 —— Base32 编解码
+
+源文件：`axc/std/encoding/base32.ax`
+
+> 对标 Go encoding/base32（RFC 4648 标准 Base32 编码，无换行）。Base32 字母表：A-Z2-7，输出长度始终为 8 的倍数，不足补 '='。
+> 纯 ax 实现：仅依赖 string/int 类型、string.at()、string.indexOf()、字符串拼接、int[] 数组、位运算。无需 C 原语包装。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `encode` | `encode(input: int[]) -> string` | 对字节数组进行 Base32 标准编码（RFC 4648，无换行） | `input` (int[]) - 待编码的字节数组（每个元素 0-255） | `string` - Base32 编码后的字符串（长度为 8 的倍数，不足补 '='） |
+| `decode` | `decode(input: string) -> int[]` | 对 Base32 字符串进行解码，返回原始字节数组 | `input` (string) - Base32 编码的字符串 | `int[]` - 解码后的字节数组，解码失败返回空数组 |
+
+---
+
+### 2.37 std.encoding.xml —— XML 序列化
+
+源文件：`axc/std/encoding/xml.ax`
+
+> 对标 Go encoding/xml，XML 解析与生成。当前为 stub 实现：marshal 返回空字符串，unmarshal 返回 0（失败）。纯 ax 语法，无 C 原语包装，无需修改编译器 Rust 源码。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `marshal` | `marshal(v: object) -> string` | 将对象序列化为 XML 字符串 | `v` (object) - 待序列化的对象 | `string` - XML 字符串（stub 始终返回空字符串） |
+| `unmarshal` | `unmarshal(s: string, v: ref object) -> int` | 将 XML 字符串反序列化为对象 | `s` (string) - XML 字符串；`v` (ref object) - 输出对象引用 | `int` - 0 表示成功，非 0 表示失败（stub 始终返回 0，表示失败） |
+
+---
+
+### 2.38 std.path —— 斜杠分隔路径操作
+
+源文件：`axc/std/path.ax`
+
+> 对标 Go path 包（斜杠分隔路径，与 OS 路径分隔符无关）。所有操作仅依赖 ax 层的字符串方法（split/len/+）和 std.string 函数，不依赖 axrt C 原语，无需在编译器 Rust 源码中注册。
+> path 模块处理斜杠分隔的路径，不依赖操作系统路径分隔符（与 std.filepath 不同）。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `join` | `join(parts: string[]) -> string` | 将多个路径片段连接为单一路径，用斜杠分隔 | `parts` (string[]) - 路径片段数组 | `string` - 连接后的路径字符串 |
+| `dir` | `dir(path: string) -> string` | 返回路径的目录部分（去掉最后一个斜杠及其后的部分） | `path` (string) - 文件路径 | `string` - 目录部分字符串 |
+| `base` | `base(path: string) -> string` | 返回路径的文件名部分（最后一个斜杠之后的部分） | `path` (string) - 文件路径 | `string` - 文件名部分字符串 |
+| `ext` | `ext(path: string) -> string` | 返回路径的扩展名（最后一个点之后的部分，含点） | `path` (string) - 文件路径 | `string` - 扩展名字符串（含点），无扩展名返回空字符串 |
+| `clean` | `clean(path: string) -> string` | 规范化路径，删除冗余的斜杠并解析 . 和 .. | `path` (string) - 待规范化的路径 | `string` - 规范化后的路径字符串 |
+| `isAbs` | `isAbs(path: string) -> int` | 判断路径是否为绝对路径（以斜杠开头） | `path` (string) - 待判断的路径 | `int` - 1 表示绝对路径，0 表示相对路径 |
+
+---
+
+### 2.39 std.locale —— 本地化
+
+源文件：`axc/std/locale.ax`
+
+> 对标 C <locale.h>：setlocale / localeconv，本地化与国际化支持。ax 层仅包装 axrt C 原语，通过 extern "C" 声明 + unsafe 块调用，不引入 ax 编译器内建能力。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `setlocale` | `setlocale(category: int, locale: string) -> string` | 设置或查询本地化类别，对标 C setlocale() | `category` (int) - 本地化类别（0=LC_ALL, 1=LC_COLLATE, 2=LC_CTYPE, 3=LC_MONETARY, 4=LC_NUMERIC, 5=LC_TIME, 6=LC_MESSAGES）；`locale` (string) - 本地化名称，如 "C", "en_US.UTF-8", "zh_CN.UTF-8"；若为空字符串，则仅查询当前设置而不修改 | `string` - 成功返回当前本地化名称，失败返回空字符串 |
+| `localeconv` | `localeconv() -> string` | 获取本地化数字/货币格式信息，对标 C localeconv() | 无 | `string` - 格式化的本地化信息字符串，如 "decimal_point=.;thousands_sep=,;grouping=3;int_curr_symbol=USD;..." |
+
+---
+
+### 2.40 std.unicode.utf8 —— UTF-8 处理
+
+源文件：`axc/std/unicode/utf8.ax`
+
+> 对标 Go unicode/utf8，以及 C 字符处理（ctype.h）。纯 ax 实现：仅依赖 string.codepointAt()、string.fromCodepoint()、string.at()、string.chars()、string.containsRune()、string.len()、string.byteLen() 等内建方法，无需 C 原语包装，无需修改编译器 Rust 源码。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `valid` | `valid(s: string) -> int` | 判断字符串 s 是否为合法的 UTF-8 编码 | `s` (string) - 待验证的字符串 | `int` - 1 表示合法，0 表示不合法 |
+| `runeCount` | `runeCount(s: string) -> int` | 返回字符串 s 中的 UTF-8 码点（rune）数量 | `s` (string) - 待计算的字符串 | `int` - 码点数量 |
+| `decodeRune` | `decodeRune(s: string, start: int) -> int` | 从码点索引 start 处解码一个 UTF-8 码点，返回其整数值 | `s` (string) - 主字符串；`start` (int) - 码点索引 | `int` - 解码出的码点值，索引越界返回 -1 |
+| `runeStart` | `runeStart(s: string, i: int) -> int` | 判断码点索引 i 是否为有效的码点位置 | `s` (string) - 主字符串；`i` (int) - 码点索引 | `int` - 1 表示有效，0 表示无效 |
+| `encodeRune` | `encodeRune(rune: int) -> string` | 将码点 rune 编码为 UTF-8 字符串 | `rune` (int) - Unicode 码点值 | `string` - UTF-8 编码后的字符串 |
+| `runeLen` | `runeLen(rune: int) -> int` | 返回码点 rune 的 UTF-8 编码字节长度 | `rune` (int) - Unicode 码点值 | `int` - 编码字节长度（1-4），无效码点返回 -1 |
+| `isDigit` | `isDigit(c: int) -> int` | 判断字符 c 是否为数字字符（仅处理 ASCII 0-9） | `c` (int) - 待判断的字符码点 | `int` - 1 表示是数字，0 表示不是 |
+| `isAlpha` | `isAlpha(c: int) -> int` | 判断字符 c 是否为字母字符（仅处理 ASCII a-zA-Z） | `c` (int) - 待判断的字符码点 | `int` - 1 表示是字母，0 表示不是 |
+| `isSpace` | `isSpace(c: int) -> int` | 判断字符 c 是否为空白字符（仅处理 ASCII 空白：空格/制表/换行等） | `c` (int) - 待判断的字符码点 | `int` - 1 表示是空白，0 表示不是 |
+| `isLower` | `isLower(c: int) -> int` | 判断字符 c 是否为小写字母（仅处理 ASCII a-z） | `c` (int) - 待判断的字符码点 | `int` - 1 表示是小写，0 表示不是 |
+| `isUpper` | `isUpper(c: int) -> int` | 判断字符 c 是否为大写字母（仅处理 ASCII A-Z） | `c` (int) - 待判断的字符码点 | `int` - 1 表示是大写，0 表示不是 |
+| `isAlnum` | `isAlnum(c: int) -> int` | 判断字符 c 是否为字母或数字（仅处理 ASCII） | `c` (int) - 待判断的字符码点 | `int` - 1 表示是字母或数字，0 表示不是 |
+| `toUpper` | `toUpper(c: int) -> int` | 将单个字符 c 转换为大写（仅处理 ASCII a-z<->A-Z） | `c` (int) - 待转换的字符码点 | `int` - 转换后的字符码点 |
+| `toLower` | `toLower(c: int) -> int` | 将单个字符 c 转换为小写（仅处理 ASCII A-Z<->a-z） | `c` (int) - 待转换的字符码点 | `int` - 转换后的字符码点 |
+
+---
+
+### 2.41 std.unicode.utf16 —— UTF-16 编解码
+
+源文件：`axc/std/unicode/utf16.ax`
+
+> 对标 Go unicode/utf16，实现 UTF-16 编码与解码。纯 ax 实现：仅依赖 string.codepointAt()、string.fromCodepoint()、string.at()、string.len()、int[] 数组、位运算。无需 C 原语包装，无需修改编译器 Rust 源码。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `encode` | `encode(s: string) -> int[]` | 将字符串 s 编码为 UTF-16 码单元数组（int[]，每个元素为一个码单元） | `s` (string) - 待编码的字符串 | `int[]` - UTF-16 码单元数组 |
+| `decode` | `decode(s: int[]) -> string` | 将 UTF-16 码单元数组解码为字符串 | `s` (int[]) - UTF-16 码单元数组 | `string` - 解码后的字符串 |
+| `runeCount` | `runeCount(s: string) -> int` | 返回字符串 s 编码为 UTF-16 后的码单元数量 | `s` (string) - 待计算的字符串 | `int` - UTF-16 码单元数量 |
+
+---
+
+### 2.42 std.regexp —— 正则表达式
+
+源文件：`axc/std/regexp.ax`
+
+> 对标 Go regexp / C regex.h（POSIX 正则表达式）。ax 层仅包装 axrt C 原语，通过 extern "C" 声明 + unsafe 块调用。
+> 正则表达式对象在 ax 层表现为 int[]（句柄数组，底层对应 C 侧 regex_t 封装）。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `compile` | `compile(pattern: string) -> int[]` | 编译正则表达式模式，返回正则表达式句柄 | `pattern` (string) - 正则表达式模式字符串 | `int[]` - 正则表达式句柄，编译失败返回空数组 |
+| `isMatch` | `isMatch(re: int[], s: string) -> int` | 判断字符串 s 是否完全匹配正则表达式 re | `re` (int[]) - 正则表达式句柄；`s` (string) - 待匹配的字符串 | `int` - 1 表示匹配，0 表示不匹配 |
+| `find` | `find(re: int[], s: string) -> int` | 在字符串 s 中查找正则表达式 re 的首次匹配位置 | `re` (int[]) - 正则表达式句柄；`s` (string) - 待搜索的字符串 | `int` - 匹配起始索引，未找到返回 -1 |
+| `findIndex` | `findIndex(re: int[], s: string) -> int[]` | 在字符串 s 中查找正则表达式 re 的首次匹配范围 [start, end) | `re` (int[]) - 正则表达式句柄；`s` (string) - 待搜索的字符串 | `int[]` - [start, end) 两个元素，未找到返回 [-1, -1] |
+| `replace` | `replace(re: int[], s: string, replacement: string) -> string` | 将字符串 s 中所有匹配 re 的部分替换为 replacement | `re` (int[]) - 正则表达式句柄；`s` (string) - 原字符串；`replacement` (string) - 替换字符串 | `string` - 替换后的字符串 |
+| `split` | `split(re: int[], s: string) -> string[]` | 按正则表达式 re 分割字符串 s | `re` (int[]) - 正则表达式句柄；`s` (string) - 待分割的字符串 | `string[]` - 分割后的片段数组 |
+| `free` | `free(re: int[]) -> void` | 释放正则表达式句柄 re 占用的资源 | `re` (int[]) - 正则表达式句柄 | 无 |
+
+---
+
+### 2.43 std.compress.gzip —— gzip 压缩
+
+源文件：`axc/std/compress/gzip.ax`
+
+> 对标 Go compress/gzip（RFC 1952），以及 C zlib 库。ax 层仅定义接口，C 层依赖 zlib（libz）实现 gzip 压缩/解压。
+> 注意：本模块需要链接 zlib（-lz），使用前请确保系统已安装 zlib 开发库。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `compress` | `compress(data: int[]) -> int[]` | 对字节数组进行 gzip 压缩 | `data` (int[]) - 待压缩的字节数组（每个元素取低 8 位） | `int[]` - 压缩后的 gzip 格式字节数组 |
+| `decompress` | `decompress(data: int[]) -> int[]` | 对 gzip 压缩的字节数组进行解压 | `data` (int[]) - gzip 格式的压缩字节数组 | `int[]` - 解压后的原始字节数组 |
+| `compressFile` | `compressFile(src: string, dst: string) -> int` | 将源文件 gzip 压缩后写入目标文件 | `src` (string) - 源文件路径；`dst` (string) - 目标文件路径 | `int` - 0 表示成功，非 0 表示失败 |
+| `decompressFile` | `decompressFile(src: string, dst: string) -> int` | 将 gzip 压缩文件解压后写入目标文件 | `src` (string) - 压缩文件路径；`dst` (string) - 目标文件路径 | `int` - 0 表示成功，非 0 表示失败 |
+
+---
+
+### 2.44 std.compress.zlib —— zlib 压缩
+
+源文件：`axc/std/compress/zlib.ax`
+
+> 对标 Go compress/zlib（RFC 1950），以及 C zlib 库。ax 层仅定义接口，C 层依赖 zlib（libz）实现 zlib 压缩/解压。
+> 注意：本模块需要链接 zlib（-lz），使用前请确保系统已安装 zlib 开发库。
+
+压缩级别常量（与 zlib 保持一致）：`Z_NO_COMPRESSION = 0`，`Z_BEST_SPEED = 1`，`Z_BEST_COMPRESSION = 9`，`Z_DEFAULT_COMPRESSION = -1`。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `compress` | `compress(data: int[]) -> int[]` | 对字节数组进行 zlib 压缩（默认压缩级别） | `data` (int[]) - 待压缩的字节数组 | `int[]` - 压缩后的 zlib 格式字节数组 |
+| `decompress` | `decompress(data: int[]) -> int[]` | 对 zlib 压缩的字节数组进行解压 | `data` (int[]) - zlib 格式的压缩字节数组 | `int[]` - 解压后的原始字节数组 |
+| `compressLevel` | `compressLevel(data: int[], level: int) -> int[]` | 对字节数组进行指定压缩级别的 zlib 压缩 | `data` (int[]) - 待压缩的字节数组；`level` (int) - 压缩级别（Z_NO_COMPRESSION/Z_BEST_SPEED/Z_BEST_COMPRESSION 等） | `int[]` - 压缩后的 zlib 格式字节数组 |
+| `compressFile` | `compressFile(src: string, dst: string) -> int` | 将源文件 zlib 压缩后写入目标文件 | `src` (string) - 源文件路径；`dst` (string) - 目标文件路径 | `int` - 0 表示成功，非 0 表示失败 |
+| `decompressFile` | `decompressFile(src: string, dst: string) -> int` | 将 zlib 压缩文件解压后写入目标文件 | `src` (string) - 压缩文件路径；`dst` (string) - 目标文件路径 | `int` - 0 表示成功，非 0 表示失败 |
+
+---
+
+### 2.45 std.compress.bzip2 —— bzip2 压缩
+
+源文件：`axc/std/compress/bzip2.ax`
+
+> 对标 Go compress/bzip2（bzip2 算法），以及 C libbzip2 库。ax 层仅定义接口，C 层依赖 libbzip2 实现 bzip2 压缩/解压。
+> 注意：本模块需要链接 libbzip2（-lbz2），使用前请确保系统已安装 bzip2 开发库。若系统未安装 libbzip2，compress/decompress 将返回空数组或错误码。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `compress` | `compress(data: int[]) -> int[]` | 对字节数组进行 bzip2 压缩 | `data` (int[]) - 待压缩的字节数组（每个元素取低 8 位） | `int[]` - 压缩后的 bzip2 格式字节数组 |
+| `decompress` | `decompress(data: int[]) -> int[]` | 对 bzip2 压缩的字节数组进行解压 | `data` (int[]) - bzip2 格式的压缩字节数组 | `int[]` - 解压后的原始字节数组 |
+
+---
+
+### 2.46 std.compress.flate —— DEFLATE 压缩
+
+源文件：`axc/std/compress/flate.ax`
+
+> 对标 Go compress/flate（RFC 1951，DEFLATE 算法），以及 C zlib 库。ax 层仅定义接口，C 层依赖 zlib（libz）实现 DEFLATE 压缩/解压。
+> 注意：本模块需要链接 zlib（-lz），使用前请确保系统已安装 zlib 开发库。若系统未安装 zlib，compress/decompress 将返回空数组或错误码。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `compress` | `compress(data: int[]) -> int[]` | 对字节数组进行 DEFLATE 压缩 | `data` (int[]) - 待压缩的字节数组（每个元素取低 8 位） | `int[]` - 压缩后的 DEFLATE 格式字节数组 |
+| `decompress` | `decompress(data: int[]) -> int[]` | 对 DEFLATE 压缩的字节数组进行解压 | `data` (int[]) - DEFLATE 格式的压缩字节数组 | `int[]` - 解压后的原始字节数组 |
+
+---
+
+### 2.47 std.compress.zip —— ZIP 归档
+
+源文件：`axc/std/compress/zip.ax`
+
+> 对标 Go archive/zip（ZIP 归档格式）。ax 层仅定义接口，C 层负责 ZIP 归档的读写。
+> 注意：ZIP 格式基于 DEFLATE 压缩（RFC 1951），C 层可复用 zlib 实现。当前为 stub 实现，open 返回 -1，read 返回空数组，close 为空操作。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `open` | `open(path: string) -> int` | 打开 ZIP 文件并返回句柄 | `path` (string) - ZIP 文件路径 | `int` - 文件句柄，0 表示打开失败 |
+| `read` | `read(z: int, name: string) -> int[]` | 读取 ZIP 归档中指定名称的文件内容 | `z` (int) - ZIP 文件句柄；`name` (string) - 归档内文件名 | `int[]` - 文件内容字节数组 |
+| `close` | `close(z: int) -> void` | 关闭 ZIP 文件句柄 | `z` (int) - ZIP 文件句柄 | 无 |
+
+---
+
+### 2.48 std.compress.tar —— TAR 归档
+
+源文件：`axc/std/compress/tar.ax`
+
+> 对标 Go archive/tar（TAR 归档格式）。ax 层仅定义接口，C 层负责 TAR 归档的读写。
+> 注意：TAR 格式是未压缩的归档格式，常与 gzip 配合使用（.tar.gz）。当前为 stub 实现，read 返回空数组，write 返回 0 表示失败。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `read` | `read(f: File) -> int[]` | 从 TAR 归档中读取下一条记录的内容 | `f` (File) - TAR 归档文件句柄 | `int[]` - 记录内容字节数组 |
+| `write` | `write(f: File, header: string, data: int[]) -> int` | 将数据写入 TAR 归档中的一条记录 | `f` (File) - TAR 归档文件句柄；`header` (string) - 记录头信息（文件名等元数据）；`data` (int[]) - 记录内容字节数组 | `int` - 0 表示写入失败，非 0 表示成功 |
+
+---
+
+### 2.49 std.math.big —— 任意精度整数
+
+源文件：`axc/std/math/big.ax`
+
+> 对标 Go math/big，任意精度整数运算。纯 ax 实现：仅依赖内建 string/int 类型、strconv.itoa/parseInt、字符串拼接、at() 取字符、len() 长度、int[] 数组 push/[]/len，无需在编译器 Rust 源码中注册。
+
+内部辅助函数：
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `bigStripSign` | `bigStripSign(s: string) -> string` | 去掉字符串前的负号，返回绝对值字符串 | `s` (string) - 带符号或不带符号的数字字符串 | `string` - 绝对值字符串 |
+| `bigStripLeadingZeros` | `bigStripLeadingZeros(s: string) -> string` | 去掉字符串前导零，保留至少一位 | `s` (string) - 数字字符串 | `string` - 去前导零后的字符串 |
+| `bigCmpAbs` | `bigCmpAbs(a: string, b: string) -> int` | 比较两个绝对值字符串的大小 | `a` (string), `b` (string) - 绝对值数字字符串 | `int` - 1 表示 a>b，0 表示 a=b，-1 表示 a<b |
+| `bigAddAbs` | `bigAddAbs(a: string, b: string) -> string` | 两个绝对值字符串相加（从低位到高位，处理进位） | `a` (string), `b` (string) - 绝对值数字字符串 | `string` - 相加结果 |
+| `bigSubAbs` | `bigSubAbs(a: string, b: string) -> string` | 两个绝对值字符串相减（要求 \|a\| >= \|b\|，从低位到高位，处理借位） | `a` (string), `b` (string) - 绝对值数字字符串，\|a\| >= \|b\| | `string` - 相减结果 |
+| `bigMulAbs` | `bigMulAbs(a: string, b: string) -> string` | 两个绝对值字符串相乘（长乘法，结果存入 int[] 数组） | `a` (string), `b` (string) - 绝对值数字字符串 | `string` - 相乘结果 |
+| `bigDivAbs` | `bigDivAbs(a: string, b: string) -> string` | 两个绝对值字符串相除（长除法，向零取整，商为整数） | `a` (string), `b` (string) - 绝对值数字字符串，b != "0" | `string` - 相除商（向零取整） |
+| `bigSignOf` | `bigSignOf(s: string) -> int` | 判断字符串是否为负数（以 "-" 开头） | `s` (string) - 数字字符串 | `int` - 1 表示负数，0 表示非负数 |
+| `bigModAbs` | `bigModAbs(a: string, b: string) -> string` | 两个绝对值字符串取模（长除法一遍式，直接返回余数） | `a` (string), `b` (string) - 绝对值数字字符串，b != "0" | `string` - 取模余数 |
+
+模块级函数：
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `add` | `add(a: string, b: string) -> string` | 大整数相加（支持负数） | `a` (string), `b` (string) - 大整数字符串 | `string` - 相加结果 |
+| `mul` | `mul(a: string, b: string) -> string` | 大整数相乘（支持负数） | `a` (string), `b` (string) - 大整数字符串 | `string` - 相乘结果 |
+| `div` | `div(a: string, b: string) -> string` | 大整数相除（向零取整，支持负数，除数为 0 时返回 "0"） | `a` (string), `b` (string) - 大整数字符串 | `string` - 相除商 |
+| `mod` | `mod(a: string, b: string) -> string` | 大整数取模（a % b，结果符号与被除数 a 相同，除数为 0 时返回 "0"） | `a` (string), `b` (string) - 大整数字符串 | `string` - 取模余数 |
+| `gcd` | `gcd(a: string, b: string) -> string` | 两大整数最大公约数（欧几里得算法，结果始终为正） | `a` (string), `b` (string) - 大整数字符串 | `string` - 最大公约数 |
+
+---
+
+### 2.50 std.iter —— 迭代器
+
+源文件：`axc/std/iter.ax`
+
+> 对标 Go iter，迭代器定义与操作。纯 ax 实现：仅依赖内建 int / int[] / func 类型与数组方法 push / resize / len / 索引，无需在编译器 Rust 源码中注册。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `seq` | `seq(f: func(int)int) -> int` | 序列迭代器，反复调用 f(i)，直到 f(i) 返回 0 为止 | `f` (func(int)int) - 迭代函数，f(i) 返回下一个值，返回 0 表示结束 | `int` - 已迭代的次数 |
+| `rangeSeq` | `rangeSeq(start: int, end: int) -> int[]` | 范围迭代，返回 [start, end) 的整数数组 | `start` (int) - 起始值；`end` (int) - 结束值（不含） | `int[]` - 整数数组 |
+| `mapIter` | `mapIter(it: int[], f: func(int)int) -> int[]` | 迭代器映射，对每个元素调用 f，返回映射后的数组 | `it` (int[]) - 输入数组；`f` (func(int)int) - 映射函数 | `int[]` - 映射后的数组 |
+| `filter` | `filter(it: int[], f: func(int)int) -> int[]` | 迭代器过滤，保留 f 返回非 0 的元素 | `it` (int[]) - 输入数组；`f` (func(int)int) - 过滤函数 | `int[]` - 过滤后的数组 |
+
+---
+
+### 2.51 std.net.http —— HTTP/HTTPS 客户端
+
+源文件：`axc/std/net/http.ax`
+
+> 对标 Go net/http，提供 HTTP/HTTPS GET/POST 客户端能力。底层使用 std.net.socket 的 TCP Socket 原语（http://）及 std.crypto.tls 的 TLS 原语（https://）实现 HTTP 协议收发，无需在编译器 Rust 源码中注册。
+> URL 格式支持 http://host[:port]/path 和 https://host[:port]/path；默认端口 http=80，https=443。响应按 Connection: close 读取，不支持 Keep-Alive、分块传输。
+> HTTPS 需要系统安装 OpenSSL（HAVE_OPENSSL）；未安装时 https 请求返回状态码 -1 空体。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `get` | `get(url: string) -> string` | 发送 HTTP/HTTPS GET 请求，返回响应体字符串 | `url` (string) - 目标 URL，如 "http://example.com/api/data" 或 "https://example.com/api/data" | `string` - HTTP 响应体；请求失败时返回空字符串 |
+| `post` | `post(url: string, contentType: string, body: string) -> string` | 发送 HTTP/HTTPS POST 请求，返回响应体字符串 | `url` (string) - 目标 URL；`contentType` (string) - Content-Type，如 "application/json"；`body` (string) - 请求体内容 | `string` - HTTP 响应体；请求失败时返回空字符串 |
+| `getStatus` | `getStatus(url: string) -> int` | 发送 HTTP/HTTPS GET 请求，返回 HTTP 状态码 | `url` (string) - 目标 URL | `int` - HTTP 状态码（如 200、404、500）；请求失败时返回 -1 |
+| `postStatus` | `postStatus(url: string, contentType: string, body: string) -> int` | 发送 HTTP/HTTPS POST 请求，返回 HTTP 状态码 | `url` (string) - 目标 URL；`contentType` (string) - Content-Type，如 "application/json"；`body` (string) - 请求体内容 | `int` - HTTP 状态码（如 200、201、400 等）；请求失败时返回 -1 |
+
+---
+
+### 2.52 std.net.socket —— TCP Socket
+
+源文件：`axc/std/net/socket.ax`
+
+> 对标 Go net。本模块为 axrt C Socket 原语的 ax 层薄包装，使用 extern "C" 声明 + unsafe 块调用 C 原语，是 net/http 纯 ax 实现的底层依赖。
+> Socket 句柄在 ax 层映射为 int（底层 fd / SOCKET，int64_t）。
+> 错误码约定（与 axrt_net.c 一致）：connect：成功返回 socket 句柄（>=0），失败返回 -1；send：成功返回已发送字节数，失败返回 -1；recv：成功返回已接收字节数 (>0)，连接关闭返回 0，失败返回 -1；close：成功返回 0，失败返回 1。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `connect` | `connect(host: string, port: int, timeout_ms: int) -> int` | 建立 TCP 连接到指定主机和端口 | `host` (string) - 目标主机名或 IP；`port` (int) - 目标端口；`timeout_ms` (int) - 连接超时（毫秒，<=0 表示阻塞） | `int` - 成功返回 socket 句柄（>=0），失败返回 -1 |
+| `send` | `send(sock: int, data: string) -> int` | 通过 socket 发送数据 | `sock` (int) - socket 句柄；`data` (string) - 要发送的数据 | `int` - 成功返回已发送字节数，失败返回 -1 |
+| `recv` | `recv(sock: int, max_len: int, timeout_ms: int) -> string` | 从 socket 接收数据，返回接收到的字符串 | `sock` (int) - socket 句柄；`max_len` (int) - 最大接收字节数；`timeout_ms` (int) - 接收超时（毫秒） | `string` - 接收到的数据；连接关闭返回空字符串；失败返回空字符串 |
+| `close` | `close(sock: int) -> int` | 关闭 socket 连接 | `sock` (int) - socket 句柄 | `int` - 0 表示成功，非 0 表示失败 |
+
+---
+
+### 2.53 os.exec —— 外部命令执行
+
+源文件：`axc/std/os/exec.ax`
+
+> 对标 Go os/exec，外部命令执行。当前为 stub 实现：command 返回 0（失败），run 返回 -1，output 返回空字符串。纯 ax 语法，无 C 原语包装，无需修改编译器 Rust 源码。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `command` | `command(name: string, args: string[]) -> int` | 创建外部命令 | `name` (string) - 命令名；`args` (string[]) - 参数列表 | `int` - 命令句柄（stub 始终返回 0，表示失败） |
+| `run` | `run(cmd: int) -> int` | 运行外部命令 | `cmd` (int) - 命令句柄 | `int` - 退出码（stub 始终返回 -1，表示失败） |
+| `output` | `output(cmd: int) -> string` | 运行命令并获取输出 | `cmd` (int) - 命令句柄 | `string` - 标准输出（stub 始终返回空字符串） |
+
+---
+
+### 2.54 os.user —— 用户信息查询
+
+源文件：`axc/std/os/user.ax`
+
+> 对标 Go os/user，用户信息查询。当前为 stub 实现：current 返回空字符串，lookup 返回空字符串。纯 ax 语法，无 C 原语包装，无需修改编译器 Rust 源码。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `current` | `current() -> string` | 获取当前用户信息 | 无 | `string` - 当前用户信息（stub 始终返回空字符串） |
+| `lookup` | `lookup(username: string) -> string` | 查询用户信息 | `username` (string) - 用户名 | `string` - 用户信息（stub 始终返回空字符串） |
+
+---
+
+### 2.55 std.assert —— 测试断言
+
+源文件：`axc/std/assert.ax`
+
+> C2 内建测试框架的断言库：配合 @test 函数与 `axc test` 子命令使用。断言失败时打印 ASSERT FAILED 详情（含期望值/实际值）并 exit(1)——测试 runner（codegen 生成）因此失败即停，输出停在出错的测试上。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `assertTrue` | `assertTrue(cond: bool, msg: string) -> void` | 断言条件为真；失败打印消息并以退出码 1 终止 | `cond` (bool) - 断言条件；`msg` (string) - 失败时的说明 | 无 |
+| `assertFalse` | `assertFalse(cond: bool, msg: string) -> void` | 断言条件为假；失败打印消息并以退出码 1 终止 | `cond` (bool) - 断言条件；`msg` (string) - 失败时的说明 | 无 |
+| `assertEqInt` | `assertEqInt(actual: int, expected: int, msg: string) -> void` | 断言两个整数相等；失败打印期望值与实际值并以退出码 1 终止 | `actual` (int) - 实际值；`expected` (int) - 期望值；`msg` (string) - 失败时的说明 | 无 |
+| `assertEqStr` | `assertEqStr(actual: string, expected: string, msg: string) -> void` | 断言两个字符串相等；失败打印期望值与实际值并以退出码 1 终止 | `actual` (string) - 实际值；`expected` (string) - 期望值；`msg` (string) - 失败时的说明 | 无 |
+
+---
+
+### 2.56 std.db.sqlite —— SQLite 数据库
+
+源文件：`axc/std/db/sqlite.ax`
+
+> 对标 Go database/sql + SQLite 驱动，提供 SQLite 嵌入式数据库能力（底层基于 libsqlite3）。
+> 需要在 axc.toml / 发行包中链接 libsqlite3（HAVE_SQLITE3）；未安装 SQLite 开发库时所有函数返回错误码/空，不崩溃。
+> 句柄约定：db/stmt 均以 int 作为 opaque 句柄（底层 sqlite3* / sqlite3_stmt*）。
+> 步进返回码：100=有数据行，101=无更多数据，负值=错误。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `open` | `open(path: string) -> int` | 打开 SQLite 数据库文件 | `path` (string) - 数据库文件路径 | `int` - db 句柄（>=0）；失败返回 -1；未安装 SQLite 时始终返回 -1，不崩溃 |
+| `exec` | `exec(db: int, sql: string) -> int` | 执行 SQL 语句（无结果集，如 CREATE/INSERT/UPDATE/DELETE） | `db` (int) - open 返回的句柄；`sql` (string) - SQL 语句 | `int` - 0 表示成功，非 0 表示失败 |
+| `prepare` | `prepare(db: int, sql: string) -> int` | 准备 SQL 语句（可带 ? 占位符，用于参数化查询） | `db` (int) - open 返回的句柄；`sql` (string) - SQL 语句 | `int` - stmt 句柄（>=0）；失败返回 -1 |
+| `bindText` | `bindText(stmt: int, idx: int, text: string) -> int` | 绑定文本参数 | `stmt` (int) - prepare 返回的句柄；`idx` (int) - 占位符序号（从 1 开始）；`text` (string) - 绑定的文本值 | `int` - 0 表示成功，-1 表示失败 |
+| `bindInt` | `bindInt(stmt: int, idx: int, val: int) -> int` | 绑定整数参数 | `stmt` (int) - prepare 返回的句柄；`idx` (int) - 占位符序号（从 1 开始）；`val` (int) - 绑定的整数值 | `int` - 0 表示成功，-1 表示失败 |
+| `step` | `step(stmt: int) -> int` | 执行准备好的语句一步 | `stmt` (int) - prepare 返回的句柄 | `int` - 100=有数据行（可读列）、101=无更多数据、负值=错误 |
+| `columnText` | `columnText(stmt: int, col: int) -> string` | 读取当前行指定列的文本值 | `stmt` (int) - step 返回 100 的 stmt；`col` (int) - 列索引（从 0 开始） | `string` - 列文本；列为 NULL 时返回 "" |
+| `columnInt` | `columnInt(stmt: int, col: int) -> int` | 读取当前行指定列的整数值 | `stmt` (int) - step 返回 100 的 stmt；`col` (int) - 列索引（从 0 开始） | `int` - 列整数值 |
+| `columnCount` | `columnCount(stmt: int) -> int` | 获取当前结果集的列数 | `stmt` (int) - prepare 返回的句柄 | `int` - 列数 |
+| `finalize` | `finalize(stmt: int) -> int` | 最终化准备好的语句，释放资源 | `stmt` (int) - prepare 返回的句柄 | `int` - 0 表示成功，-1 表示失败 |
+| `close` | `close(db: int) -> int` | 关闭数据库连接，释放 db 句柄 | `db` (int) - open 返回的句柄 | `int` - 0 表示成功，-1 表示失败 |
+
+---
+
 ## 三、与编译器内建模块的区分
 
 | 类别 | 模块 | 实现方式 | 是否需 import | 示例 |
 |------|------|----------|---------------|------|
 | 编译器内建 | db/fmt/log/maps/reflect/sort/unique | Rust 编译器端硬编码，无 ax 源码 | 否（裸模块名直接使用） | `sort.ints(arr)`、`log.print(...)`、`fmt.printf(...)` |
-| 标准库 | std.*（17 个模块） | ax 语法编写，位于 `axc/std/*.ax` | 是（`import std.xxx`） | `import std.io; io.writeLine(...)` |
+| 标准库 | std.*（53 个模块） | ax 语法编写，位于 `axc/std/*.ax` | 是（`import std.xxx`） | `import std.io; io.writeLine(...)` |
 
 **铁律**：编译器内建模块与标准库模块严格互斥，不得并存；BUILTIN_MODULES 已清空，不保留单段兼容别名。
 

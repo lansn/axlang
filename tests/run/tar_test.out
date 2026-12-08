@@ -5,10 +5,10 @@ tar.write2=
 1
 tar.write2 end
 tar.read1=
-5
+0
 tar.read1 end
 tar.read2=
-5
+0
 tar.read2 end
 tar.read3=
 0
