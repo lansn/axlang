@@ -698,6 +698,23 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 expr
             };
             self.emit(format!("{}{} {} = {};", vol, ct, lv, expr));
+            // 字段读取赋值给新变量：若目标可释放且初值是字段访问，零化源字段
+            // 转移所有权，避免目标变量与原字段双重释放同一堆块
+            //（generic_mono_test.ax Node<int>? t = n1.next → v_t 与 v_n1->f_next 共享指针）。
+            if let Some(i) = init {
+                if matches!(&i.k, Expr::FieldAccess { .. }) {
+                    let i_ty = self.ty_or_int(i.id);
+                    let is_ref_inner = match &*i_ty {
+                        TyS::Nullable(inner) => matches!(&**inner, TyS::Named(DefId::Id(_), _) | TyS::Object),
+                        TyS::Named(DefId::Id(_), _) | TyS::Object => true,
+                        _ => false,
+                    };
+                    if is_ref_inner {
+                        let ct_inner = self.cg.ct(&i_ty);
+                        self.emit(format!("{} = ({}){{0}};", expr, ct_inner));
+                    }
+                }
+            }
             // 别名空指针化：若本次 var_decl 的初值是调用，call() 期间 hoisted
             // 的引用类型实参临时量可能与 lv 别名（函数返回了某个实参）。
             // 空指针化别名的临时量，避免其 defer 与 lv 自身的 DropHelper
@@ -741,6 +758,16 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                             .last_mut()
                             .unwrap()
                             .push(DeferAction::StrFree(lv.clone()));
+                    }
+                }
+                TyS::Nullable(_) => {
+                    if !init_is_param_view {
+                        if let Some(h) = self.cg.drop_helper(&ty) {
+                            self.defers
+                                .last_mut()
+                                .unwrap()
+                                .push(DeferAction::DropHelper(h, lv.clone()));
+                        }
                     }
                 }
                 TyS::Array(..) if Self::array_drop_safe(&ty) => {
@@ -1465,6 +1492,25 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     self.emit(format!("{} = {};", lv_expr, tv));
                 } else {
                     self.emit(format!("{} = {};", lv_expr, rhs));
+                    // 移动/引用型赋值入字段：置零 RHS 源变量，避免块退出时与字段内副本
+                    // 双重释放同一堆块（generic_mono_test.ax n1.next = n2 导致 v_n2 双 drop）。
+                    // sema 不会在字段赋值中标记 is_move，故对引用类型（class/Object/句柄）
+                    // 的 Path 实参也无条件置零；emit_zero 对非 class/interface 类型为 no-op。
+                    if let Some(r) = rhs_ast {
+                        let rty = self.ty_or_int(r.id);
+                        let rhs_is_ref = matches!(&*rty, TyS::Object)
+                            || matches!(&*rty, TyS::Named(DefId::Id(_), _))
+                            || matches!(
+                                &*rty,
+                                TyS::Named(DefId::Name(n), _)
+                                    if matches!(*n, "queue" | "thread" | "File" | "Handle")
+                            );
+                        if matches!(&r.k, Expr::Path { .. })
+                            && (self.is_move(r.id) || rhs_is_ref)
+                        {
+                            self.emit_zero(r, &rty);
+                        }
+                    }
                 }
             }
             Expr::Index {
@@ -2700,11 +2746,27 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         };
         self.emit("while (1) {".to_string());
         let lab = self.tmpn();
+        // 为条件表达式压入 defer 帧，收集条件中产生的临时变量（如 at() 返回的
+        // string?）。条件求值后立即物化为布尔临时、释放该帧，再分支；这样
+        // break/continue/条件为假 的路径都不会跳过条件临时的 drop。
+        // 循环体自身的帧由 block() 在出口时展开；break/continue 通过
+        // emit_defers_from(loop_labels depth) 展开尚未弹出的体帧。
+        self.defers.push(Vec::new());
+        let cond_frame_depth = self.defers.len() - 1;
         self.loop_labels
-            .push((None, self.defers.len(), lab.clone()));
+            .push((None, cond_frame_depth, lab.clone()));
         self.ind += 1;
         let cond_c = self.cond(cond);
-        self.emit(format!("if (!({})) goto {}_brk;", cond_c, lab));
+        // 将条件结果物化为布尔临时，以便在释放条件帧（连同其中的条件临时）
+        // 后仍可据此分支，避免条件临时超出作用域或被 goto 跳过。
+        let cond_tmp = self.tmpn();
+        self.emit(format!("int64_t {} = ({});", cond_tmp, cond_c));
+        // 释放条件帧：条件临时（如 at() 的 string?）在此 drop，不随循环迭代累积。
+        let cond_frame = self.defers.pop().unwrap();
+        for act in cond_frame.iter().rev() {
+            self.emit_defer_action(&act);
+        }
+        self.emit(format!("if (!({})) goto {}_brk;", cond_tmp, lab));
         self.block(Some(body), None, None);
         // continue 跳到这里，落到 `}` 回到 while(1) 顶部重新求值条件
         self.emit(format!("{}_cont: ;", lab));

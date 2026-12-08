@@ -384,7 +384,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
     /// ax_file_close_ref，释放后置 NULL，重复 drop 退化为空操作。
     pub fn drop_supported(&self, ty: &Ty) -> bool {
         match &**ty {
-            TyS::Str | TyS::Array(..) | TyS::Slice(_) | TyS::Map(..) | TyS::Object | TyS::Error | TyS::Result(_) => true,
+            TyS::Str | TyS::Nullable(_) | TyS::Array(..) | TyS::Slice(_) | TyS::Map(..) | TyS::Object | TyS::Error | TyS::Result(_) => true,
             TyS::Named(DefId::Name(n), _) => match *n {
                 "queue" | "thread" | "File" | "Handle" => true,
                 _ => false,
@@ -600,6 +600,16 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             // error：ax_err 栈结构体本身不释放，仅释放其 .msg 字符串堆缓冲。
             // ax_str_free 对字面量/视图/已空字符串退化为空操作，安全无操作。
             TyS::Error => "  ax_str_free(&v->msg); v->msg = ax_str_empty();\n".to_string(),
+            // Nullable<T>（axopt_T，栈上结构体 { uint8_t has; T v; }）：若 has，释放内层值。
+            // 对 Nullable(Str) 即 ax_str_free(&v->v)；ax_str_free 幂等，若缓冲区已被
+            // 他方（如 ca/tb 的拷贝）先释放，这里退化为空操作，不会双释放。
+            TyS::Nullable(inner) => {
+                let mut s = String::new();
+                if let Some(h) = self.drop_helper(inner) {
+                    s.push_str(&format!("  if (v->has) {{ {h}(&v->v); v->has = 0; }}\n"));
+                }
+                s
+            }
             _ => "  if (*v) { ax_free(*v); *v = NULL; }\n".to_string(),
         }
     }

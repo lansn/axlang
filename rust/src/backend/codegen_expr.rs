@@ -430,14 +430,24 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             Expr::Coalesce { lhs, rhs } => {
                 let l = self.gen(lhs, None, false, false);
                 let lty = self.ty_or_int(lhs.id);
-                let lv = self.declare(&lty, &l);
+                // 若 lhs 为堆临时（如 at() 调用返回的 string?），登记其 scope-exit drop，
+                // 释放内层 ax_str.v 缓冲。ax_str_free 幂等，若缓冲区已被 ca/tb 等先释放，
+                // 这里退化为空操作，不会双释放。
+                if matches!(&*lty, TyS::Nullable(_)) && self.drop_temp_owned(lhs) {
+                    if let Some(h) = self.cg.drop_helper(&lty) {
+                        self.defers
+                            .last_mut()
+                            .unwrap()
+                            .push(DeferAction::DropHelper(h, l.clone()));
+                    }
+                }
                 // 右侧要转成可空的内层类型再参与三目（object? 的兜底值要装箱）
                 let inner = match &*lty {
                     TyS::Nullable(i) => i.clone(),
                     _ => lty.clone(),
                 };
                 let r = self.gen(rhs, Some(&inner), false, false);
-                format!("({}.has ? {}.v : {})", lv, lv, r)
+                format!("({}.has ? {}.v : {})", l, l, r)
             }
             Expr::Range { .. } => "0".to_string(),
             Expr::Try { .. } => self.try_expr(e),
@@ -2694,9 +2704,13 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             let rv = self.gen(recv, None, false, false);
             let tv = self.declare(&recv_ty, &rv);
             // 临时接收者（如 f().method()）若为可释放堆临时，登记块退出 drop，
-            // 避免泄漏。drop_temp_owned 仅对真临时量为 true，变量/视图不受影响，
-            // 故不会对普通变量接收者造成双释放。
-            if self.drop_temp_owned(recv) {
+            // 避免泄漏。drop_temp_owned 仅对真临时量为 true，变量/视图不受影响。
+            // 例外：MethodCall 接收者若返回 this.<field>（如 Box<T>.get() 返回 this.v），
+            // 其值是接收者对象内部字段的借用指针，独立登记 drop 会与对象自身的 drop
+            // 双重释放同一堆块（generic_mono_test.ax nest.get().get() 退出时崩溃）。
+            if self.drop_temp_owned(recv)
+                && !self.is_method_returning_this_field(recv)
+            {
                 if let Some(h) = self.cg.drop_helper(&recv_ty) {
                     self.defers
                         .last_mut()
@@ -2797,7 +2811,12 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         let tv = self.declare(&recv_ty, &rv);
         // 临时接收者（如 f().method()）若为可释放堆临时，登记块退出 drop，
         // 避免泄漏。drop_temp_owned 仅对真临时量为 true，变量/视图不受影响。
-        if self.drop_temp_owned(recv) {
+        // 例外：MethodCall 接收者若返回 this.<field>（如 Box<T>.get() 返回 this.v），
+        // 其值是接收者对象内部字段的借用指针，独立登记 drop 会与对象自身的 drop
+        // 双重释放同一堆块（generic_mono_test.ax nest.get().get() 退出时崩溃）。
+        if self.drop_temp_owned(recv)
+            && !self.is_method_returning_this_field(recv)
+        {
             if let Some(h) = self.cg.drop_helper(&recv_ty) {
                 self.defers
                     .last_mut()
@@ -2867,6 +2886,31 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         match &e.k {
             ast::Expr::Path { .. } | ast::Expr::This => true,
             ast::Expr::FieldAccess { recv, .. } => Self::is_lvalue(recv),
+            _ => false,
+        }
+    }
+
+    /// 检查方法调用表达式 `e` 是否返回 `this.<field>`（借用接收者内部字段的指针）。
+    /// 若是，其返回值不应独立登记 drop，避免与所有者对象的 drop 双重释放同一堆块。
+    /// 例如 `Box<T>.get() { return this.v }` 返回 `this.v`，借用自 `this`。
+    fn is_method_returning_this_field(&self, e: &ast::EPtr) -> bool {
+        let Expr::MethodCall { .. } = &e.k else { return false };
+        let Some(slot) = self.cg.slot(&e.id) else { return false };
+        let Some(fid) = slot.method else { return false };
+        let f = match self.cg.s.funcs.get(fid) {
+            Some(f) => f,
+            None => return false,
+        };
+        let Some(body) = &f.body else { return false };
+        let last = match body.stmts.last() {
+            Some(l) => l,
+            None => return false,
+        };
+        match &last.k {
+            Stmt::Return { value: Some(ret_expr) } => match &ret_expr.k {
+                Expr::FieldAccess { recv, .. } => matches!(&recv.k, Expr::This),
+                _ => false,
+            },
             _ => false,
         }
     }
@@ -4342,19 +4386,22 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     "isAlnum" => format!("ax_str_is_alnum({})", tv),
                     "at" => {
                         let n = self.tmpn();
+                        let tmp = self.tmpn();
                         let ety = self.ty_or_int(e.id);
                         let tc = self.cg.ct(&ety);
                         self.emit(format!(
                             "{} {}; memset(&{}, 0, sizeof({}));",
                             tc, n, n, n
                         ));
-                        // ax_str_at 的输出直接写入结果变量 n，不再通过中间 ax_str 临时量过手，
-                        // 避免该中间变量因不进入 str_temp_owned/drop_temp_owned 路径而泄漏
+                        // ax_str_at 的输出先写入独立的 ax_str tmp，再 move 给结果变量 n。
+                        // move 后 detach tmp（p=NULL, len=0），随后 ax_str_free(&tmp) 退化为空操作，
+                        // 避免 tmp 缓冲区因不进入 str_temp_owned/drop_temp_owned 路径而泄漏
                         //（每次泄漏 2 字节，见 axrt_core.c:378 ax_str_from_bytes）。
                         self.emit(format!(
-                            "if (ax_str_at({1}, {2}, &{0}) == 0) {{ {0}.has = 1; }}",
-                            n, tv, a[0]
+                            "ax_str {0}; memset(&{0}, 0, sizeof({0})); if (ax_str_at({1}, {2}, &{0}) == 0) {{ {3}.has = 1; {3}.v = {0}; {0}.p = NULL; {0}.len = 0; }}",
+                            tmp, tv, a[0], n
                         ));
+                        self.emit(format!("ax_str_free(&{});", tmp));
                         n
                     }
                     "codepointAt" => {
