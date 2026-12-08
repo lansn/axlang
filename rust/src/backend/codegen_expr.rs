@@ -4342,16 +4342,18 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     "isAlnum" => format!("ax_str_is_alnum({})", tv),
                     "at" => {
                         let n = self.tmpn();
-                        let tmp = self.tmpn();
                         let ety = self.ty_or_int(e.id);
                         let tc = self.cg.ct(&ety);
                         self.emit(format!(
                             "{} {}; memset(&{}, 0, sizeof({}));",
                             tc, n, n, n
                         ));
+                        // ax_str_at 的输出直接写入结果变量 n，不再通过中间 ax_str 临时量过手，
+                        // 避免该中间变量因不进入 str_temp_owned/drop_temp_owned 路径而泄漏
+                        //（每次泄漏 2 字节，见 axrt_core.c:378 ax_str_from_bytes）。
                         self.emit(format!(
-                            "ax_str {0}; if (ax_str_at({1}, {2}, &{0}) == 0) {{ {3}.has = 1; {3}.v = {0}; }}",
-                            tmp, tv, a[0], n
+                            "if (ax_str_at({1}, {2}, &{0}) == 0) {{ {0}.has = 1; }}",
+                            n, tv, a[0]
                         ));
                         n
                     }
