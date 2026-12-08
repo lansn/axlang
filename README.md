@@ -289,7 +289,7 @@ Generated executables output Chinese in the Windows console without manually run
 ## Cross-Compilation Toolchains (export PATH per session)
 
 - host: mingw64 16.2.0
-- ARM: `D:/Portable/arm-toolchain/bin`
-- RISC-V: `D:/Portable/riscv-toolchain/bin`
-- AArch64: `D:/Portable/aarch64-toolchain/bin`
-- LoongArch: `D:/Portable/loongarch-toolchain`
+- ARM: `portable/arm-toolchain/bin`
+- RISC-V: `portable/riscv-toolchain/bin`
+- AArch64: `portable/aarch64-toolchain/bin`
+- LoongArch: `portable/loongarch-toolchain`
