@@ -254,7 +254,7 @@ function stage_extra() {
         [System.IO.File]::WriteAllText("$T\proj\package.json", $tpl)
         & $AxC get -WorkingDirectory "$T\proj" >$null 2>$null; $rc1 = $LASTEXITCODE
         & $AxC check main.ax -WorkingDirectory "$T\proj" >$null 2>$null; $rc2 = $LASTEXITCODE
-        $lock1 = Test-Path "$T\proj\.ax_pkgs.lock"
+        $lock1 = Test-Path "$T\proj\package.lock"
         $gitOk = ($rc1 -eq 0 -and $rc2 -eq 0 -and $lock1)
         if ($gitOk) { ok "pkg-get (git 源)" }
         else { fail "pkg-get (git 源: rc_get=$rc1 rc_check=$rc2 lock=$lock1)" }
@@ -266,7 +266,7 @@ function stage_extra() {
         Copy-Item "$PROJECT_DIR\tests\pkg\pathdep\app\package.json" "$T\app\package.json"
         & $AxC get -WorkingDirectory "$T\app" >$null 2>$null; $rc3 = $LASTEXITCODE
         & $AxC check main.ax -WorkingDirectory "$T\app" >$null 2>$null; $rc4 = $LASTEXITCODE
-        $lock2 = Test-Path "$T\app\.ax_pkgs.lock"
+        $lock2 = Test-Path "$T\app\package.lock"
         $pathOk = ($rc3 -eq 0 -and $rc4 -eq 0 -and $lock2)
         if ($pathOk) { ok "pkg-get (path 源)" }
         else { fail "pkg-get (path 源: rc_get=$rc3 rc_check=$rc4 lock=$lock2)" }
@@ -286,7 +286,7 @@ function stage_extra() {
         Copy-Item "$PROJECT_DIR\tests\pkg\registrydep\app\main.ax" "$T\regapp\main.ax"
         & $AxC get -WorkingDirectory "$T\regapp" >$null 2>$null; $rc5 = $LASTEXITCODE
         & $AxC check main.ax -WorkingDirectory "$T\regapp" >$null 2>$null; $rc6 = $LASTEXITCODE
-        $lock3 = Test-Path "$T\regapp\.ax_pkgs.lock"
+        $lock3 = Test-Path "$T\regapp\package.lock"
         $regOk = ($rc5 -eq 0 -and $rc6 -eq 0 -and $lock3)
         if ($regOk) { ok "pkg-get (registry 源)" }
         else { fail "pkg-get (registry 源: rc_get=$rc5 rc_check=$rc6 lock=$lock3)" }

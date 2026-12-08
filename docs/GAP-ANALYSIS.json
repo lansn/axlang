@@ -226,14 +226,14 @@
           "priority": "P2",
           "evidence": [
             "package.json [deps]：`<包名> = \"<repo-url>@<tag|branch|sha>\"`（cli.rs load_deps_cfg）",
-            "`axc get` 子命令：git 浅克隆 vendor 到 .ax_pkgs/<name>@<ver>/，commit sha 写 .ax_pkgs.lock；lock 版本一致不联网复用，版本变更 fetch+checkout",
+            "`axc get` 子命令：git 浅克隆 vendor 到 vendor/<name>@<ver>/，commit sha 写 package.lock；lock 版本一致不联网复用，版本变更 fetch+checkout",
             "import 集成：搜索根未命中后按首段命中包名解析 vendor 目录；已声明未拉取报 E3064（diag_msg 注册）",
             "端到端：本地 git 仓库 get→lock→run 输出 42；版本升级 v1.0.0→v1.0.1 重拉；tests/pkg fixture + harness pkg-get 自测段"
           ],
-          "notes": "依赖 git 仓库即可起步（axc.toml [deps] repo/version → vendor 到 .ax_pkgs）。多文件编译（13_multi_main 示例）已支持。",
+          "notes": "依赖 git 仓库即可起步（package.json deps repo/version → vendor 到 vendor/）。多文件编译（13_multi_main 示例）已支持。",
           "updatedAt": "2026-12-04",
           "changelog": [
-            "2026-12-04：C1 包管理 v1 落地（[deps] + axc get + .ax_pkgs.lock），missing→done"
+            "2026-12-04：C1 包管理 v1 落地（[deps] + axc get + package.lock），missing→done"
           ]
         },
         {
@@ -408,7 +408,7 @@
         "priority": "P0",
         "category": "生态与工程化",
         "status": "done",
-        "description": "axc get v2 支持三种依赖源：Git（任意远程，不限 GitHub，tag/branch/sha）、Path（本地用户开发包，hard-link/copy vendor）、Registry（轻量文本索引 + curl 下载 + tar 解压 + sha256 校验）。package.json `deps` 支持新表格格式 { source = \"git\", repo = \"...\", version = \"^1.2.3\" } / { source = \"registry\", registry = \"...\", version = \"^1.2.3\" } / { source = \"path\", path = \"./packages/mylib\" } 与旧字符串格式 \"repo@tag\" 向后兼容。SemVer 解析器（纯 Rust 标准库）支持 1.2.3、^1.2.3、~1.2.3、>=/>/<=/</1.x/1.*，并提供 VersionReq::compatible_with() 做 Max Version Selection 版本冲突预检。.ax_pkgs.lock 记录 <name> <version> <sha>（git 源为 commit sha，path 源为 local，registry 源为包 sha256），axc get 版本一致时跳过网络复用。import 集成复用 C1 的 .ax_pkgs/<name>@<ver>/ vendor 目录，未拉取时报 E3064。配套 tests/pkg/ 集成用例（git/path/registry 三源）及 run_all_tests.ps1 Stage Extra 自测。",
+        "description": "axc get v2 支持三种依赖源：Git（任意远程，不限 GitHub，tag/branch/sha）、Path（本地用户开发包，hard-link/copy vendor）、Registry（轻量文本索引 + curl 下载 + tar 解压 + sha256 校验）。package.json `deps` 支持新表格格式 { source = \"git\", repo = \"...\", version = \"^1.2.3\" } / { source = \"registry\", registry = \"...\", version = \"^1.2.3\" } / { source = \"path\", path = \"./packages/mylib\" } 与旧字符串格式 \"repo@tag\" 向后兼容。SemVer 解析器（纯 Rust 标准库）支持 1.2.3、^1.2.3、~1.2.3、>=/>/<=/</1.x/1.*，并提供 VersionReq::compatible_with() 做 Max Version Selection 版本冲突预检。package.lock 记录 <name> <version> <sha>（git 源为 commit sha，path 源为 local，registry 源为包 sha256），axc get 版本一致时跳过网络复用。import 集成复用 C1 的 vendor/<name>@<ver>/ vendor 目录，未拉取时报 E3064。配套 tests/pkg/ 集成用例（git/path/registry 三源）及 run_all_tests.ps1 Stage Extra 自测。",
         "peers": {
           "Rust": "Cargo + crates.io",
           "Go": "go modules + proxy.golang.org",

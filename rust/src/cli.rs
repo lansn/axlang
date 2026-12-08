@@ -94,7 +94,7 @@ fn load_module_rec(
     } else {
         format!("{}.ax", joined.replace('.', "/"))
     };
-    // C1 包管理：搜索根未命中后，按 [deps] 首段映射到 .ax_pkgs/<name>@<ver>/ 下的 vendor 目录；
+    // C1 包管理：搜索根未命中后，按 [deps] 首段映射到 vendor/<name>@<ver>/ 下的 vendor 目录；
     // 已声明但未 vendor（Some(None)）→ E3064 提示运行 `axc get`
     let file = match roots.iter().map(|r| r.join(&rel)).find(|f| f.is_file()) {
         Some(f) => f,
@@ -127,7 +127,7 @@ fn load_module_rec(
                     let msg = crate::diag_msg::tr(
                         d.lang,
                         "E3064",
-                        "依赖 `{0}` 尚未拉取到 `.ax_pkgs/`（package.json deps 已声明）；请先运行 `axc get`",
+                        "依赖 `{0}` 尚未拉取到 `vendor/`（package.json deps 已声明）；请先运行 `axc get`",
                         &[&first],
                     );
                     d.error("E3064", msg, joined, 1, 1, 1, 2, "文稿 9.2");
@@ -294,22 +294,22 @@ fn load_user_imports<'a>(
     if let Ok(cwd) = std::env::current_dir() {
         roots.push(cwd.join("axc"));
     }
-    // C1 包管理：解析 package.json deps + .ax_pkgs.lock，把已 vendor 的依赖目录
-    // （.ax_pkgs/<name>@<version>）挂为 import 首段搜索目标。依赖未拉取时，
+    // C1 包管理：解析 package.json deps + package.lock，把已 vendor 的依赖目录
+    // （vendor/<name>@<version>）挂为 import 首段搜索目标。依赖未拉取时，
     // 模块解析报 E3064 提示运行 `axc get`。
     let deps = load_deps_cfg();
     let lock = load_pkg_lock();
     let mut deps_map: std::collections::HashMap<String, Option<std::path::PathBuf>> =
         std::collections::HashMap::new();
     for dep in &deps {
-        // 版本以 .ax_pkgs.lock 中记录的 resolved 版本为准（axc get 已解析 SemVer 并锁定）；
+        // 版本以 package.lock 中记录的 resolved 版本为准（axc get 已解析 SemVer 并锁定）；
         // 未 lock 时 ver 为空，目录不存在，后续 import 阶段报 E3064 提示运行 axc get。
         let ver = lock
             .iter()
             .find(|l| l.name == dep.name)
             .map(|l| l.version.as_str())
             .unwrap_or("");
-        let dir = std::path::PathBuf::from(format!(".ax_pkgs/{}@{}", dep.name, ver));
+        let dir = std::path::PathBuf::from(format!("vendor/{}@{}", dep.name, ver));
         deps_map.insert(dep.name.clone(), if dir.is_dir() { Some(dir) } else { None });
     }
     for item in &entry.items {
@@ -770,9 +770,9 @@ fn parse_toml_string_list(v: &str) -> Vec<String> {
 
 // ============================================================================
 // C1 包管理（GAP-ANALYSIS P2）：
-//   package.json `deps` 字段声明依赖 → `axc get` 从 git 仓库 vendor 到 .ax_pkgs/ →
-//   .ax_pkgs.lock 锁定版本（tag/branch + commit sha）→ import 首段命中包名时
-//   自动到 .ax_pkgs/<name>@<version>/ 下解析模块。
+//   package.json `deps` 字段声明依赖 → `axc get` 从 git 仓库 vendor 到 vendor/ →
+//   package.lock 锁定版本（tag/branch + commit sha）→ import 首段命中包名时
+//   自动到 vendor/<name>@<version>/ 下解析模块。
 //   无第三方库依赖，git 通过 std::process::Command 调用。
 // ============================================================================
 
@@ -798,7 +798,7 @@ pub struct DepCfg {
     pub version_req: String,
 }
 
-/// .ax_pkgs.lock 单行：`<name> <version> <sha>`
+/// package.lock 单行：`<name> <version> <sha>`
 #[derive(Debug, Clone)]
 pub struct PkgLockEntry {
     pub name: String,
@@ -945,10 +945,10 @@ pub fn load_deps_cfg() -> Vec<DepCfg> {
     deps
 }
 
-/// 读 .ax_pkgs.lock（每行 `name version sha`，# 注释）。无文件返回空。
+/// 读 package.lock（每行 `name version sha`，# 注释）。无文件返回空。
 pub fn load_pkg_lock() -> Vec<PkgLockEntry> {
     let mut out = Vec::new();
-    let Ok(text) = std::fs::read_to_string(".ax_pkgs.lock") else {
+    let Ok(text) = std::fs::read_to_string("package.lock") else {
         return out;
     };
     for line in text.lines() {
@@ -968,9 +968,9 @@ pub fn load_pkg_lock() -> Vec<PkgLockEntry> {
     out
 }
 
-/// 追加/更新 .ax_pkgs.lock 中的包条目（保留注释与其他行）。
+/// 追加/更新 package.lock 中的包条目（保留注释与其他行）。
 fn upsert_pkg_lock(name: &str, version: &str, rev: &str) -> std::io::Result<()> {
-    let existing = std::fs::read_to_string(".ax_pkgs.lock").unwrap_or_default();
+    let existing = std::fs::read_to_string("package.lock").unwrap_or_default();
     let mut lines: Vec<String> = Vec::new();
     let mut replaced = false;
     for line in existing.lines() {
@@ -992,7 +992,7 @@ fn upsert_pkg_lock(name: &str, version: &str, rev: &str) -> std::io::Result<()> 
     if !body.ends_with('\n') {
         body.push('\n');
     }
-    std::fs::write(".ax_pkgs.lock", body)
+    std::fs::write("package.lock", body)
 }
 
 /// 在目录中执行 git 命令，返回 (成功?, 合并后的 stdout+stderr)。
@@ -1021,7 +1021,7 @@ fn git_head_rev(dir: &std::path::Path) -> String {
     }
 }
 
-/// `axc get` 子命令：按 package.json `deps` 拉取/更新依赖并维护 .ax_pkgs.lock。
+/// `axc get` 子命令：按 package.json `deps` 拉取/更新依赖并维护 package.lock。
 /// 返回退出码：0 成功（含全部已锁定），1 有失败。
 ///
 /// 支持三种依赖源：
@@ -1085,7 +1085,7 @@ pub fn run_get() -> i32 {
                 } else {
                     &dep.version_req
                 };
-                let dir = std::path::PathBuf::from(format!(".ax_pkgs/{}@{}", dep.name, ver));
+                let dir = std::path::PathBuf::from(format!("vendor/{}@{}", dep.name, ver));
 
                 // 版本锁定语义：lock 与 [deps] 版本一致且目录存在 → 不联网，直接复用
                 if let Some(l) = locked {
@@ -1117,7 +1117,7 @@ pub fn run_get() -> i32 {
                                 );
                             }
                             Err(e) => {
-                                eprintln!("axc get: 写 .ax_pkgs.lock 失败：{}", e);
+                                eprintln!("axc get: 写 package.lock 失败：{}", e);
                                 fail += 1;
                             }
                         }
@@ -1132,7 +1132,7 @@ pub fn run_get() -> i32 {
                 }
                 // 全新克隆（git 源不限 GitHub，支持任意 git 远程）
                 // 先克隆默认分支，再 checkout 目标 ref（支持 tag/branch/sha，兼容本地路径与远程 URL）
-                let _ = std::fs::create_dir_all(std::path::Path::new(".ax_pkgs"));
+                let _ = std::fs::create_dir_all(std::path::Path::new("vendor"));
                 let out = std::process::Command::new("git")
                     .args(["clone", "--depth", "1", repo])
                     .arg(&dir)
@@ -1167,7 +1167,7 @@ pub fn run_get() -> i32 {
                                 );
                             }
                             Err(e) => {
-                                eprintln!("axc get: 写 .ax_pkgs.lock 失败：{}", e);
+                                eprintln!("axc get: 写 package.lock 失败：{}", e);
                                 fail += 1;
                             }
                         }
@@ -1189,9 +1189,9 @@ pub fn run_get() -> i32 {
                     .min_version()
                     .map(|v| v.to_string())
                     .unwrap_or_default();
-                let dir = std::path::PathBuf::from(format!(".ax_pkgs/{}@{}", dep.name, ver));
+                let dir = std::path::PathBuf::from(format!("vendor/{}@{}", dep.name, ver));
 
-                // 本地包：将包内容复制到 .ax_pkgs/<name>@<ver>/（硬链接优先，失败则拷贝）
+                // 本地包：将包内容复制到 vendor/<name>@<ver>/（硬链接优先，失败则拷贝）
                 if !path.is_dir() {
                     eprintln!(
                         "axc get: 依赖 `{}` 本地路径不存在或不是目录：{}",
@@ -1209,13 +1209,13 @@ pub fn run_get() -> i32 {
                             println!("  [locked] {} @ {} (local path)", dep.name, ver);
                         }
                         Err(e) => {
-                            eprintln!("axc get: 写 .ax_pkgs.lock 失败：{}", e);
+                            eprintln!("axc get: 写 package.lock 失败：{}", e);
                             fail += 1;
                         }
                     }
                     continue;
                 }
-                let _ = std::fs::create_dir_all(std::path::Path::new(".ax_pkgs"));
+                let _ = std::fs::create_dir_all(std::path::Path::new("vendor"));
                 match copy_dir_recursive(path, &dir) {
                     Ok(()) => {
                         let rev = "local";
@@ -1229,7 +1229,7 @@ pub fn run_get() -> i32 {
                                 );
                             }
                             Err(e) => {
-                                eprintln!("axc get: 写 .ax_pkgs.lock 失败：{}", e);
+                                eprintln!("axc get: 写 package.lock 失败：{}", e);
                                 fail += 1;
                             }
                         }
@@ -1247,10 +1247,10 @@ pub fn run_get() -> i32 {
                 // Registry 源：从轻量索引获取元数据，按 SemVer 范围选最高版本，下载并校验后 vendor。
                 // 索引格式（文本，每行）：<name> <version> <download_url> <sha256>
                 // 示例：mymath 1.2.3 https://pkgs.axlang.org/mymath-1.2.3.tar.gz a1b2c3d4...
-                // 使用 .ax_pkgs 下的临时文件（相对路径，避免 MSYS2 工具无法解析 Windows 绝对路径的问题）。
-                let _ = std::fs::create_dir_all(std::path::Path::new(".ax_pkgs"));
+                // 使用 vendor 下的临时文件（相对路径，避免 MSYS2 工具无法解析 Windows 绝对路径的问题）。
+                let _ = std::fs::create_dir_all(std::path::Path::new("vendor"));
                 let tmp_index = std::path::PathBuf::from(format!(
-                    ".ax_pkgs/.tmp_index_{}",
+                    "vendor/.tmp_index_{}",
                     dep.name
                 ));
                 let index_ok = std::process::Command::new("curl")
@@ -1315,7 +1315,7 @@ pub fn run_get() -> i32 {
                 };
 
                 let ver_str = ver.to_string();
-                let dir = std::path::PathBuf::from(format!(".ax_pkgs/{}@{}", dep.name, ver_str));
+                let dir = std::path::PathBuf::from(format!("vendor/{}@{}", dep.name, ver_str));
 
                 // 锁定复用：版本一致且目录存在，跳过下载
                 if let Some(l) = locked {
@@ -1330,7 +1330,7 @@ pub fn run_get() -> i32 {
 
                 // 下载包 tarball
                 let tmp_pkg = std::path::PathBuf::from(format!(
-                    ".ax_pkgs/.tmp_pkg_{}_{}.tar.gz",
+                    "vendor/.tmp_pkg_{}_{}.tar.gz",
                     dep.name, ver_str
                 ));
                 let dl_ok = std::process::Command::new("curl")
@@ -1362,7 +1362,7 @@ pub fn run_get() -> i32 {
                     continue;
                 }
 
-                // 解压到 .ax_pkgs/<name>@<ver>/
+                // 解压到 vendor/<name>@<ver>/
                 let _ = std::fs::remove_dir_all(&dir);
                 std::fs::create_dir_all(&dir).unwrap_or_else(|e| {
                     eprintln!("axc get: 创建依赖目录失败：{}", e);
@@ -1388,7 +1388,7 @@ pub fn run_get() -> i32 {
                         );
                     }
                     Err(e) => {
-                        eprintln!("axc get: 写 .ax_pkgs.lock 失败：{}", e);
+                        eprintln!("axc get: 写 package.lock 失败：{}", e);
                         fail += 1;
                     }
                 }
@@ -2110,8 +2110,8 @@ pub fn run(argv: &[String]) -> i32 {
         return run_lsp(&opts);
     }
 
-    // `axc get` 子命令（C1 包管理）：按 package.json [deps] 拉取/更新依赖到 .ax_pkgs/
-    // 并维护 .ax_pkgs.lock 版本锁定。不需要 file 参数。
+    // `axc get` 子命令（C1 包管理）：按 package.json [deps] 拉取/更新依赖到 vendor/
+    // 并维护 package.lock 版本锁定。不需要 file 参数。
     if opts.cmd == "get" {
         return run_get();
     }

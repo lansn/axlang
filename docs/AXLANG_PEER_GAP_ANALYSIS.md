@@ -25,7 +25,7 @@
 | B | B3 | SIMD/向量类型 | P2 | `@simd` 函数属性，定长数组 `.v[i]` 裸索引，依赖编译器自动向量化（GCC/Clang -O2 → SSE/NEON/LSX），`simd_test.ax` |
 | B | B4 | 自定义分配器 | P2 | `ax_alloc_set_backend` 三回调钩子，bump 静态池，`std.alloc` 三函数（use/reset/release），`alloc_test.ax` |
 | B | B5 | C 头文件绑定（`C.header`） | P2 | `import C.header("stdio.h")` 透传 `#include`，含 C.header 的 TU 跳过 `extern "C"` 原型发射，`E3063` |
-| C 生态与工程化 | C1 | 包管理（依赖解析/版本锁定） | P2 | `axc.toml [deps]`，`axc get` git 浅克隆 + `.ax_pkgs.lock`，`E3064` |
+| C 生态与工程化 | C1 | 包管理（依赖解析/版本锁定） | P2 | `package.json deps`，`axc get` git 浅克隆 + `package.lock`，`E3064` |
 | C | C2 | 内建测试框架（`@test` / `axc test`） | P2 | `@test` 属性 + `std.assert`（assertTrue/assertFalse/assertEqInt/assertEqStr）+ `axc test` 子命令 |
 | C | C3 | 工具链三件套（axfmt/docgen/LSP） | P2 | `axc doc`（30 模块 299 API 项），`axc fmt`（136 文件幂等），`axc lsp`（JSON-RPC，端到端 11/11 全绿） |
 
@@ -129,7 +129,7 @@ axlang 现有标准库（按 `stdlib-plan.json` / `STDLIB-ACTUAL.md` 核对）�
 | 项目 | axlang | Rust | Go | Zig | Swift | C# | axlang 差距 | 优先级 |
 |------|--------|------|-----|-----|-------|-----|-------------|--------|
 | 编译器单文件 | 单 exe 约 1.1 MB，零运行时依赖 | rustc（工具链较重） | go（单文件但随标准库） | zig（单文件） | swiftc（依赖 Xcode/Linux 工具链）| dotnet/SDK | axlang 优势 | — |
-| 包管理 | `axc get`（git 直连，`.ax_pkgs.lock`，无中心化注册表，无 SemVer 自动解析） | Cargo + crates.io（锁文件 + SemVer） | go modules + proxy.golang.org | 无内建包管理（依赖 git/本地） | SwiftPM + Git | NuGet | **缺失包注册表 + SemVer 依赖解析** | P0 |
+| 包管理 | `axc get`（git 直连，`package.lock`，无中心化注册表，无 SemVer 自动解析） | Cargo + crates.io（锁文件 + SemVer） | go modules + proxy.golang.org | 无内建包管理（依赖 git/本地） | SwiftPM + Git | NuGet | **缺失包注册表 + SemVer 依赖解析** | P0 |
 | 构建缓存/增量 | 标准库 `.o` 预编译缓存，`dist/obj` 按目标缓存 | target/ 增量编译 | 构建缓存 | 增量编译 | SwiftPM 增量 | 增量编译 | 已覆盖基础 | — |
 | 格式化 | `axc fmt`（词法级，幂等） | `rustfmt` | `gofmt` | `zig fmt` | `swift-format` | `dotnet format` | 已覆盖 | — |
 | 文档生成 | `axc doc`（`/** */` 注释扫描，30 模块 299 API） | `cargo doc` | `go doc` | 无内建（社区） | `swift-doc`（社区） | 无内建（XML doc） | 已覆盖 | — |
@@ -175,7 +175,7 @@ axlang 现有标准库（按 `stdlib-plan.json` / `STDLIB-ACTUAL.md` 核对）�
 1. **HTTP 客户端/服务器 + TLS/HTTPS**：`std.net` 当前仅 `std.net.url`；无 `std.net.http`，无 TLS 握手/证书验证。对标 Go `net/http`+`crypto/tls`、Rust `reqwest`/`hyper`+`rustls`、C# `HttpClient`。
 2. **数据库驱动**：`db` 内建标注 planned，无 `axc/std/db` 及常用驱动（MySQL/PostgreSQL/SQLite）。对标 Go `database/sql`、Rust `sqlx`/`diesel`、C# `EF Core`/`Dapper`。
 3. **完整泛型（T 类型参数）**：当前仅 `type Buffer<T, const N> = T[N]` 类型别名轻量版；缺函数级泛型、结构体字段泛型、monomorphization 完整链路；结构体字段定长数组有待修复。这是 `Vec<T>`/`HashMap<K,V>` 泛型容器的前提。
-4. **包注册表 + SemVer 依赖解析**：`axc get` v1 仅 git 直连 + `.ax_pkgs.lock`，无中心化索引（类 crates.io/NuGet），无语义版本自动解析与锁定升级策略。
+4. **包注册表 + SemVer 依赖解析**：`axc get` v1 仅 git 直连 + `package.lock`，无中心化索引（类 crates.io/NuGet），无语义版本自动解析与锁定升级策略。
 
 ### P1 —— 建议下一阶段（影响开发体验与部署范围）
 

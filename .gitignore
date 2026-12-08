@@ -13,6 +13,10 @@ Thumbs.db
 # Other files and folders
 .tmp/
 
+# vendor/ 是依赖包缓存目录（可重建产物，不入库）
+# package.lock 是版本锁定文件，必须入库（构建可复现，与 package.json 同级）
+/vendor/
+
 # 遗留包测试临时目录（无法移除，已归入 .tmp 规范管理，不入库）
 /.tmp-pkg-1796702029/
 /.tmp-pkg-git-1796706812/

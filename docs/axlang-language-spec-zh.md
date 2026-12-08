@@ -63,7 +63,7 @@ axc [check|build|run|env] <file1.ax> [file2.ax] ... [选项]
 | `targets` | 列出已知交叉编译目标与各目标工具链的可用状态 |
 | `doc`   | 从 `/** */` 文档注释生成 Markdown API 文档（C3 工具链三件套之一）。`axc doc <file1.ax> [file2.ax ...] [-o out.md]`——无 `-o` 输出到 stdout，多文件 + `-o` 合并写出。只做词法/语法分析 + 源码注释扫描（零侵入，不改 lexer/parser/AST），按行号就近关联（允许隔属性行 `@xxx` 与空行）；只收录 `public` 项（函数/struct/class/interface/enum/type 别名/const 及类内 public 字段与方法），签名由 AST 重建。见 `tests/docgen/fixture.ax` |
 | `fmt`   | 行级规范化格式化器（C3 工具链三件套之二）。`axc fmt <file1.ax> [file2.ax ...] [-o out]`——无 `-o` 输出到 stdout。规则：4 空格缩进、`{` 前空格、二元运算符两侧空格（`,` / `;` 后单空格）、`}` 后注释同行衔接、单行 `{ ... }` 保持原形态、顶层项之间按源码空行数折叠为至多一个空行、块注释剥离公共前导空白后重排缩进（文档注释 `*` 对齐保真）、extern 块内与括号深度 > 0 时保留原换行。词法级实现（token + 注释 span 重建），不做语义分析；幂等（fmt(fmt(x)) == fmt(x)）。见 `tests/fmt/fixture.ax` |
-| `get`   | 包管理依赖拉取（GAP C1）。按当前目录 axc.toml 的 `[deps]` 段从 git 仓库克隆依赖到 `.ax_pkgs/<包名>@<版本>/`，并把 `<包名> <版本> <commit-sha>` 记入 `.ax_pkgs.lock` 版本锁定。值形如 `"<repo-url>@<tag|branch|sha>"`。lock 与 [deps] 版本一致且目录存在时不联网直接复用（`[locked]`）；版本变更时 fetch + checkout（`[updated]`）。`import <包名>.<模块>` 在常规搜索根未命中后自动到 vendor 目录解析；依赖已声明未拉取报 E3064。`.ax_pkgs/` 与 `.ax_pkgs.lock` 前者加入 .gitignore（可重建产物），后者必须入库（构建可复现） |
+| `get`   | 包管理依赖拉取（GAP C1）。按当前目录 package.json 的 `deps` 段从 git 仓库克隆依赖到 `vendor/<包名>@<版本>/`，并把 `<包名> <版本> <commit-sha>` 记入 `package.lock` 版本锁定。值形如 `"<repo-url>@<tag|branch|sha>"`。lock 与 [deps] 版本一致且目录存在时不联网直接复用（`[locked]`）；版本变更时 fetch + checkout（`[updated]`）。`import <包名>.<模块>` 在常规搜索根未命中后自动到 vendor 目录解析；依赖已声明未拉取报 E3064。`vendor/` 加入 .gitignore（可重建产物），`package.lock` 必须入库（构建可复现） |
 | `doctor` | 当前目标（host 或 `--target` 指定）的工具链与运行时自检：C 编译器、ar、发行包目录、.o 缓存逐项报告 ✓/✗ 并给出修复指引；退出码 0 = 全通过，1 = 有缺失 |
 
 通用选项：

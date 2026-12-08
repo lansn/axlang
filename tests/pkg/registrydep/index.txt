@@ -1,0 +1,1 @@
+mymath 1.0.0 file:///d:/Project/axlang/tests/pkg/registrydep/lib/mymath-1.0.0.tar.gz 2d6f0e65702ad9c510b388134e4c6aa0a6561a4d093ac6f6fe82e9afcdf43b7c
