@@ -17,6 +17,7 @@ use std::path::Path;
 use crate::frontend::ast;
 use crate::backend;
 use crate::driver::compile;
+use crate::dap::server::DapServer;
 use crate::diag::Diags;
 use crate::frontend::lexer;
 use crate::frontend::parser;
@@ -374,12 +375,12 @@ pub struct Opts {
     pub env_cmd: bool,
     /// `axc env --set KEY=VALUE`：要设置的键值对
     pub env_set: Option<String>,
-    /// `axc librtcompile`：预编译 axrt 运行时和标准库为 .o 缓存
-    pub librtcompile: bool,
-    /// `axc rtcompile`：仅预编译 axrt 运行时为 .o 缓存
-    pub rtcompile: bool,
-    /// `axc libcompile`：仅预编译标准库为 .o 缓存
-    pub libcompile: bool,
+    /// `axc compile-core`：预编译 axrt 运行时和标准库为 .o 缓存
+    pub compile_core: bool,
+    /// `axc compile-rtc`：仅预编译 axrt 运行时为 .o 缓存
+    pub compile_rtc: bool,
+    /// `axc compile-std`：仅预编译标准库为 .o 缓存
+    pub compile_std: bool,
     /// freestanding/bare metal 目标：生成链接器脚本、节区控制、中断向量表
     pub freestanding: bool,
     /// 目标平台：arm / x86_64 / riscv 等，决定 freestanding 链接器脚本的 MEMORY 地址
@@ -427,9 +428,9 @@ impl Default for Opts {
             kind: "exe".to_string(),
             env_cmd: false,
             env_set: None,
-            librtcompile: false,
-            rtcompile: false,
-            libcompile: false,
+            compile_core: false,
+            compile_rtc: false,
+            compile_std: false,
             freestanding: false,
             target: None,
             debug_info: false,
@@ -1732,9 +1733,9 @@ pub fn parse_args(argv: &[String]) -> Opts {
             "env" => o.env_cmd = true,
             "targets" => o.cmd = "targets".to_string(),
             "doctor" => o.cmd = "doctor".to_string(),
-            "librtcompile" => o.librtcompile = true,
-            "rtcompile" => o.rtcompile = true,
-            "libcompile" => o.libcompile = true,
+            "compile-core" => o.compile_core = true,
+            "compile-rtc" => o.compile_rtc = true,
+            "compile-std" => o.compile_std = true,
             "--freestanding" => o.freestanding = true,
             "-h" | "--help" => o.help = true,
             "-v" | "-V" | "--version" => o.version = true,
@@ -1838,10 +1839,10 @@ pub fn print_help() {
     println!("  env     显示或设置编译器环境（类似 go env）");
     println!("  targets 列出已知目标与交叉工具链可用状态");
     println!("  doctor  当前目标（host 或 --target）的工具链与运行时自检，");
-    println!("  librtcompile  预编译 axrt 运行时和标准库为 .o 缓存，");
+    println!("  compile-core  预编译 axrt 运行时和标准库为 .o 缓存，");
     println!("            后续 axc run/build 将直接复用，无需重新编译库代码");
-    println!("  rtcompile   仅预编译 axrt 运行时为 .o 缓存（不含标准库）");
-    println!("  libcompile  仅预编译标准库为 .o 缓存（不含运行时）");
+    println!("  compile-rtc   仅预编译 axrt 运行时为 .o 缓存（不含标准库）");
+    println!("  compile-std   仅预编译标准库为 .o 缓存（不含运行时）");
     println!("  doc       C3 工具链：/** */ 文档注释 → Markdown API 文档");
     println!("  fmt       C3 工具链：源码格式化");
     println!("  lsp       C3 工具链：语言服务器协议（通过 stdin/stdout JSON-RPC 通信）");
@@ -2079,10 +2080,10 @@ fn run_doctor(opts: &Opts) -> i32 {
     // ---- 4. 运行时 / 标准库 .o 缓存 ----
     let target_sub = tinfo.cache_subdir();
     let rt_tip = if tinfo.is_host() {
-        "axc librtcompile".to_string()
+        "axc compile-core".to_string()
     } else {
         format!(
-            "axc librtcompile --target={}",
+            "axc compile-core --target={}",
             tinfo.spec.as_deref().unwrap_or("<spec>")
         )
     };
@@ -2134,10 +2135,10 @@ fn run_doctor(opts: &Opts) -> i32 {
     }
 }
 
-/// `axc librtcompile` 子命令：预编译 axrt 运行时和标准库为 .o 缓存，
+/// `axc compile-core` 子命令：预编译 axrt 运行时和标准库为 .o 缓存，
 /// 不处理用户代码。执行后，后续 `axc run`/`axc build` 可直接复用缓存，
 /// 无需重新编译库代码，大幅缩短短小程序的编译时间。
-fn run_librtcompile(opts: &Opts) -> i32 {
+fn run_compile_core(opts: &Opts) -> i32 {
     let cc = &opts.cc;
     let mut total_objs = 0usize;
     let mut total_fails = 0usize;
@@ -2160,7 +2161,7 @@ fn run_librtcompile(opts: &Opts) -> i32 {
         let has_openssl = crate::driver::compile::probe_openssl_available(cc);
         let has_zlib = crate::driver::compile::probe_zlib_available(cc);
         let has_sqlite3 = crate::driver::compile::probe_sqlite3_available(cc);
-        let result = crate::driver::compile::rt_obj_files(&rt, &odir, cc, baremetal, tracked, has_openssl, has_zlib, has_sqlite3);
+        let result = crate::driver::compile::rt_obj_files(&rt, &odir, cc, baremetal, tracked, has_openssl, has_zlib, has_sqlite3, tinfo.triple.as_deref());
         total_objs += result.objs.len();
         total_fails += result.fail_count;
         println!(
@@ -2209,7 +2210,7 @@ fn run_librtcompile(opts: &Opts) -> i32 {
         ) {
             let has_openssl = crate::driver::compile::probe_openssl_available(cc);
             let has_zlib = crate::driver::compile::probe_zlib_available(cc);
-            let result = crate::driver::compile::lib_obj_files(&sdir, &odir, cc, &rt, &hdir, opts.freestanding, has_openssl, has_zlib);
+            let result = crate::driver::compile::lib_obj_files(&sdir, &odir, cc, &rt, &hdir, opts.freestanding, has_openssl, has_zlib, tinfo.triple.as_deref());
             total_objs += result.objs.len();
             total_fails += result.fail_count;
             println!(
@@ -2228,9 +2229,9 @@ fn run_librtcompile(opts: &Opts) -> i32 {
     0
 }
 
-/// `axc rtcompile` 子命令：仅预编译 axrt 运行时为 .o 缓存，
+/// `axc compile-rtc` 子命令：仅预编译 axrt 运行时为 .o 缓存，
 /// 不处理标准库和用户代码。
-fn run_rtcompile(opts: &Opts) -> i32 {
+fn run_compile_rtc(opts: &Opts) -> i32 {
     let cc = &opts.cc;
     let mut total_objs = 0usize;
     let mut total_fails = 0usize;
@@ -2245,7 +2246,7 @@ fn run_rtcompile(opts: &Opts) -> i32 {
         let has_openssl = crate::driver::compile::probe_openssl_available(cc);
         let has_zlib = crate::driver::compile::probe_zlib_available(cc);
         let has_sqlite3 = crate::driver::compile::probe_sqlite3_available(cc);
-        let result = crate::driver::compile::rt_obj_files(&rt, &odir, cc, tinfo.is_baremetal(), tracked, has_openssl, has_zlib, has_sqlite3);
+        let result = crate::driver::compile::rt_obj_files(&rt, &odir, cc, tinfo.is_baremetal(), tracked, has_openssl, has_zlib, has_sqlite3, tinfo.triple.as_deref());
         total_objs += result.objs.len();
         total_fails += result.fail_count;
         println!(
@@ -2281,9 +2282,9 @@ fn run_rtcompile(opts: &Opts) -> i32 {
     0
 }
 
-/// `axc libcompile` 子命令：仅预编译标准库为 .o 缓存，
+/// `axc compile-std` 子命令：仅预编译标准库为 .o 缓存，
 /// 不处理 axrt 运行时和用户代码。
-fn run_libcompile(opts: &Opts) -> i32 {
+fn run_compile_std(opts: &Opts) -> i32 {
     let cc = &opts.cc;
     let mut total_objs = 0usize;
     let mut total_fails = 0usize;
@@ -2309,7 +2310,7 @@ fn run_libcompile(opts: &Opts) -> i32 {
         ) {
             let has_openssl = crate::driver::compile::probe_openssl_available(cc);
             let has_zlib = crate::driver::compile::probe_zlib_available(cc);
-            let result = crate::driver::compile::lib_obj_files(&sdir, &odir, cc, &rt, &hdir, opts.freestanding, has_openssl, has_zlib);
+            let result = crate::driver::compile::lib_obj_files(&sdir, &odir, cc, &rt, &hdir, opts.freestanding, has_openssl, has_zlib, tinfo.triple.as_deref());
             total_objs += result.objs.len();
             total_fails += result.fail_count;
             println!(
@@ -2331,7 +2332,23 @@ fn run_libcompile(opts: &Opts) -> i32 {
     0
 }
 
-pub fn run(argv: &[String]) -> i32 {
+/// `axc debug` 子命令（X-P1-3 调试器集成）：启动 DAP 调试器服务器，
+/// 通过 stdin/stdout 与 IDE（VS Code 等）进行 JSON-RPC 通信。
+/// 用法：`axc debug [被调试程序路径] [程序参数...]`
+pub fn run_debug(debug_args: &[String]) -> i32 {
+    eprintln!("axc debug: 启动 DAP 调试器服务器...");
+    if !debug_args.is_empty() {
+        eprintln!("axc debug: 被调试程序：{}", debug_args.join(" "));
+    }
+    let mut server = DapServer::new();
+    match server.run() {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("axc debug: 服务器退出：{e}");
+            1
+        }
+    }
+}
     let mut opts = parse_args(argv);
     if opts.version {
         // 版本号单一来源是 rust/Cargo.toml 的 version（雏形期 0.0.x 每里程碑 +1；
@@ -2376,6 +2393,12 @@ pub fn run(argv: &[String]) -> i32 {
         return run_lsp(&opts);
     }
 
+    // `axc debug` 子命令（X-P1-3 调试器集成）：启动 DAP 调试器服务器。
+    // debug 子命令不经过 Opts 解析（由 main.rs 拦截），此处作为兜底保留。
+    if opts.cmd == "debug" {
+        return run_debug(&opts.files);
+    }
+
     // `axc get` 子命令（C1 包管理）：按 package.json [deps] 拉取/更新依赖到 vendor/
     // 并维护 package.lock 版本锁定。不需要 file 参数。
     if opts.cmd == "get" {
@@ -2401,8 +2424,8 @@ pub fn run(argv: &[String]) -> i32 {
             );
             opts.freestanding = true;
         }
-        // 仅真正的 run 子命令拒绝（librtcompile/rtcompile/libcompile 的 cmd 保持默认 "run"）
-        let is_rt_subcmd = opts.librtcompile || opts.rtcompile || opts.libcompile;
+        // 仅真正的 run 子命令拒绝（compile-core/compile-rtc/compile-std 的 cmd 保持默认 "run"）
+        let is_rt_subcmd = opts.compile_core || opts.compile_rtc || opts.compile_std;
         if opts.cmd == "run" && !is_rt_subcmd {
             eprintln!(
                 "axc: axc run 不支持交叉目标 {}（产物为本机不可执行的目标架构二进制）",
@@ -2411,9 +2434,9 @@ pub fn run(argv: &[String]) -> i32 {
             eprintln!("axc: 请改用 axc build，并在目标机器/模拟器（qemu 等）上运行产物");
             return 1;
         }
-        // 编译类子命令（build/librtcompile/rtcompile/libcompile）需要交叉 gcc；
+        // 编译类子命令（build/compile-core/compile-rtc/compile-std）需要交叉 gcc；
         // check 只做语义分析不调 C 编译器，无需解析工具链。
-        // 注意 librtcompile/rtcompile/libcompile 的 cmd 保持默认 "run" 且 files 为空，
+        // 注意 compile-core/compile-rtc/compile-std 的 cmd 保持默认 "run" 且 files 为空，
         // 必须按标志位判定，不能用 cmd 字符串。
         let need_cc = is_rt_subcmd
             || opts.cmd == "build"
@@ -2434,17 +2457,17 @@ pub fn run(argv: &[String]) -> i32 {
         }
     }
 
-    // `axc librtcompile`：预编译 axrt 运行时和标准库为 .o 缓存
-    if opts.librtcompile {
-        return run_librtcompile(&opts);
+    // `axc compile-core`：预编译 axrt 运行时和标准库为 .o 缓存
+    if opts.compile_core {
+        return run_compile_core(&opts);
     }
-    // `axc rtcompile`：仅预编译 axrt 运行时为 .o 缓存
-    if opts.rtcompile {
-        return run_rtcompile(&opts);
+    // `axc compile-rtc`：仅预编译 axrt 运行时为 .o 缓存
+    if opts.compile_rtc {
+        return run_compile_rtc(&opts);
     }
-    // `axc libcompile`：仅预编译标准库为 .o 缓存
-    if opts.libcompile {
-        return run_libcompile(&opts);
+    // `axc compile-std`：仅预编译标准库为 .o 缓存
+    if opts.compile_std {
+        return run_compile_std(&opts);
     }
     if opts.help || opts.files.is_empty() {
         print_help();

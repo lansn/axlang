@@ -17,6 +17,8 @@ pub enum TargetOs {
     Linux,
     /// 宿主机构建（当前机器）：走既有 default_cc / 缓存路径
     Host,
+    /// Wasm32（浏览器 / WASI）：无 pthread / winsock，clang --target=wasm32-unknown-unknown 或 wasi-sdk
+    Wasm,
 }
 
 #[derive(Clone, Debug)]
@@ -87,12 +89,15 @@ pub fn resolve(spec: Option<&str>) -> TargetInfo {
         // build-tools 官方提供 Windows64-hosted 交叉工具链）两档
         "loongarch64" | "loongarch" => ("loongarch64-unknown-elf", TargetOs::Baremetal),
         "loongarch64-linux" => ("loongarch64-unknown-linux-gnu", TargetOs::Linux),
+        "wasm32" | "wasm32-unknown-unknown" => ("wasm32-unknown-unknown", TargetOs::Wasm),
         other => {
             // 完整三元组透传：按后缀/关键词猜 OS 类别
             if other.ends_with("-eabi") || other.ends_with("-elf") {
                 (other, TargetOs::Baremetal)
             } else if other.contains("linux") {
                 (other, TargetOs::Linux)
+            } else if other.contains("wasm") {
+                (other, TargetOs::Wasm)
             } else {
                 (other, TargetOs::Baremetal)
             }
@@ -108,6 +113,11 @@ pub fn resolve(spec: Option<&str>) -> TargetInfo {
         ]
     } else if triple.starts_with("aarch64") {
         vec!["aarch64-elf-".to_string(), "aarch64-none-linux-gnu-".to_string()]
+    } else if triple.starts_with("wasm32") {
+        vec![
+            "wasm32-wasi-".to_string(),      // wasi-sdk
+            "wasm32-unknown-emscripten-".to_string(), // emscripten
+        ]
     } else {
         Vec::new()
     };
@@ -117,6 +127,8 @@ pub fn resolve(spec: Option<&str>) -> TargetInfo {
         "arm" // ARM 类内存布局（FLASH/RAM 起始可由用户链接脚本覆盖）
     } else if triple.starts_with("x86_64") {
         "x86_64"
+    } else if triple.starts_with("wasm32") {
+        "wasm32"
     } else {
         "arm"
     };
@@ -152,11 +164,12 @@ fn find_prefix_gcc_in_dir(dir: &Path, prefix: &str) -> Option<PathBuf> {
     None
 }
 
-/// 交叉工具链发现：返回交叉 gcc 的完整路径。
+/// 交叉工具链发现：返回交叉编译器的完整路径。
 /// 查找顺序：
-/// 1. AXC_CROSS_GCC 环境变量（直接指向 gcc 可执行文件）
-/// 2. --gcc-prefix 对应的 `<prefix>gcc`：系统 PATH → axc 同目录 → gcc-<triple>/bin 子目录
-/// 3. 规范三元组前缀兜底（用户给的 spec 若为自定义三元组名）
+/// 1. AXC_CROSS_GCC 环境变量（直接指向编译器可执行文件）
+/// 2. --gcc-prefix 对应的 `<prefix>gcc` / `<prefix>clang`：系统 PATH → axc 同目录 → gcc-<triple>/bin 子目录
+/// 3. wasm32 目标：额外回退到 `clang` / `clang.exe`（wasm32 通常用 clang --target=wasm32-unknown-unknown）
+/// 4. 规范三元组前缀兜底（用户给的 spec 若为自定义三元组名）
 pub fn find_cross_gcc(t: &TargetInfo, gcc_prefix_override: Option<&str>) -> Option<PathBuf> {
     if t.is_host() {
         return None;
@@ -190,6 +203,15 @@ pub fn find_cross_gcc(t: &TargetInfo, gcc_prefix_override: Option<&str>) -> Opti
                     return Some(p);
                 }
             }
+            // wasm32 回退：clang 支持 --target=wasm32-unknown-unknown
+            if t.os == TargetOs::Wasm {
+                for name in ["clang.exe", "clang"] {
+                    let p = Path::new(entry).join(name);
+                    if p.is_file() {
+                        return Some(p);
+                    }
+                }
+            }
         }
     }
     // 3. axc 可执行文件同目录及常见子目录
@@ -204,6 +226,15 @@ pub fn find_cross_gcc(t: &TargetInfo, gcc_prefix_override: Option<&str>) -> Opti
             for prefix in &prefixes {
                 if let Some(p) = find_prefix_gcc_in_dir(&d, prefix) {
                     return Some(p);
+                }
+            }
+            // wasm32 回退：clang
+            if t.os == TargetOs::Wasm {
+                for name in ["clang.exe", "clang"] {
+                    let p = d.join(name);
+                    if p.is_file() {
+                        return Some(p);
+                    }
                 }
             }
         }
@@ -307,19 +338,24 @@ axc: 找不到目标 {triple} 的交叉编译器（查找 `<prefix>gcc`）
        https://developer.arm.com/downloads/-/gnu-rm
      - RISC-V 裸机：xPack GNU RISC-V Embedded GCC
      - Linux 交叉：sudo apt install gcc-aarch64-linux-gnu（在 WSL/Linux 上）
-  2. 解压工具链到 axc.exe 同目录（axc 会自动发现 gcc-<triple>/bin）：
+     - Wasm32：clang（需支持 --target=wasm32-unknown-unknown）或 wasi-sdk
+       https://github.com/WebAssembly/wasi-sdk
+  2. 解压工具链到 axc.exe 同目录（axc 会自动发现 gcc-<triple>/bin、clang）：
      <axc目录>/gcc-{triple}/bin/<prefix>gcc.exe
+     <axc目录>/clang-{triple}/bin/clang.exe
   3. 手动指定：
      axc build <file.ax> --target={triple} --gcc-prefix=<prefix>
      axc build <file.ax> --target={triple} --cc=<工具链bin目录>/<prefix>gcc.exe
+     axc build <file.ax> --target=wasm32 --cc=clang（clang 需支持 wasm32 target）
      或设置环境变量 AXC_CROSS_GCC=<...>/<prefix>gcc.exe
+     或设置环境变量 AXC_CROSS_GCC=<...>/clang.exe（wasm32 目标）
   4. 运行 axc targets 查看各目标的工具链可用状态"#,
     )
 }
 
 /// `axc targets` 子命令输出：列出已知目标与工具链可用状态
 pub fn print_targets(gcc_prefix_override: Option<&str>) -> i32 {
-    let known: [(&str, &str, TargetOs); 10] = [
+    let known: [(&str, &str, TargetOs); 11] = [
         ("（未指定）", "host（默认）", TargetOs::Host),
         ("arm", "arm-none-eabi（裸机）", TargetOs::Baremetal),
         ("riscv", "riscv64-unknown-elf（裸机）", TargetOs::Baremetal),
@@ -329,6 +365,7 @@ pub fn print_targets(gcc_prefix_override: Option<&str>) -> i32 {
         ("arm-linux", "arm-linux-gnueabihf（hosted）", TargetOs::Linux),
         ("loongarch64", "loongarch64-unknown-elf（裸机）", TargetOs::Baremetal),
         ("loongarch64-linux", "loongarch64-unknown-linux-gnu（hosted）", TargetOs::Linux),
+        ("wasm32", "wasm32-unknown-unknown（WASI/浏览器）", TargetOs::Wasm),
         ("x86_64", "host 别名（cfg 兼容）", TargetOs::Host),
     ];
     println!("axc 已知目标与交叉工具链状态：");
@@ -360,6 +397,6 @@ pub fn print_targets(gcc_prefix_override: Option<&str>) -> i32 {
     println!();
     println!("用法：axc build <file.ax> --target=<spec> --freestanding（裸机目标）");
     println!("     裸机目标运行时为子集（无 OS 原语：线程/文件系统/网络/时间等不可用）");
-    println!("     先运行 axc librtcompile --target=<spec> 预编译目标运行时缓存");
+    println!("     先运行 axc compile-core --target=<spec> 预编译目标运行时缓存");
     0
 }

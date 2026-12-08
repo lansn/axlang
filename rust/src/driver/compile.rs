@@ -446,6 +446,7 @@ pub fn lib_obj_files(
     freestanding: bool,
     has_openssl: bool,
     has_zlib: bool,
+    target_triple: Option<&str>,
 ) -> CompileResult {
     let mut result = Vec::new();
     let mut fail_count = 0usize;
@@ -502,6 +503,10 @@ pub fn lib_obj_files(
                     }
                     if has_zlib {
                         cmd.arg("-DHAVE_ZLIB_H");
+                    }
+                    // Wasm32 目标：clang 需 --target=wasm32-unknown-unknown
+                    if target_triple == Some("wasm32-unknown-unknown") {
+                        cmd.arg("--target=wasm32-unknown-unknown");
                     }
                     cmd.arg("-c")
                         .arg(&path)
@@ -676,10 +681,11 @@ pub fn rt_obj_files(
     has_openssl: bool,
     has_zlib: bool,
     has_sqlite3: bool,
+    target_triple: Option<&str>,
 ) -> CompileResult {
     let mut result = Vec::new();
     let mut fail_count = 0usize;
-    rt_obj_files_recursive(rt_dir, obj_dir, cc, rt_dir, baremetal, tracked, has_openssl, has_zlib, has_sqlite3, &mut result, &mut fail_count);
+    rt_obj_files_recursive(rt_dir, obj_dir, cc, rt_dir, baremetal, tracked, has_openssl, has_zlib, has_sqlite3, target_triple, &mut result, &mut fail_count);
     result.sort();
     CompileResult {
         objs: result,
@@ -701,6 +707,7 @@ fn rt_obj_files_recursive(
     has_openssl: bool,
     has_zlib: bool,
     has_sqlite3: bool,
+    target_triple: Option<&str>,
     result: &mut Vec<PathBuf>,
     fail_count: &mut usize,
 ) {
@@ -708,7 +715,7 @@ fn rt_obj_files_recursive(
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {
-                rt_obj_files_recursive(&path, obj_dir, cc, rt_include, baremetal, tracked, has_openssl, has_zlib, has_sqlite3, result, fail_count);
+                rt_obj_files_recursive(&path, obj_dir, cc, rt_include, baremetal, tracked, has_openssl, has_zlib, has_sqlite3, target_triple, result, fail_count);
             } else if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
                 if name.starts_with("axrt_") && name.ends_with(".c") {
                     // axrt_bm.c 是裸机专用基础层（静态堆/mem 家族/mini printf 桩），
@@ -794,6 +801,10 @@ fn rt_obj_files_recursive(
                             cmd.arg("-I/usr/local/include");
                             cmd.arg("-I/opt/include");
                             cmd.arg("-I/mingw64/include");
+                        }
+                        // Wasm32 目标：clang 需 --target=wasm32-unknown-unknown
+                        if target_triple == Some("wasm32-unknown-unknown") {
+                            cmd.arg("--target=wasm32-unknown-unknown");
                         }
                         cmd.arg("-c")
                             .arg(&path)
@@ -1286,7 +1297,7 @@ pub fn compile_multi_c_files(
                 let has_openssl = probe_openssl_available(&opts.cc);
                 let has_zlib = probe_zlib_available(&opts.cc);
                 let has_sqlite3 = probe_sqlite3_available(&opts.cc);
-                let res = rt_obj_files(&rt, &odir, &opts.cc, false, true, has_openssl, has_zlib, has_sqlite3);
+                let res = rt_obj_files(&rt, &odir, &opts.cc, false, true, has_openssl, has_zlib, has_sqlite3, tinfo.triple.as_deref());
                 if res.fail_count == 0 {
                     odir
                 } else {
@@ -1299,7 +1310,7 @@ pub fn compile_multi_c_files(
             }
         }
         _ => {
-            eprintln!("axc: 找不到 axrt 运行时 .o 缓存目录（dist/obj/{}/{}），请先运行 axc librtcompile --target={} 或确保发行包完整", obj_platform(), target_sub.as_deref().unwrap_or("rtc"), tinfo.triple.as_deref().unwrap_or("host"));
+            eprintln!("axc: 找不到 axrt 运行时 .o 缓存目录（dist/obj/{}/{}），请先运行 axc compile-core --target={} 或确保发行包完整", obj_platform(), target_sub.as_deref().unwrap_or("rtc"), tinfo.triple.as_deref().unwrap_or("host"));
             return None;
         }
     };
@@ -1372,7 +1383,7 @@ pub fn compile_multi_c_files(
     let lib_odir = match lib_obj_dir(target_sub.as_deref()) {
         Some(d) if d.exists() => d,
         _ => {
-            eprintln!("axc: 找不到标准库 .o 缓存目录（dist/obj/{}/{}），请先运行 axc librtcompile --target={} 或确保发行包完整", obj_platform(), target_sub.as_deref().unwrap_or("lib"), tinfo.triple.as_deref().unwrap_or("host"));
+            eprintln!("axc: 找不到标准库 .o 缓存目录（dist/obj/{}/{}），请先运行 axc compile-core --target={} 或确保发行包完整", obj_platform(), target_sub.as_deref().unwrap_or("lib"), tinfo.triple.as_deref().unwrap_or("host"));
             return None;
         }
     };
@@ -1548,6 +1559,10 @@ pub fn compile_multi_c_files(
         .arg("-o")
         .arg(&out_abs)
         .arg("-Wl,--gc-sections");
+    // Wasm32 目标：clang 需 --target=wasm32-unknown-unknown 指定目标架构（编译和链接均需）
+    if tinfo.triple.as_deref() == Some("wasm32-unknown-unknown") {
+        cmd.arg("--target=wasm32-unknown-unknown");
+    }
 
     // --debug-info：链接时保留 DWARF 调试信息（P1-6）
     if opts.debug_info {
@@ -1611,9 +1626,12 @@ pub fn compile_multi_c_files(
             cmd.arg("-L/mingw64/lib");
             cmd.arg("-lsqlite3");
         }
-        // 线程/网络库按目标 OS 选择：Linux 交叉用 pthread，Windows host 用 winsock2
+        // 线程/网络库按目标 OS 选择：Linux 交叉用 pthread，Windows host 用 winsock2，
+        // Wasm32 无 pthread / winsock（依赖 wasi-libc 或 freestanding wasm）
         if tinfo.os == crate::driver::target::TargetOs::Linux {
             cmd.arg("-lpthread");
+        } else if tinfo.os == crate::driver::target::TargetOs::Wasm {
+            // Wasm32：无 pthread、无 winsock、无 -lm 必需（wasm32-unknown-unknown 为 freestanding-like）
         } else if cfg!(windows) {
             cmd.arg("-lws2_32"); /* Winsock2：运行时 net.HTTP 实现所需 */
         }
@@ -1750,6 +1768,10 @@ fn compile_user_file_to_obj(
         // shared 库模式：生成位置无关代码（-fPIC），这是 .dll/.so 的前提
         if kind == "shared" {
             cc_cmd.arg("-fPIC");
+        }
+        // Wasm32 目标：clang 需 --target=wasm32-unknown-unknown 指定目标架构
+        if tinfo.triple.as_deref() == Some("wasm32-unknown-unknown") {
+            cc_cmd.arg("--target=wasm32-unknown-unknown");
         }
         cc_cmd.arg("-c")
             .arg(cpath)
