@@ -1263,7 +1263,7 @@ pub fn run_get() -> i32 {
                     .unwrap_or(false);
                 if !index_ok {
                     eprintln!(
-                        "axc get: 无法下载 registry 索引：{}，请确保系统已安装 curl 工具",
+                        "axc get: 无法下载 registry 索引：{}，curl 不可用。\n  大多数平台（Windows 10 1803+、macOS、Linux）已自带 curl；\n  若缺失，请按平台安装（Windows: winget install curl；macOS: brew install curl；\n  Linux: apt/dnf/yum/pacman/apk 安装 curl），无需安装 MSYS2。",
                         index_url
                     );
                     let _ = std::fs::remove_file(&tmp_index);
@@ -1344,7 +1344,7 @@ pub fn run_get() -> i32 {
                     .unwrap_or(false);
                 if !dl_ok {
                     eprintln!(
-                        "axc get: 下载包失败：{}，请确保系统已安装 curl 工具",
+                        "axc get: 下载包失败：{}，curl 不可用。\n  大多数平台（Windows 10 1803+、macOS、Linux）已自带 curl；\n  若缺失，请按平台安装（Windows: winget install curl；macOS: brew install curl；\n  Linux: apt/dnf/yum/pacman/apk 安装 curl），无需安装 MSYS2。",
                         url
                     );
                     let _ = std::fs::remove_file(&tmp_pkg);
@@ -1365,7 +1365,7 @@ pub fn run_get() -> i32 {
                     .unwrap_or(false);
                 if !sha_ok {
                     eprintln!(
-                        "axc get: 警告 - 包 sha256 校验未通过（sha256sum 不可用或哈希不匹配），继续安装：{}",
+                        "axc get: 提示 - 包 sha256 校验未通过（sha256sum 不可用或哈希不匹配），继续安装：{}\n  sha256sum 为可选工具，未安装不影响功能（Windows 10 1803+ 可用 certutil -hashfile 代替）。",
                         url
                     );
                 }
@@ -1384,7 +1384,7 @@ pub fn run_get() -> i32 {
                 let _ = std::fs::remove_file(&tmp_pkg);
                 if !tar_ok {
                     eprintln!(
-                        "axc get: 解压包失败：{}，请确保系统已安装 tar 工具（Git/MSYS2 自带）",
+                        "axc get: 解压包失败：{}，tar 不可用。\n  大多数平台（Windows 10 1803+、macOS、Linux）已自带 tar；\n  若缺失，请按平台安装（Windows: winget install tar；macOS: brew install gnu-tar；\n  Linux: apt/dnf/yum/pacman/apk 安装 tar），无需安装 MSYS2。",
                         url
                     );
                     fail += 1;
