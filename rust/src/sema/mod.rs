@@ -21,6 +21,7 @@ pub mod recursion;
 /// 后端查内建模块签名用（`json.Stringify` 的实参要按声明类型装箱）
 pub use expr::{module_sig, camel_member};
 
+use crate::binding::cheader;
 use crate::frontend::ast;
 use crate::frontend::ast::{Expr, Item, N, Stmt};
 use crate::diag::Diags;
@@ -631,6 +632,8 @@ pub struct Sema<'a> {
     pub imports: HashSet<String>,
     /// B5：`import C.header("h")` 收集的去重头文件列表（发射 `#include <h>`）
     pub c_headers: Vec<String>,
+    /// X-P1-4：`import C.bind("h")` 收集的去重头文件列表（解析头文件，发射 C 结构体/常量/函数原型）
+    pub c_bind_headers: Vec<String>,
     pub decl_order: Vec<&'a ast::N<Item>>,
     pub scope: Option<Rc<RefCell<ScopeNode>>>,
     pub current_func: Option<usize>,
@@ -807,6 +810,7 @@ impl<'a> Sema<'a> {
             globals: HashMap::new(),
             imports: HashSet::new(),
             c_headers: Vec::new(),
+            c_bind_headers: Vec::new(),
             decl_order: Vec::new(),
             scope: None,
             current_func: None,
@@ -1588,7 +1592,7 @@ impl<'a> Sema<'a> {
                         "`@threadLocal` 只能修饰变量声明，不能用于函数或类型声明", &[]);
                 }
                 match &item.k {
-                    Item::Import { path, alias, names, c_header } => {
+                    Item::Import { path, alias, names, c_header, c_bind } => {
                         // B5 C 头文件透传：不注册模块视图，直接记录（去重）供 C 层发射。
                         // 头名只允许 C 头文件常见字符，防止 #include 注入。
                         if let Some(h) = c_header {
@@ -1599,6 +1603,21 @@ impl<'a> Sema<'a> {
                                     "`C.header` 头名 `{0}` 非法（只允许字母数字与 . _ + - /）", &[h]);
                             } else if !self.c_headers.contains(h) {
                                 self.c_headers.push(h.clone());
+                            }
+                            continue;
+                        }
+                        // X-P1-4 C 自动绑定：收集 bound 头文件名，并解析头文件将其中的
+                        // 函数注册为 ax `extern "C"` 外部函数，使 ax 代码可直接调用。
+                        if let Some(h) = c_bind {
+                            if h.is_empty()
+                                || !h.chars().all(|c| c.is_ascii_alphanumeric() || "._+-/".contains(c))
+                            {
+                                self.err("E3063", &item.tok, "X-P1-4",
+                                    "`C.bind` 头名 `{0}` 非法（只允许字母数字与 . _ + - /）", &[h]);
+                            } else if !self.c_bind_headers.contains(h) {
+                                self.c_bind_headers.push(h.clone());
+                                // 解析头文件，注册 extern 函数
+                                self.register_c_bind_functions(h, item);
                             }
                             continue;
                         }
@@ -2156,6 +2175,113 @@ impl<'a> Sema<'a> {
                 .entry(canon)
                 .or_default()
                 .insert(name.to_string(), ExportSym::Func(self.funcs.len() - 1));
+        }
+    }
+
+    // ---------------------------------------------------------------- X-P1-4 C.bind 自动绑定
+
+    /// 将 C 类型字符串转换为 ast::Ty（供 register_c_bind_functions 构造 FuncInfo 用）。
+    /// 映射规则与 cheader::c_to_ax_type 保持一致，指针类型递归处理。
+    fn c_type_to_ty(&self, ct: &str, tok: &Tok) -> ast::Ty {
+        let t = ct.trim();
+        // 指针类型：int*, char*, void *
+        if let Some(inner) = t.strip_suffix('*') {
+            let inner = inner.trim();
+            let inner_ty = if inner.is_empty() {
+                ast::Ty::Named { path: vec!["void".to_string()], args: vec![] }
+            } else {
+                self.c_type_to_ty(inner, tok)
+            };
+            return ast::Ty::Ptr { inner: Box::new(N { id: 0, tok: tok.clone(), k: inner_ty }) };
+        }
+        match t {
+            "void" => ast::Ty::Named { path: vec!["void".to_string()], args: vec![] },
+            "int" | "signed" | "signed int" | "unsigned" | "unsigned int" => {
+                ast::Ty::Named { path: vec!["int".to_string()], args: vec![] }
+            }
+            "short" | "signed short" | "unsigned short"
+            | "long" | "signed long" | "unsigned long" | "long long"
+            | "int8_t" | "int16_t" | "int32_t" | "int64_t"
+            | "uint8_t" | "uint16_t" | "uint32_t" | "uint64_t" => {
+                ast::Ty::Named { path: vec!["int".to_string()], args: vec![] }
+            }
+            "float" => ast::Ty::Named { path: vec!["float".to_string()], args: vec![] },
+            "double" => ast::Ty::Named { path: vec!["float".to_string()], args: vec![] },
+            "size_t" | "ssize_t" => ast::Ty::Named { path: vec!["int".to_string()], args: vec![] },
+            "char" | "signed char" | "unsigned char" => {
+                ast::Ty::Named { path: vec!["int".to_string()], args: vec![] }
+            }
+            _ => ast::Ty::Named { path: vec![t.to_string()], args: vec![] },
+        }
+    }
+
+    /// 将 C 类型字符串转换为 ast::TPtr（Box<N<ast::Ty>>）。
+    fn c_type_to_tptr(&self, ct: &str, tok: &Tok) -> ast::TPtr {
+        Box::new(N { id: 0, tok: tok.clone(), k: self.c_type_to_ty(ct, tok) })
+    }
+
+    /// 解析 C.bind 头文件，将其中的函数注册为 ax `extern "C"` 外部函数，
+    /// 使后续 ax 代码可直接调用绑定的 C 函数并通过类型检查。
+    fn register_c_bind_functions(&mut self, header_name: &str, item: &'a ast::N<Item>) {
+        let header_path = match find_bound_header(header_name, &self.path) {
+            Some(p) => p,
+            None => {
+                self.err(
+                    "E3063",
+                    &item.tok,
+                    "X-P1-4",
+                    &format!("无法找到 C.bind 头文件 `{}`", header_name),
+                    &[],
+                );
+                return;
+            }
+        };
+        let content = match std::fs::read_to_string(&header_path) {
+            Ok(c) => c,
+            Err(e) => {
+                self.err(
+                    "E3063",
+                    &item.tok,
+                    "X-P1-4",
+                    &format!(
+                        "无法读取 C.bind 头文件 `{}`：{}",
+                        header_path.display(),
+                        e
+                    ),
+                    &[],
+                );
+                return;
+            }
+        };
+        let decl = cheader::parse_header(&content);
+
+        for f in &decl.functions {
+            let name = &f.name;
+            // 避免重复注册（C 头不支持重载，同名即跳过）
+            if self.func_by_name.contains_key(name) {
+                continue;
+            }
+            let ret_ty = self.c_type_to_tptr(&f.ret, &item.tok);
+            let mut params: Vec<N<ast::Param>> = Vec::new();
+            for (idx, (ctype, pname)) in f.params.iter().enumerate() {
+                let param_ty = self.c_type_to_tptr(ctype, &item.tok);
+                let param_name = if pname.is_empty() {
+                    format!("arg{}", idx)
+                } else {
+                    pname.clone()
+                };
+                params.push(N {
+                    id: 0,
+                    tok: item.tok.clone(),
+                    k: ast::Param {
+                        borrow: None,
+                        ty: param_ty,
+                        name: param_name,
+                        varargs: false,
+                    },
+                });
+            }
+            self.register_extern_func(item, name, &ret_ty, &params);
         }
     }
 
@@ -3620,6 +3746,41 @@ let ty = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, p.k.varargs);
                 }
             }
         }
+        // E7013：函数体作用域退出前，检查仍持有可释放资源的局部变量。
+        // `free(x)` / 移值 / 已被 defer 接管的变量 state 为 Moved，仅剩 Live 的才会触发。
+        // 注意：`defer free(x)` 目前由 backend 在作用域末尾插入 ax_drop 调用，
+        // sema 尚未标记其 state 为 Moved，会伴随一次 E7013 误报（已知限制，见 P6-P2-T3 后续）。
+        if !self.probe {
+            let mut undropped: Vec<(String, u32, Ty)> = Vec::new();
+            if let Some(s) = &self.scope {
+                let names: Vec<String> = s.borrow().names.keys().cloned().collect();
+                for name in names {
+                    if let Some(v) = s.borrow().names.get(&name) {
+                        let vi = v.borrow();
+                        if vi.is_param || vi.is_const || vi.name.starts_with('_') {
+                            continue;
+                        }
+                        if self.moves(&vi.ty) && vi.state == VarState::Live {
+                            undropped.push((vi.name.clone(), vi.decl_line, vi.ty.clone()));
+                        }
+                    }
+                }
+            }
+            for (name, line, ty) in undropped {
+                let mut tok = dummy_tok();
+                tok.line = line;
+                tok.col = 1;
+                tok.eline = line;
+                tok.ecol = 2;
+                self.err(
+                    "E7013",
+                    &tok,
+                    "O-22",
+                    "变量 `{0}` 的类型 {1} 是可释放资源，离开作用域时仍未释放，请在离开前调用 `free({0})`、`defer free({0})`，或将其移交给他人",
+                    &[&name, &self.ts(&ty)],
+                );
+            }
+        }
         let is_void = matches!(&*ret, TyS::Void);
         let is_abs = self.funcs[f].is_abstract;
         if !is_abs && !is_void && !self.in_main && !self.block_returns(body) {
@@ -4286,4 +4447,30 @@ pub fn analyze_multi<'a>(
     s.path_canon = path_canon;
     s.run();
     s
+}
+
+/// X-P1-4：查找 C.bind 头文件。
+/// 搜索顺序：入口文件所在目录 → 当前工作目录 → axc 同目录的 axc/ 标准库目录。
+fn find_bound_header(header_name: &str, entry_path: &str) -> Option<std::path::PathBuf> {
+    let candidates: Vec<std::path::PathBuf> = vec![
+        // 入口文件所在目录
+        std::path::Path::new(entry_path)
+            .parent()
+            .unwrap_or(std::path::Path::new("."))
+            .join(header_name),
+        // 当前工作目录
+        std::path::Path::new(".").join(header_name),
+        // axc 同目录的 axc/ 标准库目录
+        {
+            let mut p = std::env::current_exe().ok()?;
+            p.pop(); // exe 所在目录
+            p.join("axc").join(header_name)
+        },
+    ];
+    for cand in candidates {
+        if cand.is_file() {
+            return Some(cand);
+        }
+    }
+    None
 }

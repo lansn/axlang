@@ -23,6 +23,7 @@ string[] doRequest(string method, string url, string contentType, string body) {
     string[] schemeParts = url.split("://")
     string scheme = schemeParts[0]
     string rest = schemeParts[1]  // "host:port/path"
+    free(schemeParts)
 
     // 默认端口：http=80，https=443
     int port = 80
@@ -48,6 +49,7 @@ string[] doRequest(string method, string url, string contentType, string body) {
     if path == "" {
         path = "/"
     }
+    free(pathParts)
 
     // 分离 host 和 port：hostPort.split(":") -> ["host", "port"] 或 ["host"]
     string[] hostParts = hostPort.split(":")
@@ -55,6 +57,7 @@ string[] doRequest(string method, string url, string contentType, string body) {
     if hostParts.len() > 1 {
         port = strconv.parseInt(hostParts[1], 10)
     }
+    free(hostParts)
 
     // ---------- 建立连接 ----------
     int fd = -1
@@ -139,6 +142,7 @@ string[] doRequest(string method, string url, string contentType, string body) {
         if headerLines.len() > 0 {
             statusLine = headerLines[0]
         }
+        free(headerLines)
     }
 
     // 响应体
@@ -146,6 +150,7 @@ string[] doRequest(string method, string url, string contentType, string body) {
     if respParts.len() > 1 {
         respBody = respParts[1]
     }
+    free(respParts)
 
     // 解析状态码：状态行形如 "HTTP/1.1 200 OK"
     string[] statusParts = statusLine.split(" ")
@@ -153,6 +158,7 @@ string[] doRequest(string method, string url, string contentType, string body) {
     if statusParts.len() > 1 {
         statusCodeStr = statusParts[1]
     }
+    free(statusParts)
     int statusCode = strconv.parseInt(statusCodeStr, 10)
 
     string[] result = []
@@ -172,7 +178,9 @@ string[] doRequest(string method, string url, string contentType, string body) {
  */
 public string get(string url) {
     string[] result = doRequest("GET", url, "", "")
-    return result[1]
+    string body = result[1]
+    free(result)
+    return body
 }
 
 /**
@@ -185,7 +193,9 @@ public string get(string url) {
  */
 public string post(string url, string contentType, string body) {
     string[] result = doRequest("POST", url, contentType, body)
-    return result[1]
+    string respBody = result[1]
+    free(result)
+    return respBody
 }
 
 /**
@@ -196,7 +206,9 @@ public string post(string url, string contentType, string body) {
  */
 public int getStatus(string url) {
     string[] result = doRequest("GET", url, "", "")
-    return strconv.parseInt(result[0], 10)
+    int code = strconv.parseInt(result[0], 10)
+    free(result)
+    return code
 }
 
 /**
@@ -209,5 +221,7 @@ public int getStatus(string url) {
  */
 public int postStatus(string url, string contentType, string body) {
     string[] result = doRequest("POST", url, contentType, body)
-    return strconv.parseInt(result[0], 10)
+    int code = strconv.parseInt(result[0], 10)
+    free(result)
+    return code
 }

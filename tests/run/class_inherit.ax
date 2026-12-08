@@ -28,5 +28,6 @@ class Dog extend Animal {
 int main() {
     Animal a = Dog("Rex")
     io.writeLine(a.speak())
+    free(a)
     return 0
 }

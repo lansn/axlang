@@ -13,7 +13,7 @@ int main() {
     io.writeLine("is_diff=" + strconv.itoa(errors.errorIs(e1, e3)))
 
     error out = errors.newError("init")
-    int as_ok = errors.errorAs(e2, &out)
+    int as_ok = errors.errorAs(e2, &mut out)
     io.writeLine("as_ok=" + strconv.itoa(as_ok))
     io.writeLine("as_msg=" + strconv.itoa(errors.errorIs(out, e1)))
     return 0

@@ -8,5 +8,6 @@ int main() {
     io.writeLine("arr[-1]=")
     io.writeLine(strconv.itoa(arr[-1]))
     io.writeLine("should_not_reach")
+    free(arr)
     return 0
 }

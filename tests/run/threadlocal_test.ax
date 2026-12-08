@@ -31,10 +31,10 @@ public void worker(object ctx) {
     }
     localTls = localTls + 7   // 107（每线程独立）
 
-    std.sync.mutexLock(&mu)
+    std.sync.mutexLock(&mut mu)
     tlsReport = tlsReport + tlsCount   // 各线程独立累加 3
     localReport = localReport + localTls // 各线程独立 107
-    std.sync.mutexUnlock(&mu)
+    std.sync.mutexUnlock(&mut mu)
 }
 
 int main() {

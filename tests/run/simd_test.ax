@@ -16,7 +16,11 @@ int vadd(int n) {
     for i in 0..n {
         c[i] = a[i] + b[i]
     }
-    return c[0] + c[n-1]
+    int result = c[0] + c[n-1]
+    free(a)
+    free(b)
+    free(c)
+    return result
 }
 
 @simd
@@ -27,7 +31,11 @@ float vscale(int n) {
     for i in 0..n {
         c[i] = a[i] + b[i]
     }
-    return c[0] + c[n-1]
+    float result = c[0] + c[n-1]
+    free(a)
+    free(b)
+    free(c)
+    return result
 }
 
 int main() {

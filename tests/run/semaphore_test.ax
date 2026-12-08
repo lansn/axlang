@@ -21,8 +21,8 @@ int concurrent = 0
 int maxSeen = 0
 
 public void worker(object ctx) {
-    std.sync.semaphoreAcquire(&sem)
-    std.sync.mutexLock(&mu)
+    std.sync.semaphoreAcquire(&mut sem)
+    std.sync.mutexLock(&mut mu)
     concurrent = concurrent + 1
     if concurrent > maxSeen {
         maxSeen = concurrent
@@ -34,18 +34,18 @@ public void worker(object ctx) {
 
     std.sync.mutexLock(&mu)
     concurrent = concurrent - 1
-    std.sync.mutexUnlock(&mu)
-    std.sync.semaphoreRelease(&sem)
+    std.sync.mutexUnlock(&mut mu)
+    std.sync.semaphoreRelease(&mut sem)
 }
 
 int main() {
     // init：初始计数 2
-    std.sync.semaphoreInit(&sem, 2)
+    std.sync.semaphoreInit(&mut sem, 2)
 
     // tryAcquire：前两次成功，第三次计数为 0 立即失败
-    bool a = std.sync.semaphoreTryAcquire(&sem)
-    bool b = std.sync.semaphoreTryAcquire(&sem)
-    bool c = std.sync.semaphoreTryAcquire(&sem)
+    bool a = std.sync.semaphoreTryAcquire(&mut sem)
+    bool b = std.sync.semaphoreTryAcquire(&mut sem)
+    bool c = std.sync.semaphoreTryAcquire(&mut sem)
     int n1 = 0
     int n2 = 0
     int n3 = 0
@@ -58,8 +58,8 @@ int main() {
     io.writeLine(strconv.itoa(n3))
 
     // 释放两次恢复计数到 2
-    std.sync.semaphoreRelease(&sem)
-    std.sync.semaphoreRelease(&sem)
+    std.sync.semaphoreRelease(&mut sem)
+    std.sync.semaphoreRelease(&mut sem)
 
     // 4 线程并发，信号量限流为 2
     var t0 = thread(worker, 0)

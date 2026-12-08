@@ -40,5 +40,10 @@ int main() {
     bytes rep = bytes.repeat([65, 66], 3)
     io.writeLine("repeat_len=" + strconv.itoa(rep.len()))
     io.writeLine("repeat_last=" + strconv.itoa(int(rep[5])))
+    free(parts)
+    free(trimmed)
+    free(up)
+    free(low)
+    free(rep)
     return 0
 }

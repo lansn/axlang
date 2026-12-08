@@ -35,6 +35,9 @@ pub enum Item {
         /// B5：`import C.header("stdio.h")` 的 C 头文件名；普通模块导入为 None。
         /// sema 不解析该导入（无 ax 模块），backend 发射 `#include <header>`。
         c_header: Option<String>,
+        /// X-P1-4：`import C.bind("foo.h")` 的 C 头文件名；自动绑定模式。
+        /// sema 收集后由 backend 解析头文件并发射 C 结构体/常量/函数原型声明。
+        c_bind: Option<String>,
     },
     ConstDecl {
         vis: Option<String>,

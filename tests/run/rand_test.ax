@@ -28,6 +28,7 @@ int main() {
     int n = std.crypto.rand.read(buf)
     io.writeLine(strconv.itoa(n))
     // 注意：read 会消耗 buf 的所有权，之后不能再访问 buf
+    free(b1)
 
     return 0
 }

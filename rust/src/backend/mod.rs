@@ -16,6 +16,7 @@
 mod codegen_expr;
 mod codegen_fn;
 
+use crate::binding::cheader;
 use crate::frontend::ast;
 use crate::sema::{
     ConstVal, MultiRecTransform, MutualRecTransform, Sema, TypeDef, STDLIB_MODULES,
@@ -783,7 +784,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                 match nm {
                     DefId::Name("Row") => return "ax_row".to_string(),
                     DefId::Name("File") => return "ax_file*".to_string(),
-                    DefId::Name("Arena") => return "void*".to_string(),
+                    DefId::Name("Arena") => return "ax_arena*".to_string(),
                     DefId::Name("Rounding") => return "int32_t".to_string(),
                     DefId::Name("time") => return "int64_t".to_string(),
                     DefId::Name("thread") => return "ax_thread*".to_string(),
@@ -1251,7 +1252,9 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             // 冲突。gen/*.c 已 include 两个库头，声明由库头提供，整体跳过。
             // B5：TU 含 C.header 时同上——声明由所 include 的 C 头文件提供，
             // ax 层签名可能与库头不一致，整体跳过发射避免冲突。
-            .filter(|_| self.compile_stdlib_mod.is_none() && s.c_headers.is_empty())
+            // X-P1-4：TU 含 C.bind 时同上——声明由解析后的 C 头文件提供，
+            // 整体跳过发射避免冲突。
+            .filter(|_| self.compile_stdlib_mod.is_none() && s.c_headers.is_empty() && s.c_bind_headers.is_empty())
             .collect();
         for fid in extern_ids {
             let f = &s.funcs[fid];
@@ -1510,6 +1513,29 @@ impl<'s, 'a> CodeGen<'s, 'a> {
         // B5：`import C.header("h")` 声明式透传（去重在 sema 完成）
         for h in &s.c_headers {
             body.push(format!("#include <{}>", h));
+        }
+        // X-P1-4：`import C.bind("h")` 自动绑定——读取头文件、解析结构体/常量/函数原型，
+        // 并发射为 C 声明插入生成的 C 源码，供 C 编译器使用。
+        for h in &s.c_bind_headers {
+            if let Some(header_path) = find_bound_header(h, &self.path) {
+                if let Ok(content) = std::fs::read_to_string(&header_path) {
+                    let decl = cheader::parse_header(&content);
+                    body.push(cheader::emit_c_decls(&decl, h));
+                    // 同时发射 ax extern 声明（作为 C 注释），供 ax 用户参考绑定的 C 函数签名
+                    body.push(cheader::emit_ax_extern_decls(&decl, h));
+                } else {
+                    body.push(format!(
+                        "/* X-P1-4: 无法读取 C.bind 头文件 `{}`（路径：{}） */\n",
+                        h,
+                        header_path.display()
+                    ));
+                }
+            } else {
+                body.push(format!(
+                    "/* X-P1-4: 未找到 C.bind 头文件 `{}` */\n",
+                    h
+                ));
+            }
         }
         body.push(String::new());
         // --debug-info：锚定 ax 源码文件，后续 #line 指令在此基础上映射行号
@@ -3486,4 +3512,30 @@ SECTIONS
             ram_len = ram_len,
         )
     }
+}
+
+/// X-P1-4：查找 C.bind 头文件。
+/// 搜索顺序：入口文件所在目录 → 当前工作目录 → axc 同目录的 axc/ 标准库目录。
+fn find_bound_header(header_name: &str, entry_path: &str) -> Option<std::path::PathBuf> {
+    let candidates: Vec<std::path::PathBuf> = vec![
+        // 入口文件所在目录
+        std::path::Path::new(entry_path)
+            .parent()
+            .unwrap_or(std::path::Path::new("."))
+            .join(header_name),
+        // 当前工作目录
+        std::path::Path::new(".").join(header_name),
+        // axc 同目录的 axc/ 标准库目录（如 dist/axc/xxx.h，虽然标准库通常不放 C 头，但兜底）
+        {
+            let mut p = std::env::current_exe().ok()?;
+            p.pop(); // exe 所在目录
+            p.join("axc").join(header_name)
+        },
+    ];
+    for cand in candidates {
+        if cand.is_file() {
+            return Some(cand);
+        }
+    }
+    None
 }

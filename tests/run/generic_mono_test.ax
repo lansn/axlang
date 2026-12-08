@@ -114,5 +114,18 @@ int main() {
     // 11. 继承具体实例
     NumBox nb = new NumBox(10)
     io.writeLine("child=" + strconv.itoa(nb.get()) + "," + strconv.itoa(nb.plusOne()))
+
+    // 离开 main 作用域前释放所有可释放资源（E7013）
+    free(b)
+    free(w)
+    free(nest)
+    free(s)
+    free(d)
+    free(n2)
+    free(n1)
+    free(w1)
+    free(w2)
+    free(arr)
+    free(nb)
     return 0
 }

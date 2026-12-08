@@ -31,14 +31,14 @@ int main() {
     Holder h = Holder()
     h.p.y = 9
     bump(h.p.y)          // 隐式借用：链式字段
-    bump(&h.p.y)         // 显式 &：链式字段
+    bump(&mut h.p.y)         // 显式 &mut：链式字段
 
     P[] ps = []
     ps.push(P())
-    bump(ps[0].x)        // 动态数组元素字段
+    bump(&mut ps[0].x)        // 动态数组元素字段
 
     P[2] fs = [P(), P()]
-    bump(fs[1].x)        // 固定数组元素字段
+    bump(&mut fs[1].x)        // 固定数组元素字段
 
     HolderC o = new HolderC(1)
     bump(o.inner.v)      // class 链字段
@@ -52,5 +52,8 @@ int main() {
 
     fmt.printf("h=%d ps=%d fs=%d class=%d deref=%d global=%d\n",
         h.p.y, ps[0].x, fs[1].x, o.inner.v, q, g_tag)
+    free(ps)
+    free(fs)
+    free(o)
     return 0
 }

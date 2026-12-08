@@ -57,6 +57,11 @@ int main() {
     io.writeLine(strconv.formatBool(eq2))
     io.writeLine(strconv.formatBool(ne1))
     io.writeLine(strconv.formatBool(ne2))
+    free(a)
+    free(b)
+    free(c)
+    free(sum)
+    free(diff)
 
     return 0
 }

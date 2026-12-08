@@ -55,5 +55,9 @@ int main() {
     }
 
     io.writeLine("done")
+    free(o)
+    free(n)
+    free(f)
+    free(q)
     return 0
 }

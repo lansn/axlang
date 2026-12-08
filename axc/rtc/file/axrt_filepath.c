@@ -552,9 +552,13 @@ ax_arr ax_filepath_walk(ax_str root) {
 
 /* ---------------- arena (region allocator) ---------------- */
 struct ax_arena {
-    void**  items;
-    int64_t n;
-    int64_t cap;
+    void**   items;
+    int64_t  n;
+    int64_t  cap;
+    /* bump 缓冲区：arena_alloc 在此按 bump 指针分配，arena_free 一次性回收 */
+    uint8_t* buf;
+    int64_t  buf_size;
+    int64_t  buf_used;
 };
 
 ax_arena* ax_arena_create(void) {
@@ -562,7 +566,41 @@ ax_arena* ax_arena_create(void) {
     ar->items = NULL;
     ar->n = 0;
     ar->cap = 0;
+    ar->buf = NULL;
+    ar->buf_size = 0;
+    ar->buf_used = 0;
     return ar;
+}
+
+ax_arena* ax_arena_alloc(ax_arena* ar, int64_t size) {
+    if (size <= 0) return NULL;
+    /* 8 字节对齐 */
+    const int64_t align = 8;
+    int64_t off = (ar->buf_used + (align - 1)) & ~(align - 1);
+    if (off + size > ar->buf_size) {
+        /* 当前缓冲区不足，新申请一块并登记到 items，由 arena_free 统一回收 */
+        int64_t chunk = size > 4096 ? size : 4096;
+        uint8_t* nb = (uint8_t*)ax_alloc(chunk);
+        if (ar->n >= ar->cap) {
+            int64_t nc = ar->cap == 0 ? 8 : ar->cap * 2;
+            void** ni = (void**)ax_alloc(nc * (int64_t)sizeof(void*));
+            if (ar->items && ar->n > 0) {
+                memcpy(ni, ar->items, (size_t)ar->n * sizeof(void*));
+            }
+            if (ar->items) ax_free(ar->items);
+            ar->items = ni;
+            ar->cap = nc;
+        }
+        ar->items[ar->n] = nb;
+        ar->n++;
+        ar->buf = nb;
+        ar->buf_size = chunk;
+        ar->buf_used = 0;
+        off = 0;
+    }
+    void* p = ar->buf + off;
+    ar->buf_used = off + size;
+    return p;
 }
 
 void* ax_arena_adopt(ax_arena* ar, void* p) {
@@ -582,4 +620,21 @@ void* ax_arena_adopt(ax_arena* ar, void* p) {
     ar->items[ar->n] = p;
     ar->n++;
     return p;
+}
+
+/* Per-container arena 原语（X-P1-1 深化）：在 arena 内分配容器缓冲区，
+ * 由 arena_free 一次性回收。复用 ax_arena_alloc 的 bump 指针 + 分块兜底。 */
+void* ax_arena_arr_alloc(ax_arena* ar, int64_t n, int64_t esz) {
+    if (n <= 0 || esz <= 0) return NULL;
+    return ax_arena_alloc(ar, n * esz);
+}
+
+void* ax_arena_map_entries_alloc(ax_arena* ar, int64_t cap) {
+    if (cap <= 0) return NULL;
+    return ax_arena_alloc(ar, cap * (int64_t)sizeof(ax_mentry));
+}
+
+int32_t* ax_arena_map_idx_alloc(ax_arena* ar, int64_t cap) {
+    if (cap <= 0) return NULL;
+    return (int32_t*)ax_arena_alloc(ar, cap * (int64_t)sizeof(int32_t));
 }

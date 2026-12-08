@@ -29,6 +29,7 @@ public string[][] readAll(File r) {
         records[i] = lines[i].split(",")
         i = i + 1
     }
+    free(lines)
     return records
 }
 

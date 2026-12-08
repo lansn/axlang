@@ -12,20 +12,20 @@ int main() {
     File bw = bufio.newWriter(w)
     file.write(bw, "alpha\n")
     file.writeLine(bw, "beta")
-    file.close(&bw)
+    file.close(bw)
 
     // newReader：读回全部内容
     File r = file.open(p)
     File br = bufio.newReader(r)
     string all = file.readAll(br)
-    file.close(&br)
+    file.close(br)
     io.writeLine("read_all=" + all)
 
     // scanner：包装后读回（走同一底层文件）
     File r2 = file.open(p)
     File bs = bufio.scanner(r2)
     string s2 = file.readAll(bs)
-    file.close(&bs)
+    file.close(bs)
     io.writeLine("scanner=" + s2)
 
     file.remove(p)

@@ -676,23 +676,37 @@ impl<'a> Parser<'a> {
         // B5 C 头文件绑定：`import C.header("stdio.h")` —— 声明式透传 #include，
         // 不作为 ax 模块解析。头名只接受纯文本字符串字面量（无插值）。
         let mut c_header = None;
-        if path.len() == 2 && path[0] == "C" && path[1] == "header" {
+        // X-P1-4 C 自动绑定：`import C.bind("foo.h")` —— 解析 C 头文件并自动生成
+        // ax extern 声明与 C 结构体/常量/函数原型。
+        let mut c_bind = None;
+        if path.len() == 2 && path[0] == "C" && (path[1] == "header" || path[1] == "bind") {
             if !self.at("(") {
-                self.err("E3063", Some(&t), "B5", "`C.header` 需要头文件名参数：`import C.header(\"stdio.h\")`", &[]);
+                let mode = if path[1] == "header" { "C.header" } else { "C.bind" };
+                self.err("E3063", Some(&t), "B5/X-P1-4", &format!("`{}` 需要头文件名参数：`import {}(\"stdio.h\")`", mode, mode), &[]);
             } else {
                 self.advance();
                 let h = self.advance();
-                if h.is("STR") {
+                let parsed_name = if h.is("STR") {
                     if let TokVal::Str(parts) = &h.val {
                         if parts.len() == 1 {
                             if let StrPart::Text(x) = &parts[0] {
-                                c_header = Some(x.clone());
-                            }
+                                Some(x.clone())
+                            } else { None }
+                        } else { None }
+                    } else { None }
+                } else { None };
+                let mode = if path[1] == "header" { "C.header" } else { "C.bind" };
+                match parsed_name {
+                    Some(name) => {
+                        if path[1] == "header" {
+                            c_header = Some(name);
+                        } else {
+                            c_bind = Some(name);
                         }
                     }
-                }
-                if c_header.is_none() {
-                    self.err("E3063", Some(&h), "B5", "`C.header` 的参数必须是纯文本字符串字面量（无插值）", &[]);
+                    None => {
+                        self.err("E3063", Some(&h), "B5/X-P1-4", &format!("`{}` 的参数必须是纯文本字符串字面量（无插值）", mode), &[]);
+                    }
                 }
                 self.expect(")", None)?;
             }
@@ -722,7 +736,7 @@ impl<'a> Parser<'a> {
         } else {
             self.nl();
         }
-        Ok(self.nn(t, Item::Import { path, alias, names, c_header }))
+        Ok(self.nn(t, Item::Import { path, alias, names, c_header, c_bind }))
     }
 
     fn parse_const(&mut self, vis: Option<String>, attrs: Vec<Attr>) -> PResult<N<Item>> {

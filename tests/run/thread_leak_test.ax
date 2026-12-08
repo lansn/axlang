@@ -47,10 +47,12 @@ public void worker(object ctx) {
         map<string, int> m = {}
         m["k" + strconv.itoa(i)] = i
         acc = acc + m["k" + strconv.itoa(i)]
+        free(m)
 
         // 切片：数组的堆分配
         int[] a = [i, i + 1, i + 2]
         acc = acc + a[0] + a[2]
+        free(a)
 
         // arena 分配 class 实例（40 个/线程，作用域退出统一释放）
         if i < 40 {

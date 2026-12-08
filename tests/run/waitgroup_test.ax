@@ -4,14 +4,14 @@ import std.sync
 WaitGroup wg
 
 public void done_once(object ctx) {
-    std.sync.waitgroupDone(&wg)
+    std.sync.waitgroupDone(&mut wg)
 }
 
 int main() {
-    std.sync.waitgroupAdd(&wg, 2)
+    std.sync.waitgroupAdd(&mut wg, 2)
     var t0 = thread(done_once, 0)
     var t1 = thread(done_once, 0)
-    std.sync.waitgroupWait(&wg)
+    std.sync.waitgroupWait(&mut wg)
     t0.join()
     t1.join()
     io.writeLine("waited ok")

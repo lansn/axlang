@@ -10,5 +10,6 @@ int main() {
     int v = m["missing"]
     io.writeLine(strconv.itoa(v))
     io.writeLine("should_not_reach")
+    free(m)
     return 0
 }

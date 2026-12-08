@@ -20,7 +20,7 @@ int main() {
         io.writeLine("read_invalid=nonempty")
     }
     io.writeLine("write_invalid=" + strconv.itoa(file.write(bad, "x")))
-    file.close(&bad)
+    file.close(bad)
     io.writeLine("close_invalid_ok=1")
 
     // 2. 路径级 API 的失败路径
@@ -35,10 +35,10 @@ int main() {
     file.writeAll("fh_trunc.txt", "AAAA")
     File f1 = file.create("fh_trunc.txt")
     file.write(f1, "B")
-    file.close(&f1)
+    file.close(f1)
     File r1 = file.open("fh_trunc.txt")
     string t1 = file.readAll(r1)
-    file.close(&r1)
+    file.close(r1)
     if t1 == "B" {
         io.writeLine("create_trunc=1")
     } else {
@@ -48,10 +48,10 @@ int main() {
     // 4. append 追加语义
     File f2 = file.append("fh_trunc.txt")
     file.write(f2, "CD")
-    file.close(&f2)
+    file.close(f2)
     File r2 = file.open("fh_trunc.txt")
     string t2 = file.readAll(r2)
-    file.close(&r2)
+    file.close(r2)
     if t2 == "BCD" {
         io.writeLine("append=1")
     } else {
@@ -61,11 +61,11 @@ int main() {
     // 5. writeLine 返回字节数（含换行），内容为 "hi\n"（rtc 一律二进制模式，无 CRLF 改写）
     File f3 = file.create("fh_wl.txt")
     int wn = file.writeLine(f3, "hi")
-    file.close(&f3)
+    file.close(f3)
     io.writeLine("writeline_bytes=" + strconv.itoa(wn))
     File r3 = file.open("fh_wl.txt")
     string t3 = file.readAll(r3)
-    file.close(&r3)
+    file.close(r3)
     if t3 == "hi\n" {
         io.writeLine("writeline_content=1")
     } else {
@@ -83,7 +83,7 @@ int main() {
     file.remove("fh_b.txt")
     File r4 = file.open("fh_b.txt")
     string s4 = file.readAll(r4)
-    file.close(&r4)
+    file.close(r4)
     if s4 == "" {
         io.writeLine("reopen_removed=empty")
     } else {
@@ -93,7 +93,7 @@ int main() {
     // 8. tempFile 句柄可写；文件名含时间戳，用 glob 清理
     File tf = file.tempFile(".", "fh_tmp_")
     int tw = file.write(tf, "T")
-    file.close(&tf)
+    file.close(tf)
     io.writeLine("tempfile_write=" + strconv.itoa(tw))
     string[] tmps = filepath.glob("fh_tmp_*.tmp")
     int cleaned = 0
@@ -102,6 +102,7 @@ int main() {
         cleaned = cleaned + 1
     }
     io.writeLine("tempfile_cleaned=" + strconv.itoa(cleaned))
+    free(tmps)
 
     // 清理本轮产物
     file.remove("fh_trunc.txt")

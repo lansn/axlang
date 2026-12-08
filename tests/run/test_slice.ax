@@ -45,6 +45,8 @@ int main() {
     io.writeLine(strconv.itoa(copied[0]))
     io.writeLine("copied[2]=")
     io.writeLine(strconv.itoa(copied[2]))
+    free(arr)
+    free(copied)
 
     return 0
 }

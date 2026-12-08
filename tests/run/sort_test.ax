@@ -20,5 +20,6 @@ int main() {
     int idx = sort.searchInts(arr, 3)
     io.writeLine("search(3)=")
     io.writeLine(strconv.itoa(idx))
+    free(arr)
     return 0
 }

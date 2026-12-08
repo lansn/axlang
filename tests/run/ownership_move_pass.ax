@@ -31,6 +31,8 @@ int main() {
     nums = [4, 5, 6]    // 重新赋值，nums 变回 Live
     io.writeLine("array_nums_revived_0=")
     io.writeLine(strconv.itoa(nums[0]))   // 合法：nums 已被复活
+    free(nums)
+    free(nums2)
 
     return 0
 }

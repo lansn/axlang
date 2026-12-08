@@ -33,5 +33,8 @@ int main() {
         i3 = i3 + 1
     }
 
+    free(d1)
+    free(d2)
+    free(d3)
     return 0
 }

@@ -27,5 +27,9 @@ int main() {
     io.writeLine("darr[2]=");
     io.writeLine(strconv.formatInt(darr[2], 10));
 
+    // 离开 main 作用域前释放所有可释放资源（E7013）
+    free(arr)
+    free(arr2)
+    free(darr)
     return 0;
 }

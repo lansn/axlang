@@ -10,6 +10,6 @@ int main() {
         int v = ptr_cast<int>(addr);
         io.writeLine("v=")
         io.writeLine(strconv.formatInt(v, 10))
+        return 0;
     }
-    return 0;
 }

@@ -33,7 +33,9 @@
 #![allow(dead_code)]
 
 mod backend;
+mod binding;
 mod cli;
+mod dap;
 mod diag;
 mod diag_msg;
 mod driver;
@@ -52,10 +54,14 @@ const AXC_COMPILE_TIMEOUT_SECS: u64 = 300;
 
 fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
-    // 两种调试开关写法：
-    //   `axc --debug <子命令> ...` —— 全局开关，可放任意位置；
-    //   `axc debug <子命令/文件> ...` —— 前置写法，剥掉 "debug" 后按原样分发。
-    // "debug" 不是任何真实子命令，前置语义无冲突。
+
+    // `axc debug`（不带子命令）启动 DAP 调试器服务器（X-P1-3）。
+    // `--debug` 作为全局调试日志开关，保留原有行为。
+    if argv.first().map(|s| s.as_str()) == Some("debug") {
+        let debug_args: Vec<String> = argv[1..].to_vec();
+        std::process::exit(cli::run_debug(&debug_args));
+    }
+
     let (debug, argv): (bool, Vec<String>) = if argv.first().map(|s| s.as_str()) == Some("debug") {
         (true, argv[1..].to_vec())
     } else {

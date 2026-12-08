@@ -58,6 +58,7 @@ int main() {
     io.writeLine("arr[5]=")
     io.writeLine(strconv.itoa(arr[arr_len]))
 
+    free(arr)
     io.writeLine("boundary_ok")
     return 0
 }

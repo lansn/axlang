@@ -47,6 +47,7 @@ public string[] parseUrl(string url) {
     // 分离 scheme 和其余部分：url.split("://") -> ["http", "host:port/path"]
     string[] schemeParts = url.split("://")
     string rest = schemeParts[1]
+    free(schemeParts)
 
     // 分离 host:port 和 path：rest.split("/") -> ["host:port", "path1", "path2", ...]
     string[] pathParts = rest.split("/")
@@ -64,6 +65,7 @@ public string[] parseUrl(string url) {
     if path == "" {
         path = "/"
     }
+    free(pathParts)
 
     // 分离 host 和 port：hostPort.split(":") -> ["host", "port"] 或 ["host"]
     string[] hostParts = hostPort.split(":")
@@ -72,6 +74,7 @@ public string[] parseUrl(string url) {
     if hostParts.len() > 1 {
         portStr = hostParts[1]
     }
+    free(hostParts)
 
     result[0] = host
     result[1] = portStr

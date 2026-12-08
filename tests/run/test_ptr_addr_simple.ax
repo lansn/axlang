@@ -3,7 +3,7 @@ int main() {
     unsafe {
         int x = 42;
         int* p = &x;
-        int* addr = &p[0];
-        return 0;
+    int* addr = &p[0];
+    return *addr;
     }
 }

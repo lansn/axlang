@@ -111,6 +111,7 @@ int main() {
         x => strconv.itoa(x),  // bind 作为唯一兜底 arm
     }
     io.writeLine(r4)
+    free(m)
 
     return 0
 }

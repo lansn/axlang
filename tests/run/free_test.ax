@@ -76,6 +76,7 @@ int main() {
         acc = acc + "x"
         free(acc)
         acc = ""
+        i
     }
     println("loop2 freed")
     return 0

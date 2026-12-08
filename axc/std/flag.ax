@@ -182,6 +182,7 @@ public int parse() {
                     found = 1
                     string[] eqParts = arg.split("=")
                     string value = eqParts[1]
+                    free(eqParts)
                     setFlagValue(j, value)
                     break
                 }
@@ -198,6 +199,7 @@ public int parse() {
 
         i = i + 1
     }
+    free(args)
     return 0
 }
 

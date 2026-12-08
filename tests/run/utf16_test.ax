@@ -17,6 +17,7 @@ int main() {
     io.writeLine("emo_len=" + strconv.itoa(emo.len()))
     io.writeLine("emo_c0=" + strconv.itoa(emo[0]))
     io.writeLine("emo_c1=" + strconv.itoa(emo[1]))
+    free(emo)
 
     // decode 往返
     string back = std.unicode.utf16.decode(hi)

@@ -73,9 +73,12 @@ public string base(string path) {
     string[] parts = path.split("/")
     int n = parts.len()
     if n <= 1 {
+        free(parts)
         return path
     }
-    return parts[n - 1]
+    string r = parts[n - 1]
+    free(parts)
+    return r
 }
 
 /**
@@ -95,7 +98,9 @@ public string ext(string path) {
     if m <= 1 {
         return ""
     }
-    return "." + dotParts[m - 1]
+    string r = "." + dotParts[m - 1]
+    free(dotParts)
+    return r
 }
 
 /**

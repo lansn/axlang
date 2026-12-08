@@ -19,5 +19,6 @@ int main() {
     io.writeLine(strconv.itoa(arr[0]))
     io.writeLine("arr[4]=")
     io.writeLine(strconv.itoa(arr[4]))
+    free(arr)
     return 0
 }

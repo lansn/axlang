@@ -39,6 +39,9 @@ int main() {
     io.writeLine(strconv.itoa(dec[2]))
     io.writeLine(strconv.itoa(dec[3]))
     io.writeLine(strconv.itoa(dec[4]))
+    free(d1)
+    free(d2)
+    free(dec)
 
     return 0
 }

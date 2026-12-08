@@ -16,5 +16,6 @@ int main() {
     int* q = &arr[0]
     io.writeLine("p - q:")
     io.writeLine(strconv.formatInt(p - q, 10))
+    free(arr)
     return 0
 }

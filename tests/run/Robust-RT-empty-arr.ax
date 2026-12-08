@@ -14,5 +14,6 @@ int main() {
     io.writeLine("empty[0]=")
     io.writeLine(strconv.itoa(arr[0]))
     io.writeLine("should_not_reach")
+    free(arr)
     return 0
 }

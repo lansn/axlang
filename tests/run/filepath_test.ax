@@ -38,5 +38,9 @@ int main() {
     io.writeLine("evalSymlinks nonexistent end")
 
     io.writeLine("ok")
+    free(g1)
+    free(g2)
+    free(w1)
+    free(w2)
     return 0
 }

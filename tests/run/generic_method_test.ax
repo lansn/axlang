@@ -67,5 +67,7 @@ int main() {
     // 方法实例与类实例的组合复用（同一 pick<int> 二次调用命中已物化实例）
     int r9 = p.pick(1, 2)
     io.writeLine("r9=" + strconv.itoa(r9))
+    free(h)
+    free(p)
     return 0
 }

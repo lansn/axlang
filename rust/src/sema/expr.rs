@@ -1993,7 +1993,8 @@ impl<'a> Sema<'a> {
                         self.err("E7009", &e.tok, "O-9", "不能对 const `{0}` 取可变借用（写 `&const`）", &[&name]);
                     }
                     // O-10：对 copy 类型借用合法但无收益，等价传值 → W1003 提示
-                    if Self::is_copy_ty(&ty) {
+                    // 仅对纯 `&` 提示；`&mut` 对 ref 形参是必需的，不能视为多余
+                    if !mutable && Self::is_copy_ty(&ty) {
                         self.warn("W1003", &e.tok, "O-10", "对 copy 类型 `{0}` 写借用等价于传值，`&` 是多余的", &[&self.ts(&ty)]);
                     }
                 }

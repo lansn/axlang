@@ -39,7 +39,6 @@ pub struct TryCtx<'a> {
 #[derive(Clone)]
 pub enum DeferAction<'a> {
     Call(&'a ast::EPtr),
-    ArenaFree(String),
     /// 局部 string 变量离开作用域自动释放（内存泄漏治理 Phase 1）
     StrFree(String),
     /// 局部数组变量离开作用域自动释放（Phase 2：drop_helper 名 + C 左值）
@@ -698,6 +697,17 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 expr
             };
             self.emit(format!("{}{} {} = {};", vol, ct, lv, expr));
+            // 若初值是编译器生成的临时变量（tN，如 hoist 为 ax_box_new 等创建的），
+            // 声明后将其置 NULL，避免块退出时临时量的 DropHelper 与目标变量的
+            // DropHelper 双重释放同一堆块（switch_type.ax 的 object 变量双释放根因）。
+            if let Some(i) = init {
+                if let Expr::Path { segs, .. } = &i.k {
+                    let src_name = &segs[0];
+                    if src_name.starts_with('t') {
+                        self.emit(format!("{} = NULL;", src_name));
+                    }
+                }
+            }
             // 字段读取赋值给新变量：若目标可释放且初值是字段访问，零化源字段
             // 转移所有权，避免目标变量与原字段双重释放同一堆块
             //（generic_mono_test.ax Node<int>? t = n1.next → v_t 与 v_n1->f_next 共享指针）。
@@ -727,14 +737,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 }
             }
         }
-        // O-20：区域变量离开作用域时整体释放。复用 defer 清理栈，
-        // return / throw / break 的提前退出路径同样触发。
-        if matches!(&*ty, TyS::Named(DefId::Name("Arena"), _)) {
-            self.defers
-                .last_mut()
-                .unwrap()
-                .push(DeferAction::ArenaFree(lv.clone()));
-        }
+        // Arena 生命周期由用户通过 arena_create()/arena_free() 显式管理，
+        // 不自动 drop（否则与显式 arena_free 双重释放；且 arena_alloc 返回的
+        // 内存指针也被类型为 Arena，不应单独 free）。
         // 内存泄漏治理：局部 string（Phase 1）/数组（Phase 2）离开作用域自动释放。
         // 走 defer 清理栈：块正常出口、break/continue（emit_defers）都会触发；
         // return 后的 drop 是死代码不执行（所有权随返回值转移）。
@@ -2446,9 +2451,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
     fn emit_defer_action(&mut self, a: &DeferAction<'a>) {
         match a {
             DeferAction::Call(c) => self.emit_defer_call(c),
-            DeferAction::ArenaFree(v) => {
-                self.emit(format!("ax_arena_free({});", v));
-            }
             DeferAction::StrFree(v) => {
                 self.emit(format!("ax_str_free(&{});", v));
             }

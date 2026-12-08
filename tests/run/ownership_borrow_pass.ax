@@ -19,6 +19,7 @@ int main() {
     io.writeLine(strconv.itoa(nums[1]))
     io.writeLine("borrow_after_sort_2=")
     io.writeLine(strconv.itoa(nums[2]))
+    free(nums)
 
     return 0
 }

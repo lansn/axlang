@@ -31,8 +31,7 @@ int main() {
     io.writeLine(strconv.itoa(alignof(int)))
     io.writeLine(strconv.itoa(alignof(int32)))
     io.writeLine(strconv.itoa(alignof(v)))
-    Vec2 s = Vec2()
-    io.writeLine(strconv.itoa(alignof(s)))
+    io.writeLine(strconv.itoa(alignof(Vec2)))
     io.writeLine(strconv.itoa(alignof(v + 1)))
     return 0
 }

@@ -27,6 +27,7 @@ int main() {
     io.writeLine(strconv.itoa(mm[0][1]))   // 20
     mm[1][0] = 99
     io.writeLine(strconv.itoa(mm[1][0]))   // 99
+    free(mm)
 
     // ---------- 二维 string 数组 ----------
     const string[2][2] s2 = [["a", "b"], ["c", "d"]]

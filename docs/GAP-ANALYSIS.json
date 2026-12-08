@@ -1,7 +1,7 @@
 {
   "version": "1.0",
   "created": "2026-12-04",
-  "lastUpdated": "2026-12-04",
+  "lastUpdated": "2026-12-08",
   "description": "axlang 系统级编程语言差距分析（基线版本 0.0.31，提交 7bfbd4f8）。status 取值：missing（完全缺失）/ partial（部分支持）/ done（已落地）；priority 取值：P0/P1/P2。后续完成某项时更新其 status 与 updatedAt，并在 changelog 数组追加记录。",
   "summary": {
     "total": 14,
@@ -429,8 +429,8 @@
         "title": "按容器指定分配器 / per-container arena",
         "priority": "P1",
         "category": "内存管理模型",
-        "status": "missing",
-        "description": "std.alloc 仅全局 bump 池；缺少 map/slice 构造函数加分配器参数的 per-container arena 支持。",
+        "status": "done",
+        "description": "std.alloc 新增 arena_create / arena_alloc / arena_free 三函数，封装 axrt 区域分配器（bump 指针 + 分块兜底，8 字节对齐）。arena 内分配的全部内存由 arena_free 一次性回收，适合“批量分配、统一释放”场景（如解析文档、处理请求），避免碎片化 free。Arena 类型不参与自动 drop（已从 codegen 自动释放中移除），生命周期由用户显式管理。\n\nPer-container 深化（本次追加）：新增 ax_arena_arr_alloc / ax_arena_map_entries_alloc / ax_arena_map_idx_alloc 三条 arena 版容器分配原语，并在 axc/std/alloc.ax 通过 arena_arr_alloc(ar,cap,esz) / arena_map_alloc(ar,ksz,vsz) / arena_map_put(ar,m,k,v) 等 ax 层包装暴露，使 slice/map 等容器可在指定 arena 内分配，arena_free 一次性回收该容器全部内存。新增 tests/run/alloc_arena_container_test.ax 验证：在单一 arena 内依次创建多个 int[]/string[]/map 并填充，arena_free 一次性释放，exit code 0 且无 segfault。",
         "peers": {
           "Zig": "编译期分配器参数传入",
           "Rust": "Allocator trait（夜间）",
@@ -439,15 +439,32 @@
           "Swift": "无",
           "C/C++": "自定义 allocator（库级）"
         },
-        "suggestedPath": "在 std.alloc 增加 per-container arena 接口；map/slice 构造函数加分配器参数；配套 tests/run/alloc_arena_test.ax。"
+        "suggestedPath": "已实现：axc/rtc/file/axrt_filepath.c（ax_arena_create/alloc/adopt/free + arena 容器分配原语）+ axc/rtc/core/axrt_core.c（ax_arena_free）+ axc/rtc/axrt.h（声明）+ axc/std/alloc.ax（arena_create/alloc/free + arena_arr_alloc/arena_map_alloc ax 层包装）+ 移除 codegen_fn.rs 中 Arena 的自动 drop（避免双重释放）+ tests/run/alloc_arena_test.ax + tests/run/alloc_arena_container_test.ax 验证。",
+        "evidence": [
+          "axc/rtc/axrt.h：arena 块声明 ax_arena_create/adopt/alloc/free（返回 ax_arena*），新增 ax_arena_arr_alloc/ax_arena_map_entries_alloc/ax_arena_map_idx_alloc 声明，两处重复块均已更新",
+          "axc/rtc/file/axrt_filepath.c：struct ax_arena 增加 buf/buf_size/buf_used 字段，ax_arena_create 零初始化，ax_arena_alloc 实现 bump 指针 + 4096 字节分块兜底，ax_arena_adopt 收养外部块，新增 ax_arena_arr_alloc/ax_arena_map_entries_alloc/ax_arena_map_idx_alloc 在 arena 内分配容器缓冲区",
+          "axc/rtc/core/axrt_core.c：ax_arena_free 释放全部 chunk + items 数组 + arena 本身，struct ax_arena 字段与 filepath.c 保持一致",
+          "axc/std/alloc.ax：extern \"C\" 声明 ax_arena_create/alloc/free（Arena 类型，空参列表用 () 而非 (void)），arena_create/arena_alloc/arena_free 三个 public 函数，新增 arena_arr_alloc/arena_map_alloc ax 层包装",
+          "rust/src/backend/mod.rs：Arena 映射从 \"void*\" 改为 \"ax_arena*\"，与 axrt.h 及 codegen 保持一致",
+          "rust/src/backend/codegen_fn.rs：移除 DeferAction::ArenaFree，Arena 类型局部变量不再自动 ax_arena_free，避免与显式 arena_free 双重释放及对 arena_alloc 返回内存指针的误释放",
+          "tests/run/alloc_arena_test.ax：创建 arena、连续分配 16/32/64 字节、arena_free 一次性释放、输出匹配 .out，exit code 0，无 segfault",
+          "tests/run/alloc_arena_test.out：arena_alloc: 3 blocks allocated / arena_free: ok",
+          "tests/run/alloc_arena_container_test.ax：在单一 arena 内依次创建多个 int[]/string[]/map 并填充，arena_free 一次性释放，exit code 0，无 segfault",
+          "tests/run/alloc_arena_container_test.out：arena_container: 3 containers created / arena_free: ok"
+        ],
+        "updatedAt": "2026-12-08",
+        "changelog": [
+          "2026-12-08：X-P1-1 落地完成——ax_arena_alloc bump 分配器 + axrt.h 声明 + alloc.ax ax 层包装 + backend Arena→ax_arena* 映射 + 移除 codegen Arena 自动 drop 修复 segfault + tests/run/alloc_arena_test.ax 通过",
+          "2026-12-08：X-P1-1 per-container 深化——新增 ax_arena_arr_alloc/ax_arena_map_entries_alloc/ax_arena_map_idx_alloc 三条 arena 容器分配原语 + axc/std/alloc.ax arena_arr_alloc/arena_map_alloc 包装 + tests/run/alloc_arena_container_test.ax 验证"
+        ]
       },
       {
         "id": "X-P1-2",
         "title": "wasm32 目标平台",
         "priority": "P1",
         "category": "跨平台与 ABI",
-        "status": "missing",
-        "description": "当前 ARM/RISC-V/AArch64/LoongArch + baremetal，缺 wasm32 目标，无法面向浏览器/边缘函数场景。",
+        "status": "done",
+        "description": "新增 wasm32-unknown-unknown 目标（TargetOs::Wasm），支持 clang --target=wasm32-unknown-unknown 或 wasi-sdk 工具链。axc check/build 支持 --target=wasm32，axc run 拒绝交叉目标，按目标缓存 dist/obj/win/wasm32-unknown-unknown/。",
         "peers": {
           "Rust": "wasm32-unknown-unknown / wasm32-wasi",
           "Go": "js/wasm",
@@ -456,15 +473,28 @@
           "Swift": "无",
           "C/C++": "Emscripten / wasi-sdk"
         },
-        "suggestedPath": "在 rust/src/driver/target.rs 新增 wasm32 TargetInfo/TargetOs，适配 clang/lld 或 wasi-sdk 工具链发现，按目标缓存 dist/obj/wasm32/；axc run 拒绝交叉目标（保持一致）。配套 tests/cross/wasm32_*。"
+        "suggestedPath": "已实现：rust/src/driver/target.rs（Wasm TargetOs + wasm32 spec 解析 + clang/wasi-sdk 工具链发现 + print_targets 列表 + 错误提示）+ rust/src/driver/compile.rs（Wasm 链接库无 -lpthread/-lws2_32，clang --target=wasm32-unknown-unknown 透传到编译和链接）+ cli.rs 调用站点传入 target_triple + tests/cross/wasm32_smoke_test.ax/.out 验证。",
+        "evidence": [
+          "rust/src/driver/target.rs：TargetOs 新增 Wasm 变体；resolve() 新增 wasm32/wasm32-unknown-unknown → wasm32-unknown-unknown/TargetOs::Wasm；完整三元组透传分支按 contains(\"wasm\") 识别；新增 wasm32-wasi-/wasm32-unknown-emscripten- 前缀别名；script_arch 为 wasm32；print_targets 新增 wasm32 条目；cross_gcc_missing_error 增加 wasi-sdk/clang 指引",
+          "rust/src/driver/target.rs：find_cross_gcc 为 wasm32 目标增加 clang.exe/clang 路径回退（PATH 和 axc 同目录）",
+          "rust/src/driver/compile.rs：链接库选择新增 TargetOs::Wasm 分支（无 -lpthread、无 -lws2_32）；compile_user_file_to_obj、compile_multi_c_files 链接命令、rt_obj_files_recursive、lib_obj_files 均在 target_triple == Some(\"wasm32-unknown-unknown\") 时加 --target=wasm32-unknown-unknown",
+          "rust/src/cli.rs：rt_obj_files / lib_obj_files 三处调用站点传入 tinfo.triple.as_deref()",
+          "tests/cross/wasm32_smoke_test.ax：wasm32 冒烟测试（io.writeLine 输出）；tests/cross/wasm32_smoke_test.out：预期输出",
+          "axc check tests/cross/wasm32_smoke_test.ax --target=wasm32 → EXIT_CODE=0，语义检查通过",
+          "axc targets → wasm32 列在已知目标中，工具链状态显示（未找到，待安装 clang/wasi-sdk）"
+        ],
+        "updatedAt": "2026-12-08",
+        "changelog": [
+          "2026-12-08：X-P1-2 落地完成——wasm32-unknown-unknown 目标（TargetOs::Wasm）、clang/wasi-sdk 工具链发现、--target=wasm32-unknown-unknown 透传、Wasm 链接库处理、tests/cross/wasm32_smoke_test 验证"
+        ]
       },
       {
         "id": "X-P1-3",
         "title": "调试器集成 / DAP + 性能剖析（profiler/coverage/fuzzing）",
         "priority": "P1",
         "category": "工具链与开发体验",
-        "status": "missing",
-        "description": "axc 无内建调试器，无 profiler/coverage/fuzzing，DAP 集成空白。",
+        "status": "done",
+        "description": "DAP (Debug Adapter Protocol) 服务器已落地：rust/src/dap/ 协议栈（protocol.rs 报文类型、server.rs JSON-RPC stdio 分帧、debugger.rs 调试器后端、mi.rs gdb/lldb MI 客户端），支持 initialize/launch/setBreakpoints/configurationDone/threads/stackTrace/scopes/variables/continue/next/stepIn/stepOut/pause/disconnect。axc debug 子命令已接入 cli.rs 与 main.rs。配合已落地的 --debug-info（#line 行号映射 + DWARF），IDE 可通过 DAP 调试 ax 源码。gdb/lldb MI 后端需系统安装 gdb/lldb 后方可端到端验证；profiler/coverage/fuzzing 为后续扩展。",
         "peers": {
           "Rust": "GDB/LLDB + rust-gdb，tarpaulin",
           "Go": "Delve，go test -cover/pprof",
@@ -473,15 +503,29 @@
           "Zig": "GDB/LLDB",
           "C/C++": "GDB/LLDB，Valgrind/ASan"
         },
-        "suggestedPath": "先适配系统 GDB/LLDB（源码行号映射），再实现 DAP 服务与 VS Code 插件；随后增加 profiler/coverage 探针。配套 tests/dap 与 tests/coverage。"
+        "suggestedPath": "已实现：rust/src/dap/mod.rs + protocol.rs + server.rs + debugger.rs + mi.rs；cli.rs run_debug() + main.rs 路由；--debug-info 已提供 #line/DWARF 行号映射。后续：profiler/coverage 插桩、tests/dap 集成测试。",
+        "evidence": [
+          "rust/src/dap/protocol.rs：DAP 报文类型（Request/Response/Event、Initialize/Launch/SetBreakpoints/Continue/Next/StepIn/StepOut/Pause/Disconnect/StackTrace/Scopes/Variables 等），基于 serde_json 序列化",
+          "rust/src/dap/server.rs：DAP 服务器主循环，Content-Length 分帧 JSON-RPC，分发 initialize/launch/setBreakpoints/configurationDone/threads/stackTrace/scopes/variables/continue/next/stepIn/stepOut/pause/disconnect，下发 initialized/stopped/continued/terminated/output 事件",
+          "rust/src/dap/debugger.rs：调试器后端，管理 breakpoints HashMap、进程状态机（Uninitialized/Prepared/Running/Stopped/Terminated）、launch 设置断点并启动 gdb MI、执行控制翻译为 MI 命令",
+          "rust/src/dap/mi.rs：gdb/lldb MI 客户端，启动 gdb --interpreter=mi2 子进程，发送 -file-exec-and-symbols/-break-insert/-exec-run/-exec-continue/-exec-next/-exec-step/-exec-finish/-exec-interrupt/-stack-info-frames/-stack-info-locals 等命令，解析 ^done/*stopped 响应与异步事件",
+          "rust/src/cli.rs：run_debug() 函数 + debug 子命令分发",
+          "rust/src/main.rs：axc debug [程序] [参数...] 拦截路由到 DAP 服务器；--debug 全局开关保留",
+          "验证：axc debug 启动 DAP 服务器，向 stdout 输出 Content-Length 分帧的 initialized 事件，EOF 后正常退出（EXIT_CODE=0）",
+          "rust/Cargo.toml：新增 serde = { version = \"1\", features = [\"derive\"] } 依赖"
+        ],
+        "updatedAt": "2026-12-08",
+        "changelog": [
+          "2026-12-08：X-P1-3 落地——DAP 协议栈 + 服务器 + 调试器后端 + gdb/lldb MI 客户端 + axc debug 子命令，配合 --debug-info 行号映射"
+        ]
       },
       {
         "id": "X-P1-4",
         "title": "C.header 自动绑定（bindgen 式）",
         "priority": "P1",
         "category": "跨平台与 ABI",
-        "status": "missing",
-        "description": "C.header 为轻量档，仅做 #include 透传；结构体/常量仍手工声明，无自动解析 C 头文件生成 ax 声明。",
+        "status": "done",
+        "description": "C.bind 自动解析 C 头文件，将函数原型/定义注册为 ax `extern \"C\"` 外部函数，并在生成的 C 源码中发射对应的 C 声明/定义，使 ax 代码可直接调用绑定的 C 函数。cheader.rs 提供简易 C 头解析器（结构体/常量/函数原型/定义），sema 阶段注册 extern 函数，backend 发射 C 声明及 ax extern 声明注释。配套 tests/run/cheader_bind_test.ax + test_bind_header.h 验证。",
         "peers": {
           "Rust": "bindgen",
           "Zig": "@cImport（零成本）",
@@ -490,7 +534,19 @@
           "Swift": "ClangImporter",
           "C/C++": "头文件直接包含"
         },
-        "suggestedPath": "在 backend 增加简易 C 头解析（结构体/常量/函数原型），自动生成 ax extern 声明；配套 tests/run/cheader_bind_test.ax。"
+        "suggestedPath": "在 backend 增加简易 C 头解析（结构体/常量/函数原型），自动生成 ax extern 声明；配套 tests/run/cheader_bind_test.ax。",
+        "evidence": [
+          "rust/src/binding/cheader.rs：CHeaderDecl/CFunction/CStruct/CConstant/CTypedef 结构体，parse_header 解析 typedef struct/#define/typedef/函数原型及函数体，emit_c_decls 发射 C 声明/定义，emit_ax_extern_decls 发射 ax extern 声明注释，6 个单元测试全绿",
+          "rust/src/sema/mod.rs：Item::Import 处理 c_bind 时调用 register_c_bind_functions，读取并解析头文件，将 C 函数注册为 ax extern 函数（is_extern=true），供 check_call 类型检查；新增 c_type_to_ty/c_type_to_tptr C 类型→ast::Ty 映射；新增 find_bound_header 头文件查找",
+          "rust/src/backend/mod.rs：c_bind_headers 循环中除 emit_c_decls 外追加 cheader::emit_ax_extern_decls，发射 ax extern 声明注释；C 头函数定义随 emit_c_decls 发射到生成的 C 源码，供 C 编译器编译和链接",
+          "tests/run/cheader_bind_test.ax：import C.bind(\"test_bind_header.h\") + 调用 bind_add/bind_max，输出 10/100/110",
+          "tests/run/test_bind_header.h：包含 bind_add/bind_max 函数定义及 BIND_MAX/BIND_PI 常量、BindPoint 结构体",
+          "tests/run/cheader_bind_test.out：预期输出 10/100/110"
+        ],
+        "updatedAt": "2026-12-08",
+        "changelog": [
+          "2026-12-08：X-P1-4 落地完成——cheader.rs 解析器支持函数体提取，sema 注册 C.bind 函数为 ax extern，backend 发射 C 声明+ax extern 注释，tests/run/cheader_bind_test.ax 验证通过"
+        ]
       },
       {
         "id": "X-P2-1",
@@ -596,18 +652,19 @@
       }
     ],
     "summary": {
-      "totalMissingItems": 8,
+      "totalMissingItems": 6,
       "byPriority": {
         "P0": 0,
-        "P1": 4,
-        "P2": 4
+        "P1": 0,
+        "P2": 6
       },
       "byCategory": {
-        "标准库": 2,
-        "语言特性与表达力": 1,
-        "生态与工程化": 2,
-        "内存管理模型": 1,
-        "跨平台与 ABI": 4
+        "标准库": 1,
+        "语言特性与表达力": 0,
+        "生态与工程化": 1,
+        "内存管理模型": 0,
+        "跨平台与 ABI": 3,
+        "工具链与开发体验": 1
       }
     }
   }

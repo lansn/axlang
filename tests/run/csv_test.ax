@@ -40,5 +40,6 @@ int main() {
     // ---------- 清理 ----------
     file.remove(p)
     io.writeLine("removed=" + strconv.itoa(file.exists(p)))
+    free(recs)
     return 0
 }

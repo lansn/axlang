@@ -29,5 +29,6 @@ int main() {
     io.writeLine(strconv.itoa(id2<int>(5)))
     Point p = maxOf<Point>(new Point(1), new Point(7))
     io.writeLine(strconv.itoa(p.x))
+    free(p)
     return 0
 }

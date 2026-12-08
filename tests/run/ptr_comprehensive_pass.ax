@@ -92,6 +92,7 @@ int main() {
     int*** pppf = &ppf
     ***pppf = 999  // 三级解引用赋值
     io.writeLine(strconv.itoa(f))       // 999
+    free(arr)
 
     return 0
 }

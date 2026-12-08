@@ -52,6 +52,10 @@ int main() {
         i5 = i5 + 1
     }
     int r = std.file.remove("sha512_tmp_test.txt")
-
+    free(d1)
+    free(d2)
+    free(d3)
+    free(d4)
+    free(d5)
     return 0
 }

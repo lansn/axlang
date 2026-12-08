@@ -1335,9 +1335,12 @@ double ax_arr_sum_float(const double* data, int64_t len) {
 
 
 struct ax_arena {
-    void**  items;
-    int64_t n;
-    int64_t cap;
+    void**   items;
+    int64_t  n;
+    int64_t  cap;
+    uint8_t* buf;
+    int64_t  buf_size;
+    int64_t  buf_used;
 };
 
 void ax_arena_free(ax_arena* ar) {

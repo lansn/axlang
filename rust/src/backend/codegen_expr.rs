@@ -1231,6 +1231,16 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         match &e.k {
             Expr::AddrOf { operand, .. } => {
                 // 取地址 / 可变引用：C 层面均生成 &operand，mutability 仅在语义层区分。
+                // &ptr[idx] 等价于 ptr + idx，直接生成指针偏移，避免 &(*(ptr + idx)) 类型不匹配。
+                if let Expr::Index { recv, index } = &operand.k {
+                    let rt = self.ty_or_int(recv.id);
+                    if matches!(&*rt, TyS::Ptr(_)) {
+                        let m = self.hoist(recv, &rt);
+                        let idx = self.gen(index, None, false, false);
+                        let iv = self.declare(&t_int(), &idx);
+                        return format!("({} + {})", m, iv);
+                    }
+                }
                 // 若 operand 已是指针表达式（如 ref 参数已解引用后的结果），避免双重取地址。
                 let v = self.gen(operand, None, false, false);
                 if v.starts_with('&') || v.starts_with("(*") {

@@ -26,6 +26,10 @@ int main() {
 
     string e2 = std.net.url.urlEncode("a/b?c=d&e=f")
     io.writeLine("urlEncode2=" + e2)
+    free(p1)
+    free(p2)
+    free(p3)
+    free(p4)
 
     return 0
 }

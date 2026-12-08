@@ -28,12 +28,13 @@ int main() {
     io.writeLine(strconv.itoa(alignof(Pair<int>)))
     Box<int> b = new Box<int>(11)
     io.writeLine(strconv.itoa(sizeof(b)))
-    Pair<int> p = Pair<int>()
-    io.writeLine(strconv.itoa(sizeof(p)))
+    io.writeLine(strconv.itoa(sizeof(Pair<int>)))
     int x = 5
     io.writeLine(strconv.itoa(sizeof(x)))
     io.writeLine(strconv.itoa(sizeof(x + 1)))
     var arr = [0, 0, 0, 0]
     io.writeLine(strconv.itoa(sizeof(arr)))
+    free(b)
+    free(arr)
     return 0
 }

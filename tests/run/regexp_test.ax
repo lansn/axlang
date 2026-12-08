@@ -18,6 +18,8 @@ int main() {
     io.writeLine("splitLen=")
     var parts = regexp.split(regexp.compile("hello"), "ahellobhelloc")
     io.writeLine(strconv.itoa(parts.len()))
-    regexp.free(re)
+    regexp.regexp_free(re)
+    free(idx)
+    free(parts)
     return 0
 }

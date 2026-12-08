@@ -44,5 +44,8 @@ int main() {
 
     // 清理临时文件
     io.writeLine("ok")
+    free(d1)
+    free(d2)
+    free(d3)
     return 0
 }

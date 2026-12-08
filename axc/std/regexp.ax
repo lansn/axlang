@@ -100,13 +100,13 @@ public string[] split(int[] re, string s) {
 }
 
 /**
- * 函数名：free
+ * 函数名：regexp_free
  * 功能：释放正则表达式句柄 re 占用的资源
  * 输入参数：re (int[]) - 正则表达式句柄
  * 输出参数：无
  * 修订日期：2026-12-01
  */
-public void free(int[] re) {
+public void regexp_free(int[] re) {
     unsafe {
         ax_regexp_free(re)
     }

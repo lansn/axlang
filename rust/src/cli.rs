@@ -188,9 +188,10 @@ fn load_module_rec(
     stack.push(joined.to_string());
     // 先加载它导入的用户模块（拓扑序：被导入者先进 arena）
     for item in &m.items {
-        if let ast::Item::Import { path, c_header, .. } = &item.k {
+        if let ast::Item::Import { path, c_header, c_bind, .. } = &item.k {
             // B5：C.header 是 #include 透传，不是 ax 模块
-            if c_header.is_some() { continue; }
+            // X-P1-4：C.bind 是自动绑定，也不是 ax 模块
+            if c_header.is_some() || c_bind.is_some() { continue; }
             let j = path.join(".");
             if !sema::INTERNAL_BUILTINS.contains(&path[0].as_str()) {
                 load_module_rec(
@@ -314,9 +315,10 @@ fn load_user_imports<'a>(
         deps_map.insert(dep.name.clone(), if dir.is_dir() { Some(dir) } else { None });
     }
     for item in &entry.items {
-        if let ast::Item::Import { path, c_header, .. } = &item.k {
+        if let ast::Item::Import { path, c_header, c_bind, .. } = &item.k {
             // B5：C.header 是 #include 透传，不是 ax 模块
-            if c_header.is_some() { continue; }
+            // X-P1-4：C.bind 是自动绑定，也不是 ax 模块
+            if c_header.is_some() || c_bind.is_some() { continue; }
             let j = path.join(".");
             if !sema::INTERNAL_BUILTINS.contains(&path[0].as_str()) {
                 load_module_rec(

@@ -31,5 +31,10 @@ int main() {
     io.writeLine(strconv.itoa(d5.len()))
 
     io.writeLine("ok")
+    free(d1)
+    free(d2)
+    free(d3)
+    free(d4)
+    free(d5)
     return 0
 }

@@ -20,7 +20,7 @@ int main() {
     file.close(&f)
 
     // ---------- fmt.errorf：返回 error（仅验证可编译/可调用，不打印 error 值） ----------
-    error err = fmt.errorf("bad value: %d", -1)
+    fmt.errorf("bad value: %d", -1)
     io.writeLine("errorf ok")
 
     // ---------- fmt.scanf：从 stdin 按格式读取（此处不交互，仅验证编译通过） ----------

@@ -102,6 +102,7 @@ ax_str ax_sqlite_column_text(int64_t stmt, int64_t col) {
         return empty;
     }
     memcpy(buf, text, len);
+    ax_str_owned_remember(buf, len);  /* 登记所有权，使 ax_str_free 能在作用域退出时释放 */
     ax_str s = { buf, len };
     return s;
 }

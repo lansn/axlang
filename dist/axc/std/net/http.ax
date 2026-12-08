@@ -1,38 +1,94 @@
 // axc/std/net/http.ax —— axlang 标准库 net.http 模块（纯 ax 实现，无 extern "C"，无 unsafe）
 //
-// 对标 Go net/http，提供 HTTP GET/POST 客户端能力。
-// 底层使用 std.net.socket 的 TCP Socket 原语实现 HTTP 协议收发，
-// 无需在 module_sig()、codegen_expr.rs、compile.rs、axc_stdlib.h、axrt 中注册。
+// 对标 Go net/http，提供 HTTP/HTTPS GET/POST 客户端能力。
+// 底层使用 std.net.socket 的 TCP Socket 原语（http://）及 std.crypto.tls 的 TLS 原语（https：）
+// 实现 HTTP 协议收发，无需在 module_sig()、codegen_expr.rs、compile.rs、axc_stdlib.h、axrt 中注册。
 //
 // 导出函数命名采用 camelCase 风格，如 get / post / getStatus / postStatus。
 // ax 代码中通过 std.net.http.get(...) 调用模块级函数。
 //
-// URL 格式支持 http://host[:port]/path，默认端口 80；
-// 响应按 Connection: close 读取，不支持 Keep-Alive、分块传输或 HTTPS。
+// URL 格式支持 http://host[:port]/path 和 https://host[:port]/path；
+// 默认端口 http=80，https=443。响应按 Connection: close 读取，不支持 Keep-Alive、分块传输。
+//
+// HTTPS 需要系统安装 OpenSSL（HAVE_OPENSSL）；未安装时 https 请求返回状态码 -1 空体。
 
 import std.net.socket
-import std.net.url
 import std.strconv
+import std.crypto.tls
 
-// 执行 HTTP 请求，返回 [statusCode, body]。
-// statusCode 为十进制字符串，body 为响应体。
+// 执行 HTTP/HTTPS 请求，返回 [statusCode, body]。
+// statusCode 为十进制字符串，body 为响应体；请求失败时 statusCode="-1"、body=""。
 string[] doRequest(string method, string url, string contentType, string body) {
-    string[] parts = std.net.url.parseUrl(url)
-    string host = parts[0]
-    int port = strconv.parseInt(parts[1], 10)
-    string path = parts[2]
+    // 分离 scheme：url = "http://host:port/path" 或 "https://host:port/path"
+    string[] schemeParts = url.split("://")
+    string scheme = schemeParts[0]
+    string rest = schemeParts[1]  // "host:port/path"
+    free(schemeParts)
 
-    // 建立 TCP 连接
-    int sock = socket.connect(host, port, 10000)
-    if sock < 0 {
-        string[] err = []
-        err.resize(2)
-        err[0] = "-1"
-        err[1] = ""
-        return err
+    // 默认端口：http=80，https=443
+    int port = 80
+    int useTls = 0
+    if scheme == "https" {
+        port = 443
+        useTls = 1
     }
 
-    // 构建 HTTP 请求行和头部
+    // 分离 host:port 和 path：rest.split("/") -> ["host:port", "path1", ...]
+    string[] pathParts = rest.split("/")
+    string hostPort = pathParts[0]
+
+    // 重建 path（确保以 "/" 开头，无路径时默认 "/")
+    string path = ""
+    int i = 1
+    int n = pathParts.len()
+    while i < n {
+        path = path + "/"
+        path = path + pathParts[i]
+        i = i + 1
+    }
+    if path == "" {
+        path = "/"
+    }
+    free(pathParts)
+
+    // 分离 host 和 port：hostPort.split(":") -> ["host", "port"] 或 ["host"]
+    string[] hostParts = hostPort.split(":")
+    string host = hostParts[0]
+    if hostParts.len() > 1 {
+        port = strconv.parseInt(hostParts[1], 10)
+    }
+    free(hostParts)
+
+    // ---------- 建立连接 ----------
+    int fd = -1
+    if useTls != 0 {
+        // TLS 客户端：先创建 CTX（验证对端证书），失败则回退到不验证（自签名/测试环境）
+        int ctx = tls.ctxNew(1)
+        if ctx < 0 {
+            ctx = tls.ctxNew(0)
+        }
+        fd = tls.connect(ctx, host, port, 10000)
+        tls.ctxFree(ctx)
+        if fd < 0 {
+            string[] err = []
+            err.resize(2)
+            err[0] = "-1"
+            err[1] = ""
+            return err
+        }
+    } else {
+        // 纯 TCP 连接
+        fd = socket.connect(host, port, 10000)
+        if fd < 0 {
+            string[] err = []
+            err.resize(2)
+            err[0] = "-1"
+            err[1] = ""
+            return err
+        }
+    }
+
+    // ---------- 构建 HTTP 请求行和头部 ----------
     string request = method + " " + path + " HTTP/1.1\r\n"
     request = request + "Host: " + host + "\r\n"
     request = request + "Connection: close\r\n"
@@ -47,22 +103,36 @@ string[] doRequest(string method, string url, string contentType, string body) {
         request = request + body
     }
 
-    // 发送请求
-    socket.send(sock, request)
+    // ---------- 发送请求 ----------
+    if useTls != 0 {
+        tls.send(fd, request)
+    } else {
+        socket.send(fd, request)
+    }
 
-    // 接收响应（按 Connection: close，直到连接关闭）
+    // ---------- 接收响应（按 Connection: close，直到连接关闭） ----------
     string response = ""
     string chunk = ""
     while true {
-        chunk = socket.recv(sock, 4096, 10000)
+        if useTls != 0 {
+            chunk = tls.recv(fd, 4096, 10000)
+        } else {
+            chunk = socket.recv(fd, 4096, 10000)
+        }
         if chunk == "" {
             break
         }
         response = response + chunk
     }
-    socket.close(sock)
 
-    // 解析响应：分离头部和体（按 "\r\n\r\n" 分割）
+    // ---------- 关闭连接 ----------
+    if useTls != 0 {
+        tls.close(fd)
+    } else {
+        socket.close(fd)
+    }
+
+    // ---------- 解析响应：分离头部和体（按 "\r\n\r\n" 分割） ----------
     string[] respParts = response.split("\r\n\r\n")
 
     // 状态行是头部的第一行
@@ -72,6 +142,7 @@ string[] doRequest(string method, string url, string contentType, string body) {
         if headerLines.len() > 0 {
             statusLine = headerLines[0]
         }
+        free(headerLines)
     }
 
     // 响应体
@@ -79,6 +150,7 @@ string[] doRequest(string method, string url, string contentType, string body) {
     if respParts.len() > 1 {
         respBody = respParts[1]
     }
+    free(respParts)
 
     // 解析状态码：状态行形如 "HTTP/1.1 200 OK"
     string[] statusParts = statusLine.split(" ")
@@ -86,6 +158,7 @@ string[] doRequest(string method, string url, string contentType, string body) {
     if statusParts.len() > 1 {
         statusCodeStr = statusParts[1]
     }
+    free(statusParts)
     int statusCode = strconv.parseInt(statusCodeStr, 10)
 
     string[] result = []
@@ -99,18 +172,20 @@ string[] doRequest(string method, string url, string contentType, string body) {
 
 /**
  * 函数名：get
- * 功能：发送 HTTP GET 请求，返回响应体字符串
- * 输入参数：url (string) - 目标 URL，如 "http://example.com/api/data"
+ * 功能：发送 HTTP/HTTPS GET 请求，返回响应体字符串
+ * 输入参数：url (string) - 目标 URL，如 "http://example.com/api/data" 或 "https://example.com/api/data"
  * 输出参数：string - HTTP 响应体；请求失败时返回空字符串
  */
 public string get(string url) {
     string[] result = doRequest("GET", url, "", "")
-    return result[1]
+    string body = result[1]
+    free(result)
+    return body
 }
 
 /**
  * 函数名：post
- * 功能：发送 HTTP POST 请求，返回响应体字符串
+ * 功能：发送 HTTP/HTTPS POST 请求，返回响应体字符串
  * 输入参数：url (string) - 目标 URL
  *         contentType (string) - Content-Type，如 "application/json"
  *         body (string) - 请求体内容
@@ -118,23 +193,27 @@ public string get(string url) {
  */
 public string post(string url, string contentType, string body) {
     string[] result = doRequest("POST", url, contentType, body)
-    return result[1]
+    string respBody = result[1]
+    free(result)
+    return respBody
 }
 
 /**
  * 函数名：getStatus
- * 功能：发送 HTTP GET 请求，返回 HTTP 状态码
+ * 功能：发送 HTTP/HTTPS GET 请求，返回 HTTP 状态码
  * 输入参数：url (string) - 目标 URL
  * 输出参数：int - HTTP 状态码（如 200、404、500）；请求失败时返回 -1
  */
 public int getStatus(string url) {
     string[] result = doRequest("GET", url, "", "")
-    return strconv.parseInt(result[0], 10)
+    int code = strconv.parseInt(result[0], 10)
+    free(result)
+    return code
 }
 
 /**
  * 函数名：postStatus
- * 功能：发送 HTTP POST 请求，返回 HTTP 状态码
+ * 功能：发送 HTTP/HTTPS POST 请求，返回 HTTP 状态码
  * 输入参数：url (string) - 目标 URL
  *         contentType (string) - Content-Type，如 "application/json"
  *         body (string) - 请求体内容
@@ -142,5 +221,7 @@ public int getStatus(string url) {
  */
 public int postStatus(string url, string contentType, string body) {
     string[] result = doRequest("POST", url, contentType, body)
-    return strconv.parseInt(result[0], 10)
+    int code = strconv.parseInt(result[0], 10)
+    free(result)
+    return code
 }

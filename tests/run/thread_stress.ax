@@ -14,9 +14,9 @@ int count = 0
 Mutex mu
 
 public void worker(object ctx) {
-    std.sync.mutexLock(&mu)
+    std.sync.mutexLock(&mut mu)
     count = count + 1
-    std.sync.mutexUnlock(&mu)
+    std.sync.mutexUnlock(&mut mu)
 }
 
 int main() {

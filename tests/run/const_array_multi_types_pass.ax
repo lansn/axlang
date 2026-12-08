@@ -15,6 +15,7 @@ int main() {
     mi[1][0] = 100
     io.writeLine(strconv.itoa(mi[1][0]))   // 100
     io.writeLine(strconv.itoa(mi.len()))   // 3
+    free(mi)
 
     // ========== 二维 const int 数组 ==========
     const int[2][3] m2 = [[10, 20], [30, 40], [50, 60]]

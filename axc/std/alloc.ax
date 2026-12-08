@@ -57,3 +57,72 @@ public void release() {
         ax_bump_release()
     }
 }
+
+// ================= per-container arena（X-P1-1） =================
+// 包装 axrt 区域分配器：arena_create 建立 arena，arena_alloc 在 arena 内按 bump
+// 指针分配（8 字节对齐），arena_free 一次性回收 arena 内全部内存并释放 arena 自身。
+// 适合“批量分配、统一释放”的场景（如解析文档、处理请求），避免碎片化 free。
+
+extern "C" {
+    Arena ax_arena_create();
+    Arena ax_arena_alloc(Arena ar, int size);
+    Arena ax_arena_arr_alloc(Arena ar, int cap, int esz);
+    void  ax_arena_free(Arena ar);
+}
+
+/**
+ * 函数名：arena_create
+ * 功能：创建一个新的 per-container 区域分配器（arena）。
+ *       arena 内通过 arena_alloc 分配的全部内存由 arena_free 一次性回收。
+ * 输入参数：无
+ * 输出参数：Arena - 新建的 arena 句柄（底层为 ax_arena*）
+ * 修订日期：2026-12-08
+ */
+public Arena arena_create() {
+    unsafe {
+        return ax_arena_create()
+    }
+}
+
+/**
+ * 函数名：arena_alloc
+ * 功能：在指定 arena 内按 bump 指针分配 size 字节内存（8 字节对齐）。
+ *       分配的内存随 arena 一并由 arena_free 回收，无需单独 free。
+ * 输入参数：ar (Arena) - arena 句柄；size (int) - 分配字节数
+ * 输出参数：Arena - 分配到的内存指针（底层为 void*）
+ * 修订日期：2026-12-08
+ */
+public Arena arena_alloc(Arena ar, int size) {
+    unsafe {
+        return ax_arena_alloc(ar, size)
+    }
+}
+
+/**
+ * 函数名：arena_free
+ * 功能：释放 arena 内全部分配的内存（包括 bump 缓冲区和 adopt 的块），
+ *       并释放 arena 自身。调用后 ar 失效，不得再使用。
+ * 输入参数：ar (Arena) - arena 句柄
+ * 输出参数：无
+ * 修订日期：2026-12-08
+ */
+public void arena_free(Arena ar) {
+    unsafe {
+        ax_arena_free(ar)
+    }
+}
+
+/**
+ * 函数名：arena_arr_alloc
+ * 功能：在指定 arena 内按 bump 指针分配 cap 个元素、每元素 esz 字节的
+ *       连续缓冲区（8 字节对齐），供 slice/map 等容器作为底层存储使用。
+ *       分配的内存随 arena 一并由 arena_free 回收，无需单独 free。
+ * 输入参数：ar (Arena) - arena 句柄；cap (int) - 元素个数；esz (int) - 单元素字节数
+ * 输出参数：Arena - 分配到的缓冲区指针（底层为 void*）
+ * 修订日期：2026-12-08
+ */
+public Arena arena_arr_alloc(Arena ar, int cap, int esz) {
+    unsafe {
+        return ax_arena_arr_alloc(ar, cap, esz)
+    }
+}

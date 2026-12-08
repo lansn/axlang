@@ -65,6 +65,7 @@ int main() {
         scores["bob"] = 85
         int total = 0
         for (kk, vv) in scores {
+            kk
             total = total + vv
         }
         io.writeLine("map=" + strconv.itoa(total) + "/" + strconv.itoa(scores["alice-x"]))

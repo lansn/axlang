@@ -61,6 +61,7 @@ int main() {
     int ex3 = env.exists("AX_TEST_FOO")
     io.writeLine("exists(AX_TEST_FOO) after clearenv=")
     io.writeLine(strconv.itoa(ex3))
+    free(allEnv)
 
     return 0
 }

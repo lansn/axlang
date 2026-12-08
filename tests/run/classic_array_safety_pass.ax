@@ -23,6 +23,7 @@ int main() {
     io.writeLine("arr[5]=")
     io.writeLine(strconv.itoa(arr[len]))
 
+    free(arr)
     io.writeLine("array_safety_ok")  // 不会到达
     return 0
 }

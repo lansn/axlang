@@ -24,6 +24,7 @@ int main() {
         // 测试 c_field：读取 ax_box.tag（int 的 tag 是 AX_TAG_INT=2）
         object obj = 42
         int tag = c_field(obj, "tag")
+        free(obj)
         if tag != 2 {
             return 3
         }
@@ -50,6 +51,7 @@ int main() {
         if *vq != 42 {
             return 6
         }
+        free(arr)
     }
     return 0
 }
