@@ -7,19 +7,19 @@ int count = 0
 Mutex mu
 
 public void worker(object ctx) {
-    std.sync.mutexLock(&mu)
+    std.sync.mutexLock(&mut mu)
     count = count + 1
-    std.sync.mutexUnlock(&mu)
+    std.sync.mutexUnlock(&mut mu)
 }
 
 int main() {
     int x = 0
-    atomic.addInt(&x, 42)
-    int v = atomic.loadInt(&x)
+    atomic.addInt(&mut x, 42)
+    int v = atomic.loadInt(&mut x)
     io.writeLine("atomic add/load:")
     io.writeLine(strconv.formatInt(v, 10))
-    bool ok = atomic.compareAndSwapInt(&x, 42, 100)
-    int y = atomic.loadInt(&x)
+    bool ok = atomic.compareAndSwapInt(&mut x, 42, 100)
+    int y = atomic.loadInt(&mut x)
     io.writeLine("cas new val (期望 100):")
     io.writeLine(strconv.formatInt(y, 10))
     // 多线程互斥计数

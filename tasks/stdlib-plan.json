@@ -3368,10 +3368,10 @@
   ],
   "summary": {
     "totalModules": 51,
-    "implementedModules": 49,
-    "plannedModules": 2,
+    "implementedModules": 51,
+    "plannedModules": 0,
     "totalFunctions": 335,
-    "implementedFunctions": 331,
-    "plannedFunctions": 4
+    "implementedFunctions": 335,
+    "plannedFunctions": 0
   }
 }

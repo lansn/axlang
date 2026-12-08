@@ -1,5 +1,5 @@
 <!-- 本文件由 tools/gen_stdlib_doc.py 生成，请勿手改；内建方法变更后重新运行。 -->
-<!-- 生成时间：2026-11-27 -->
+<!-- 生成时间：2026-12-08 08:04:02 -->
 
 # axlang 内置库与标准库
 
@@ -29,11 +29,22 @@
 
 | `db.query` | db.query(sql: string) -> result<Row[]>——执行查询，返回行数组 |
 
+### errors
+
+| `errors.new` | *签名待补充*（在 tools/gen_stdlib_doc.py 的 DESC 里补） |
+| `errors.is` | *签名待补充*（在 tools/gen_stdlib_doc.py 的 DESC 里补） |
+| `errors.as` | *签名待补充*（在 tools/gen_stdlib_doc.py 的 DESC 里补） |
+
 ### fmt
 
 | `fmt.print` | fmt.print(s: string)——输出不换行；与内建 print 同实现 |
 | `fmt.println` | fmt.println(s: string)——输出并换行；与内建 println 同实现 |
 | `fmt.printf` | fmt.printf(format: string, ...)——格式化占位符输出（%d/%f/%.Nf/%s/%t/%v/%%），编译期核对格式串 |
+| `fmt.sprint` | *签名待补充*（在 tools/gen_stdlib_doc.py 的 DESC 里补） |
+| `fmt.sprintf` | *签名待补充*（在 tools/gen_stdlib_doc.py 的 DESC 里补） |
+| `fmt.fprintf` | *签名待补充*（在 tools/gen_stdlib_doc.py 的 DESC 里补） |
+| `fmt.errorf` | *签名待补充*（在 tools/gen_stdlib_doc.py 的 DESC 里补） |
+| `fmt.scanf` | *签名待补充*（在 tools/gen_stdlib_doc.py 的 DESC 里补） |
 
 ### log
 
@@ -177,19 +188,159 @@
 *对应 `axc/std/hex.ax`（标准库 ax 源码），符号定义见各模块源文件。*
 
 
-### std.md5
+### std.crypto.sha1
 
-*对应 `axc/std/md5.ax`（标准库 ax 源码），符号定义见各模块源文件。*
-
-
-### std.sha1
-
-*对应 `axc/std/sha1.ax`（标准库 ax 源码），符号定义见各模块源文件。*
+*对应 `axc/std/crypto.sha1.ax`（标准库 ax 源码），符号定义见各模块源文件。*
 
 
-### std.sha256
+### std.crypto.sha256
 
-*对应 `axc/std/sha256.ax`（标准库 ax 源码），符号定义见各模块源文件。*
+*对应 `axc/std/crypto.sha256.ax`（标准库 ax 源码），符号定义见各模块源文件。*
+
+
+### std.hash
+
+*对应 `axc/std/hash.ax`（标准库 ax 源码），符号定义见各模块源文件。*
+
+
+### std.log
+
+*对应 `axc/std/log.ax`（标准库 ax 源码），符号定义见各模块源文件。*
+
+
+### std.unicode.utf8
+
+*对应 `axc/std/unicode.utf8.ax`（标准库 ax 源码），符号定义见各模块源文件。*
+
+
+### std.unicode.utf16
+
+*对应 `axc/std/unicode.utf16.ax`（标准库 ax 源码），符号定义见各模块源文件。*
+
+
+### std.signal
+
+*对应 `axc/std/signal.ax`（标准库 ax 源码），符号定义见各模块源文件。*
+
+
+### std.regexp
+
+*对应 `axc/std/regexp.ax`（标准库 ax 源码），符号定义见各模块源文件。*
+
+
+### std.compress.gzip
+
+*对应 `axc/std/compress.gzip.ax`（标准库 ax 源码），符号定义见各模块源文件。*
+
+
+### std.compress.zlib
+
+*对应 `axc/std/compress.zlib.ax`（标准库 ax 源码），符号定义见各模块源文件。*
+
+
+### std.compress.bzip2
+
+*对应 `axc/std/compress.bzip2.ax`（标准库 ax 源码），符号定义见各模块源文件。*
+
+
+### std.compress.flate
+
+*对应 `axc/std/compress.flate.ax`（标准库 ax 源码），符号定义见各模块源文件。*
+
+
+### std.compress.zip
+
+*对应 `axc/std/compress.zip.ax`（标准库 ax 源码），符号定义见各模块源文件。*
+
+
+### std.compress.tar
+
+*对应 `axc/std/compress.tar.ax`（标准库 ax 源码），符号定义见各模块源文件。*
+
+
+### std.crypto.md5
+
+*对应 `axc/std/crypto.md5.ax`（标准库 ax 源码），符号定义见各模块源文件。*
+
+
+### std.crypto.aes
+
+*对应 `axc/std/crypto.aes.ax`（标准库 ax 源码），符号定义见各模块源文件。*
+
+
+### std.crypto.hmac
+
+*对应 `axc/std/crypto.hmac.ax`（标准库 ax 源码），符号定义见各模块源文件。*
+
+
+### std.math.cmp
+
+*对应 `axc/std/math.cmp.ax`（标准库 ax 源码），符号定义见各模块源文件。*
+
+
+### std.encoding.base32
+
+*对应 `axc/std/encoding.base32.ax`（标准库 ax 源码），符号定义见各模块源文件。*
+
+
+### std.path
+
+*对应 `axc/std/path.ax`（标准库 ax 源码），符号定义见各模块源文件。*
+
+
+### std.locale
+
+*对应 `axc/std/locale.ax`（标准库 ax 源码），符号定义见各模块源文件。*
+
+
+### std.encoding.xml
+
+*对应 `axc/std/encoding.xml.ax`（标准库 ax 源码），符号定义见各模块源文件。*
+
+
+### std.math.big
+
+*对应 `axc/std/math.big.ax`（标准库 ax 源码），符号定义见各模块源文件。*
+
+
+### std.net.url
+
+*对应 `axc/std/net.url.ax`（标准库 ax 源码），符号定义见各模块源文件。*
+
+
+### os.exec
+
+*对应 `axc/std/os.exec.ax`（标准库 ax 源码），符号定义见各模块源文件。*
+
+
+### os.user
+
+*对应 `axc/std/os.user.ax`（标准库 ax 源码），符号定义见各模块源文件。*
+
+
+### std.iter
+
+*对应 `axc/std/iter.ax`（标准库 ax 源码），符号定义见各模块源文件。*
+
+
+### std.net.http
+
+*对应 `axc/std/net.http.ax`（标准库 ax 源码），符号定义见各模块源文件。*
+
+
+### std.net.socket
+
+*对应 `axc/std/net.socket.ax`（标准库 ax 源码），符号定义见各模块源文件。*
+
+
+### std.assert
+
+*对应 `axc/std/assert.ax`（标准库 ax 源码），符号定义见各模块源文件。*
+
+
+### std.alloc
+
+*对应 `axc/std/alloc.ax`（标准库 ax 源码），符号定义见各模块源文件。*
 
 
 ## 内建类型实例方法
@@ -260,6 +411,8 @@
 | `max` | a.max() -> T——数组中的最大元素（需 T 可比较） |
 | `sum` | a.sum() -> T——数组元素求和（需 T 支持加法） |
 | `toString` | a.toString() -> string——转为展示字符串 |
+| `splat` | *签名待补充*（在 tools/gen_stdlib_doc.py 的 DESC 里补） |
+| `extract` | *签名待补充*（在 tools/gen_stdlib_doc.py 的 DESC 里补） |
 
 ### map
 
@@ -333,8 +486,22 @@
 
 | 方法 | 签名 / 说明 |
 |---|---|
-| `close` | f.close()——关闭文件 |
 | `read` | f.read() -> result<string>——读全部内容 |
 | `readLine` | f.readLine() -> string?——读一行；EOF 返回 null |
 | `write` | f.write(s: string) -> result<int>——写入，返回字节数 |
 | `writeLine` | f.writeLine(s: string) -> result<int>——写入一行，返回字节数 |
+
+## 待补充
+
+以下条目已存在于编译器内建表，但 `DESC` 字典还没有描述：
+
+- module.errors.new
+- module.errors.is
+- module.errors.as
+- module.fmt.sprint
+- module.fmt.sprintf
+- module.fmt.fprintf
+- module.fmt.errorf
+- module.fmt.scanf
+- array.splat
+- array.extract
