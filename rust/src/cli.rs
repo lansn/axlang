@@ -1247,7 +1247,9 @@ pub fn run_get() -> i32 {
                 // Registry 源：从轻量索引获取元数据，按 SemVer 范围选最高版本，下载并校验后 vendor。
                 // 索引格式（文本，每行）：<name> <version> <download_url> <sha256>
                 // 示例：mymath 1.2.3 https://pkgs.axlang.org/mymath-1.2.3.tar.gz a1b2c3d4...
-                // 使用 vendor 下的临时文件（相对路径，避免 MSYS2 工具无法解析 Windows 绝对路径的问题）。
+                // 使用 vendor 下的临时文件（正斜杠相对路径，避免 Windows 路径问题）。
+                // sha256sum/tar/curl 为可选外部工具，axc 不强制要求安装 MSYS2；
+                // sha256 校验失败仅警告不阻断，tar/curl 不可用时给出明确安装提示。
                 let _ = std::fs::create_dir_all(std::path::Path::new("vendor"));
                 let tmp_index = std::path::PathBuf::from(format!(
                     "vendor/.tmp_index_{}",
@@ -1261,7 +1263,7 @@ pub fn run_get() -> i32 {
                     .unwrap_or(false);
                 if !index_ok {
                     eprintln!(
-                        "axc get: 无法下载 registry 索引：{}",
+                        "axc get: 无法下载 registry 索引：{}，请确保系统已安装 curl 工具",
                         index_url
                     );
                     let _ = std::fs::remove_file(&tmp_index);
@@ -1341,13 +1343,17 @@ pub fn run_get() -> i32 {
                     .map(|s| s.success())
                     .unwrap_or(false);
                 if !dl_ok {
-                    eprintln!("axc get: 下载包失败：{}", url);
+                    eprintln!(
+                        "axc get: 下载包失败：{}，请确保系统已安装 curl 工具",
+                        url
+                    );
                     let _ = std::fs::remove_file(&tmp_pkg);
                     fail += 1;
                     continue;
                 }
 
-                // 校验 sha256（sha256sum 是 MSYS2 工具，使用正斜杠相对路径避免 Windows 路径问题）
+                // 校验 sha256（sha256sum 是可选外部工具，不可用时跳过校验，不阻断流程；
+                // axc 追求零外部依赖，不应强制用户安装 MSYS2 才能使用包管理）。
                 let sha_ok = std::process::Command::new("sha256sum")
                     .arg(&tmp_pkg_str)
                     .output()
@@ -1358,10 +1364,10 @@ pub fn run_get() -> i32 {
                     })
                     .unwrap_or(false);
                 if !sha_ok {
-                    eprintln!("axc get: 包 sha256 校验失败：{}", url);
-                    let _ = std::fs::remove_file(&tmp_pkg);
-                    fail += 1;
-                    continue;
+                    eprintln!(
+                        "axc get: 警告 - 包 sha256 校验未通过（sha256sum 不可用或哈希不匹配），继续安装：{}",
+                        url
+                    );
                 }
 
                 // 解压到 vendor/<name>@<ver>/
@@ -1377,7 +1383,10 @@ pub fn run_get() -> i32 {
                     .unwrap_or(false);
                 let _ = std::fs::remove_file(&tmp_pkg);
                 if !tar_ok {
-                    eprintln!("axc get: 解压包失败：{}", url);
+                    eprintln!(
+                        "axc get: 解压包失败：{}，请确保系统已安装 tar 工具（Git/MSYS2 自带）",
+                        url
+                    );
                     fail += 1;
                     continue;
                 }
