@@ -1,5 +1,8 @@
 # axc — axlang 编译器
 
+**Git 远端**: https://github.com/lansn/axlang.git  
+**Git 远端（Gitee）**: https://gitee.com/lansn/axlang.git  
+
 axlang 是纯AI生成的静态类型编译型语言，包括编译器/库/文档
 
 依据 `axlang编译器实现规格书.md` 实现；语言真相唯一来源是 `axlang语法设计文稿.md`。
@@ -181,8 +184,8 @@ axlang 标准库以 ax 语法编写源码，位于 `axc/std/`（随编译器发�
 - `axc/stdlib/obj/` — 标准库 `.o` 目标文件缓存（用户编译时复用）
 - `axc/std/` — 标准库 ax 源码文件（io.ax、json.ax、os.ax、strconv.ax、math.ax、errors.ax、string.ax、file.ax、sync.ax、atomic.ax）
 
-已落地模块（版本 0.0.28，按优先级 P0→P3）：
-io、math、json、file、os、strconv、string、sync、atomic、errors、decimal、Int/Float/Bool/Enum、Array、Map、Range、thread/queue、filepath、rand、sort、slices、bytes、unique、bufio、csv、log。
+已落地模块（版本 0.0.31，按优先级 P0→P3）：
+io、math、json、file、os、strconv、string、sync、atomic、errors、decimal、Int/Float/Bool/Enum、Array、Map、Range、thread/queue、filepath、rand、sort、slices、bytes、unique、bufio、csv、log、net.url、crypto.tls、db.sqlite。
 
 标准库函数名统一采用 camelCase 风格，例如：
 - `io.readLine`、`io.readFile`、`io.write`、`io.writeLine`
@@ -203,7 +206,7 @@ io、math、json、file、os、strconv、string、sync、atomic、errors、decim
 - 需要 `gcc`（可用 `--cc` 或 `$AX_CC` 指定）。`dist\axc.exe` 是 Rust 编译的独立程序，不依赖 Python。
 - 跑 `tests/runtests.py` / `samples/run_all.py` 需要 Python 3（只是驱动脚本，不是编译器实现）。
 - `decimal` 用标准 C11 struct `ax_dec`（`ax_i128 { int64_t hi; uint64_t lo }` 系数 + `int32_t scale`，24 字节实际/32 字节对齐；`CONFLICT-5` 收口），语义是 128 位十进制定点，无任何 GCC/Clang 扩展。
-- 未实现清单（泛型单态化、完整借用生命周期、arena、匿名函数后端、json/file/time 模块）见 `GAP-REPORT.md` §3.2。
+- 未实现清单（完整借用生命周期、arena、匿名函数后端、time 模块）见 `GAP-REPORT.md` §3.2。
 
 ## Windows 中文显示
 
