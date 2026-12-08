@@ -1486,7 +1486,7 @@ pub fn run_put(files: &[String], out: Option<&str>) -> i32 {
 
     // 验证包目录存在
     if !std::path::Path::new(pkg_dir).is_dir() {
-        eprintln!("axc package: 包目录不存在或不是目录：{}", pkg_dir);
+        eprintln!("axc put: 包目录不存在或不是目录：{}", pkg_dir);
         return 1;
     }
 

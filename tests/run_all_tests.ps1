@@ -293,6 +293,29 @@ function stage_extra() {
         Remove-Item $T -Recurse -Force
     }
 
+    function run_pkg_put() {
+        # axc put 测试：将本地目录打包为 tarball，生成索引条目
+        $T = [System.IO.Path]::GetTempPath() + "axpkgput_" + [Guid]::NewGuid().ToString("N")
+        New-Item -ItemType Directory -Path "$T\pkg" -Force | Out-Null
+        New-Item -ItemType Directory -Path "$T\pkg\src" -Force | Out-Null
+        Copy-Item "$PROJECT_DIR\tests\pkg\registrydep\lib\calc.ax" "$T\pkg\src\calc.ax"
+        $indexFile = "$T\index.txt"
+        & $AxC put "$T\pkg" mymath 1.0.0 "$indexFile"; $rc = $LASTEXITCODE
+        $tarballExists = Test-Path "$T\mymath-1.0.0.tar.gz"
+        $indexExists = Test-Path $indexFile
+        $putOk = ($rc -eq 0 -and $tarballExists -and $indexExists)
+        # 验证索引条目格式：<名> <版> <URL> <sha256>
+        if ($indexExists) {
+            $indexContent = Get-Content $indexFile -Raw
+            $expectedPrefix = "mymath 1.0.0 file:///"
+            $hasEntry = $indexContent -like "$expectedPrefix*"
+            if (-not $hasEntry) { $putOk = $false }
+        }
+        if ($putOk) { ok "pkg-put (打包 + 索引条目)" }
+        else { fail "pkg-put (rc=$rc tarball=$tarballExists index=$indexExists)" }
+        Remove-Item $T -Recurse -Force
+    }
+
     Write-Output "=========================================="
     Write-Output "  Stage Extra: axc test / docgen / fmt / pkg-get"
     Write-Output "=========================================="
@@ -304,6 +327,8 @@ function stage_extra() {
     run_fmt "$PROJECT_DIR\tests\fmt\fixture.ax" "$PROJECT_DIR\tests\fmt\fixture.expected.ax" "axfmt-fixture"
     Write-Output "--- C1 package axc get ---"
     run_pkg_get
+    Write-Output "--- C1 package axc put ---"
+    run_pkg_put
 }
 
 # ---------- Main ----------
