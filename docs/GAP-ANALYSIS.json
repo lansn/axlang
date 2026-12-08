@@ -370,8 +370,12 @@
         "title": "完整泛型（T 类型参数）",
         "priority": "P0",
         "category": "语言特性与表达力",
-        "status": "missing",
-        "description": "当前仅类型别名 const 泛型轻量版 `type Buffer<T, const N> = T[N]`；缺少函数级泛型、结构体字段泛型、monomorphization 完整链路；结构体字段定长数组有待修复。这是 Vec<T>/HashMap<K,V> 泛型容器的前提。",
+        "status": "done",
+        "description": "已落地函数级泛型 `T foo<T>(...)`、结构体字段泛型 `struct Box<T>` 与 monomorphization 完整链路（模板物化、mangle、实例注册表、pending_insts 重查）。修复了结构体字段定长数组 `int arr[N]`/`int arr[]` 导致的编译器 lex/parse 挂起（parse_struct_member 缺少数组后缀处理）。已修复 resolve_type_g 中 type_resolving 对 class/struct/enum 的误杀，使 Box<Box<int>> 等嵌套泛型不再误报 E3003。配套 tests/run/generic_fn_test.ax，与 generic_mono_test/constraint_test/method_test/sizeof_generic_test 共同回归通过。这是 Vec<T>/HashMap<K,V> 泛型容器的前提。",
+        "updatedAt": "2026-12-08",
+        "changelog": [
+            "2026-12-08：X-P0-3 落地完成——函数级泛型 + 结构体字段泛型 + monomorphization 完整链路；修复 struct 字段定长数组 parse 挂起；修复 resolve_type_g type_resolving 对非 alias 类型的误杀（Box<Box<int>> 嵌套实例化）；新增 tests/run/generic_fn_test.ax；existing generic_* 测试全绿"
+        ],
         "peers": {
           "Rust": "完整泛型 + trait 约束 + monomorphization",
           "Go": "1.18+ 类型形参",
@@ -572,9 +576,9 @@
       }
     ],
     "summary": {
-      "totalMissingItems": 10,
+      "totalMissingItems": 9,
       "byPriority": {
-        "P0": 2,
+        "P0": 1,
         "P1": 4,
         "P2": 4
       },

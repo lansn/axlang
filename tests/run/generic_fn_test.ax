@@ -1,0 +1,64 @@
+// tests/run/generic_fn_test.ax —— 函数级泛型 fn<T>
+// 覆盖：显式类型实参 / 从实参推断、单类型参数、多类型参数、递归泛型函数、
+//       同函数多实例并存（int/string）
+import std.io
+import std.strconv
+
+T id<T>(T x) {
+    return x
+}
+
+T first<T>(T a, T b) {
+    return a
+}
+
+T second<T>(T a, T b) {
+    return b
+}
+
+U const2<T, U>(T x, U y) {
+    return y
+}
+
+int recId<T>(T x, int n) {
+    if n <= 0 { return 0 }
+    return 1 + recId<T>(x, n - 1)
+}
+
+int main() {
+    // 显式类型实参
+    int r1 = id<int>(42)
+    io.writeLine("id_int=" + strconv.itoa(r1))
+
+    // 从实参推断
+    int r2 = id(43)
+    io.writeLine("id_inf=" + strconv.itoa(r2))
+
+    string r3 = id<string>("hello")
+    io.writeLine("id_str=" + r3)
+
+    string r4 = id("world")
+    io.writeLine("id_str_inf=" + r4)
+
+    // first / second
+    int r5 = first<int>(10, 20)
+    io.writeLine("first=" + strconv.itoa(r5))
+    int r6 = second(30, 40)
+    io.writeLine("second=" + strconv.itoa(r6))
+
+    // 多类型参数
+    string r7 = const2<int, string>(1, "x")
+    io.writeLine("const2=" + r7)
+    string r8 = const2(2, "y")
+    io.writeLine("const2_inf=" + r8)
+
+    // 递归泛型函数
+    int r9 = recId<int>(5, 3)
+    io.writeLine("recId=" + strconv.itoa(r9))
+
+    // 同函数多实例并存（int / string）
+    string r10 = first<string>("a", "b")
+    io.writeLine("first_str=" + r10)
+
+    return 0
+}

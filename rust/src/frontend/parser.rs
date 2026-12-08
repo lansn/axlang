@@ -1352,8 +1352,24 @@ impl<'a> Parser<'a> {
             };
             return Ok(Some(self.nn(it.tok.clone(), Member::Item(Box::new(it)))));
         }
-        let ty = self.parse_type()?;
+        let mut ty = self.parse_type()?;
         let nm = self.expect_ident("成员名")?;
+        // 数组后缀：`int arr[5]` / `int arr[]` —— [len] 属于字段类型，不是表达式
+        if self.at("[") {
+            let tok = self.tok(0).clone();
+            self.advance();
+            self.nl();
+            let len = if self.at("]") {
+                self.advance();
+                None
+            } else {
+                let e = self.parse_expr()?;
+                self.nl();
+                self.expect("]", None)?;
+                Some(e)
+            };
+            ty = self.ne(tok, Ty::Array { elem: ty, len })?;
+        }
         // P2 泛型方法（同 class 成员解析）：方法级类型形参记入 Member::Method.targs
         let method_targs = if self.at("<") {
             let gs = self.parse_generics()?;
