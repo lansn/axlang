@@ -250,7 +250,8 @@ function stage_extra() {
         & git -C $T\librepo -c user.email=axc@test -c user.name=axc-test commit -qm v1 | Out-Null
         & git -C $T\librepo tag v1.0.0 | Out-Null
         $repo = Join-Path $T "librepo"
-        (Get-Content "$PROJECT_DIR\tests\pkg\proj\axc.toml.tpl" -Raw) -replace "@REPO@", $repo | Set-Content "$T\proj\axc.toml"
+        $tpl = (Get-Content "$PROJECT_DIR\tests\pkg\proj\axc-pkg.json.tpl" -Raw) -replace "@REPO@", $repo
+        [System.IO.File]::WriteAllText("$T\proj\axc-pkg.json", $tpl)
         & $AxC get -WorkingDirectory "$T\proj" >$null 2>$null; $rc1 = $LASTEXITCODE
         & $AxC check main.ax -WorkingDirectory "$T\proj" >$null 2>$null; $rc2 = $LASTEXITCODE
         $lock1 = Test-Path "$T\proj\.ax_pkgs.lock"
@@ -262,7 +263,7 @@ function stage_extra() {
         New-Item -ItemType Directory -Path "$T\app" -Force | Out-Null
         Copy-Item "$PROJECT_DIR\tests\pkg\pathdep\lib\calc.ax" "$T\lib\calc.ax"
         Copy-Item "$PROJECT_DIR\tests\pkg\pathdep\app\main.ax" "$T\app\main.ax"
-        Copy-Item "$PROJECT_DIR\tests\pkg\pathdep\app\axc.toml" "$T\app\axc.toml"
+        Copy-Item "$PROJECT_DIR\tests\pkg\pathdep\app\axc-pkg.json" "$T\app\axc-pkg.json"
         & $AxC get -WorkingDirectory "$T\app" >$null 2>$null; $rc3 = $LASTEXITCODE
         & $AxC check main.ax -WorkingDirectory "$T\app" >$null 2>$null; $rc4 = $LASTEXITCODE
         $lock2 = Test-Path "$T\app\.ax_pkgs.lock"
@@ -280,8 +281,8 @@ function stage_extra() {
         $indexContent = "mymath 1.0.0 file:///$tarballPath $sha"
         [System.IO.File]::WriteAllText("$T\reglib\index.txt", $indexContent)
         $indexUrl = "file:///$indexPath"
-        $tomlContent = "[deps]`nmymath = { source = `"registry`", registry = `"$indexUrl`", version = `"^1.0.0`" }"
-        [System.IO.File]::WriteAllText("$T\regapp\axc.toml", $tomlContent)
+        $jsonContent = "{`n  `"deps`": {`n    `"mymath`": { `"source`": `"registry`", `"registry`": `"$indexUrl`", `"version`": `"^1.0.0`" }`n  }`n}`n"
+        [System.IO.File]::WriteAllText("$T\regapp\axc-pkg.json", $jsonContent)
         Copy-Item "$PROJECT_DIR\tests\pkg\registrydep\app\main.ax" "$T\regapp\main.ax"
         & $AxC get -WorkingDirectory "$T\regapp" >$null 2>$null; $rc5 = $LASTEXITCODE
         & $AxC check main.ax -WorkingDirectory "$T\regapp" >$null 2>$null; $rc6 = $LASTEXITCODE

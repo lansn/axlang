@@ -9,7 +9,7 @@ name = "axc"
 path = "src/main.rs"
 
 [dependencies]
-
+serde_json = "1"
 [profile.release]
 opt-level = 3
 lto = true

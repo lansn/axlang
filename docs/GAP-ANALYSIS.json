@@ -3,7 +3,7 @@
   "created": "2026-12-04",
   "lastUpdated": "2026-12-04",
   "description": "axlang 系统级编程语言差距分析（基线版本 0.0.31，提交 7bfbd4f8）。status 取值：missing（完全缺失）/ partial（部分支持）/ done（已落地）；priority 取值：P0/P1/P2。后续完成某项时更新其 status 与 updatedAt，并在 changelog 数组追加记录。",
-    "summary": {
+  "summary": {
     "total": 14,
     "done": 14,
     "partial": 0,
@@ -291,8 +291,23 @@
     "title": "横向对标缺失项（Cross-Language Gap Analysis）",
     "created": "2026-12-08",
     "basis": "docs/AXLANG_PEER_GAP_ANALYSIS.md",
-    "comparisonTargets": ["C", "C++", "Rust", "Go", "Zig", "Swift", "C#"],
-    "dimensions": ["语言特性与表达力", "内存管理模型", "标准库", "工具链与开发体验", "跨平台与 ABI", "生态与工程化"],
+    "comparisonTargets": [
+      "C",
+      "C++",
+      "Rust",
+      "Go",
+      "Zig",
+      "Swift",
+      "C#"
+    ],
+    "dimensions": [
+      "语言特性与表达力",
+      "内存管理模型",
+      "标准库",
+      "工具链与开发体验",
+      "跨平台与 ABI",
+      "生态与工程化"
+    ],
     "intentionalGaps": [
       "运行时 GC / 引用计数 / ARC（四条铁律：无运行时 GC）",
       "仅 `Type name;` 声明语法（四条铁律：简单语法）",
@@ -374,7 +389,7 @@
         "description": "已落地函数级泛型 `T foo<T>(...)`、结构体字段泛型 `struct Box<T>` 与 monomorphization 完整链路（模板物化、mangle、实例注册表、pending_insts 重查）。修复了结构体字段定长数组 `int arr[N]`/`int arr[]` 导致的编译器 lex/parse 挂起（parse_struct_member 缺少数组后缀处理）。已修复 resolve_type_g 中 type_resolving 对 class/struct/enum 的误杀，使 Box<Box<int>> 等嵌套泛型不再误报 E3003。配套 tests/run/generic_fn_test.ax，与 generic_mono_test/constraint_test/method_test/sizeof_generic_test 共同回归通过。这是 Vec<T>/HashMap<K,V> 泛型容器的前提。",
         "updatedAt": "2026-12-08",
         "changelog": [
-            "2026-12-08：X-P0-3 落地完成——函数级泛型 + 结构体字段泛型 + monomorphization 完整链路；修复 struct 字段定长数组 parse 挂起；修复 resolve_type_g type_resolving 对非 alias 类型的误杀（Box<Box<int>> 嵌套实例化）；新增 tests/run/generic_fn_test.ax；existing generic_* 测试全绿"
+          "2026-12-08：X-P0-3 落地完成——函数级泛型 + 结构体字段泛型 + monomorphization 完整链路；修复 struct 字段定长数组 parse 挂起；修复 resolve_type_g type_resolving 对非 alias 类型的误杀（Box<Box<int>> 嵌套实例化）；新增 tests/run/generic_fn_test.ax；existing generic_* 测试全绿"
         ],
         "peers": {
           "Rust": "完整泛型 + trait 约束 + monomorphization",
@@ -393,7 +408,7 @@
         "priority": "P0",
         "category": "生态与工程化",
         "status": "done",
-        "description": "axc get v2 支持三种依赖源：Git（任意远程，不限 GitHub，tag/branch/sha）、Path（本地用户开发包，hard-link/copy vendor）、Registry（轻量文本索引 + curl 下载 + tar 解压 + sha256 校验）。axc.toml [deps] 支持新表格格式 { source = \"git\", repo = \"...\", version = \"^1.2.3\" } / { source = \"registry\", registry = \"...\", version = \"^1.2.3\" } / { source = \"path\", path = \"./packages/mylib\" } 与旧字符串格式 \"repo@tag\" 向后兼容。SemVer 解析器（纯 Rust 标准库）支持 1.2.3、^1.2.3、~1.2.3、>=/>/<=/</1.x/1.*，并提供 VersionReq::compatible_with() 做 Max Version Selection 版本冲突预检。.ax_pkgs.lock 记录 <name> <version> <sha>（git 源为 commit sha，path 源为 local，registry 源为包 sha256），axc get 版本一致时跳过网络复用。import 集成复用 C1 的 .ax_pkgs/<name>@<ver>/ vendor 目录，未拉取时报 E3064。配套 tests/pkg/ 集成用例（git/path/registry 三源）及 run_all_tests.ps1 Stage Extra 自测。",
+        "description": "axc get v2 支持三种依赖源：Git（任意远程，不限 GitHub，tag/branch/sha）、Path（本地用户开发包，hard-link/copy vendor）、Registry（轻量文本索引 + curl 下载 + tar 解压 + sha256 校验）。axc-pkg.json `deps` 支持新表格格式 { source = \"git\", repo = \"...\", version = \"^1.2.3\" } / { source = \"registry\", registry = \"...\", version = \"^1.2.3\" } / { source = \"path\", path = \"./packages/mylib\" } 与旧字符串格式 \"repo@tag\" 向后兼容。SemVer 解析器（纯 Rust 标准库）支持 1.2.3、^1.2.3、~1.2.3、>=/>/<=/</1.x/1.*，并提供 VersionReq::compatible_with() 做 Max Version Selection 版本冲突预检。.ax_pkgs.lock 记录 <name> <version> <sha>（git 源为 commit sha，path 源为 local，registry 源为包 sha256），axc get 版本一致时跳过网络复用。import 集成复用 C1 的 .ax_pkgs/<name>@<ver>/ vendor 目录，未拉取时报 E3064。配套 tests/pkg/ 集成用例（git/path/registry 三源）及 run_all_tests.ps1 Stage Extra 自测。",
         "peers": {
           "Rust": "Cargo + crates.io",
           "Go": "go modules + proxy.golang.org",
@@ -405,7 +420,7 @@
         "suggestedPath": "已实现：rust/src/semver.rs（SemVer + VersionReq + 单元测试），rust/src/cli.rs（DepSource enum/Git/Path/Registry + DepCfg + load_deps_cfg + run_get + 版本冲突预检 + copy_dir_recursive），rust/src/main.rs（mod semver）。Registry 源基于系统 curl/tar/sha256sum 实现，无需额外 Rust 依赖，索引采用轻量文本格式 <name> <version> <url> <sha256>。tests/pkg/registrydep/ 已有 Registry 源测试 fixture（lib/calc.ax + app/main.ax）。",
         "updatedAt": "2026-12-08",
         "changelog": [
-          "2026-12-08：X-P0-4 落地完成——SemVer 解析器 + VersionReq 兼容性检查 + DepSource(Git/Path/Registry) + axc.toml [deps] 新表格格式 + 旧字符串格式兼容 + axc get 端到端（git clone/checkout + path vendor + registry 下载+校验+解压 + lock 锁定） + tests/pkg 三源集成自测",
+          "2026-12-08：X-P0-4 落地完成——SemVer 解析器 + VersionReq 兼容性检查 + DepSource(Git/Path/Registry) + axc-pkg.json [deps] 新表格格式 + 旧字符串格式兼容 + axc get 端到端（git clone/checkout + path vendor + registry 下载+校验+解压 + lock 锁定） + tests/pkg 三源集成自测",
           "2026-12-08：Registry 源由桩改为实现——curl 下载索引 + tar 解压 + sha256 校验 + Max Version Selection 版本选拔 + lock 锁定复用，无需额外 Rust 依赖"
         ]
       },

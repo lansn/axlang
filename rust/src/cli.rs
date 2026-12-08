@@ -23,6 +23,7 @@ use crate::frontend::parser;
 use crate::backend::san;
 use crate::sema::{self, ExtraMod};
 use crate::semver::{SemVer, VersionReq};
+use serde_json::Value;
 
 // ---------------------------------------------------------------- 用户模块加载
 //
@@ -126,7 +127,7 @@ fn load_module_rec(
                     let msg = crate::diag_msg::tr(
                         d.lang,
                         "E3064",
-                        "依赖 `{0}` 尚未拉取到 `.ax_pkgs/`（axc.toml [deps] 已声明）；请先运行 `axc get`",
+                        "依赖 `{0}` 尚未拉取到 `.ax_pkgs/`（axc-pkg.json deps 已声明）；请先运行 `axc get`",
                         &[&first],
                     );
                     d.error("E3064", msg, joined, 1, 1, 1, 2, "文稿 9.2");
@@ -293,7 +294,7 @@ fn load_user_imports<'a>(
     if let Ok(cwd) = std::env::current_dir() {
         roots.push(cwd.join("axc"));
     }
-    // C1 包管理：解析 axc.toml [deps] + .ax_pkgs.lock，把已 vendor 的依赖目录
+    // C1 包管理：解析 axc-pkg.json deps + .ax_pkgs.lock，把已 vendor 的依赖目录
     // （.ax_pkgs/<name>@<version>）挂为 import 首段搜索目标。依赖未拉取时，
     // 模块解析报 E3064 提示运行 `axc get`。
     let deps = load_deps_cfg();
@@ -769,13 +770,13 @@ fn parse_toml_string_list(v: &str) -> Vec<String> {
 
 // ============================================================================
 // C1 包管理（GAP-ANALYSIS P2）：
-//   axc.toml [deps] 段声明依赖 → `axc get` 从 git 仓库 vendor 到 .ax_pkgs/ →
+//   axc-pkg.json `deps` 字段声明依赖 → `axc get` 从 git 仓库 vendor 到 .ax_pkgs/ →
 //   .ax_pkgs.lock 锁定版本（tag/branch + commit sha）→ import 首段命中包名时
 //   自动到 .ax_pkgs/<name>@<version>/ 下解析模块。
 //   无第三方库依赖，git 通过 std::process::Command 调用。
 // ============================================================================
 
-/// axc.toml `[deps]` 段的依赖源类型。
+/// axc-pkg.json `deps` 字段的依赖源类型。
 /// - Git：任意 git 远程（https/ssh/file，不限 GitHub，此为设计红线）
 /// - Registry：轻量包索引服务（兼容 crates.io 风格元数据）
 /// - Path：本地用户开发的包（相对或绝对路径）
@@ -786,7 +787,7 @@ pub enum DepSource {
     Path { path: std::path::PathBuf },
 }
 
-/// axc.toml `[deps]` 段的单条依赖（X-P0-4 扩展）。
+/// axc-pkg.json `deps` 字段的单条依赖（X-P0-4 扩展）。
 #[derive(Debug, Clone)]
 pub struct DepCfg {
     /// 包名 = import 首段（如 `import mymath.utils` 的 `mymath`）
@@ -805,124 +806,140 @@ pub struct PkgLockEntry {
     pub rev: String,
 }
 
-/// 解析 axc.toml `[deps]` 段。
+/// 解析 axc-pkg.json 中的 `"deps"` 段。
 ///
 /// 支持两种格式：
-/// - 旧格式（向后兼容）：`pkg = "repo@version"` 或 `pkg = "repo"`（version 为空）
-/// - 新格式（X-P0-4）：`pkg = { source = "git", repo = "...", version = "^1.2.3" }`
-///   或 `pkg = { source = "path", path = "./packages/mylib" }`
-///   或 `pkg = { source = "registry", registry = "https://pkg.axlang.org", version = ">=0.5.0" }`
+/// - 字符串格式（向后兼容）：`"mymath": "repo@version"` 或 `"mymath": "repo"`（version 为空）
+/// - 对象格式：`"mymath": { "source": "git", "repo": "...", "version": "^1.2.3" }`
+///   或 `"mymath": { "source": "path", "path": "./packages/mylib" }`
+///   或 `"mymath": { "source": "registry", "registry": "...", "version": ">=0.5.0" }`
 ///
 /// git 源不限 GitHub，支持任意 git 远程（https/ssh/file）。本地路径源可引用
-/// 用户自己开发的包。解析失败或无该段时返回空（向后兼容旧 axc.toml，不报错）。
+/// 用户自己开发的包。解析失败或无该段时返回空（向后兼容旧 axc-pkg.json，不报错）。
 pub fn load_deps_cfg() -> Vec<DepCfg> {
     let mut deps = Vec::new();
-    let Ok(text) = std::fs::read_to_string("axc.toml") else {
+    let Ok(text) = std::fs::read_to_string("axc-pkg.json") else {
         return deps;
     };
-    let mut in_deps = false;
-    for line in text.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
+    // 去掉可能的 UTF-8 BOM
+    let text = text.trim_start_matches('\u{FEFF}');
+    let Ok(json) = serde_json::from_str::<Value>(text) else {
+        return deps;
+    };
+    let Some(deps_obj) = json.get("deps").and_then(|v| v.as_object()) else {
+        return deps;
+    };
+    for (name, val) in deps_obj {
+        if name.is_empty() {
             continue;
         }
-        if line.starts_with('[') {
-            in_deps = line == "[deps]";
-            continue;
-        }
-        if !in_deps {
-            continue;
-        }
-        if let Some((k, v)) = line.split_once('=') {
-            let name = k.trim().to_string();
-            if name.is_empty() {
-                continue;
+        match val {
+            Value::String(s) => {
+                // 字符串格式： "repo@version" 或 "repo"
+                let s = s.trim();
+                if s.is_empty() {
+                    continue;
+                }
+                let (repo, version) = match s.rfind('@') {
+                    Some(pos) if pos > 0 && pos + 1 < s.len() => (&s[..pos], &s[pos + 1..]),
+                    _ => (s, ""),
+                };
+                deps.push(DepCfg {
+                    name: name.clone(),
+                    source: DepSource::Git { repo: repo.to_string() },
+                    version_req: version.to_string(),
+                });
             }
-            let v = v.trim();
-            if v.is_empty() {
-                continue;
-            }
-            // 去掉外层引号（旧格式字符串值可能带引号）
-            let v = v.trim_matches('"').trim_matches('\'');
-
-            // 新格式：表格形式 { ... }
-            if v.starts_with('{') && v.ends_with('}') {
-                let inner = &v[1..v.len() - 1];
+            Value::Object(obj) => {
+                // 先收集所有字段（serde_json Map 按字母顺序，source 可能不在第一位）
                 let mut source: Option<DepSource> = None;
+                let mut repo: Option<String> = None;
+                let mut index_url: Option<String> = None;
+                let mut path_val: Option<String> = None;
                 let mut version_req = String::new();
-                for kv in inner.split(',') {
-                    let kv = kv.trim();
-                    if let Some((ik, iv)) = kv.split_once('=') {
-                        let ik = ik.trim();
-                        let iv = iv.trim().trim_matches('"').trim_matches('\'');
-                        match ik {
-                            "source" => {
-                                source = Some(match iv {
-                                    "git" => DepSource::Git { repo: String::new() }, // repo 后续填充
+                for (ik, iv) in obj {
+                    match ik.as_str() {
+                        "source" => {
+                            if let Value::String(v) = iv {
+                                source = Some(match v.as_str() {
+                                    "git" => DepSource::Git { repo: String::new() },
                                     "registry" => DepSource::Registry { index_url: String::new() },
                                     "path" => DepSource::Path { path: std::path::PathBuf::new() },
                                     _ => {
                                         eprintln!(
-                                            "axc.toml [deps] 包 `{name}` 未知的 source `{iv}`，已跳过"
+                                            "axc-pkg.json [deps] 包 `{name}` 未知的 source `{v}`，已跳过"
                                         );
                                         continue;
                                     }
                                 });
                             }
-                            "repo" => {
-                                if let Some(DepSource::Git { repo }) = source.as_mut() {
-                                    *repo = iv.to_string();
-                                } else {
-                                    eprintln!(
-                                        "axc.toml [deps] 包 `{name}` repo 字段需配合 source=git"
-                                    );
-                                }
-                            }
-                            "registry" => {
-                                if let Some(DepSource::Registry { index_url }) = source.as_mut() {
-                                    *index_url = iv.to_string();
-                                } else {
-                                    eprintln!(
-                                        "axc.toml [deps] 包 `{name}` registry 字段需配合 source=registry"
-                                    );
-                                }
-                            }
-                            "path" => {
-                                if let Some(DepSource::Path { path }) = source.as_mut() {
-                                    *path = std::path::PathBuf::from(iv);
-                                } else {
-                                    eprintln!(
-                                        "axc.toml [deps] 包 `{name}` path 字段需配合 source=path"
-                                    );
-                                }
-                            }
-                            "version" => {
-                                version_req = iv.to_string();
-                            }
-                            _ => {}
                         }
+                        "repo" => {
+                            if let Value::String(v) = iv {
+                                repo = Some(v.clone());
+                            }
+                        }
+                        "registry" => {
+                            if let Value::String(v) = iv {
+                                index_url = Some(v.clone());
+                            }
+                        }
+                        "path" => {
+                            if let Value::String(v) = iv {
+                                path_val = Some(v.clone());
+                            }
+                        }
+                        "version" => {
+                            if let Value::String(v) = iv {
+                                version_req = v.clone();
+                            }
+                        }
+                        _ => {}
                     }
                 }
-                if let Some(source) = source {
+                // 根据 source 填充对应字段
+                if let Some(mut src) = source {
+                    match &mut src {
+                        DepSource::Git { repo: r } => {
+                            if let Some(repo_val) = repo {
+                                *r = repo_val;
+                            } else {
+                                eprintln!(
+                                    "axc-pkg.json [deps] 包 `{name}` repo 字段需配合 source=git"
+                                );
+                            }
+                        }
+                        DepSource::Registry { index_url: u } => {
+                            if let Some(url_val) = index_url {
+                                *u = url_val;
+                            } else {
+                                eprintln!(
+                                    "axc-pkg.json [deps] 包 `{name}` registry 字段需配合 source=registry"
+                                );
+                            }
+                        }
+                        DepSource::Path { path: p } => {
+                            if let Some(path_val_val) = path_val {
+                                *p = std::path::PathBuf::from(path_val_val);
+                            } else {
+                                eprintln!(
+                                    "axc-pkg.json [deps] 包 `{name}` path 字段需配合 source=path"
+                                );
+                            }
+                        }
+                    }
                     deps.push(DepCfg {
-                        name,
-                        source,
+                        name: name.clone(),
+                        source: src,
                         version_req,
                     });
                 }
-                continue;
             }
-
-            // 旧格式：字符串 "repo@version" 或 "repo"
-            let (repo, version) = match v.rfind('@') {
-                Some(pos) if pos > 0 && pos + 1 < v.len() => (&v[..pos], &v[pos + 1..]),
-                _ => (v, ""),
-            };
-            deps.push(DepCfg {
-                name,
-                source: DepSource::Git { repo: repo.to_string() },
-                version_req: version.to_string(),
-            });
+            _ => {
+                eprintln!(
+                    "axc-pkg.json [deps] 包 `{name}` 的值既不是字符串也不是对象，已跳过"
+                );
+            }
         }
     }
     deps
@@ -1004,7 +1021,7 @@ fn git_head_rev(dir: &std::path::Path) -> String {
     }
 }
 
-/// `axc get` 子命令：按 axc.toml [deps] 拉取/更新依赖并维护 .ax_pkgs.lock。
+/// `axc get` 子命令：按 axc-pkg.json `deps` 拉取/更新依赖并维护 .ax_pkgs.lock。
 /// 返回退出码：0 成功（含全部已锁定），1 有失败。
 ///
 /// 支持三种依赖源：
@@ -1017,7 +1034,7 @@ fn git_head_rev(dir: &std::path::Path) -> String {
 pub fn run_get() -> i32 {
     let deps = load_deps_cfg();
     if deps.is_empty() {
-        println!("axc get: axc.toml 没有 [deps] 段，无依赖可拉取。");
+        println!("axc get: axc-pkg.json 没有 deps 字段，无依赖可拉取。");
         return 0;
     }
     // git 可用性（git 源和本地 diff 均需要 git）
@@ -1046,7 +1063,7 @@ pub fn run_get() -> i32 {
             for j in (i + 1)..reqs.len() {
                 if !reqs[i].compatible_with(&reqs[j]) {
                     eprintln!(
-                        "axc get: 依赖 `{name}` 版本冲突：{} 与 {} 不兼容，请在 axc.toml [deps] 中显式锁定版本",
+                        "axc-pkg.json deps 包 `{name}` 版本冲突：{} 与 {} 不兼容，请在 axc-pkg.json 中显式锁定版本",
                         reqs[i], reqs[j]
                     );
                     return 1;
