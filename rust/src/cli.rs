@@ -1407,6 +1407,32 @@ pub fn run_get() -> i32 {
             }
         }
     }
+    // ---- 清理：删除 vendor/ 中不在 package.json deps 中的包 ----
+    // 扫描 vendor/ 目录下的所有 <name>@<ver>/ 目录，对于不在 deps 中的包，
+    // 删除 vendor 目录并从 package.lock 中移除对应条目。
+    let vendor_dir = std::path::Path::new("vendor");
+    if vendor_dir.is_dir() {
+        if let Ok(entries) = std::fs::read_dir(vendor_dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    if let Some(name_at_ver) = path.file_name().and_then(|n| n.to_str()) {
+                        // 解析 <name>@<ver>
+                        if let Some(at_pos) = name_at_ver.rfind('@') {
+                            let pkg_name = &name_at_ver[..at_pos];
+                            let still_needed = deps.iter().any(|d| d.name == pkg_name);
+                            if !still_needed {
+                                let _ = std::fs::remove_dir_all(&path);
+                                println!("  [removed] {} from vendor/", pkg_name);
+                                let _ = remove_pkg_lock_entry(pkg_name);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     if fail == 0 {
         println!("axc get: {} 个依赖就绪。", deps.len());
         0
@@ -1414,6 +1440,131 @@ pub fn run_get() -> i32 {
         eprintln!("axc get: {} 个依赖处理失败。", fail);
         1
     }
+}
+
+/// 从 package.lock 中移除指定包名的条目。
+fn remove_pkg_lock_entry(name: &str) -> std::io::Result<()> {
+    let existing = std::fs::read_to_string("package.lock").unwrap_or_default();
+    let mut lines: Vec<String> = Vec::new();
+    for line in existing.lines() {
+        let t = line.trim();
+        if !t.is_empty() && !t.starts_with('#') {
+            let first = t.split_whitespace().next().unwrap_or("");
+            if first == name {
+                continue; // 跳过（删除）这个条目
+            }
+        }
+        lines.push(line.to_string());
+    }
+    let mut body = lines.join("\n");
+    if !body.ends_with('\n') {
+        body.push('\n');
+    }
+    std::fs::write("package.lock", body)
+}
+
+/// `axc put` 子命令：将本地目录打包为 Registry 源可用的 tarball，
+/// 并生成轻量索引条目。
+///
+/// 用法：`axc put <包目录> <包名> <版本> [索引文件]`
+///
+/// 例如：`axc put ./mylib mymath 1.0.0 ./index.txt`
+///
+/// 产物：
+/// - `<包名>-<版本>.tar.gz`：包含包目录所有文件的 tarball
+/// - 索引条目追加到索引文件（默认 `index.txt`）：`<包名> <版本> <tarball_url> <sha256>`
+pub fn run_put(files: &[String], out: Option<&str>) -> i32 {
+    if files.len() < 3 {
+        eprintln!("axc put: 缺少参数。用法: axc put <包目录> <包名> <版本> [索引文件]");
+        eprintln!("  例如: axc put ./mylib mymath 1.0.0 ./index.txt");
+        return 1;
+    }
+    let pkg_dir = &files[0];
+    let pkg_name = &files[1];
+    let pkg_ver = &files[2];
+    let index_file = files.get(3).map(|s| s.as_str()).unwrap_or("index.txt");
+
+    // 验证包目录存在
+    if !std::path::Path::new(pkg_dir).is_dir() {
+        eprintln!("axc package: 包目录不存在或不是目录：{}", pkg_dir);
+        return 1;
+    }
+
+    // tarball 文件名
+    let tarball_name = format!("{}-{}.tar.gz", pkg_name, pkg_ver);
+    let tarball_path = match out {
+        Some(o) => o.to_string(),
+        None => tarball_name.clone(),
+    };
+
+    // 使用 tar 打包（与 axc get 解压保持一致）
+    let tar_ok = std::process::Command::new("tar")
+        .args(["-czf", &tarball_path, "-C", pkg_dir, "."])
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if !tar_ok {
+        eprintln!("axc put: 打包 {} 失败（tar 不可用）", pkg_dir);
+        eprintln!("  大多数平台（Windows 10 1803+、macOS、Linux）已自带 tar；");
+        eprintln!("  若缺失，请按平台安装，无需安装 MSYS2。");
+        return 1;
+    }
+
+    // 计算 sha256（可选，不可用时记为 0）
+    let sha256 = std::process::Command::new("sha256sum")
+        .arg(&tarball_path)
+        .output()
+        .map(|o| {
+            let out = String::from_utf8_lossy(&o.stdout);
+            out.split_whitespace().next().unwrap_or("0").to_string()
+        })
+        .unwrap_or_else(|_| "0".to_string());
+
+    // 生成索引条目：<包名> <版本> <tarball_url> <sha256>
+    let tarball_url = format!("file:///{}", tarball_path.replace('\\', "/"));
+    let index_line = format!("{} {} {} {}", pkg_name, pkg_ver, tarball_url, sha256);
+
+    // 读取现有索引，避免重复条目
+    let mut existing_lines: Vec<String> = Vec::new();
+    let index_exists = std::path::Path::new(index_file).exists();
+    if index_exists {
+        if let Ok(content) = std::fs::read_to_string(index_file) {
+            for line in content.lines() {
+                let trimmed = line.trim();
+                if trimmed.is_empty() || trimmed.starts_with('#') {
+                    continue;
+                }
+                let parts: Vec<&str> = trimmed.split_whitespace().collect();
+                if parts.len() >= 2 && parts[0] == pkg_name && parts[1] == pkg_ver {
+                    // 同名同版本已存在，跳过（不重复添加）
+                    existing_lines.push(line.to_string());
+                } else {
+                    existing_lines.push(line.to_string());
+                }
+            }
+        }
+    }
+
+    // 如果没有找到同名同版本条目，添加新条目
+    let has_entry = existing_lines.iter().any(|l| {
+        let parts: Vec<&str> = l.split_whitespace().collect();
+        parts.len() >= 2 && parts[0] == pkg_name && parts[1] == pkg_ver
+    });
+    if !has_entry {
+        existing_lines.push(index_line.clone());
+    }
+
+    let content = existing_lines.join("\n") + "\n";
+    if let Err(e) = std::fs::write(index_file, &content) {
+        eprintln!("axc put: 写入索引文件失败：{}：{}", index_file, e);
+        return 1;
+    }
+
+    println!("  [packed] {} @ {} -> {}", pkg_name, pkg_ver, tarball_path);
+    println!("  [index]  {}", index_line);
+    println!("axc put: 包已打包并生成索引条目。");
+
+    0
 }
 
 /// 递归复制目录（用于 path 依赖 vendor）。优先硬链接，失败则回退到文件拷贝。
@@ -1475,6 +1626,7 @@ pub fn parse_args(argv: &[String]) -> Opts {
             "fmt" => o.cmd = "fmt".to_string(),
             "lsp" => o.cmd = "lsp".to_string(),
             "get" => o.cmd = "get".to_string(),
+            "put" => o.cmd = "put".to_string(),
             "env" => o.env_cmd = true,
             "targets" => o.cmd = "targets".to_string(),
             "doctor" => o.cmd = "doctor".to_string(),
@@ -2126,6 +2278,12 @@ pub fn run(argv: &[String]) -> i32 {
     // 并维护 package.lock 版本锁定。不需要 file 参数。
     if opts.cmd == "get" {
         return run_get();
+    }
+
+    // `axc put` 子命令（C1 包管理）：将本地目录打包为 Registry 源可用的 tarball，
+    // 并生成轻量索引条目。用法：axc put <包目录> <包名> <版本> [索引文件]
+    if opts.cmd == "put" {
+        return run_put(&opts.files, opts.out.as_deref());
     }
 
     // ---- 交叉编译目标解析（GAP-ANALYSIS A1） ----
