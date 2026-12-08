@@ -127,7 +127,7 @@ fn load_module_rec(
                     let msg = crate::diag_msg::tr(
                         d.lang,
                         "E3064",
-                        "依赖 `{0}` 尚未拉取到 `.ax_pkgs/`（axc-pkg.json deps 已声明）；请先运行 `axc get`",
+                        "依赖 `{0}` 尚未拉取到 `.ax_pkgs/`（package.json deps 已声明）；请先运行 `axc get`",
                         &[&first],
                     );
                     d.error("E3064", msg, joined, 1, 1, 1, 2, "文稿 9.2");
@@ -294,7 +294,7 @@ fn load_user_imports<'a>(
     if let Ok(cwd) = std::env::current_dir() {
         roots.push(cwd.join("axc"));
     }
-    // C1 包管理：解析 axc-pkg.json deps + .ax_pkgs.lock，把已 vendor 的依赖目录
+    // C1 包管理：解析 package.json deps + .ax_pkgs.lock，把已 vendor 的依赖目录
     // （.ax_pkgs/<name>@<version>）挂为 import 首段搜索目标。依赖未拉取时，
     // 模块解析报 E3064 提示运行 `axc get`。
     let deps = load_deps_cfg();
@@ -770,13 +770,13 @@ fn parse_toml_string_list(v: &str) -> Vec<String> {
 
 // ============================================================================
 // C1 包管理（GAP-ANALYSIS P2）：
-//   axc-pkg.json `deps` 字段声明依赖 → `axc get` 从 git 仓库 vendor 到 .ax_pkgs/ →
+//   package.json `deps` 字段声明依赖 → `axc get` 从 git 仓库 vendor 到 .ax_pkgs/ →
 //   .ax_pkgs.lock 锁定版本（tag/branch + commit sha）→ import 首段命中包名时
 //   自动到 .ax_pkgs/<name>@<version>/ 下解析模块。
 //   无第三方库依赖，git 通过 std::process::Command 调用。
 // ============================================================================
 
-/// axc-pkg.json `deps` 字段的依赖源类型。
+/// package.json `deps` 字段的依赖源类型。
 /// - Git：任意 git 远程（https/ssh/file，不限 GitHub，此为设计红线）
 /// - Registry：轻量包索引服务（兼容 crates.io 风格元数据）
 /// - Path：本地用户开发的包（相对或绝对路径）
@@ -787,7 +787,7 @@ pub enum DepSource {
     Path { path: std::path::PathBuf },
 }
 
-/// axc-pkg.json `deps` 字段的单条依赖（X-P0-4 扩展）。
+/// package.json `deps` 字段的单条依赖（X-P0-4 扩展）。
 #[derive(Debug, Clone)]
 pub struct DepCfg {
     /// 包名 = import 首段（如 `import mymath.utils` 的 `mymath`）
@@ -806,7 +806,7 @@ pub struct PkgLockEntry {
     pub rev: String,
 }
 
-/// 解析 axc-pkg.json 中的 `"deps"` 段。
+/// 解析 package.json 中的 `"deps"` 段。
 ///
 /// 支持两种格式：
 /// - 字符串格式（向后兼容）：`"mymath": "repo@version"` 或 `"mymath": "repo"`（version 为空）
@@ -815,10 +815,10 @@ pub struct PkgLockEntry {
 ///   或 `"mymath": { "source": "registry", "registry": "...", "version": ">=0.5.0" }`
 ///
 /// git 源不限 GitHub，支持任意 git 远程（https/ssh/file）。本地路径源可引用
-/// 用户自己开发的包。解析失败或无该段时返回空（向后兼容旧 axc-pkg.json，不报错）。
+/// 用户自己开发的包。解析失败或无该段时返回空（向后兼容旧 package.json，不报错）。
 pub fn load_deps_cfg() -> Vec<DepCfg> {
     let mut deps = Vec::new();
-    let Ok(text) = std::fs::read_to_string("axc-pkg.json") else {
+    let Ok(text) = std::fs::read_to_string("package.json") else {
         return deps;
     };
     // 去掉可能的 UTF-8 BOM
@@ -867,7 +867,7 @@ pub fn load_deps_cfg() -> Vec<DepCfg> {
                                     "path" => DepSource::Path { path: std::path::PathBuf::new() },
                                     _ => {
                                         eprintln!(
-                                            "axc-pkg.json [deps] 包 `{name}` 未知的 source `{v}`，已跳过"
+                                            "package.json [deps] 包 `{name}` 未知的 source `{v}`，已跳过"
                                         );
                                         continue;
                                     }
@@ -905,7 +905,7 @@ pub fn load_deps_cfg() -> Vec<DepCfg> {
                                 *r = repo_val;
                             } else {
                                 eprintln!(
-                                    "axc-pkg.json [deps] 包 `{name}` repo 字段需配合 source=git"
+                                    "package.json [deps] 包 `{name}` repo 字段需配合 source=git"
                                 );
                             }
                         }
@@ -914,7 +914,7 @@ pub fn load_deps_cfg() -> Vec<DepCfg> {
                                 *u = url_val;
                             } else {
                                 eprintln!(
-                                    "axc-pkg.json [deps] 包 `{name}` registry 字段需配合 source=registry"
+                                    "package.json [deps] 包 `{name}` registry 字段需配合 source=registry"
                                 );
                             }
                         }
@@ -923,7 +923,7 @@ pub fn load_deps_cfg() -> Vec<DepCfg> {
                                 *p = std::path::PathBuf::from(path_val_val);
                             } else {
                                 eprintln!(
-                                    "axc-pkg.json [deps] 包 `{name}` path 字段需配合 source=path"
+                                    "package.json [deps] 包 `{name}` path 字段需配合 source=path"
                                 );
                             }
                         }
@@ -937,7 +937,7 @@ pub fn load_deps_cfg() -> Vec<DepCfg> {
             }
             _ => {
                 eprintln!(
-                    "axc-pkg.json [deps] 包 `{name}` 的值既不是字符串也不是对象，已跳过"
+                    "package.json [deps] 包 `{name}` 的值既不是字符串也不是对象，已跳过"
                 );
             }
         }
@@ -1021,7 +1021,7 @@ fn git_head_rev(dir: &std::path::Path) -> String {
     }
 }
 
-/// `axc get` 子命令：按 axc-pkg.json `deps` 拉取/更新依赖并维护 .ax_pkgs.lock。
+/// `axc get` 子命令：按 package.json `deps` 拉取/更新依赖并维护 .ax_pkgs.lock。
 /// 返回退出码：0 成功（含全部已锁定），1 有失败。
 ///
 /// 支持三种依赖源：
@@ -1034,7 +1034,7 @@ fn git_head_rev(dir: &std::path::Path) -> String {
 pub fn run_get() -> i32 {
     let deps = load_deps_cfg();
     if deps.is_empty() {
-        println!("axc get: axc-pkg.json 没有 deps 字段，无依赖可拉取。");
+        println!("axc get: package.json 没有 deps 字段，无依赖可拉取。");
         return 0;
     }
     // git 可用性（git 源和本地 diff 均需要 git）
@@ -1063,7 +1063,7 @@ pub fn run_get() -> i32 {
             for j in (i + 1)..reqs.len() {
                 if !reqs[i].compatible_with(&reqs[j]) {
                     eprintln!(
-                        "axc-pkg.json deps 包 `{name}` 版本冲突：{} 与 {} 不兼容，请在 axc-pkg.json 中显式锁定版本",
+                        "package.json deps 包 `{name}` 版本冲突：{} 与 {} 不兼容，请在 package.json 中显式锁定版本",
                         reqs[i], reqs[j]
                     );
                     return 1;
@@ -2110,7 +2110,7 @@ pub fn run(argv: &[String]) -> i32 {
         return run_lsp(&opts);
     }
 
-    // `axc get` 子命令（C1 包管理）：按 axc.toml [deps] 拉取/更新依赖到 .ax_pkgs/
+    // `axc get` 子命令（C1 包管理）：按 package.json [deps] 拉取/更新依赖到 .ax_pkgs/
     // 并维护 .ax_pkgs.lock 版本锁定。不需要 file 参数。
     if opts.cmd == "get" {
         return run_get();

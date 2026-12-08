@@ -236,7 +236,7 @@ function stage_extra() {
         if ((norm $actual) -eq (norm $expected)) { ok $name }
         else { fail "$name (fmt output mismatch with baseline)" }
     }
-    function run_pkgget() {
+    function run_pkg_get() {
         $script:TOTAL++
         if (-not (Get-Command git -ErrorAction SilentlyContinue)) { skip_ "pkg-get (git not available)"; return }
         $T = [System.IO.Path]::GetTempPath() + "axpkg_" + [Guid]::NewGuid().ToString("N")
@@ -250,8 +250,8 @@ function stage_extra() {
         & git -C $T\librepo -c user.email=axc@test -c user.name=axc-test commit -qm v1 | Out-Null
         & git -C $T\librepo tag v1.0.0 | Out-Null
         $repo = Join-Path $T "librepo"
-        $tpl = (Get-Content "$PROJECT_DIR\tests\pkg\proj\axc-pkg.json.tpl" -Raw) -replace "@REPO@", $repo
-        [System.IO.File]::WriteAllText("$T\proj\axc-pkg.json", $tpl)
+        $tpl = (Get-Content "$PROJECT_DIR\tests\pkg\proj\package.json.tpl" -Raw) -replace "@REPO@", $repo
+        [System.IO.File]::WriteAllText("$T\proj\package.json", $tpl)
         & $AxC get -WorkingDirectory "$T\proj" >$null 2>$null; $rc1 = $LASTEXITCODE
         & $AxC check main.ax -WorkingDirectory "$T\proj" >$null 2>$null; $rc2 = $LASTEXITCODE
         $lock1 = Test-Path "$T\proj\.ax_pkgs.lock"
@@ -263,7 +263,7 @@ function stage_extra() {
         New-Item -ItemType Directory -Path "$T\app" -Force | Out-Null
         Copy-Item "$PROJECT_DIR\tests\pkg\pathdep\lib\calc.ax" "$T\lib\calc.ax"
         Copy-Item "$PROJECT_DIR\tests\pkg\pathdep\app\main.ax" "$T\app\main.ax"
-        Copy-Item "$PROJECT_DIR\tests\pkg\pathdep\app\axc-pkg.json" "$T\app\axc-pkg.json"
+        Copy-Item "$PROJECT_DIR\tests\pkg\pathdep\app\package.json" "$T\app\package.json"
         & $AxC get -WorkingDirectory "$T\app" >$null 2>$null; $rc3 = $LASTEXITCODE
         & $AxC check main.ax -WorkingDirectory "$T\app" >$null 2>$null; $rc4 = $LASTEXITCODE
         $lock2 = Test-Path "$T\app\.ax_pkgs.lock"
@@ -282,7 +282,7 @@ function stage_extra() {
         [System.IO.File]::WriteAllText("$T\reglib\index.txt", $indexContent)
         $indexUrl = "file:///$indexPath"
         $jsonContent = "{`n  `"deps`": {`n    `"mymath`": { `"source`": `"registry`", `"registry`": `"$indexUrl`", `"version`": `"^1.0.0`" }`n  }`n}`n"
-        [System.IO.File]::WriteAllText("$T\regapp\axc-pkg.json", $jsonContent)
+        [System.IO.File]::WriteAllText("$T\regapp\package.json", $jsonContent)
         Copy-Item "$PROJECT_DIR\tests\pkg\registrydep\app\main.ax" "$T\regapp\main.ax"
         & $AxC get -WorkingDirectory "$T\regapp" >$null 2>$null; $rc5 = $LASTEXITCODE
         & $AxC check main.ax -WorkingDirectory "$T\regapp" >$null 2>$null; $rc6 = $LASTEXITCODE
@@ -303,7 +303,7 @@ function stage_extra() {
     run_docgen "$PROJECT_DIR\tests\docgen\fixture.ax" "$PROJECT_DIR\tests\docgen\fixture.expected.md" "docgen-fixture"
     run_fmt "$PROJECT_DIR\tests\fmt\fixture.ax" "$PROJECT_DIR\tests\fmt\fixture.expected.ax" "axfmt-fixture"
     Write-Output "--- C1 package axc get ---"
-    run_pkgget
+    run_pkg_get
 }
 
 # ---------- Main ----------
