@@ -1,0 +1,2 @@
+[deps]
+mymath = { source = "path", path = "../lib" }

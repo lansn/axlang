@@ -240,6 +240,7 @@ function stage_extra() {
         $script:TOTAL++
         if (-not (Get-Command git -ErrorAction SilentlyContinue)) { skip_ "pkg-get (git not available)"; return }
         $T = [System.IO.Path]::GetTempPath() + "axpkg_" + [Guid]::NewGuid().ToString("N")
+        # ---- 情况 1：Git 源（本地仓库 + tag v1.0.0） ----
         New-Item -ItemType Directory -Path "$T\librepo" -Force | Out-Null
         New-Item -ItemType Directory -Path "$T\proj" -Force | Out-Null
         Copy-Item "$PROJECT_DIR\tests\pkg\librepo\calc.ax" "$T\librepo\calc.ax"
@@ -252,9 +253,22 @@ function stage_extra() {
         (Get-Content "$PROJECT_DIR\tests\pkg\proj\axc.toml.tpl" -Raw) -replace "@REPO@", $repo | Set-Content "$T\proj\axc.toml"
         & $AxC get -WorkingDirectory "$T\proj" >$null 2>$null; $rc1 = $LASTEXITCODE
         & $AxC check main.ax -WorkingDirectory "$T\proj" >$null 2>$null; $rc2 = $LASTEXITCODE
-        $lock = Test-Path "$T\proj\.ax_pkgs.lock"
-        if ($rc1 -eq 0 -and $rc2 -eq 0 -and $lock) { ok "pkg-get" }
-        else { fail "pkg-get (rc_get=$rc1 rc_check=$rc2 lock=$lock)" }
+        $lock1 = Test-Path "$T\proj\.ax_pkgs.lock"
+        $gitOk = ($rc1 -eq 0 -and $rc2 -eq 0 -and $lock1)
+        if ($gitOk) { ok "pkg-get (git 源)" }
+        else { fail "pkg-get (git 源: rc_get=$rc1 rc_check=$rc2 lock=$lock1)" }
+        # ---- 情况 2：Path 源（本地用户开发包） ----
+        New-Item -ItemType Directory -Path "$T\lib" -Force | Out-Null
+        New-Item -ItemType Directory -Path "$T\app" -Force | Out-Null
+        Copy-Item "$PROJECT_DIR\tests\pkg\pathdep\lib\calc.ax" "$T\lib\calc.ax"
+        Copy-Item "$PROJECT_DIR\tests\pkg\pathdep\app\main.ax" "$T\app\main.ax"
+        Copy-Item "$PROJECT_DIR\tests\pkg\pathdep\app\axc.toml" "$T\app\axc.toml"
+        & $AxC get -WorkingDirectory "$T\app" >$null 2>$null; $rc3 = $LASTEXITCODE
+        & $AxC check main.ax -WorkingDirectory "$T\app" >$null 2>$null; $rc4 = $LASTEXITCODE
+        $lock2 = Test-Path "$T\app\.ax_pkgs.lock"
+        $pathOk = ($rc3 -eq 0 -and $rc4 -eq 0 -and $lock2)
+        if ($pathOk) { ok "pkg-get (path 源)" }
+        else { fail "pkg-get (path 源: rc_get=$rc3 rc_check=$rc4 lock=$lock2)" }
         Remove-Item $T -Recurse -Force
     }
 

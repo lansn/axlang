@@ -1,0 +1,4 @@
+/** 库内模块：路径依赖测试库 */
+public int add2(int a, int b) {
+    return a + b
+}

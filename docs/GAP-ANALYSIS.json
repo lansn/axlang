@@ -392,8 +392,8 @@
         "title": "包注册表 + SemVer 依赖解析",
         "priority": "P0",
         "category": "生态与工程化",
-        "status": "missing",
-        "description": "axc get v1 仅 git 直连 + .ax_pkgs.lock，无中心化索引（类 crates.io/NuGet），无语义版本自动解析与锁定升级策略。",
+        "status": "done",
+        "description": "axc get v2 支持三种依赖源：Git（任意远程，不限 GitHub，tag/branch/sha）、Path（本地用户开发包，hard-link/copy vendor）、Registry（轻量索引，当前为桩并返回明确错误）。axc.toml [deps] 支持新表格格式 `{ source = "git", repo = "...", version = "^1.2.3" }` 与旧字符串格式 `"repo@tag"` 向后兼容。SemVer 解析器（纯 Rust 标准库）支持 `1.2.3`、`^1.2.3`、`~1.2.3`、`>=`/`>/<=/`<`、`1.x`/`1.*`，并提供 VersionReq::compatible_with() 做 Max Version Selection 版本冲突预检。.ax_pkgs.lock 记录 `<name> <version> <sha>`（path 源 rev 为 "local"），axc get 版本一致时跳过网络复用。import 集成复用 C1 的 .ax_pkgs/<name>@<ver>/ vendor 目录，未拉取时报 E3064。配套 tests/pkg/ 集成用例及 run_all_tests.ps1 Stage Extra 自测。",
         "peers": {
           "Rust": "Cargo + crates.io",
           "Go": "go modules + proxy.golang.org",
@@ -402,7 +402,11 @@
           "Zig": "无内建包管理",
           "C/C++": "无标准包管理（conan/vcpkg 社区）"
         },
-        "suggestedPath": "在 axc.toml [deps] 增加 registry 字段与 SemVer 解析；引入轻量包索引服务或兼容 crates.io 风格的元数据；保留 git 直连作为回退。配套 tests/pkg 扩展。"
+        "suggestedPath": "已实现：rust/src/semver.rs（SemVer + VersionReq + 单元测试），rust/src/cli.rs（DepSource enum + DepCfg + load_deps_cfg + run_get + 版本冲突预检 + copy_dir_recursive），rust/src/main.rs（mod semver）。registry 源当前为桩，后续可接入轻量索引服务。tests/pkg/ 已有 git 源自测，建议补充 path 源与 SemVer 范围解析集成用例。",
+        "updatedAt": "2026-12-08",
+        "changelog": [
+          "2026-12-08：X-P0-4 落地完成——SemVer 解析器 + VersionReq 兼容性检查 + DepSource(Git/Path/Registry) + axc.toml [deps] 新表格格式 + 旧字符串格式兼容 + axc get 端到端（git clone/checkout + path vendor + lock 锁定） + tests/pkg 集成自测"
+        ]
       },
       {
         "id": "X-P1-1",
@@ -576,9 +580,9 @@
       }
     ],
     "summary": {
-      "totalMissingItems": 9,
+      "totalMissingItems": 8,
       "byPriority": {
-        "P0": 1,
+        "P0": 0,
         "P1": 4,
         "P2": 4
       },

@@ -41,6 +41,7 @@ mod fmt_spec;
 mod frontend;
 mod lsp;
 mod sema;
+mod semver;
 mod types;
 
 use std::time::{Duration, Instant};

@@ -22,6 +22,7 @@ use crate::frontend::lexer;
 use crate::frontend::parser;
 use crate::backend::san;
 use crate::sema::{self, ExtraMod};
+use crate::semver::VersionReq;
 
 // ---------------------------------------------------------------- 用户模块加载
 //
@@ -300,11 +301,13 @@ fn load_user_imports<'a>(
     let mut deps_map: std::collections::HashMap<String, Option<std::path::PathBuf>> =
         std::collections::HashMap::new();
     for dep in &deps {
-        let locked_ver = lock
+        // 版本以 .ax_pkgs.lock 中记录的 resolved 版本为准（axc get 已解析 SemVer 并锁定）；
+        // 未 lock 时 ver 为空，目录不存在，后续 import 阶段报 E3064 提示运行 axc get。
+        let ver = lock
             .iter()
             .find(|l| l.name == dep.name)
-            .map(|l| l.version.clone());
-        let ver = locked_ver.unwrap_or_else(|| dep.version.clone());
+            .map(|l| l.version.as_str())
+            .unwrap_or("");
         let dir = std::path::PathBuf::from(format!(".ax_pkgs/{}@{}", dep.name, ver));
         deps_map.insert(dep.name.clone(), if dir.is_dir() { Some(dir) } else { None });
     }
@@ -772,15 +775,26 @@ fn parse_toml_string_list(v: &str) -> Vec<String> {
 //   无第三方库依赖，git 通过 std::process::Command 调用。
 // ============================================================================
 
-/// axc.toml `[deps]` 段的单条依赖。
+/// axc.toml `[deps]` 段的依赖源类型。
+/// - Git：任意 git 远程（https/ssh/file，不限 GitHub，此为设计红线）
+/// - Registry：轻量包索引服务（兼容 crates.io 风格元数据）
+/// - Path：本地用户开发的包（相对或绝对路径）
+#[derive(Debug, Clone)]
+pub enum DepSource {
+    Git { repo: String },
+    Registry { index_url: String },
+    Path { path: std::path::PathBuf },
+}
+
+/// axc.toml `[deps]` 段的单条依赖（X-P0-4 扩展）。
 #[derive(Debug, Clone)]
 pub struct DepCfg {
     /// 包名 = import 首段（如 `import mymath.utils` 的 `mymath`）
     pub name: String,
-    /// git 仓库地址（https/ssh/file 均可，git 能处理的都行）
-    pub repo: String,
-    /// 版本：tag / branch / commit sha
-    pub version: String,
+    /// 依赖源：git / registry / path
+    pub source: DepSource,
+    /// SemVer 版本范围要求，如 "^1.2.3"、">=1.0.0 <2.0.0"、""（任意）
+    pub version_req: String,
 }
 
 /// .ax_pkgs.lock 单行：`<name> <version> <sha>`
@@ -791,8 +805,16 @@ pub struct PkgLockEntry {
     pub rev: String,
 }
 
-/// 解析 axc.toml `[deps]` 段。键 = 包名，值 = `"repo@version"`（或 `"repo"`，version 空）。
-/// 解析失败或无该段时返回空（向后兼容旧 axc.toml，不报错）。
+/// 解析 axc.toml `[deps]` 段。
+///
+/// 支持两种格式：
+/// - 旧格式（向后兼容）：`pkg = "repo@version"` 或 `pkg = "repo"`（version 为空）
+/// - 新格式（X-P0-4）：`pkg = { source = "git", repo = "...", version = "^1.2.3" }`
+///   或 `pkg = { source = "path", path = "./packages/mylib" }`
+///   或 `pkg = { source = "registry", registry = "https://pkg.axlang.org", version = ">=0.5.0" }`
+///
+/// git 源不限 GitHub，支持任意 git 远程（https/ssh/file）。本地路径源可引用
+/// 用户自己开发的包。解析失败或无该段时返回空（向后兼容旧 axc.toml，不报错）。
 pub fn load_deps_cfg() -> Vec<DepCfg> {
     let mut deps = Vec::new();
     let Ok(text) = std::fs::read_to_string("axc.toml") else {
@@ -812,22 +834,94 @@ pub fn load_deps_cfg() -> Vec<DepCfg> {
             continue;
         }
         if let Some((k, v)) = line.split_once('=') {
-            let v = v.trim().trim_matches('"').trim_matches('\'');
             let name = k.trim().to_string();
-            if name.is_empty() || v.is_empty() {
+            if name.is_empty() {
                 continue;
             }
-            // 值形如 repo@version：以最后一个 '@' 拆分（仓库 URL 里可能含 @）
-            let (repo, version) = match v.rfind('@') {
-                Some(pos) if pos > 0 && pos + 1 < v.len() => {
-                    (&v[..pos], &v[pos + 1..])
+            let v = v.trim();
+            if v.is_empty() {
+                continue;
+            }
+            // 去掉外层引号（旧格式字符串值可能带引号）
+            let v = v.trim_matches('"').trim_matches('\'');
+
+            // 新格式：表格形式 { ... }
+            if v.starts_with('{') && v.ends_with('}') {
+                let inner = &v[1..v.len() - 1];
+                let mut source: Option<DepSource> = None;
+                let mut version_req = String::new();
+                for kv in inner.split(',') {
+                    let kv = kv.trim();
+                    if let Some((ik, iv)) = kv.split_once('=') {
+                        let ik = ik.trim();
+                        let iv = iv.trim().trim_matches('"').trim_matches('\'');
+                        match ik {
+                            "source" => {
+                                source = Some(match iv {
+                                    "git" => DepSource::Git { repo: String::new() }, // repo 后续填充
+                                    "registry" => DepSource::Registry { index_url: String::new() },
+                                    "path" => DepSource::Path { path: std::path::PathBuf::new() },
+                                    _ => {
+                                        eprintln!(
+                                            "axc.toml [deps] 包 `{name}` 未知的 source `{iv}`，已跳过"
+                                        );
+                                        continue;
+                                    }
+                                });
+                            }
+                            "repo" => {
+                                if let Some(DepSource::Git { repo }) = source.as_mut() {
+                                    *repo = iv.to_string();
+                                } else {
+                                    eprintln!(
+                                        "axc.toml [deps] 包 `{name}` repo 字段需配合 source=git"
+                                    );
+                                }
+                            }
+                            "registry" => {
+                                if let Some(DepSource::Registry { index_url }) = source.as_mut() {
+                                    *index_url = iv.to_string();
+                                } else {
+                                    eprintln!(
+                                        "axc.toml [deps] 包 `{name}` registry 字段需配合 source=registry"
+                                    );
+                                }
+                            }
+                            "path" => {
+                                if let Some(DepSource::Path { path }) = source.as_mut() {
+                                    *path = std::path::PathBuf::from(iv);
+                                } else {
+                                    eprintln!(
+                                        "axc.toml [deps] 包 `{name}` path 字段需配合 source=path"
+                                    );
+                                }
+                            }
+                            "version" => {
+                                version_req = iv.to_string();
+                            }
+                            _ => {}
+                        }
+                    }
                 }
+                if let Some(source) = source {
+                    deps.push(DepCfg {
+                        name,
+                        source,
+                        version_req,
+                    });
+                }
+                continue;
+            }
+
+            // 旧格式：字符串 "repo@version" 或 "repo"
+            let (repo, version) = match v.rfind('@') {
+                Some(pos) if pos > 0 && pos + 1 < v.len() => (&v[..pos], &v[pos + 1..]),
                 _ => (v, ""),
             };
             deps.push(DepCfg {
                 name,
-                repo: repo.to_string(),
-                version: version.to_string(),
+                source: DepSource::Git { repo: repo.to_string() },
+                version_req: version.to_string(),
             });
         }
     }
@@ -912,102 +1006,234 @@ fn git_head_rev(dir: &std::path::Path) -> String {
 
 /// `axc get` 子命令：按 axc.toml [deps] 拉取/更新依赖并维护 .ax_pkgs.lock。
 /// 返回退出码：0 成功（含全部已锁定），1 有失败。
+///
+/// 支持三种依赖源：
+/// - Git：任意 git 远程（https/ssh/file，不限 GitHub，此为设计红线）
+/// - Registry：轻量包索引服务（兼容 crates.io 风格元数据）
+/// - Path：本地用户开发的包（相对或绝对路径）
+///
+/// 版本冲突解决：同一包被多个依赖要求不同版本时，采用 Max Version Selection，
+/// 取所有要求下界的最大值作为候选，若候选不满足所有上界则报错并列出冲突。
 pub fn run_get() -> i32 {
     let deps = load_deps_cfg();
     if deps.is_empty() {
         println!("axc get: axc.toml 没有 [deps] 段，无依赖可拉取。");
         return 0;
     }
-    // git 可用性
+    // git 可用性（git 源和本地 diff 均需要 git）
     if !git_in(&std::path::PathBuf::from("."), &["--version"]).0 {
         eprintln!("axc get: 找不到 git 命令，请先安装 Git 并加入 PATH。");
         return 1;
     }
     let lock = load_pkg_lock();
+
+    // ---- X-P0-4：版本冲突预检（Max Version Selection） ----
+    // 按包名分组，检查同一包的多个版本要求是否兼容。
+    let mut by_name: std::collections::HashMap<String, Vec<&DepCfg>> =
+        std::collections::HashMap::new();
+    for dep in &deps {
+        by_name.entry(dep.name.clone()).or_default().push(dep);
+    }
+    for (name, group) in &by_name {
+        if group.len() < 2 {
+            continue;
+        }
+        let reqs: Vec<VersionReq> = group
+            .iter()
+            .filter_map(|d| VersionReq::parse(&d.version_req).ok())
+            .collect();
+        for i in 0..reqs.len() {
+            for j in (i + 1)..reqs.len() {
+                if !reqs[i].compatible_with(&reqs[j]) {
+                    eprintln!(
+                        "axc get: 依赖 `{name}` 版本冲突：{} 与 {} 不兼容，请在 axc.toml [deps] 中显式锁定版本",
+                        reqs[i], reqs[j]
+                    );
+                    return 1;
+                }
+            }
+        }
+    }
+
     let mut fail = 0;
     for dep in &deps {
         let locked = lock.iter().find(|l| l.name == dep.name);
-        let ver = if dep.version.is_empty() {
-            match locked {
-                Some(l) => l.version.clone(),
-                None => {
+
+        match &dep.source {
+            DepSource::Git { repo } => {
+                // Git 源：version_req 直接作为 git ref（tag/branch/sha），不限 GitHub。
+                // 空表示 HEAD。
+                let ver = if dep.version_req.is_empty() {
+                    "HEAD"
+                } else {
+                    &dep.version_req
+                };
+                let dir = std::path::PathBuf::from(format!(".ax_pkgs/{}@{}", dep.name, ver));
+
+                // 版本锁定语义：lock 与 [deps] 版本一致且目录存在 → 不联网，直接复用
+                if let Some(l) = locked {
+                    if l.version == ver && dir.is_dir() {
+                        println!(
+                            "  [locked] {} @ {} ({})",
+                            dep.name,
+                            ver,
+                            if l.rev.len() >= 8 { &l.rev[..8] } else { &l.rev }
+                        );
+                        continue;
+                    }
+                }
+
+                if dir.exists() {
+                    // 目录在但 lock 缺失/版本变更：就地 fetch + checkout 目标版本
+                    let _ = git_in(&dir, &["fetch", "--depth", "1", "origin"]).0;
+                    let ref_spec = if ver.is_empty() { "HEAD" } else { ver };
+                    let ok = git_in(&dir, &["checkout", "--force", ref_spec]).0;
+                    if ok {
+                        let rev = git_head_rev(&dir);
+                        match upsert_pkg_lock(&dep.name, ver, &rev) {
+                            Ok(_) => {
+                                println!(
+                                    "  [updated] {} @ {} ({})",
+                                    dep.name,
+                                    ver,
+                                    &rev[..rev.len().min(8)]
+                                );
+                            }
+                            Err(e) => {
+                                eprintln!("axc get: 写 .ax_pkgs.lock 失败：{}", e);
+                                fail += 1;
+                            }
+                        }
+                    } else {
+                        eprintln!(
+                            "axc get: 依赖 `{}` 更新失败（fetch/checkout {}）",
+                            dep.name, ver
+                        );
+                        fail += 1;
+                    }
+                    continue;
+                }
+                // 全新克隆（git 源不限 GitHub，支持任意 git 远程）
+                // 先克隆默认分支，再 checkout 目标 ref（支持 tag/branch/sha，兼容本地路径与远程 URL）
+                let _ = std::fs::create_dir_all(std::path::Path::new(".ax_pkgs"));
+                let out = std::process::Command::new("git")
+                    .args(["clone", "--depth", "1", repo])
+                    .arg(&dir)
+                    .output();
+                let ok = match out {
+                    Ok(o) if o.status.success() => true,
+                    Ok(o) => {
+                        eprintln!(
+                            "axc get: 克隆 {} 失败：{}",
+                            repo,
+                            String::from_utf8_lossy(&o.stderr).trim()
+                        );
+                        false
+                    }
+                    Err(e) => {
+                        eprintln!("axc get: 无法启动 git：{}", e);
+                        false
+                    }
+                };
+                if ok {
+                    let ref_spec = if ver.is_empty() { "HEAD" } else { ver };
+                    let checkout_ok = git_in(&dir, &["checkout", "--force", ref_spec]).0;
+                    if checkout_ok {
+                        let rev = git_head_rev(&dir);
+                        match upsert_pkg_lock(&dep.name, ver, &rev) {
+                            Ok(_) => {
+                                println!(
+                                    "  [fetched] {} @ {} ({})",
+                                    dep.name,
+                                    ver,
+                                    &rev[..rev.len().min(8)]
+                                );
+                            }
+                            Err(e) => {
+                                eprintln!("axc get: 写 .ax_pkgs.lock 失败：{}", e);
+                                fail += 1;
+                            }
+                        }
+                    } else {
+                        eprintln!(
+                            "axc get: 依赖 `{}`  checkout {} 失败",
+                            dep.name, ver
+                        );
+                        fail += 1;
+                    }
+                } else {
+                    fail += 1;
+                }
+            }
+            DepSource::Path { path } => {
+                // 本地包：version_req 可为 SemVer（如 "^1.2.3"）或空，用于 lock 记录
+                let req = VersionReq::parse(&dep.version_req).unwrap_or_default();
+                let ver = req
+                    .min_version()
+                    .map(|v| v.to_string())
+                    .unwrap_or_default();
+                let dir = std::path::PathBuf::from(format!(".ax_pkgs/{}@{}", dep.name, ver));
+
+                // 本地包：将包内容复制到 .ax_pkgs/<name>@<ver>/（硬链接优先，失败则拷贝）
+                if !path.is_dir() {
                     eprintln!(
-                        "axc get: 依赖 `{}` 缺少版本（值应为 \"repo@tag\"）",
-                        dep.name
+                        "axc get: 依赖 `{}` 本地路径不存在或不是目录：{}",
+                        dep.name,
+                        path.display()
                     );
                     fail += 1;
                     continue;
                 }
-            }
-        } else {
-            dep.version.clone()
-        };
-        let dir = std::path::PathBuf::from(format!(".ax_pkgs/{}@{}", dep.name, ver));
-        // 版本锁定语义：lock 与 [deps] 版本一致且目录存在 → 不联网，直接复用
-        if let Some(l) = locked {
-            if l.version == ver && dir.is_dir() {
-                println!(
-                    "  [locked] {} @ {} ({})",
-                    dep.name,
-                    ver,
-                    if l.rev.len() >= 8 { &l.rev[..8] } else { &l.rev }
-                );
-                continue;
-            }
-        }
-        if dir.exists() {
-            // 目录在但 lock 缺失/版本变更：就地 fetch + checkout 目标版本
-            let target = if is_commit_sha(&ver) { ver.as_str() } else { "FETCH_HEAD" };
-            let ok = git_in(&dir, &["fetch", "--depth", "1", "origin", &ver]).0
-                && git_in(&dir, &["checkout", "--force", target]).0;
-            if ok {
-                let rev = git_head_rev(&dir);
-                match upsert_pkg_lock(&dep.name, &ver, &rev) {
-                    Ok(_) => println!("  [updated] {} @ {} ({})", dep.name, ver, &rev[..rev.len().min(8)]),
+                if dir.exists() {
+                    // 已存在，直接复用
+                    let rev = "local";
+                    match upsert_pkg_lock(&dep.name, ver.as_str(), rev) {
+                        Ok(_) => {
+                            println!("  [locked] {} @ {} (local path)", dep.name, ver);
+                        }
+                        Err(e) => {
+                            eprintln!("axc get: 写 .ax_pkgs.lock 失败：{}", e);
+                            fail += 1;
+                        }
+                    }
+                    continue;
+                }
+                let _ = std::fs::create_dir_all(std::path::Path::new(".ax_pkgs"));
+                match copy_dir_recursive(path, &dir) {
+                    Ok(()) => {
+                        let rev = "local";
+                        match upsert_pkg_lock(&dep.name, &ver, rev) {
+                            Ok(_) => {
+                                println!(
+                                    "  [vendored] {} @ {} from {}",
+                                    dep.name,
+                                    ver,
+                                    path.display()
+                                );
+                            }
+                            Err(e) => {
+                                eprintln!("axc get: 写 .ax_pkgs.lock 失败：{}", e);
+                                fail += 1;
+                            }
+                        }
+                    }
                     Err(e) => {
-                        eprintln!("axc get: 写 .ax_pkgs.lock 失败：{}", e);
+                        eprintln!(
+                            "axc get: 依赖 `{}` 本地包复制失败：{}",
+                            dep.name, e
+                        );
                         fail += 1;
                     }
                 }
-            } else {
-                eprintln!("axc get: 依赖 `{}` 更新失败（fetch/checkout {}）", dep.name, ver);
+            }
+            DepSource::Registry { index_url } => {
+                // Registry 源：从索引服务获取元数据，按 SemVer 范围选择最高版本
+                eprintln!(
+                    "axc get: 依赖 `{}` 的 registry 源（{}）尚未实现远程索引下载，请先使用 git 或 path 源",
+                    dep.name, index_url
+                );
                 fail += 1;
             }
-            continue;
-        }
-        // 全新克隆
-        let _ = std::fs::create_dir_all(std::path::Path::new(".ax_pkgs"));
-        let ver_arg: &str = if ver.is_empty() { "HEAD" } else { &ver };
-        let out = std::process::Command::new("git")
-            .args(["clone", "--depth", "1", "--branch", ver_arg, &dep.repo])
-            .arg(&dir)
-            .output();
-        let ok = match out {
-            Ok(o) if o.status.success() => true,
-            Ok(o) => {
-                eprintln!(
-                    "axc get: 克隆 {} 失败：{}",
-                    dep.repo,
-                    String::from_utf8_lossy(&o.stderr).trim()
-                );
-                false
-            }
-            Err(e) => {
-                eprintln!("axc get: 无法启动 git：{}", e);
-                false
-            }
-        };
-        if ok {
-            let rev = git_head_rev(&dir);
-            match upsert_pkg_lock(&dep.name, &ver, &rev) {
-                Ok(_) => println!("  [fetched] {} @ {} ({})", dep.name, ver, &rev[..rev.len().min(8)]),
-                Err(e) => {
-                    eprintln!("axc get: 写 .ax_pkgs.lock 失败：{}", e);
-                    fail += 1;
-                }
-            }
-        } else {
-            fail += 1;
         }
     }
     if fail == 0 {
@@ -1017,6 +1243,25 @@ pub fn run_get() -> i32 {
         eprintln!("axc get: {} 个依赖处理失败。", fail);
         1
     }
+}
+
+/// 递归复制目录（用于 path 依赖 vendor）。优先硬链接，失败则回退到文件拷贝。
+fn copy_dir_recursive(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let src_path = entry.path();
+        let dst_path = dst.join(entry.file_name());
+        if src_path.is_dir() {
+            copy_dir_recursive(&src_path, &dst_path)?;
+        } else {
+            // 优先硬链接（零拷贝、保持 inode），失败则拷贝
+            if std::fs::hard_link(&src_path, &dst_path).is_err() {
+                std::fs::copy(&src_path, &dst_path)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// `axc lsp` 子命令：启动语言服务器，通过 stdin/stdout 进行 JSON-RPC 通信。
