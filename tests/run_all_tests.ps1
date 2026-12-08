@@ -269,6 +269,26 @@ function stage_extra() {
         $pathOk = ($rc3 -eq 0 -and $rc4 -eq 0 -and $lock2)
         if ($pathOk) { ok "pkg-get (path 源)" }
         else { fail "pkg-get (path 源: rc_get=$rc3 rc_check=$rc4 lock=$lock2)" }
+        # ---- 情况 3：Registry 源（轻量索引 + SemVer 解析 + sha256 校验） ----
+        New-Item -ItemType Directory -Path "$T\reglib" -Force | Out-Null
+        New-Item -ItemType Directory -Path "$T\regapp" -Force | Out-Null
+        Copy-Item "$PROJECT_DIR\tests\pkg\registrydep\lib\calc.ax" "$T\reglib\calc.ax"
+        & tar -czf "$T\reglib\mymath-1.0.0.tar.gz" -C "$T\reglib" calc.ax
+        $sha = (Get-FileHash "$T\reglib\mymath-1.0.0.tar.gz" -Algorithm SHA256).Hash.ToLower()
+        $tarballPath = "$T\reglib\mymath-1.0.0.tar.gz".Replace('\', '/')
+        $indexPath = "$T\reglib\index.txt".Replace('\', '/')
+        $indexContent = "mymath 1.0.0 file:///$tarballPath $sha"
+        [System.IO.File]::WriteAllText("$T\reglib\index.txt", $indexContent)
+        $indexUrl = "file:///$indexPath"
+        $tomlContent = "[deps]`nmymath = { source = `"registry`", registry = `"$indexUrl`", version = `"^1.0.0`" }"
+        [System.IO.File]::WriteAllText("$T\regapp\axc.toml", $tomlContent)
+        Copy-Item "$PROJECT_DIR\tests\pkg\registrydep\app\main.ax" "$T\regapp\main.ax"
+        & $AxC get -WorkingDirectory "$T\regapp" >$null 2>$null; $rc5 = $LASTEXITCODE
+        & $AxC check main.ax -WorkingDirectory "$T\regapp" >$null 2>$null; $rc6 = $LASTEXITCODE
+        $lock3 = Test-Path "$T\regapp\.ax_pkgs.lock"
+        $regOk = ($rc5 -eq 0 -and $rc6 -eq 0 -and $lock3)
+        if ($regOk) { ok "pkg-get (registry 源)" }
+        else { fail "pkg-get (registry 源: rc_get=$rc5 rc_check=$rc6 lock=$lock3)" }
         Remove-Item $T -Recurse -Force
     }
 

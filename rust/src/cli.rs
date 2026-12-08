@@ -22,7 +22,7 @@ use crate::frontend::lexer;
 use crate::frontend::parser;
 use crate::backend::san;
 use crate::sema::{self, ExtraMod};
-use crate::semver::VersionReq;
+use crate::semver::{SemVer, VersionReq};
 
 // ---------------------------------------------------------------- 用户模块加载
 //
@@ -1227,12 +1227,154 @@ pub fn run_get() -> i32 {
                 }
             }
             DepSource::Registry { index_url } => {
-                // Registry 源：从索引服务获取元数据，按 SemVer 范围选择最高版本
-                eprintln!(
-                    "axc get: 依赖 `{}` 的 registry 源（{}）尚未实现远程索引下载，请先使用 git 或 path 源",
-                    dep.name, index_url
-                );
-                fail += 1;
+                // Registry 源：从轻量索引获取元数据，按 SemVer 范围选最高版本，下载并校验后 vendor。
+                // 索引格式（文本，每行）：<name> <version> <download_url> <sha256>
+                // 示例：mymath 1.2.3 https://pkgs.axlang.org/mymath-1.2.3.tar.gz a1b2c3d4...
+                // 使用 .ax_pkgs 下的临时文件（相对路径，避免 MSYS2 工具无法解析 Windows 绝对路径的问题）。
+                let _ = std::fs::create_dir_all(std::path::Path::new(".ax_pkgs"));
+                let tmp_index = std::path::PathBuf::from(format!(
+                    ".ax_pkgs/.tmp_index_{}",
+                    dep.name
+                ));
+                let index_ok = std::process::Command::new("curl")
+                    .args(["-sS", "-L", "--fail", "-o", tmp_index.to_str().unwrap(), index_url])
+                    .status()
+                    .map(|s| s.success())
+                    .unwrap_or(false);
+                if !index_ok {
+                    eprintln!(
+                        "axc get: 无法下载 registry 索引：{}",
+                        index_url
+                    );
+                    let _ = std::fs::remove_file(&tmp_index);
+                    fail += 1;
+                    continue;
+                }
+
+                let mut index_text = std::fs::read_to_string(&tmp_index).unwrap_or_default();
+                // 去掉可能的 UTF-8 BOM（部分编辑器/PowerShell 会写入）
+                if index_text.starts_with('\u{FEFF}') {
+                    index_text = index_text[3..].to_string();
+                }
+                let _ = std::fs::remove_file(&tmp_index);
+
+                // 收集该包名下的所有可用版本
+                let mut candidates: Vec<(SemVer, String, String)> = Vec::new();
+                for line in index_text.lines() {
+                    let line = line.trim();
+                    if line.is_empty() || line.starts_with('#') {
+                        continue;
+                    }
+                    let parts: Vec<&str> = line.split_whitespace().collect();
+                    if parts.len() < 4 || parts[0] != dep.name {
+                        continue;
+                    }
+                    if let Ok(v) = SemVer::parse(parts[1]) {
+                        candidates.push((v, parts[2].to_string(), parts[3].to_string()));
+                    }
+                }
+
+                // 按 VersionReq 过滤，选最高兼容版本（Max Version Selection）
+                let req = VersionReq::parse(&dep.version_req).unwrap_or_default();
+                let mut selected: Option<(SemVer, String, String)> = None;
+                for (ver, url, sha256) in &candidates {
+                    if req.satisfies(ver) {
+                        let better = selected
+                            .as_ref()
+                            .map_or(true, |(sv, _, _)| ver > sv);
+                        if better {
+                            selected = Some((ver.clone(), url.clone(), sha256.clone()));
+                        }
+                    }
+                }
+
+                let Some((ver, url, sha256)) = selected else {
+                    eprintln!(
+                        "axc get: registry {} 中没有满足版本要求 `{}` 的包 `{}`",
+                        index_url, dep.version_req, dep.name
+                    );
+                    fail += 1;
+                    continue;
+                };
+
+                let ver_str = ver.to_string();
+                let dir = std::path::PathBuf::from(format!(".ax_pkgs/{}@{}", dep.name, ver_str));
+
+                // 锁定复用：版本一致且目录存在，跳过下载
+                if let Some(l) = locked {
+                    if l.version == ver_str && dir.is_dir() {
+                        println!(
+                            "  [locked] {} @ {} (registry)",
+                            dep.name, ver_str
+                        );
+                        continue;
+                    }
+                }
+
+                // 下载包 tarball
+                let tmp_pkg = std::path::PathBuf::from(format!(
+                    ".ax_pkgs/.tmp_pkg_{}_{}.tar.gz",
+                    dep.name, ver_str
+                ));
+                let dl_ok = std::process::Command::new("curl")
+                    .args(["-sS", "-L", "--fail", "-o", tmp_pkg.to_str().unwrap(), &url])
+                    .status()
+                    .map(|s| s.success())
+                    .unwrap_or(false);
+                if !dl_ok {
+                    eprintln!("axc get: 下载包失败：{}", url);
+                    let _ = std::fs::remove_file(&tmp_pkg);
+                    fail += 1;
+                    continue;
+                }
+
+                // 校验 sha256（sha256sum 是 MSYS2 工具，使用相对路径避免 Windows 路径问题）
+                let sha_ok = std::process::Command::new("sha256sum")
+                    .arg(&tmp_pkg)
+                    .output()
+                    .map(|o| {
+                        let out = String::from_utf8_lossy(&o.stdout);
+                        let hash = out.split_whitespace().next().unwrap_or("");
+                        hash == sha256
+                    })
+                    .unwrap_or(false);
+                if !sha_ok {
+                    eprintln!("axc get: 包 sha256 校验失败：{}", url);
+                    let _ = std::fs::remove_file(&tmp_pkg);
+                    fail += 1;
+                    continue;
+                }
+
+                // 解压到 .ax_pkgs/<name>@<ver>/
+                let _ = std::fs::remove_dir_all(&dir);
+                std::fs::create_dir_all(&dir).unwrap_or_else(|e| {
+                    eprintln!("axc get: 创建依赖目录失败：{}", e);
+                });
+                let tar_ok = std::process::Command::new("tar")
+                    .args(["-xzf", tmp_pkg.to_str().unwrap(), "-C", dir.to_str().unwrap()])
+                    .status()
+                    .map(|s| s.success())
+                    .unwrap_or(false);
+                let _ = std::fs::remove_file(&tmp_pkg);
+                if !tar_ok {
+                    eprintln!("axc get: 解压包失败：{}", url);
+                    fail += 1;
+                    continue;
+                }
+
+                // 写入 lock（rev 记录 sha256）
+                match upsert_pkg_lock(&dep.name, &ver_str, &sha256) {
+                    Ok(_) => {
+                        println!(
+                            "  [fetched] {} @ {} (registry {})",
+                            dep.name, ver_str, index_url
+                        );
+                    }
+                    Err(e) => {
+                        eprintln!("axc get: 写 .ax_pkgs.lock 失败：{}", e);
+                        fail += 1;
+                    }
+                }
             }
         }
     }
