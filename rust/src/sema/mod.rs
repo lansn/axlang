@@ -55,7 +55,7 @@ pub const INTERNAL_BUILTINS: [&str; 8] = [
 /// 不引入 ax 编译器内建能力。codegen 将模块方法调用映射为 ax_std_* 标准库 C 接口调用。
 /// 模块名统一以 `std.` 前缀开头，如 `std.string`、`std.file`、`std.sync`、`std.atomic`，
 /// 与用户库 import/use 方式一致。每个模块对应 axc/std/ 下的同名 .ax 文件。
-pub const STDLIB_MODULES: [&str; 52] = ["std.string", "std.file", "std.sync", "std.atomic", "std.io", "std.json", "std.os", "std.strconv", "std.math", "std.errors", "std.flag", "std.env", "std.time", "std.rand", "std.bytes", "std.bufio", "std.csv", "std.filepath", "std.slices", "std.base64", "std.hex", "std.crypto.sha1", "std.crypto.sha256", "std.hash", "std.log", "std.unicode.utf8", "std.unicode.utf16", "std.signal", "std.regexp", "std.compress.gzip", "std.compress.zlib", "std.compress.bzip2", "std.compress.flate", "std.compress.zip", "std.compress.tar", "std.crypto.md5", "std.crypto.aes", "std.crypto.hmac", "std.math.cmp", "std.encoding.base32", "std.path", "std.locale", "std.encoding.xml", "std.math.big", "std.net.url", "os.exec", "os.user", "std.iter", "std.net.http", "std.net.socket", "std.assert", "std.alloc"];
+pub const STDLIB_MODULES: [&str; 54] = ["std.string", "std.file", "std.sync", "std.atomic", "std.io", "std.json", "std.os", "std.strconv", "std.math", "std.errors", "std.flag", "std.env", "std.time", "std.rand", "std.bytes", "std.bufio", "std.csv", "std.filepath", "std.slices", "std.base64", "std.hex", "std.crypto.sha1", "std.crypto.sha256", "std.hash", "std.log", "std.unicode.utf8", "std.unicode.utf16", "std.signal", "std.regexp", "std.compress.gzip", "std.compress.zlib", "std.compress.bzip2", "std.compress.flate", "std.compress.zip", "std.compress.tar", "std.crypto.md5", "std.crypto.aes", "std.crypto.hmac", "std.crypto.tls", "std.db.sqlite", "std.math.cmp", "std.encoding.base32", "std.path", "std.locale", "std.encoding.xml", "std.math.big", "std.net.url", "os.exec", "os.user", "std.iter", "std.net.http", "std.net.socket", "std.assert", "std.alloc"];
 
 /// 兼容别名列表（现已清空）。编译器处于剧烈变动阶段，不保留单段兼容名：
 /// 用户必须统一使用 `std.*` 多段名导入标准库模块（如 `import std.file` 而非 `import file`）。
@@ -2276,18 +2276,21 @@ impl<'a> Sema<'a> {
                         _ => {}
                     }
                     if let Some(id) = self.lookup_type_name(n, &ast.tok) {
-                        // 递归保护：若该 typedef 正在被 resolve_type_g 递归解析，
-                        // 说明出现了类型定义循环（如 type A = B; type B = A;），
-                        // 直接报 E3003，避免无限递归导致 axc 卡死。
-                        if !self.type_resolving.insert(id) {
+                        let dkind = self.typedefs[id as usize].kind;
+                        let is_alias = dkind == "alias";
+                        // 递归保护：仅对类型别名启用。`type A = B; type B = A;` 这类
+                        // 别名循环会在 expand_alias 递归调用 resolve_type_g 时触顶；
+                        // class/struct/enum 的嵌套实参（如 Box<Box<int>>）不是别名循环，
+                        // 不应被同一 typedef id 的重入阻塞，否则会误杀合法的嵌套泛型实例化。
+                        if is_alias && !self.type_resolving.insert(id) {
                             self.err("E3003", &ast.tok, "N-22", "类型定义循环引用 `{0}`", &[&n]);
                             return t_object();
                         }
                         let args: Vec<Ty> =
                             args.iter().map(|a| self.resolve_type_g(a, env)).collect();
-                        let (ngen, dname, dkind) = {
+                        let (ngen, dname) = {
                             let d = &self.typedefs[id as usize];
-                            (d.generics.len(), d.name.clone(), d.kind)
+                            (d.generics.len(), d.name.clone())
                         };
                         if args.len() != ngen {
                             self.err("E4035", &ast.tok, "G-1", "`{0}` 需要 {1} 个类型实参", &[&dname, &ngen]);
@@ -2306,7 +2309,9 @@ impl<'a> Sema<'a> {
                         } else {
                             t_named(DefId::Id(id), args)
                         };
-                        self.type_resolving.remove(&id);
+                        if is_alias {
+                            self.type_resolving.remove(&id);
+                        }
                         return result;
                     }
                     if self.active_views.contains_key(n) {
@@ -2339,17 +2344,19 @@ impl<'a> Sema<'a> {
                                     .cloned();
                                 let result = match sym {
                                     Some(ExportSym::Type(d)) => {
-                                        // 递归保护：若该 typedef 正在被 resolve_type_g 递归解析，
-                                        // 说明出现了类型定义循环，直接报 E3003，避免无限递归。
-                                        if !self.type_resolving.insert(d) {
+                                        let dkind = self.typedefs[d as usize].kind;
+                                        let is_alias = dkind == "alias";
+                                        // 同上：仅别名需递归保护，class/struct/enum 的嵌套
+                                        // 实参重入不应误判为类型定义循环。
+                                        if is_alias && !self.type_resolving.insert(d) {
                                             self.err("E3003", &ast.tok, "N-22", "类型定义循环引用 `{0}`", &[&export]);
                                             t_object()
                                         } else {
                                             let rargs: Vec<Ty> =
                                                 args.iter().map(|a| self.resolve_type_g(a, env)).collect();
-                                            let (ngen, dname, dkind) = {
-                                                let d = &self.typedefs[d as usize];
-                                                (d.generics.len(), d.name.clone(), d.kind)
+                                            let (ngen, dname) = {
+                                                let d2 = &self.typedefs[d as usize];
+                                                (d2.generics.len(), d2.name.clone())
                                             };
                                             if rargs.len() != ngen {
                                                 self.err("E4035", &ast.tok, "G-1", "`{0}` 需要 {1} 个类型实参", &[&dname, &ngen]);
@@ -2368,7 +2375,9 @@ impl<'a> Sema<'a> {
                                             } else {
                                                 self.named_of(d, rargs)
                                             };
-                                            self.type_resolving.remove(&d);
+                                            if is_alias {
+                                                self.type_resolving.remove(&d);
+                                            }
                                             result
                                         }
                                     }

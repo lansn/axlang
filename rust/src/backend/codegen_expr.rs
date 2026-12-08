@@ -2129,7 +2129,14 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                                 if let Expr::AddrOf { operand, .. } = &arg.k.expr.k {
                                     let ot = self.ty_or_int(operand.id);
                                     if self.cg.is_ref_type(&ot) {
-                                        self.gen(operand, None, false, false)
+                                        let operand_val = self.gen(operand, None, false, false);
+                                        // 对句柄类型（File/queue/thread/Handle）的 &x 传参
+                                        // （如 file.close(&f)），调用后将 x 置 NULL，避免后续
+                                        // ax_drop_2 对已释放句柄的 double close（tar_test.ax UAF 根因）。
+                                        if matches!(&*ot, TyS::Named(DefId::Name(n), _) if matches!(*n, "File" | "queue" | "thread" | "Handle")) {
+                                            self.emit(format!("{} = NULL;", operand_val));
+                                        }
+                                        operand_val
                                     } else {
                                         format!("&{}", self.gen(operand, None, false, false))
                                     }
@@ -2142,14 +2149,19 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         };
                         // 动态数组临时量：绑定到局部变量并登记 scope-exit drop，
                         // 释放 ax_arr_of(...) 产生的堆 data 缓冲区（#67 bytes_test 泄漏根因）。
+                        // Path 变量（如 `fnv32(data)` 中的 `data`）直接传递，由原变量的
+                        // scope-exit drop 负责释放，避免 `t54 = v_data` 浅拷贝后对同一 data
+                        // 指针双重释放（fnv32String/fnv64String RC=-1073740940 根因）。
                         if matches!(&*ty, TyS::Array(_, None)) {
                             if let Some(h) = self.cg.drop_helper(&ty) {
-                                let temp = self.declare(&ty, &val);
-                                self.defers
-                                    .last_mut()
-                                    .unwrap()
-                                    .push(DeferAction::DropHelper(h, temp.clone()));
-                                val = temp;
+                                if !matches!(&arg.k.expr.k, Expr::Path { .. }) {
+                                    let temp = self.declare(&ty, &val);
+                                    self.defers
+                                        .last_mut()
+                                        .unwrap()
+                                        .push(DeferAction::DropHelper(h, temp.clone()));
+                                    val = temp;
+                                }
                             }
                         }
                         // 由值传入的 string 堆临时（如 os.tempDir() 结果）：在 .p 转换前
@@ -2206,12 +2218,17 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         let result = if let Some(ty) = &arg_ty {
                             if matches!(&**ty, TyS::Array(_, None)) {
                                 if let Some(h) = self.cg.drop_helper(ty) {
-                                    let temp = self.declare(ty, &v);
-                                    self.defers
-                                        .last_mut()
-                                        .unwrap()
-                                        .push(DeferAction::DropHelper(h, temp.clone()));
-                                    temp
+                                    // Path 变量直接传递，避免浅拷贝双重释放
+                                    if !matches!(&arg.k.expr.k, Expr::Path { .. }) {
+                                        let temp = self.declare(ty, &v);
+                                        self.defers
+                                            .last_mut()
+                                            .unwrap()
+                                            .push(DeferAction::DropHelper(h, temp.clone()));
+                                        temp
+                                    } else {
+                                        v
+                                    }
                                 } else {
                                     v
                                 }
@@ -2549,7 +2566,14 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                             // 期望 ax_file*。
                             if matches!(&x.k.expr.k, Expr::AddrOf { .. }) && self.cg.is_ref_type(&p.1) {
                                 if let Expr::AddrOf { operand, .. } = &x.k.expr.k {
-                                    self.gen(operand, None, false, false)
+                                    let operand_val = self.gen(operand, None, false, false);
+                                    // 对句柄类型（File/queue/thread/Handle）的 &x 传参
+                                    // （如 file.close(&f)），调用后将 x 置 NULL，避免后续
+                                    // ax_drop_2 对已释放句柄的 double close（tar_test.ax UAF 根因）。
+                                    if matches!(&*p.1, TyS::Named(DefId::Name(n), _) if matches!(*n, "File" | "queue" | "thread" | "Handle")) {
+                                        self.emit(format!("{} = NULL;", operand_val));
+                                    }
+                                    operand_val
                                 } else {
                                     self.gen(&x.k.expr, Some(&p.1), false, false)
                                 }
@@ -2559,16 +2583,21 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         };
                         // 动态数组临时量：绑定到局部变量并登记 scope-exit drop，
                         // 释放 ax_arr_of(...) 产生的堆 data 缓冲区（#67 bytes_test 泄漏根因）。
+                        // Path 变量（如 `hmac.sum(mac, ...)` 中的 `mac`）直接传递，由原变量的
+                        // scope-exit drop 负责释放，避免 `t8 = v_mac` 浅拷贝后对同一 data
+                        // 指针双重释放（crypto_test.ax RC=-1073740940 根因）。
                         // Str → Object / int → Object 等装箱临时量由 gen() 的 coerce_c 分支
                         // 统一绑定到局部变量并注册 DropHelper，此处无需重复处理。
                         if matches!(&*p.1, TyS::Array(_, None)) {
                             if let Some(h) = self.cg.drop_helper(&p.1) {
-                                let temp = self.declare(&p.1, &v);
-                                self.defers
-                                    .last_mut()
-                                    .unwrap()
-                                    .push(DeferAction::DropHelper(h, temp.clone()));
-                                v = temp;
+                                if !matches!(&x.k.expr.k, Expr::Path { .. }) {
+                                    let temp = self.declare(&p.1, &v);
+                                    self.defers
+                                        .last_mut()
+                                        .unwrap()
+                                        .push(DeferAction::DropHelper(h, temp.clone()));
+                                    v = temp;
+                                }
                             }
                         }
                         v
@@ -2579,12 +2608,17 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     let result = if let Some(ty) = self.ty_opt(x.k.expr.id) {
                         if matches!(&*ty, TyS::Array(_, None)) {
                             if let Some(h) = self.cg.drop_helper(&ty) {
-                                let temp = self.declare(&ty, &v);
-                                self.defers
-                                    .last_mut()
-                                    .unwrap()
-                                    .push(DeferAction::DropHelper(h, temp.clone()));
-                                temp
+                                // Path 变量直接传递，避免浅拷贝双重释放
+                                if !matches!(&x.k.expr.k, Expr::Path { .. }) {
+                                    let temp = self.declare(&ty, &v);
+                                    self.defers
+                                        .last_mut()
+                                        .unwrap()
+                                        .push(DeferAction::DropHelper(h, temp.clone()));
+                                    temp
+                                } else {
+                                    v
+                                }
                             } else {
                                 v
                             }

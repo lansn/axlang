@@ -1590,6 +1590,164 @@
       ]
     },
     {
+      "id": "std.crypto.tls",
+      "category": "crypto",
+      "sourceFile": "axc/std/crypto/tls.ax",
+      "status": "implemented",
+      "progress": 100,
+      "impl": "c_wrapper",
+      "note": "需 C 原语：OpenSSL SSL/TLS 握手与加密收发，依赖 HAVE_OPENSSL；未安装 OpenSSL 时走 stub，返回错误码",
+      "reference": [
+        "go:crypto/tls",
+        "OpenSSL SSL"
+      ],
+      "description": "TLS 客户端能力（握手/证书验证/加密收发），依赖 OpenSSL",
+      "functions": [
+        {
+          "name": "ctxNew",
+          "sig": "ctxNew(verifyPeer: int) -> int",
+          "desc": "创建 TLS 上下文，返回 ctx 句柄",
+          "status": "implemented",
+          "ref": "axrt:ax_tls_ctx_new"
+        },
+        {
+          "name": "ctxSetCaFile",
+          "sig": "ctxSetCaFile(ctx: int, caFile: string) -> int",
+          "desc": "设置 CA 证书文件",
+          "status": "implemented",
+          "ref": "axrt:ax_tls_ctx_set_ca_file"
+        },
+        {
+          "name": "ctxFree",
+          "sig": "ctxFree(ctx: int) -> void",
+          "desc": "释放 TLS 上下文",
+          "status": "implemented",
+          "ref": "axrt:ax_tls_ctx_free"
+        },
+        {
+          "name": "connect",
+          "sig": "connect(ctx: int, host: string, port: int, timeoutMs: int) -> int",
+          "desc": "建立 TLS 连接，返回 ssl 会话句柄",
+          "status": "implemented",
+          "ref": "axrt:ax_tls_connect"
+        },
+        {
+          "name": "send",
+          "sig": "send(ssl: int, data: string) -> int",
+          "desc": "通过 TLS 会话发送数据",
+          "status": "implemented",
+          "ref": "axrt:ax_tls_send"
+        },
+        {
+          "name": "recv",
+          "sig": "recv(ssl: int, maxLen: int, timeoutMs: int) -> string",
+          "desc": "从 TLS 会话接收数据",
+          "status": "implemented",
+          "ref": "axrt:ax_tls_recv"
+        },
+        {
+          "name": "close",
+          "sig": "close(ssl: int) -> void",
+          "desc": "关闭 TLS 连接",
+          "status": "implemented",
+          "ref": "axrt:ax_tls_close"
+        }
+      ]
+    },
+    {
+      "id": "std.db.sqlite",
+      "category": "database",
+      "sourceFile": "axc/std/db/sqlite.ax",
+      "status": "implemented",
+      "progress": 100,
+      "impl": "c_wrapper",
+      "note": "需 C 原语：SQLite3 打开/执行/准备/绑定/步进/列读取/关闭，依赖 HAVE_SQLITE3；未安装 libsqlite3 时走 stub，返回错误码",
+      "reference": [
+        "go:database/sql",
+        "SQLite3 C API"
+      ],
+      "description": "SQLite 嵌入式数据库驱动（open/exec/prepare/bind/step/column/close），依赖 libsqlite3",
+      "functions": [
+        {
+          "name": "open",
+          "sig": "open(path: string) -> int",
+          "desc": "打开 SQLite 数据库文件，返回 db 句柄",
+          "status": "implemented",
+          "ref": "axrt:ax_sqlite_open"
+        },
+        {
+          "name": "exec",
+          "sig": "exec(db: int, sql: string) -> int",
+          "desc": "执行无结果集 SQL（CREATE/INSERT/UPDATE/DELETE）",
+          "status": "implemented",
+          "ref": "axrt:ax_sqlite_exec"
+        },
+        {
+          "name": "prepare",
+          "sig": "prepare(db: int, sql: string) -> int",
+          "desc": "准备参数化 SQL 语句，返回 stmt 句柄",
+          "status": "implemented",
+          "ref": "axrt:ax_sqlite_prepare"
+        },
+        {
+          "name": "bindText",
+          "sig": "bindText(stmt: int, idx: int, text: string) -> int",
+          "desc": "绑定文本参数（占位符序号从 1 开始）",
+          "status": "implemented",
+          "ref": "axrt:ax_sqlite_bind_text"
+        },
+        {
+          "name": "bindInt",
+          "sig": "bindInt(stmt: int, idx: int, val: int) -> int",
+          "desc": "绑定整数参数（占位符序号从 1 开始）",
+          "status": "implemented",
+          "ref": "axrt:ax_sqlite_bind_int"
+        },
+        {
+          "name": "step",
+          "sig": "step(stmt: int) -> int",
+          "desc": "执行一步，100=有行 / 101=无更多数据 / 负值=错误",
+          "status": "implemented",
+          "ref": "axrt:ax_sqlite_step"
+        },
+        {
+          "name": "columnText",
+          "sig": "columnText(stmt: int, col: int) -> string",
+          "desc": "读取当前行指定列的文本值",
+          "status": "implemented",
+          "ref": "axrt:ax_sqlite_column_text"
+        },
+        {
+          "name": "columnInt",
+          "sig": "columnInt(stmt: int, col: int) -> int",
+          "desc": "读取当前行指定列的整数值",
+          "status": "implemented",
+          "ref": "axrt:ax_sqlite_column_int"
+        },
+        {
+          "name": "columnCount",
+          "sig": "columnCount(stmt: int) -> int",
+          "desc": "获取结果集列数",
+          "status": "implemented",
+          "ref": "axrt:ax_sqlite_column_count"
+        },
+        {
+          "name": "finalize",
+          "sig": "finalize(stmt: int) -> int",
+          "desc": "最终化语句，释放资源",
+          "status": "implemented",
+          "ref": "axrt:ax_sqlite_finalize"
+        },
+        {
+          "name": "close",
+          "sig": "close(db: int) -> int",
+          "desc": "关闭数据库连接",
+          "status": "implemented",
+          "ref": "axrt:ax_sqlite_close"
+        }
+      ]
+    },
+    {
       "id": "std.errors",
       "category": "errors",
       "sourceFile": "axc/std/errors.ax",

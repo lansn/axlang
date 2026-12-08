@@ -635,11 +635,38 @@ int main(void){ return (int)compressBound(0); }
     ok
 }
 
+/// 探测系统是否安装了 SQLite3 开发库（头文件 + 库文件）。
+/// 可用时返回 true，构建时会对 axrt_sqlite.c 定义 -DHAVE_SQLITE3，
+/// 并在链接时加上 -lsqlite3；不可用时保持 stub 行为。
+pub fn probe_sqlite3_available(cc: &str) -> bool {
+    // 常见 SQLite3 开发库路径（MinGW/xPack/系统默认）
+    let candidate_inc_libs = [
+        ("", ""),                          // 系统默认路径
+        ("/d/Portable/mingw64/opt/include", "/d/Portable/mingw64/opt/lib"),
+        ("/usr/include", "/usr/lib"),
+        ("/usr/local/include", "/usr/local/lib"),
+        ("/opt/include", "/opt/lib"),
+        ("/mingw64/include", "/mingw64/lib"),
+    ];
+    for (inc, lib) in &candidate_inc_libs {
+        let has_header = inc.is_empty()
+            || std::path::Path::new(inc).join("sqlite3.h").exists();
+        let has_lib = lib.is_empty()
+            || std::path::Path::new(lib).join("libsqlite3.a").exists()
+            || std::path::Path::new(lib).join("sqlite3.lib").exists();
+        if has_header && has_lib {
+            return true;
+        }
+    }
+    false
+}
+
 /// 将 axrt_*.c 运行时源文件预编译为 .o 并缓存至 obj_dir，返回成功的 .o 路径列表和失败计数。
 /// 若缓存的 .o 对应的源文件内容未变（内容 hash 一致），则直接复用；否则调用 gcc -c 编译后缓存。
 /// 会递归进入子目录查找所有 axrt_*.c 文件。
 /// has_openssl：系统是否有 OpenSSL 开发库，true 时对 aes/hmac 定义 -DHAVE_OPENSSL。
 /// has_zlib：系统是否有 zlib 开发库，true 时对 gzip/zlib/flate 定义 -DHAVE_ZLIB_H。
+/// has_sqlite3：系统是否有 SQLite3 开发库，true 时对 axrt_sqlite.c 定义 -DHAVE_SQLITE3。
 pub fn rt_obj_files(
     rt_dir: &std::path::Path,
     obj_dir: &std::path::Path,
@@ -648,10 +675,11 @@ pub fn rt_obj_files(
     tracked: bool,
     has_openssl: bool,
     has_zlib: bool,
+    has_sqlite3: bool,
 ) -> CompileResult {
     let mut result = Vec::new();
     let mut fail_count = 0usize;
-    rt_obj_files_recursive(rt_dir, obj_dir, cc, rt_dir, baremetal, tracked, has_openssl, has_zlib, &mut result, &mut fail_count);
+    rt_obj_files_recursive(rt_dir, obj_dir, cc, rt_dir, baremetal, tracked, has_openssl, has_zlib, has_sqlite3, &mut result, &mut fail_count);
     result.sort();
     CompileResult {
         objs: result,
@@ -662,6 +690,7 @@ pub fn rt_obj_files(
 /// 递归收集并预编译 axrt_*.c 文件。
 /// baremetal：只编译 BAREMETAL_RTC_ALLOW 白名单内的文件，并加 -DAX_FREESTANDING。
 /// tracked：加 -DAX_TRACK_MEM（泄漏追踪变体），标志混入 hash 防止两种模式缓存互串。
+/// has_sqlite3：系统是否有 SQLite3 开发库，true 时定义 -DHAVE_SQLITE3。
 fn rt_obj_files_recursive(
     dir: &std::path::Path,
     obj_dir: &std::path::Path,
@@ -671,6 +700,7 @@ fn rt_obj_files_recursive(
     tracked: bool,
     has_openssl: bool,
     has_zlib: bool,
+    has_sqlite3: bool,
     result: &mut Vec<PathBuf>,
     fail_count: &mut usize,
 ) {
@@ -678,7 +708,7 @@ fn rt_obj_files_recursive(
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {
-                rt_obj_files_recursive(&path, obj_dir, cc, rt_include, baremetal, tracked, has_openssl, has_zlib, result, fail_count);
+                rt_obj_files_recursive(&path, obj_dir, cc, rt_include, baremetal, tracked, has_openssl, has_zlib, has_sqlite3, result, fail_count);
             } else if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
                 if name.starts_with("axrt_") && name.ends_with(".c") {
                     // axrt_bm.c 是裸机专用基础层（静态堆/mem 家族/mini printf 桩），
@@ -753,6 +783,17 @@ fn rt_obj_files_recursive(
                         // HAVE_ZLIB_H，使其走真实压缩实现而非 stub。
                         if has_zlib {
                             cmd.arg("-DHAVE_ZLIB_H");
+                        }
+                        // SQLite3 变体：系统有 SQLite3 开发库时，对 axrt_sqlite.c 定义
+                        // HAVE_SQLITE3，使其走真实 SQLite 实现而非 stub。
+                        if has_sqlite3 {
+                            cmd.arg("-DHAVE_SQLITE3");
+                            // 添加 SQLite3 头文件搜索路径（Windows 兼容格式，编译器自行忽略不存在的目录）
+                            cmd.arg("-ID:/Portable/mingw64/opt/include");
+                            cmd.arg("-I/usr/include");
+                            cmd.arg("-I/usr/local/include");
+                            cmd.arg("-I/opt/include");
+                            cmd.arg("-I/mingw64/include");
                         }
                         cmd.arg("-c")
                             .arg(&path)
@@ -1191,9 +1232,10 @@ pub fn compile_multi_c_files(
     // 目标信息：host 或交叉（决定缓存子目录、AX_FREESTANDING、链接库选择）
     let tinfo = crate::driver::target::resolve(opts.target.as_deref());
     let target_sub = tinfo.cache_subdir();
-    // 探测 OpenSSL/zlib 开发库：可用时对应模块走真实实现，链接 -lcrypto / -lz
+    // 探测 OpenSSL/zlib/SQLite3 开发库：可用时对应模块走真实实现，链接 -lcrypto / -lz / -lsqlite3
     let has_openssl = probe_openssl_available(&opts.cc);
     let has_zlib = probe_zlib_available(&opts.cc);
+    let has_sqlite3 = probe_sqlite3_available(&opts.cc);
     let rt = match rt_dir() {
         Some(r) => r,
         None => {
@@ -1243,7 +1285,8 @@ pub fn compile_multi_c_files(
             ) {
                 let has_openssl = probe_openssl_available(&opts.cc);
                 let has_zlib = probe_zlib_available(&opts.cc);
-                let res = rt_obj_files(&rt, &odir, &opts.cc, false, true, has_openssl, has_zlib);
+                let has_sqlite3 = probe_sqlite3_available(&opts.cc);
+                let res = rt_obj_files(&rt, &odir, &opts.cc, false, true, has_openssl, has_zlib, has_sqlite3);
                 if res.fail_count == 0 {
                     odir
                 } else {
@@ -1544,9 +1587,10 @@ pub fn compile_multi_c_files(
 
     if !opts.freestanding {
         cmd.arg("-lm");
-        // OpenSSL 可用时链接 -lcrypto（aes/hmac 真实 EVP 实现所需）——置于所有 .o 之后，保证符号解析顺序
+        // OpenSSL 可用时链接 -lssl / -lcrypto（aes/hmac 真实 EVP 实现 + TLS 客户端所需）。
+        // 链接顺序：依赖者在前，被依赖者在后，libssl 依赖 libcrypto，故 -lssl 置于 -lcrypto 之前。
         if has_openssl {
-            cmd.arg("-lcrypto");
+            cmd.arg("-lssl").arg("-lcrypto");
             // OpenSSL 在 Windows 上还需要 -lcrypt32 -lbcrypt -lmsvcrt -lmsvcrt-os（BCryptGenRandom / CertFindCertificateInStore / vsnprintf 等 Windows API）。
             // 注意：__imp__vsnprintf 由 libmsvcrt-os.a 提供，而非 libmsvcrt.a，必须两者都带。
             if cfg!(windows) {
@@ -1556,6 +1600,16 @@ pub fn compile_multi_c_files(
         // zlib 可用时链接 -lz（gzip/zlib/flate 真实压缩实现所需）
         if has_zlib {
             cmd.arg("-lz");
+        }
+        // SQLite3 可用时链接 -lsqlite3（SQLite 嵌入式数据库驱动所需）
+        if has_sqlite3 {
+            // 添加 SQLite3 库搜索路径（Windows 兼容格式，链接器自行忽略不存在的目录）
+            cmd.arg("-LD:/Portable/mingw64/opt/lib");
+            cmd.arg("-L/usr/lib");
+            cmd.arg("-L/usr/local/lib");
+            cmd.arg("-L/opt/lib");
+            cmd.arg("-L/mingw64/lib");
+            cmd.arg("-lsqlite3");
         }
         // 线程/网络库按目标 OS 选择：Linux 交叉用 pthread，Windows host 用 winsock2
         if tinfo.os == crate::driver::target::TargetOs::Linux {

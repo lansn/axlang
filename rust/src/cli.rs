@@ -1489,7 +1489,8 @@ fn run_librtcompile(opts: &Opts) -> i32 {
     ) {
         let has_openssl = crate::driver::compile::probe_openssl_available(cc);
         let has_zlib = crate::driver::compile::probe_zlib_available(cc);
-        let result = crate::driver::compile::rt_obj_files(&rt, &odir, cc, baremetal, tracked, has_openssl, has_zlib);
+        let has_sqlite3 = crate::driver::compile::probe_sqlite3_available(cc);
+        let result = crate::driver::compile::rt_obj_files(&rt, &odir, cc, baremetal, tracked, has_openssl, has_zlib, has_sqlite3);
         total_objs += result.objs.len();
         total_fails += result.fail_count;
         println!(
@@ -1501,6 +1502,11 @@ fn run_librtcompile(opts: &Opts) -> i32 {
             "axc: zlib 开发库{}，对 gzip/zlib/flate {}",
             if has_zlib { "可用" } else { "不可用（走 stub）" },
             if has_zlib { "启用真实压缩实现" } else { "保持 stub 返回" }
+        );
+        println!(
+            "axc: SQLite3 开发库{}，对 axrt_sqlite.c {}",
+            if has_sqlite3 { "可用" } else { "不可用（走 stub）" },
+            if has_sqlite3 { "启用真实 SQLite 实现" } else { "保持 stub 返回" }
         );
         println!(
             "axc: 预编译 axrt 运行时 {} 个成功，{} 个失败 -> {}",
@@ -1568,7 +1574,8 @@ fn run_rtcompile(opts: &Opts) -> i32 {
     ) {
         let has_openssl = crate::driver::compile::probe_openssl_available(cc);
         let has_zlib = crate::driver::compile::probe_zlib_available(cc);
-        let result = crate::driver::compile::rt_obj_files(&rt, &odir, cc, tinfo.is_baremetal(), tracked, has_openssl, has_zlib);
+        let has_sqlite3 = crate::driver::compile::probe_sqlite3_available(cc);
+        let result = crate::driver::compile::rt_obj_files(&rt, &odir, cc, tinfo.is_baremetal(), tracked, has_openssl, has_zlib, has_sqlite3);
         total_objs += result.objs.len();
         total_fails += result.fail_count;
         println!(
@@ -1580,6 +1587,11 @@ fn run_rtcompile(opts: &Opts) -> i32 {
             "axc: zlib 开发库{}，对 gzip/zlib/flate {}",
             if has_zlib { "可用" } else { "不可用（走 stub）" },
             if has_zlib { "启用真实压缩实现" } else { "保持 stub 返回" }
+        );
+        println!(
+            "axc: SQLite3 开发库{}，对 axrt_sqlite.c {}",
+            if has_sqlite3 { "可用" } else { "不可用（走 stub）" },
+            if has_sqlite3 { "启用真实 SQLite 实现" } else { "保持 stub 返回" }
         );
         println!(
             "axc: 预编译 axrt 运行时 {} 个成功，{} 个失败 -> {}",

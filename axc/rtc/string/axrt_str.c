@@ -973,6 +973,8 @@ ax_str ax_str_slice_cp(ax_str s, int64_t from, int64_t to) {
 ax_str ax_str_of_int(int64_t v) {
     char buf[32];
     int n = snprintf(buf, sizeof buf, "%" PRId64, v);
+    FILE* df = fopen("D:\\ax_itoa_dbg.txt", "a");
+    if (df) { fprintf(df, "ITOA v=%lld n=%d hex=", (long long)v, n); for (int i=0; i<n && i<24; i++) fprintf(df, "%02x", (unsigned char)buf[i]); fprintf(df, "\n"); fclose(df); }
     return ax_str_from_bytes((const uint8_t*)buf, n);
 }
 

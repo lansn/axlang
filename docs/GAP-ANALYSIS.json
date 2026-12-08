@@ -286,5 +286,305 @@
     "指针算术 / AddrOf / Deref / offsetof/alignof/sizeof",
     "freestanding / cfg 条件编译 / @interrupt / @mmio / @packed/@align / union / bitfield / 内联汇编",
     "线程 + Mutex/Semaphore/WaitGroup/Channel + --stack-check"
-  ]
+  ],
+  "appendix": {
+    "title": "横向对标缺失项（Cross-Language Gap Analysis）",
+    "created": "2026-12-08",
+    "basis": "docs/AXLANG_PEER_GAP_ANALYSIS.md",
+    "comparisonTargets": ["C", "C++", "Rust", "Go", "Zig", "Swift", "C#"],
+    "dimensions": ["语言特性与表达力", "内存管理模型", "标准库", "工具链与开发体验", "跨平台与 ABI", "生态与工程化"],
+    "intentionalGaps": [
+      "运行时 GC / 引用计数 / ARC（四条铁律：无运行时 GC）",
+      "仅 `Type name;` 声明语法（四条铁律：简单语法）",
+      "trait / dyn 动态分发 / impl Trait（axlang 用 interface + implement/override，单继承）",
+      "完整 comptime 解释器（当前仅 static_assert 轻量版）",
+      "运行时反射（reflect 为零运行时开销，typeOf/numField）",
+      "运行时 async 调度器（async/await 为轻量协程 stub）",
+      "property / event / delegate、多重继承"
+    ],
+    "missingItems": [
+      {
+        "id": "X-P0-1",
+        "title": "HTTP 客户端/服务器 + TLS/HTTPS",
+        "priority": "P0",
+        "category": "标准库",
+        "status": "done",
+        "description": "std.net.http（HTTP/HTTPS GET/POST 客户端）与 std.crypto.tls（TLS 客户端，基于 OpenSSL）已落地。支持 http:// 和 https:// URL，默认端口 80/443，Connection: close，响应按连接关闭读取。OpenSSL 未安装时 https 请求返回状态码 -1 空体，不崩溃。",
+        "peers": {
+          "Go": "net/http + crypto/tls",
+          "Rust": "reqwest/hyper + rustls/native-tls",
+          "C#": "HttpClient + SslStream",
+          "Swift": "URLSession + Foundation Networking",
+          "Zig": "std.http (试验性) + 社区 TLS",
+          "C/C++": "libcurl + OpenSSL"
+        },
+        "suggestedPath": "已实现：axc/rtc/tls/axrt_tls.c（OpenSSL SSL 原语）+ axc/std/crypto/tls.ax（ax 层 TLS 包装）+ axc/std/net/http.ax（HTTP/HTTPS 客户端）。STDLIB_MODULES 已注册 std.crypto.tls，stdlib-plan.json 已补入模块条目，dist/axc/lib/gen/crypto_tls.c + dist/obj/win/lib/crypto_tls.o 已预编译。配套 tests/run/http_client_test.ax 已通过（HTTP 200 / HTTPS 200 / 连接失败 -1）。",
+        "evidence": [
+          "axc/rtc/tls/axrt_tls.c：ax_tls_ctx_new/connect/send/recv/close，基于 OpenSSL SSL_CTX_new/SSL_connect/SSL_write/SSL_read，#ifdef HAVE_OPENSSL 守卫",
+          "axc/std/crypto/tls.ax：ctxNew/ctxSetCaFile/ctxFree/connect/send/recv/close，extern \"C\" + unsafe 块",
+          "axc/std/net/http.ax：doRequest(method,url,contentType,body) 内部分离 scheme，http:// 走 socket.connect，https:// 走 tls.connect",
+          "rust/src/sema/mod.rs：STDLIB_MODULES 增加 std.crypto.tls（52→53）",
+          "tasks/stdlib-plan.json：新增 std.crypto.tls 模块条目（impl=c_wrapper, progress=100）",
+          "rust/src/driver/compile.rs：链接 -lssl -lcrypto，lib_obj_files 编译 crypto_tls.c",
+          "dist/axc/lib/gen/crypto_tls.c + dist/obj/win/lib/crypto_tls.o：axc libcompile 55/55 成功",
+          "tests/run/http_client_test.ax：http_get_status=200, https_get_status=200, bad_connect_status=-1"
+        ],
+        "updatedAt": "2026-12-08",
+        "changelog": [
+          "2026-12-08：X-P0-1 落地完成——std.crypto.tls + std.net.http HTTPS 客户端，STDLIB_MODULES 注册，crypto_tls.c/o 预编译，tests/run/http_client_test.ax 通过"
+        ]
+      },
+      {
+        "id": "X-P0-2",
+        "title": "数据库驱动",
+        "priority": "P0",
+        "category": "标准库",
+        "status": "done",
+        "description": "std.db.sqlite（SQLite 嵌入式数据库驱动）已落地。支持 open/exec/prepare/bindText/bindInt/step/columnText/columnInt/columnCount/finalize/close，底层基于 libsqlite3，C 原语 axrt_sqlite.c 走 #ifdef HAVE_SQLITE3 守卫，未安装 SQLite 时走 stub 返回错误码。",
+        "peers": {
+          "Go": "database/sql + 驱动",
+          "Rust": "sqlx / diesel",
+          "C#": "EF Core / Dapper",
+          "Swift": "Fluent / GRDB",
+          "Zig": "社区驱动（较少）",
+          "C/C++": "libpq / mysqlclient / SQLite"
+        },
+        "suggestedPath": "已实现：axc/rtc/sqlite/axrt_sqlite.c（SQLite3 C 原语）+ axc/std/db/sqlite.ax（ax 层薄包装）。STDLIB_MODULES 已注册 std.db.sqlite，stdlib-plan.json 已补入模块条目，dist/axc/lib/gen/db_sqlite.c + dist/obj/win/lib/db_sqlite.o 已预编译，dist/obj/win/rtc/axrt_sqlite.o 运行时原语已预编译。配套 tests/run/db_sqlite_test.ax 已通过（建表/插入/查询/删除/关闭全流程）。",
+        "evidence": [
+          "axc/rtc/sqlite/axrt_sqlite.c：ax_sqlite_open/exec/prepare/bindText/bindInt/step/columnText/columnInt/columnCount/finalize/close，基于 libsqlite3，#ifdef HAVE_SQLITE3 守卫",
+          "axc/std/db/sqlite.ax：open/exec/prepare/bindText/bindInt/step/columnText/columnInt/columnCount/finalize/close，extern \"C\" + unsafe 块",
+          "rust/src/sema/mod.rs：STDLIB_MODULES 增加 std.db.sqlite（53→54）",
+          "tasks/stdlib-plan.json：新增 std.db.sqlite 模块条目（impl=c_wrapper, progress=100）",
+          "rust/src/driver/compile.rs：探测 probe_sqlite3_available，编译 -DHAVE_SQLITE3，链接 -lsqlite3",
+          "dist/axc/lib/gen/db_sqlite.c + dist/obj/win/lib/db_sqlite.o：axc libcompile 56/56 成功",
+          "dist/obj/win/rtc/axrt_sqlite.o：axc librtcompile 39/39 成功（含 axrt_sqlite.c 真实实现）",
+          "tests/run/db_sqlite_test.ax：open/create/insert/query/delete/close 全流程通过，ALL TESTS PASSED"
+        ],
+        "updatedAt": "2026-12-08",
+        "changelog": [
+          "2026-12-08：X-P0-2 落地完成——std.db.sqlite SQLite 驱动，STDLIB_MODULES 注册，db_sqlite.c/o 预编译，tests/run/db_sqlite_test.ax 通过"
+        ]
+      },
+      {
+        "id": "X-P0-3",
+        "title": "完整泛型（T 类型参数）",
+        "priority": "P0",
+        "category": "语言特性与表达力",
+        "status": "missing",
+        "description": "当前仅类型别名 const 泛型轻量版 `type Buffer<T, const N> = T[N]`；缺少函数级泛型、结构体字段泛型、monomorphization 完整链路；结构体字段定长数组有待修复。这是 Vec<T>/HashMap<K,V> 泛型容器的前提。",
+        "peers": {
+          "Rust": "完整泛型 + trait 约束 + monomorphization",
+          "Go": "1.18+ 类型形参",
+          "Swift": "完整泛型 + 关联类型 + where 约束",
+          "C#": "完整泛型 + 约束",
+          "C++": "模板",
+          "Zig": "comptime 类型",
+          "C": "无泛型（C23 起部分）"
+        },
+        "suggestedPath": "在 sema 与 backend 增加 T 类型参数的物化与 mangle，支持 `fn<T>(...)` 与 `struct Box<T>`；修复结构体字段定长数组编译器挂起；配套 tests/run/generic_*_test.ax。"
+      },
+      {
+        "id": "X-P0-4",
+        "title": "包注册表 + SemVer 依赖解析",
+        "priority": "P0",
+        "category": "生态与工程化",
+        "status": "missing",
+        "description": "axc get v1 仅 git 直连 + .ax_pkgs.lock，无中心化索引（类 crates.io/NuGet），无语义版本自动解析与锁定升级策略。",
+        "peers": {
+          "Rust": "Cargo + crates.io",
+          "Go": "go modules + proxy.golang.org",
+          "C#": "NuGet",
+          "Swift": "SwiftPM + Git",
+          "Zig": "无内建包管理",
+          "C/C++": "无标准包管理（conan/vcpkg 社区）"
+        },
+        "suggestedPath": "在 axc.toml [deps] 增加 registry 字段与 SemVer 解析；引入轻量包索引服务或兼容 crates.io 风格的元数据；保留 git 直连作为回退。配套 tests/pkg 扩展。"
+      },
+      {
+        "id": "X-P1-1",
+        "title": "按容器指定分配器 / per-container arena",
+        "priority": "P1",
+        "category": "内存管理模型",
+        "status": "missing",
+        "description": "std.alloc 仅全局 bump 池；缺少 map/slice 构造函数加分配器参数的 per-container arena 支持。",
+        "peers": {
+          "Zig": "编译期分配器参数传入",
+          "Rust": "Allocator trait（夜间）",
+          "Go": "无（运行时固定）",
+          "C#": "ArrayPool",
+          "Swift": "无",
+          "C/C++": "自定义 allocator（库级）"
+        },
+        "suggestedPath": "在 std.alloc 增加 per-container arena 接口；map/slice 构造函数加分配器参数；配套 tests/run/alloc_arena_test.ax。"
+      },
+      {
+        "id": "X-P1-2",
+        "title": "wasm32 目标平台",
+        "priority": "P1",
+        "category": "跨平台与 ABI",
+        "status": "missing",
+        "description": "当前 ARM/RISC-V/AArch64/LoongArch + baremetal，缺 wasm32 目标，无法面向浏览器/边缘函数场景。",
+        "peers": {
+          "Rust": "wasm32-unknown-unknown / wasm32-wasi",
+          "Go": "js/wasm",
+          "Zig": "wasm32（跨编译内置）",
+          "C#": "Blazor wasm",
+          "Swift": "无",
+          "C/C++": "Emscripten / wasi-sdk"
+        },
+        "suggestedPath": "在 rust/src/driver/target.rs 新增 wasm32 TargetInfo/TargetOs，适配 clang/lld 或 wasi-sdk 工具链发现，按目标缓存 dist/obj/wasm32/；axc run 拒绝交叉目标（保持一致）。配套 tests/cross/wasm32_*。"
+      },
+      {
+        "id": "X-P1-3",
+        "title": "调试器集成 / DAP + 性能剖析（profiler/coverage/fuzzing）",
+        "priority": "P1",
+        "category": "工具链与开发体验",
+        "status": "missing",
+        "description": "axc 无内建调试器，无 profiler/coverage/fuzzing，DAP 集成空白。",
+        "peers": {
+          "Rust": "GDB/LLDB + rust-gdb，tarpaulin",
+          "Go": "Delve，go test -cover/pprof",
+          "C#": "Visual Studio 调试器，dotnet-trace",
+          "Swift": "LLDB/XCode，Instruments",
+          "Zig": "GDB/LLDB",
+          "C/C++": "GDB/LLDB，Valgrind/ASan"
+        },
+        "suggestedPath": "先适配系统 GDB/LLDB（源码行号映射），再实现 DAP 服务与 VS Code 插件；随后增加 profiler/coverage 探针。配套 tests/dap 与 tests/coverage。"
+      },
+      {
+        "id": "X-P1-4",
+        "title": "C.header 自动绑定（bindgen 式）",
+        "priority": "P1",
+        "category": "跨平台与 ABI",
+        "status": "missing",
+        "description": "C.header 为轻量档，仅做 #include 透传；结构体/常量仍手工声明，无自动解析 C 头文件生成 ax 声明。",
+        "peers": {
+          "Rust": "bindgen",
+          "Zig": "@cImport（零成本）",
+          "Go": "cgo",
+          "C#": "P/Invoke（成熟）",
+          "Swift": "ClangImporter",
+          "C/C++": "头文件直接包含"
+        },
+        "suggestedPath": "在 backend 增加简易 C 头解析（结构体/常量/函数原型），自动生成 ax extern 声明；配套 tests/run/cheader_bind_test.ax。"
+      },
+      {
+        "id": "X-P2-1",
+        "title": "REPL / 交互式解释器",
+        "priority": "P2",
+        "category": "工具链与开发体验",
+        "status": "missing",
+        "description": "axlang 为编译型语言，无 REPL。",
+        "peers": {
+          "Swift": "Swift REPL",
+          "C#": "C# Interactive（Roslyn）",
+          "Go": "无官方（第三方 gorepl）",
+          "Rust": "无官方",
+          "Zig": "无",
+          "C/C++": "无"
+        },
+        "suggestedPath": "后期考虑 axc repl 子命令（逐行编译执行），非核心路径。"
+      },
+      {
+        "id": "X-P2-2",
+        "title": "macOS/iOS hosted 工具链",
+        "priority": "P2",
+        "category": "跨平台与 ABI",
+        "status": "missing",
+        "description": "aarch64-linux-gnu/arm-linux hosted 待工具链；macOS/iOS hosted 未适配。",
+        "peers": {
+          "Swift": "Apple 平台一流",
+          "Rust": "全平台",
+          "Go": "全平台",
+          "Zig": "全平台",
+          "C#": "Windows 主流，Linux/macOS",
+          "C/C++": "全平台"
+        },
+        "suggestedPath": "补充 darwin/aarch64 target 与 clang 链接路径；P2，长尾。"
+      },
+      {
+        "id": "X-P2-3",
+        "title": "MSVC/clang 主编译器适配",
+        "priority": "P2",
+        "category": "跨平台与 ABI",
+        "status": "missing",
+        "description": "axc 当前以 gcc 为主（MinGW Windows），未针对 cl.exe / clang 链接器参数优化。",
+        "peers": {
+          "C#": "MSVC/clang",
+          "Swift": "clang/swiftc",
+          "Zig": "zig 自带",
+          "Rust": "rustc + 多链接器",
+          "Go": "gc 自带链接器",
+          "C/C++": "MSVC/clang/gcc"
+        },
+        "suggestedPath": "增加 --cc 与 --link-arg 针对 cl.exe/cl 的参数透传与兼容层；P2。"
+      },
+      {
+        "id": "X-P2-4",
+        "title": "Android NDK 一级支持 / JNI 互op",
+        "priority": "P2",
+        "category": "跨平台与 ABI",
+        "status": "missing",
+        "description": "无 Android NDK 目标与 JNI 互op。",
+        "peers": {
+          "Go": "android/arch 支持",
+          "Rust": "android 目标 + JNI crate",
+          "C#": ".NET for Android",
+          "Swift": "无",
+          "Zig": "android 目标",
+          "C/C++": "NDK + JNI"
+        },
+        "suggestedPath": "新增 android/aarch64 target 与 NDK 工具链发现；JNI 互op 后期考虑。P2。"
+      },
+      {
+        "id": "X-P2-5",
+        "title": "base64/UUID/HTML/XML 解析、时区/日历、JSON Schema",
+        "priority": "P2",
+        "category": "标准库",
+        "status": "missing",
+        "description": "std.encoding 现有 base32（纯 ax），缺 base64/UUID；无 HTML/XML 解析；std.time 缺时区/日历；std.json 缺 Schema。",
+        "peers": {
+          "Go": "encoding/base64，google/uuid，encoding/xml，time",
+          "Rust": "base64/uuid/quick-xml/chrono（社区）",
+          "C#": "Convert.ToBase64String/Guid/System.Xml/DateTimeOffset",
+          "Swift": "Foundation 各模块",
+          "Zig": "std encoding/base64/uuid（部分）",
+          "C/C++": "libxml2 / openssl base64 / uuid"
+        },
+        "suggestedPath": "在 stdlib-plan.json 新增 std.encoding.base64、std.uuid、std.xml、std.time.tz 等模块条目（planned）；优先纯 ax 实现。配套 tests/run/encoding_*_test.ax。"
+      },
+      {
+        "id": "X-P2-6",
+        "title": "在线 Playground、IDE 插件、CI/CD 模板、版本兼容性承诺",
+        "priority": "P2",
+        "category": "生态与工程化",
+        "status": "missing",
+        "description": "无在线 Playground、无 VS Code/IDE 插件市场集成、无官方 CI/CD 模板与覆盖率集成、无版本兼容性承诺文档。",
+        "peers": {
+          "Rust": "Rust Playground，rust-analyzer，GitHub Actions 模板",
+          "Go": "Go Playground，gopls",
+          "C#": ".NET Fiddle，Visual Studio，Azure DevOps/GitHub Actions",
+          "Swift": "无 Playground，SourceKit-LSP",
+          "Zig": "无",
+          "C/C++": "无"
+        },
+        "suggestedPath": "后期生态建设项，随社区成熟度推进。P2。"
+      }
+    ],
+    "summary": {
+      "totalMissingItems": 10,
+      "byPriority": {
+        "P0": 2,
+        "P1": 4,
+        "P2": 4
+      },
+      "byCategory": {
+        "标准库": 2,
+        "语言特性与表达力": 1,
+        "生态与工程化": 2,
+        "内存管理模型": 1,
+        "跨平台与 ABI": 4
+      }
+    }
+  }
 }

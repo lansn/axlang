@@ -1134,6 +1134,39 @@ int64_t ax_net_socket_send(int64_t sock, ax_str data);
 int64_t ax_net_socket_recv(int64_t sock, ax_str* out_buf, int64_t max_len, int64_t timeout_ms);
 int64_t ax_net_socket_close(int64_t sock);
 
+/* ---------------- net/tls 模块（对标 Go crypto/tls，基于 OpenSSL SSL） ----------------
+ * TLS 客户端原语。句柄在 ax 层映射为 int64_t（SSL_CTX* / SSL*）。
+ * 若系统未安装 OpenSSL（HAVE_OPENSSL 未定义），全部走 stub：ctx 返回 -1，
+ * connect 返回 -1，send/recv 返回 -1/0，close 为空操作。
+ * 所有 ax_str 缓冲区由 ax_alloc 分配，ax_recv 的 out_buf 需调用者 ax_str_free。
+ */
+int64_t ax_tls_ctx_new(int64_t verifyPeer);         /* 创建 SSL_CTX，返回句柄；失败 -1 */
+int   ax_tls_ctx_set_ca_file(int64_t ctx, ax_str caFile); /* 设置 CA 证书文件；0=成功 -1=失败 */
+void  ax_tls_ctx_free(int64_t ctx);                  /* 释放 SSL_CTX */
+int64_t ax_tls_connect(int64_t ctx, ax_str host, int64_t port, int64_t timeout_ms); /* TCP+TLS 握手，返回 SSL* 句柄；失败 -1 */
+int64_t ax_tls_send(int64_t ssl, ax_str data);       /* 发送，返回已发送字节数；失败 -1 */
+int64_t ax_tls_recv(int64_t ssl, ax_str* out_buf, int64_t max_len, int64_t timeout_ms); /* 接收，返回已接收字节数；关闭返回 0；失败 -1 */
+void  ax_tls_close(int64_t ssl);                     /* 关闭 SSL + 底层 socket，释放句柄 */
+
+/* ---------------- db/sqlite 模块（对标 Go database/sql + SQLite 驱动，基于 libsqlite3） ----------------
+ * SQLite 客户端原语。句柄在 ax 层映射为 int64_t（sqlite3* / sqlite3_stmt*）。
+ * 步进返回码：SQLITE_ROW=100，SQLITE_DONE=101，错误为负值。
+ * 若系统未安装 SQLite 开发库（HAVE_SQLITE3 未定义），全部走 stub：open 返回 -1，
+ * prepare 返回 -1，step 返回 -1，close 为空操作。
+ * 所有 ax_str 缓冲区由 ax_alloc 分配，column_text 返回的 ax_str 需调用者 ax_str_free。
+ */
+int64_t ax_sqlite_open(ax_str dbPath);               /* 打开数据库文件，返回 db 句柄；失败 -1 */
+int   ax_sqlite_exec(int64_t db, ax_str sql);        /* 执行 SQL（无结果集），0=成功，非 0=失败 */
+int64_t ax_sqlite_prepare(int64_t db, ax_str sql);   /* 准备语句，返回 stmt 句柄；失败 -1 */
+int   ax_sqlite_bind_text(int64_t stmt, int64_t idx, ax_str text); /* 绑定文本参数（idx 从 1 开始），0=成功 */
+int   ax_sqlite_bind_int(int64_t stmt, int64_t idx, int64_t val);  /* 绑定整数参数（idx 从 1 开始），0=成功 */
+int   ax_sqlite_step(int64_t stmt);                  /* 执行一步，返回 100=ROW / 101=DONE / 负值=错误 */
+ax_str ax_sqlite_column_text(int64_t stmt, int64_t col); /* 获取列文本（需 ax_str_free 释放） */
+int64_t ax_sqlite_column_int(int64_t stmt, int64_t col);   /* 获取列整数 */
+int64_t ax_sqlite_column_count(int64_t stmt);        /* 获取结果集列数 */
+int   ax_sqlite_finalize(int64_t stmt);              /* 最终化语句，0=成功 */
+int   ax_sqlite_close(int64_t db);                   /* 关闭数据库，0=成功 */
+
 #ifdef __cplusplus
 }
 #endif

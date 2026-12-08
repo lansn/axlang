@@ -409,12 +409,20 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             .and_then(|b| b.stmts.last())
             .map(|sp| matches!(&sp.k, Stmt::Return { .. }))
             .unwrap_or(false);
-        // 非 main、非 void 函数若以 `match` 表达式语句结尾且无显式 return，
-        // 则末尾 match 的值即为函数返回值（与 sema 的 block_value_type / block_returns
-        // 隐式返回语义一致）。仅对 match 启用，避免改动 if/表达式语句的既有行为。
-        let last_is_match = body
+        // 非 main、非 void 函数若以可产出值的表达式语句结尾且无显式 return，
+        // 则末尾表达式的值即为函数返回值（与 sema 的 block_value_type / block_returns
+        // 隐式返回语义一致）。可产出值的语句包括：表达式语句（Simple）、
+        // if 表达式、match 表达式、unsafe 块。
+        let last_is_value_stmt = body
             .and_then(|b| b.stmts.last())
-            .map(|sp| matches!(&sp.k, Stmt::Match(_)))
+            .map(|sp| {
+                matches!(&sp.k,
+                    Stmt::Simple { op: None, incdec: None, .. }
+                        | Stmt::If(_)
+                        | Stmt::Match(_)
+                        | Stmt::Unsafe { .. }
+                )
+            })
             .unwrap_or(false);
 
         // ---------- 尾递归检测 ----------
@@ -439,7 +447,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         self.emit(format!("ax_panic_push(&{});", jmp_var));
         self.panic_defer_label = Some(defer_label.clone());
 
-        if !self.is_main && !is_void && !ends_with_return && last_is_match {
+        if !self.is_main && !is_void && !ends_with_return && last_is_value_stmt {
             let tv = self.tmpn();
             let tyc = self.cg.ct(ret_ty);
             self.emit(format!("{} {};", tyc, tv));
@@ -563,7 +571,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     }
                     continue;
                 }
-                if matches!(&sp.k, Stmt::If(_) | Stmt::Match(_)) {
+                if matches!(&sp.k, Stmt::If(_) | Stmt::Match(_) | Stmt::Unsafe { .. }) {
                     self.gen_value_stmt(sp, want_value.unwrap(), out_var.unwrap());
                     continue;
                 }
@@ -587,6 +595,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         match &s.k {
             Stmt::If(n) => self.if_stmt(n, s.id, Some(want), Some(out_var)),
             Stmt::Match(n) => self.match_stmt(n, s.id, Some(want), Some(out_var)),
+            Stmt::Unsafe { body } => {
+                self.block(Some(body), Some(want), Some(out_var));
+            }
             _ => unreachable!(),
         }
     }
@@ -784,10 +795,25 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         || is_builtin_handle
                     {
                         if let Some(h) = self.cg.drop_helper(&ty) {
-                            self.defers
-                                .last_mut()
-                                .unwrap()
-                                .push(DeferAction::DropHelper(h, lv.clone()));
+                            // Object 装箱去双重释放：gen() 第 313-321 行在 want=Object 时
+                            // 会为装箱结果（如 `object obj = 42` 的 ax_box_new 临时量 t5）
+                            // 创建局部变量并登记 DropHelper。var_decl 再生成 `v_obj = t5`
+                            // 浅拷贝，若再为 v_obj 登记 drop，块退出时两个 ax_drop_2 会
+                            // 双重释放同一 ax_box（c_field_test.ax RC=-1073740940 根因）。
+                            // 判据：初值表达式类型若已是 Object，gen 不会额外装箱，
+                            // 需由 var_decl 登记；否则 gen 已登记，此处跳过。
+                            let init_is_object = init
+                                .as_ref()
+                                .and_then(|i| self.ty_opt(i.id))
+                                .map_or(false, |t| matches!(&*t, TyS::Object));
+                            if matches!(&*ty, TyS::Object) && !init_is_object {
+                                // gen 已为装箱临时量登记 drop，跳过，避免 double free
+                            } else {
+                                self.defers
+                                    .last_mut()
+                                    .unwrap()
+                                    .push(DeferAction::DropHelper(h, lv.clone()));
+                            }
                         }
                     }
                 }

@@ -1,0 +1,38 @@
+// tests/run/http_client_test.ax —— std.net.http HTTP/HTTPS 客户端端到端测试
+// 验证 std.net.http.get / getStatus / post / postStatus 对 HTTP 和 HTTPS 的支持。
+// 需要外网访问 example.com；若无外网，connect 失败返回 -1，输出仍确定。
+import std.io
+import std.net.http
+import std.strconv
+
+int main() {
+    // ---------- HTTP GET ----------
+    int httpStatus = http.getStatus("http://example.com/")
+    io.writeLine("http_get_status=" + strconv.itoa(httpStatus))
+
+    // ---------- HTTP GET body ----------
+    string httpBody = http.get("http://example.com/")
+    io.writeLine("http_get_body_len=" + strconv.itoa(httpBody.len()))
+
+    // ---------- HTTP POST ----------
+    int httpPostStatus = http.postStatus("http://example.com/", "application/json", "{\"test\":1}")
+    io.writeLine("http_post_status=" + strconv.itoa(httpPostStatus))
+
+    // ---------- HTTPS GET ----------
+    int httpsStatus = http.getStatus("https://example.com/")
+    io.writeLine("https_get_status=" + strconv.itoa(httpsStatus))
+
+    // ---------- HTTPS GET body ----------
+    string httpsBody = http.get("https://example.com/")
+    io.writeLine("https_get_body_len=" + strconv.itoa(httpsBody.len()))
+
+    // ---------- HTTPS POST ----------
+    int httpsPostStatus = http.postStatus("https://example.com/", "application/json", "{\"test\":1}")
+    io.writeLine("https_post_status=" + strconv.itoa(httpsPostStatus))
+
+    // ---------- 无效 URL / 连接失败 ----------
+    int badStatus = http.getStatus("http://127.0.0.1:1/")
+    io.writeLine("bad_connect_status=" + strconv.itoa(badStatus))
+
+    return 0
+}

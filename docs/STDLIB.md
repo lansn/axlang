@@ -1,5 +1,5 @@
 <!-- 本文件由 tools/gen_stdlib_doc.py 生成，请勿手改；内建方法变更后重新运行。 -->
-<!-- 生成时间：2026-12-08 08:04:02 -->
+<!-- 生成时间：2026-12-08 09:05:49 -->
 
 # axlang 内置库与标准库
 
@@ -271,6 +271,11 @@
 ### std.crypto.hmac
 
 *对应 `axc/std/crypto.hmac.ax`（标准库 ax 源码），符号定义见各模块源文件。*
+
+
+### std.crypto.tls
+
+*对应 `axc/std/crypto.tls.ax`（标准库 ax 源码），符号定义见各模块源文件。*
 
 
 ### std.math.cmp

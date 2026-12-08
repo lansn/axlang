@@ -1,8 +1,8 @@
 # axlang 语言详细说明书
 
-**版本**：0.0.30  
+**版本**：0.0.31  
 **编译器**：axc（Rust 实现，生成 C11 代码，再由系统 gcc 编译）  
-**真相源**：`D:/Project/axlang/rust/src/` 编译器源码  
+**真相源**：`rust/src/` 编译器源码（相对 axc 安装目录）  
 **适用**：以编译器源码为准，与之前的设计文稿和实现规格书同步更新
 
 ---
@@ -74,7 +74,7 @@ axc [check|build|run|env] <file1.ax> [file2.ax] ... [选项]
 | `--diag=text\|json` | | 诊断格式，json 为 JSONL |
 | `-Werror` | | 警告升级为错误 |
 | `--cc=<path>` | | 指定 C 编译器（默认取 `$AX_CC`/`$CC`，或自动在 axc 同目录及系统 PATH 中查找；设置后持久化缓存到 axc 同目录 `tmp/.axc_cc_cache`） |
-| `--set=KEY=VALUE` | | `axc env` 子命令专用：持久化设置编译器路径（如 `--set AX_CC=D:/mingw/bin/gcc.exe`） |
+| `--set=KEY=VALUE` | | `axc env` 子命令专用：持久化设置编译器路径（如 `--set AX_CC=<路径>`） |
 | `--target=<spec>` | | 交叉编译目标（`arm` / `riscv` / `riscv32` / `aarch64` / `aarch64-linux` / `arm-linux` / `loongarch64` / `loongarch64-linux` 或完整三元组；详见下文「交叉编译与工具链」） |
 | `--freestanding` | | 裸机模式（无 OS；裸机目标自动启用） |
 | `--gcc-prefix=<prefix>` | | 交叉工具链前缀覆盖（如 `arm-none-eabi-`；默认从目标三元组推导） |
@@ -85,6 +85,14 @@ axc [check|build|run|env] <file1.ax> [file2.ax] ... [选项]
 | `-h` / `--help` | | 打印帮助 |
 
 语言解析顺序：`--lang` > 环境变量 `AXC_LANG` > `axc.toml`（顶层 `lang = "zh"`）> 默认英文。
+
+#### 全局编译超时
+
+为防止 `resolve_type_g` 类型循环、宏递归展开或解析器死循环导致 axc 卡死不退出，axc 主流程在后台线程运行，并设置**全局编译超时 300 秒**：
+
+- 超时后 axc 打印诊断并以退出码 `3` 强制终止；
+- 退出码契约（0 成功 / 1 有 error / 2 目标运行时崩溃 / 3 编译器自身超时）不受影响，正常编译不会触发；
+- 配合 `resolve_type_g` 的类型定义循环保护（`E3003`）和宏展开深度上限（`E2018`），常见死循环源已在语义层拦截，超时作为最后兜底。
 
 ### 交叉编译与工具链
 
@@ -211,7 +219,7 @@ defer ax_arena_free(arena)
 
 | 分组 | 关键字 |
 |------|--------|
-| 声明 | `var` `const` `class` `struct` `interface` `extend` `implement` `override` `parent` `this` `enum` `type` |
+| 声明 | `var` `const` `global` `class` `struct` `interface` `extend` `implement` `override` `parent` `this` `enum` `type` |
 | 控制流 | `if` `else` `for` `while` `in` `match` `switch` `case` `default` `fallthrough` `return` `try` `catch` `finally` `throw` `defer` `import` |
 | 可见性 | `public` `protected` `private` `static` `new` `as` `break` `continue` `constructor` |
 | FFI/特殊 | `extern` `unsafe` `abstract` `export` `final` `ref` `is` |
@@ -253,7 +261,7 @@ func map Self range Rounding Arena ArenaRef
 | 类型 | 语法 | 说明 |
 |------|------|------|
 | 整数 | `123` `0x1F` `0b1010` `0o17` | 支持 `_` 分隔，禁止前导零十进制 |
-| 浮点 | `3.14` `1.5e2` `3.14f32` | `f32`/`F32` 后缀为 `float32`（32 位单精度），C 层对应 `float` |
+| 浮点 | `3.14` `1.5e2` `3.14f32` | 无后缀浮点字面量为 `float`（32 位单精度，C 层 `float`）；`f32`/`F32` 后缀显式为 `float32`（与 `float` 等价）；`float64` 为 64 位双精度（C 层 `double`） |
 | 十进制 | `19.99d` | `d`/`D` 后缀为 `decimal`（定点货币类型） |
 | 布尔 | `true` `false` | |
 | 空值 | `null` | |
@@ -474,12 +482,29 @@ extern "C" {
 - 仅声明签名，无函数体。
 - 调用时需包裹在 `unsafe { ... }` 块中。
 
+#### 3.2.9 全局变量与全局数组
+
+模块级（文件顶层）可用 `global` 关键字声明全局变量。全局变量在 C 层生成为 `{module_prefix}__{变量名}`，读写时使用同一全局名，不会产生 `v_<name>` 这类局部变量名冲突。
+
+```ax
+global int count = 0;              // 标量全局变量，C 层为 {prefix}__count
+global int buf[5];                 // 定长全局数组，C 层为 {prefix}__buf[5]
+global int buf2[sizeof(int)];      // 数组长度可用 sizeof 常量表达式（见 §5.3.1）
+global string name = "ax";         // 引用类型全局变量
+```
+
+- `global` 后可跟类型前缀（如 `global int buf[5]`），也可省略类型（推断）
+- 数组后缀 `[expr]` 可写为固定长度 `global int buf[5]`，或编译期常量表达式 `global int buf[sizeof(int)]`
+- 全局数组下标访问 `buf[i]` 生成 `{prefix}__buf.v[i]`（与定长数组 C 层展开一致）
+- 全局变量不可在模块级以外声明（`var` 仅限局部，`E3006`）
+- 跨模块访问全局变量需该符号标记 `public`，否则报 `E3013`
+
 ### 3.3 表达式
 
 | 表达式 | 语法 | 说明 |
 |--------|------|------|
 | 整数字面量 | `42` `0xFF` | `int`（64 位有符号） |
-| 浮点字面量 | `3.14` `3.14f32` | `float` 或 `float32` |
+| 浮点字面量 | `3.14` `3.14f32` | `float`（32 位单精度）或 `float32`（与 `float` 等价）；`float64` 为 64 位双精度 |
 | 十进制字面量 | `19.99d` | `decimal` |
 | 布尔字面量 | `true` `false` | `bool` |
 | 空字面量 | `null` | `null` |
@@ -783,8 +808,9 @@ switch obj {             // obj 必须是 object 或 类/具名类型；条件�
 | `int8`/`int16`/`int32` | `int8_t`/`int16_t`/`int32_t` | 定宽整数 |
 | `uint`/`uint64` | `uint64_t` | 64 位无符号整数 |
 | `uint8`/`uint16`/`uint32` | `uint8_t`/`uint16_t`/`uint32_t` | 定宽无符号 |
-| `float`/`float64` | `double` | 64 位双精度浮点 |
-| `float32` | `float` | 32 位单精度浮点，字面量后缀 `f32`/`F32` |
+| `float` | `float` | 32 位单精度浮点（4 字节），字面量无后缀或 `f32`/`F32` 后缀，C 层对应 `float` |
+| `float64` | `double` | 64 位双精度浮点（8 字节），C 层对应 `double` |
+| `float32` | `float` | 32 位单精度浮点（4 字节），与 `float` 等价，字面量后缀 `f32`/`F32` |
 | `decimal` | `ax_dec` | 定点十进制，适合金额，字面量后缀 `d`/`D` |
 | `string` | `ax_str` | UTF-8 字符串 |
 | `object` | `ax_box*` | 装箱引用类型 |
@@ -938,7 +964,7 @@ int main() {
 }
 ```
 
-边界：`sizeof` 与 `offsetof` 的值依赖目标平台布局（由 C 编译器裁决），目前不参与 `eval_const` 折叠，因此不能作为 `static_assert` 条件；完整 `comptime` 函数执行尚未实现。
+边界：`sizeof` 与 `offsetof` 的值依赖目标平台布局（由 C 编译器裁决），目前不参与 `eval_const` 折叠，因此**不能作为 `static_assert` 条件**；但可用于编译期常量长度上下文，如 `global int buf[sizeof(int)]`、`int buf[sizeof(int)]`（由 C 编译器在生成代码阶段求值）。完整 `comptime` 函数执行尚未实现。
 
 ### 5.4 隐式转换位置 P1..P8
 
@@ -1200,9 +1226,10 @@ fmt.print(s)
 | E2012 | new 不能用于内建类型 | new cannot be used on built-in type |
 | E2013 | defer 后必须是调用 | defer must be followed by call |
 | E2014 | 无名为 xxx 的循环标签 | no loop label named xxx |
+| E2018 | 宏展开递归超过深度上限（64 层） | macro expansion depth exceeded (`MAX_MACRO_DEPTH=64`，递归宏会报此错而不导致 axc 卡死) |
 | E3001 | 变量遮蔽 | variable shadows outer |
 | E3002 | 变量声明必须有初值 | variable declaration needs initializer |
-| E3003 | 未定义标识符/类型/成员 | undefined identifier/type/member |
+| E3003 | 未定义标识符/类型/成员，或类型定义循环 | undefined identifier/type/member, or type definition cycle (`type A = B; type B = A;` / `type A = A;`) |
 | E3004 | 重复声明 | duplicate declaration |
 | E3005 | 不能给 const 赋值 | cannot assign to const |
 | E3006 | var 只能用于局部变量 | var only for locals |
@@ -1338,7 +1365,8 @@ fmt.print(s)
 | `int`/`int64` | `int64_t` |
 | `uint`/`uint64` | `uint64_t` |
 | `int8`/`uint8`/`int16`/`uint16`/`int32`/`uint32` | `int8_t`/`uint8_t`/`int16_t`/`uint16_t`/`int32_t`/`uint32_t` |
-| `float` | `double` |
+| `float` | `float` |
+| `float64` | `double` |
 | `float32` | `float` |
 | `decimal` | `ax_dec` |
 | `string` | `ax_str` |
@@ -1397,7 +1425,7 @@ fmt.print(s)
 - 生成 C 时在 `#include "axrt.h"` / `#include "axc_stdlib.h"` 之后发射 `#include <头名>`。
 - 头名必须是纯文本字符串字面量（不接受插值），且只允许字母数字与 `. _ + - /`，防止 `#include` 注入；违者报 `E3063`。
 - `C.header` 不是 ax 模块——不参与模块解析、不生成 `E3027` 找不到模块诊断。
-- **声明权威规则**：只要 TU（含被导入模块）存在任一 `C.header`，codegen 就**不再发射 `extern "C"` 函数原型**——声明由 C 头文件提供（ax 层签名与 C 原型常不一致，如 `int`→`int64_t`、`float`→`double`、ref→指针）。仍需在 ax 中用 `extern "C" { ... }` 声明才能通过类型检查，但 C 层调用点直接使用头文件原型。若同时需要链接未提供头文件的外部库，请放在没有 `C.header` 的独立 TU。
+- **声明权威规则**：只要 TU（含被导入模块）存在任一 `C.header`，codegen 就**不再发射 `extern "C"` 函数原型**——声明由 C 头文件提供（ax 层签名与 C 原型常不一致，如 `int`→`int64_t`、ref→指针）。仍需在 ax 中用 `extern "C" { ... }` 声明才能通过类型检查，但 C 层调用点直接使用头文件原型。若同时需要链接未提供头文件的外部库，请放在没有 `C.header` 的独立 TU。
 - 当前为轻量档：仅头文件名透传，未做 bindgen 式 C 头文件解析自动生成 ax 声明；结构体/常量仍需在 ax 中手工声明（ax 生成的类型名带前缀，与 C 头文件同名结构不冲突）。
 
 示例：
@@ -1451,7 +1479,7 @@ println(a.len())     // 2
 free(a)
 ```
 
-**可释放类型与释放方式**（v0.0.30，O-21）：
+**可释放类型与释放方式**（v0.0.31，O-21）：
 
 | 类型 | 释放行为 |
 |---|---|
@@ -1480,8 +1508,8 @@ free(a)
 
 - `axlang语法设计文稿.md`：§2.7.1（44 个关键字）、§3.3（44 个保留字）、§4.1（float32 类型）、§8.3（interface 默认方法体）
 - `axlang编译器实现规格书.md`：§1.2 CLI 契约、§3.2 Token 全集、§3.4 关键字、§7.6 转换矩阵（C-21 float32→float）、§12.3 大小与对齐
-- `CHANGELOG.md`：[0.0.30] 条目
-- `ARCHITECTURE.md` §8：版本历史延长至 0.0.30
+- `CHANGELOG.md`：[0.0.31] 条目
+- `ARCHITECTURE.md` §8：版本历史延长至 0.0.31
 
 ---
 
