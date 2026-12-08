@@ -15,6 +15,7 @@ int main() {
     // 2. 池内分配：map 插入 3 项并读取
     map<string, int> m = {"a": 10, "b": 20, "c": 30};
     int va = m["a"];
+    free(m)
 
     // 3. 拼接（string 分配也走池）
     string s = "";

@@ -58,6 +58,43 @@ impl<'a> Sema<'a> {
                 self.warn("W1005", &tok, "N-17", "局部变量 `{0}` 声明后未被使用", &[&name]);
             }
         }
+
+        // E7013：可释放资源的局部变量离开作用域时仍未显式释放或移交。
+        // `free(x)` / 移值 / 返回等已把 state 置为 Moved，仅剩 Live 的才会触发。
+        // 探测模式（循环首遍）不产出诊断；参数、const、`_` 前缀变量不作要求。
+        // 先采集再上报，避免在持有 VarInfo 借用时可变借用 self（E0502）。
+        if !self.probe {
+            let mut undropped: Vec<(String, u32, Ty)> = Vec::new();
+            if let Some(s) = &self.scope {
+                let names: Vec<String> = s.borrow().names.keys().cloned().collect();
+                for name in names {
+                    if let Some(v) = s.borrow().names.get(&name) {
+                        let vi = v.borrow();
+                        if vi.is_param || vi.is_const || vi.name.starts_with('_') {
+                            continue;
+                        }
+                        if self.moves(&vi.ty) && vi.state == VarState::Live {
+                            undropped.push((vi.name.clone(), vi.decl_line, vi.ty.clone()));
+                        }
+                    }
+                }
+            }
+            for (name, line, ty) in undropped {
+                let mut tok = super::dummy_tok();
+                tok.line = line;
+                tok.col = 1;
+                tok.eline = line;
+                tok.ecol = 2;
+                self.err(
+                    "E7013",
+                    &tok,
+                    "O-22",
+                    "变量 `{0}` 的类型 {1} 是可释放资源，离开作用域时仍未释放，请在离开前调用 `free({0})`、`defer free({0})`，或将其移交给他人",
+                    &[&name, &self.ts(&ty)],
+                );
+            }
+        }
+
         let s = self.scope.take();
         self.scope = s.and_then(|s| s.borrow().parent.clone());
         self.narrow.pop();
@@ -1812,7 +1849,6 @@ impl<'a> Sema<'a> {
         // 杜绝 struct 浅拷贝共享 entries/idx 堆块带来的双重释放。需要副本的用户
         // 显式调 maps.clone（ax_map_clone 深拷贝）。
         matches!(&**t, TyS::Object | TyS::Map(..))
-            || matches!(&**t, TyS::Named(DefId::Name("Arena"), _))
             || self.is_ref(t)
     }
 

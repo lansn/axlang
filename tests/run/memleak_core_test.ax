@@ -30,6 +30,8 @@ int main() {
         string[] parts = []
         parts.push(inner)
         io.writeLine("inner=" + inner)
+        free(inner)
+        free(parts)
     }
 
     // 4. 数组 move 语义与容器持有独立缓冲
@@ -41,6 +43,8 @@ int main() {
     string first = src2[0]
     io.writeLine("dst0=" + dst[0])
     io.writeLine("first=" + first)
+    free(dst)
+    free(src2)
 
     // 5. 值块出口：if 表达式返回的 string 深拷贝进变量
     string pick = "p1"
@@ -57,12 +61,14 @@ int main() {
         map<string, int> scores = {}
         string k = "alice-" + "x"
         scores[k] = 90
+        free(k)
         scores["bob"] = 85
         int total = 0
         for (kk, vv) in scores {
             total = total + vv
         }
         io.writeLine("map=" + strconv.itoa(total) + "/" + strconv.itoa(scores["alice-x"]))
+        free(scores)
     }
 
     // 8. Phase 3：int[] 变量持有（extern 返回的数据数组）作用域退出释放
@@ -75,6 +81,7 @@ int main() {
             s2 = s2 + x
         }
         io.writeLine("arr=" + strconv.itoa(s2))
+        free(data)
     }
 
     // 9. Phase 3：切片深拷贝（drop 不与原数组双重释放）+ 形参字符串交换
@@ -87,6 +94,8 @@ int main() {
         for x in base { sumB = sumB + x }
         for x in mid { sumM = sumM + x }
         io.writeLine("slice=" + strconv.itoa(sumB) + "/" + strconv.itoa(sumM))
+        free(mid)
+        free(base)
     }
 
     // 10. map 读取路径的堆串键临时：下标读 / has / get / remove 的拼接键。
@@ -104,6 +113,7 @@ int main() {
         if h { s3 = s3 + 100 }
         if !m2.has("k" + strconv.itoa(1)) { s3 = s3 + 1 }
         io.writeLine("mkeys=" + strconv.itoa(s3))
+        free(m2)
     }
 
     // 11. `??` 拆箱的 at() 堆临时：formatInt 逐位构建同款模式。

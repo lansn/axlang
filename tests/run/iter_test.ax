@@ -8,6 +8,7 @@ int main() {
     int[] r = std.iter.rangeSeq(0, 5)
     io.writeLine(strconv.itoa(r.len()))
     io.writeLine("iter.rangeSeq end")
+    free(r)
 
     io.writeLine("ok")
     return 0
