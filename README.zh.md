@@ -7,11 +7,11 @@
 
 axlang 是一种静态类型、编译型、面向对象的系统级编程语言。编译器 `axc` 用 Rust 实现，生成标准 C11 代码，最终由系统 C 编译器进行代码生成。编译器、标准库和文档都在同一个仓库中开发。
 
-依据 `axlang编译器实现规格书.md` 实现；语言真相唯一来源是 `axlang语法设计文稿.md`。缺口与偏差见 `GAP-REPORT.md`。
+语言真相唯一来源是 `docs/axlang-language-spec-zh.md`（中文）/ `docs/axlang-language-spec.md`（英文）。缺口与偏差见 `docs/AXLANG_PEER_GAP_ANALYSIS.md`。
 
 > **实现语言：Rust**（`rust/`，单个 exe 约 1.1 MB，零运行时依赖）。
 >
-> **接手本项目**：先读 `ARCHITECTURE.md`（架构与开发指南），版本历史见 `CHANGELOG.md`。
+> **接手本项目**：先读 `docs/axlang-language-spec-zh.md`。
 
 ---
 
@@ -111,7 +111,7 @@ cd rust && cargo build --release    # → rust/target/release/axc.exe（约 1.1 
 cp target/release/axc.exe ../dist/axc.exe
 ```
 
-`rust\build.cmd` 是 cmd 下的等价脚本（先查 PATH，查不到回落 `~/.cargo/bin`——Windows 的环境变量在进程启动时就固定了，rustup 装完后**已开着的**终端里 `cargo` 仍不可见，详见 `RUST-MIGRATION.md`）。工具链配置（本机缺 `link.exe`，改用 GNU target + `rust-lld`）也记在那里。
+`rust\build.cmd` 是 cmd 下的等价脚本（先查 PATH，查不到回落 `~/.cargo/bin`——Windows 的环境变量在进程启动时就固定了，rustup 装完后**已开着的**终端里 `cargo` 仍不可见）。工具链配置（本机缺 `link.exe`，改用 GNU target + `rust-lld`）记在脚本头部。
 
 部署：`cargo build --release` 后，将 `axc.exe` 复制到 `dist/`，同步 `rt/`/`std/`/`lib/`，然后 `md5sum` 双校验。
 
@@ -225,7 +225,7 @@ python tests/runtests.py --axc=xxx  # 指定编译器（默认 rust/target/relea
 
 axlang 标准库源码以 ax 语法编写，位于 `axc/std/`（随编译器发布至 `dist/axc/std/`）。`axc` 编译器解析其语义并生成 C11 代码。标准库 `.c` 文件预编译为 `.o` 目标文件，缓存至 `dist/obj/win/lib/`（以及生成的 C 在 `dist/axc/lib/gen/`），用户编译时由系统 C 编译器链接所有 `.o` 文件，避免每次重新编译标准库。
 
-详细落地状态见 `STDLIB-CHECKLIST.md`（由 `generate_checklist.py` 从 `STDLIB-STATUS.json` 自动生成）。
+详细落地状态见 `docs/STDLIB-ACTUAL.md`。
 
 ### 发行包布局（`dist/`）
 
@@ -269,7 +269,7 @@ io、math、json、file、os、strconv、string、sync、atomic、errors、decim
 - 需要 C 编译器（可用 `--cc` 或 `$AX_CC` 指定）。`dist\axc.exe` 是 Rust 编译的独立程序，不依赖 Python。
 - 跑 `tests/runtests.py` / `samples/run_all.py` 需要 Python 3（只是驱动脚本，不是编译器实现）。
 - `decimal` 用标准 C11 struct `ax_dec`（`ax_i128 { int64_t hi; uint64_t lo }` 系数 + `int32_t scale`，24 字节实际/32 字节对齐；`CONFLICT-5` 收口），语义是 128 位十进制定点，无任何 GCC/Clang 扩展。
-- 未实现清单（完整借用生命周期、arena、匿名函数后端、time 模块）见 `GAP-REPORT.md` §3.2。
+- 未实现清单（完整借用生命周期、arena、匿名函数后端、time 模块）见 `docs/AXLANG_PEER_GAP_ANALYSIS.md`。
 - Git：`git push github main` + `git push origin main:master`；`.workbuddy/` 不入库；并发会话共享工作树，严禁 `git add -A`，按文件名逐个 add。
 
 ---

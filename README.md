@@ -7,11 +7,11 @@
 
 axlang is a statically-typed, compiled, object-oriented systems programming language. The compiler `axc` is implemented in Rust, generates standard C11 code, and relies on the system C compiler for final codegen. All compiler, standard library, and documentation are developed under the same repository.
 
-Implemented according to `axlang编译器实现规格书.md`; the sole source of truth for the language is `axlang语法设计文稿.md`. Gaps and deviations are documented in `GAP-REPORT.md`.
+The sole source of truth for the language is `docs/axlang-language-spec.md` (English) / `docs/axlang-language-spec-zh.md` (Chinese). Gaps and deviations are documented in `docs/AXLANG_PEER_GAP_ANALYSIS.md`.
 
 > **Implementation language: Rust** (`rust/`, single exe approx. 1.1 MB, zero runtime dependencies).
 >
-> **Taking over this project**: read `ARCHITECTURE.md` (architecture and development guide) first; version history in `CHANGELOG.md`.
+> **Taking over this project**: read `docs/axlang-language-spec.md` first.
 
 ---
 
@@ -111,7 +111,7 @@ cd rust && cargo build --release    # → rust/target/release/axc.exe (approx. 1
 cp target/release/axc.exe ../dist/axc.exe
 ```
 
-`rust\build.cmd` is the equivalent script under cmd (first searches PATH, falls back to `~/.cargo/bin` — Windows environment variables are fixed at process start, so after rustup installation `cargo` is still invisible in **already open** terminals; see `RUST-MIGRATION.md`). Toolchain configuration (machine lacks `link.exe`, switched to GNU target + `rust-lld`) is also recorded there.
+`rust\build.cmd` is the equivalent script under cmd (first searches PATH, falls back to `~/.cargo/bin` — Windows environment variables are fixed at process start, so after rustup installation `cargo` is still invisible in **already open** terminals). Toolchain configuration (machine lacks `link.exe`, switched to GNU target + `rust-lld`) is recorded in the script header.
 
 Deployment: after `cargo build --release`, copy `axc.exe` to `dist/` and sync `rt/`/`std/`/`lib/`, then `md5sum` double-check.
 
@@ -227,7 +227,7 @@ Current: test suite passes with no new regressions introduced by the v0.0.31 cod
 
 axlang standard library sources are written in ax syntax, located at `axc/std/` (shipped to `dist/axc/std/` with the compiler release). The `axc` compiler parses their semantics and generates C11 code. Standard library `.c` files are precompiled into `.o` object files, cached under `dist/obj/win/lib/` (and `dist/axc/lib/gen/` for generated C), so user compilation links directly against precompiled `.o` files without recompiling the standard library each time.
 
-Detailed status: see `STDLIB-CHECKLIST.md` (auto-generated from `STDLIB-STATUS.json` by `generate_checklist.py`).
+Detailed status: see `docs/STDLIB-ACTUAL.md`.
 
 ### Release package layout (`dist/`)
 
@@ -271,7 +271,7 @@ All ax sources declare underlying `ax_*` C primitives via `extern "C"` and call 
 - A C compiler is required (specifiable via `--cc` or `$AX_CC`). `dist\axc.exe` is a standalone Rust-compiled program and does not depend on Python.
 - Running `tests/runtests.py` / `samples/run_all.py` requires Python 3 (driver scripts only, not the compiler implementation).
 - `decimal` uses standard C11 struct `ax_dec` (`ax_i128 { int64_t hi; uint64_t lo }` coefficient + `int32_t scale`, 24 bytes actual / 32 bytes aligned; `CONFLICT-5` closed), semantics are 128-bit decimal fixed-point, no GCC/Clang extensions.
-- Unimplemented list (complete borrow lifetime, arena, anonymous function backend, time module) see `GAP-REPORT.md` §3.2.
+- Unimplemented list (complete borrow lifetime, arena, anonymous function backend, time module) see `docs/AXLANG_PEER_GAP_ANALYSIS.md`.
 - Git: `git push github main` + `git push origin main:master`; `.workbuddy/` is not in the repo; concurrent sessions share the working tree — strictly **no `git add -A`**, add files by name one by one.
 
 ---
