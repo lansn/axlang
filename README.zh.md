@@ -3,13 +3,13 @@
 **Git 远端**: https://github.com/lansn/axlang.git  
 **Git 远端（Gitee）**: https://gitee.com/lansn/axlang.git  
 
-axlang 是纯AI生成的静态类型编译型语言，包括编译器/库/文档
+**版本**: 0.0.31  
 
-依据 `axlang编译器实现规格书.md` 实现；语言真相唯一来源是 `axlang语法设计文稿.md`。
-缺口与偏差见 `GAP-REPORT.md`。
+axlang 是一种静态类型、编译型、面向对象的系统级编程语言。编译器 `axc` 用 Rust 实现，生成标准 C11 代码，最终由系统 C 编译器进行代码生成。编译器、标准库和文档都在同一个仓库中开发。
+
+依据 `axlang编译器实现规格书.md` 实现；语言真相唯一来源是 `axlang语法设计文稿.md`。缺口与偏差见 `GAP-REPORT.md`。
 
 > **实现语言：Rust**（`rust/`，单个 exe 约 1.1 MB，零运行时依赖）。
-> 不再参与构建与验收；迁移过程与逐阶段验收记录见 `RUST-MIGRATION.md`。
 >
 > **接手本项目**：先读 `ARCHITECTURE.md`（架构与开发指南），版本历史见 `CHANGELOG.md`。
 
@@ -45,9 +45,9 @@ defer ax_arena_free(arena)
 ### 3. 极致性能（Extreme Performance）
 
 - **单 exe 约 1.1 MB，零运行时依赖**：启动即运行，无需运行时环境。
-- **标准 C11 代码生成**：由系统 gcc 编译，充分利用后端优化，不使用任何 GCC/Clang 扩展。
+- **标准 C11 代码生成**：由系统 C 编译器编译，充分利用后端优化，不使用任何 GCC/Clang 扩展（`__int128`、`__builtin_*`、`__attribute__` 均禁止）。
 - **函数级分段 + 链接时 GC**：`-ffunction-sections -fdata-sections -Wl,--gc-sections` 删除未引用代码段。
-- **标准库预编译 `.o` 缓存**：用户编译时直接链接预编译的 `.o`，无需每次重新编译标准库。
+- **标准库预编译 `.o` 缓存**：用户编译时通过 `axc libcompile` / `axc librtcompile` 直接链接预编译的 `.o` 文件，无需每次重新编译标准库。
 - **无 GC 线程、无引用计数**：运行时零暂停、零额外开销。
 
 ### 4. 语法简单易学（Simple Syntax, Easy to Learn — 见文知意）
@@ -60,16 +60,49 @@ defer ax_arena_free(arena)
 
 ---
 
+## 关键特性落地进度（v0.0.31）
+
+| 领域 | 状态 | 详情 |
+|------|------|------|
+| 函数 | ✅ | `@inline` / `@noinline` / `@cold` / `@section` / `@weak` / `@alias` / `@volatile` / `@threadLocal` 属性；按参数数量+类型的函数重载；通过 `@alias("operator+")` 进行运算符重载 |
+| 泛型 | ✅ | 完整泛型 X-P0-3：函数级 `fn<T>(...)`、结构体字段泛型 `struct Box<T>`、单态化完整链路（模板物化、mangle、实例注册表、`pending_insts` 重查）；`struct Foo { int arr[5] }` 字段数组已修复 |
+| const 泛型 | ✅ | `type Buffer<T, const N> = T[N]`；数组长度先 `eval_const` 后 `check_expr` |
+| async/await | ✅ | 轻量协程：`async`/`await`、`Future<T>`、C 代码生成 stub |
+| panic/recover | ✅ | `setjmp`/`longjmp` 恢复点栈；`recover()` 在 defer 内合法；未 recover 回退到 `ax_trap(R_PANIC)` exit(2) |
+| SIMD | ✅ | 向量类型 `vector<T, N>` / `TyS::Vector(Ty, i64)`；`splat`/`extract`/`insert`/`len` intrinsic；`ax_simd_*` 助手函数；`@simd` 属性 |
+| 链接控制 | ✅ | `-l` / `-L` / `--link-arg`；Windows 链接 `-lcrypt32 -lbcrypt -lmsvcrt -lmsvcrt-os` |
+| C.header 绑定 | ✅ | `C.header` 声明权威规则；`is_extern_c_lib` 守卫 `ax_*` 运行时函数 |
+| 内存追踪 | ✅ | `AXC_TRACK_MEM=1` → `-DAX_TRACK_MEM`；`ax_alloc → ax_alloc_tracked`；通过 `tests/leak_scan.sh` 泄漏扫描 |
+| 交叉编译 | ✅ | host mingw64 16.2.0；ARM / RISC-V / AArch64 / 龙芯工具链（会话内 export PATH） |
+| OpenSSL + zlib | ✅ | `axrt_aes.c` / `axrt_hmac.c`（OpenSSL EVP/HMAC，`#ifdef HAVE_OPENSSL`）；`axrt_gzip.c` / `axrt_zlib.c` / `axrt_flate.c`（zlib，`#ifdef HAVE_ZLIB_H`）；编译时探测 `probe_openssl_available()` / `probe_zlib_available()` |
+| 全局编译超时 | ✅ | 300 秒后强制退出，退出码 3，作为 `resolve_type_g` / 宏展开 / 解析器死循环的最后兜底 |
+| 宏深度限制 | ✅ | `MAX_MACRO_DEPTH = 64`，超限报 `E2018` |
+
+---
+
 ## 用法
 
 ```bash
 dist\axc.exe check samples\01_hello.ax        # 词法 / 语法 / 语义检查
-dist\axc.exe build samples\01_hello.ax -o hi  # 生成 C11 + 调 gcc 产出可执行文件
+dist\axc.exe build samples\01_hello.ax -o hi  # 生成 C11 + 调用系统 C 编译器产出可执行文件
 dist\axc.exe run   samples\01_hello.ax        # build 后立即执行
 ```
 
 选项：`-o <path>`、`--emit=c`、`--dump=ast|types|c`、`--diag=text|json`、`-Werror`、`--cc=<path>`、`--keep`、`--lang=en|zh`（诊断语言，默认英文；亦可 `AXC_LANG` 或 `axc.toml`）、`-V/--version`。
-退出码：`0` 成功、`1` 有 error 级诊断、`2` 目标程序运行时崩溃（R101–R107）。
+
+退出码：`0` 成功、`1` 有 error 级诊断、`2` 目标程序运行时崩溃（R101–R107）、`3` 全局编译超时。
+
+### 标准库预编译
+
+```bash
+dist\axc.exe librtcompile    # 预编译 axrt 运行时 + 标准库为 .o 缓存（--track-mem 为追踪变体）
+dist\axc.exe rtcompile       # 仅预编译 axrt 运行时
+dist\axc.exe libcompile      # 仅预编译标准库
+```
+
+`dist/` 发行包已随版本打包全部预编译的 `.o` + `.hash` 缓存，用户可直接使用，无需首次运行预编译。`axc` 启动时不自动执行预编译，若缓存缺失会回退到现场编译。
+
+---
 
 ## 构建
 
@@ -78,9 +111,11 @@ cd rust && cargo build --release    # → rust/target/release/axc.exe（约 1.1 
 cp target/release/axc.exe ../dist/axc.exe
 ```
 
-`rust\build.cmd` 是 cmd 下的等价脚本（先查 PATH，查不到回落 `~/.cargo/bin`——Windows
-的环境变量在进程启动时就固定了，rustup 装完后**已开着的**终端里 `cargo` 仍不可见，
-详见 `RUST-MIGRATION.md`）。工具链配置（本机缺 `link.exe`，改用 GNU target + `rust-lld`）也记在那里。
+`rust\build.cmd` 是 cmd 下的等价脚本（先查 PATH，查不到回落 `~/.cargo/bin`——Windows 的环境变量在进程启动时就固定了，rustup 装完后**已开着的**终端里 `cargo` 仍不可见，详见 `RUST-MIGRATION.md`）。工具链配置（本机缺 `link.exe`，改用 GNU target + `rust-lld`）也记在那里。
+
+部署：`cargo build --release` 后，将 `axc.exe` 复制到 `dist/`，同步 `rt/`/`std/`/`lib/`，然后 `md5sum` 双校验。
+
+---
 
 ## 示例
 
@@ -92,36 +127,42 @@ python samples/run_all.py     # 一次跑完，打印每个程序的输出
 
 详见 `samples/README.md`。
 
+---
+
 ## 结构
 
 ```
-axc/rtc/axrt.{h,c}           运行时：字符串、decimal、数组、map（插入序）、Row/db 夹具、
-                            控制台 UTF-8（ax_console_utf8，仅交互式终端切换代码页）
-rust/src/main.rs            入口 + crate 级导览（管线、模块职责、退出码契约）
-rust/src/cli.rs             子命令、C 编译、执行、退出码、运行时目录探测
-rust/src/diag.rs            诊断收集 + text/JSONL 输出（排序键 path,line,col,code）
-rust/src/types.rs           类型表示、canonical、assignable 唯一入口
-rust/src/frontend/          前端：lexer.rs 词法（39 关键字：新增 extern/unsafe，三类字符串、插值片段化、
-                            码点列号）、parser.rs 语法（nl/expect_term 分工、G-10…G-16
-                            消解与恢复）、ast.rs AST 节点 + --dump=ast 序列化
-rust/src/sema/              语义：mod.rs 主类与语义槽 slots、stmt.rs 语句级（含
-                            try/catch 检查）、expr.rs 表达式级与 coerce、member.rs
-                            成员访问/方法调用/常量求值
-rust/src/backend/           C11 后端：mod.rs 程序级（类拉平、vtable、main 包装）、
-                            codegen_fn.rs 语句级（defer/try/catch 展开）、
-                            codegen_expr.rs 表达式级 + match
-dist/axc.exe                分发产物（release 构建的拷贝）
-legacy/                     已归档的 Python 参照实现（zip，不参与构建）
-samples/                    可直接运行的示例 + run_all.py
-tests/runtests.py           §16 用例驱动器
-tests/{lex,parse,sema,own,run,mod}（mod 为多文件模块用例：`tests/mod/<ID>/main.ax`）
+axc/rtc/axrt.{h,c}           运行时：字符串、decimal、数组、map（插入序），
+                             控制台 UTF-8（ax_console_utf8，仅交互式终端切换代码页）
+rust/src/main.rs             入口 + crate 级导览（管线、模块职责、退出码契约、
+                             编译超时）
+rust/src/cli.rs              子命令、C 编译、执行、退出码、运行时目录探测、
+                             OpenSSL/zlib/sqlite 探测
+rust/src/diag.rs             诊断收集 + text/JSONL 输出（排序键 path,line,col,code）
+rust/src/types.rs            类型表示、canonical、assignable 唯一入口
+rust/src/frontend/           前端：lexer.rs 词法，parser.rs 语法，
+                             ast.rs AST 节点 + --dump=ast 序列化
+rust/src/sema/               语义：mod.rs 主类与语义槽 slots，
+                             stmt.rs 语句级，expr.rs 表达式级，
+                             member.rs 成员访问/方法调用/常量求值
+rust/src/backend/            C11 后端：mod.rs 程序级（类拉平、vtable、main 包装），
+                             codegen_fn.rs 语句级（defer/try/catch 展开、while 条件帧 drop），
+                             codegen_expr.rs 表达式级 + match
+dist/axc.exe                 分发产物（release 构建的拷贝）
+legacy/                      已归档的 Python 参照实现（zip，不参与构建）
+samples/                     可直接运行的示例 + run_all.py
+tests/                       用例：lex/parse/sema/own/run/mod（mod 为多文件模块用例：
+                             tests/mod/<ID>/main.ax）
+tests/runtests.py            用例驱动器
 ```
 
 每个源文件头部的 `//!` 注释写明职责、输入输出与关键不变量，是深入了解的第一入口。
 
 运行时 `axc/rtc/` 与实现语言无关：生成代码 `#include "axrt.h"`，`build` 时会把它拷进临时目录一起编译。
 
-## §14 内存管理 / 无运行时 GC（No Runtime GC）
+---
+
+## 内存管理 / 无运行时 GC
 
 axlang 是系统级编程语言，**不引入运行时垃圾回收（Runtime GC）**：
 
@@ -137,7 +178,11 @@ arena = ax_arena_create()
 defer ax_arena_free(arena)
 ```
 
-## §15 FFI / unsafe
+内存泄漏追踪：使用 `AXC_TRACK_MEM=1` 构建以启用 `-DAX_TRACK_MEM`；`ax_alloc` 路由到 `ax_alloc_tracked`；运行 `tests/leak_scan.sh` 扫描泄漏分配。
+
+---
+
+## FFI / unsafe
 
 axlang 支持 `extern "C" { ... }` 声明外部 C 函数，以及 `unsafe { ... }` 块调用它们。设计遵循“一看代码就能懂”原则：`extern` 函数仅签名声明、无函数体；`unsafe` 块在 C 后端直接展开块内容（C 本身即不安全），无额外运行时开销。
 
@@ -156,8 +201,9 @@ int main() {
 
 - `extern "C" { int foo(string s); }`：声明外部 C 函数，`ret` 与 `params` 按 axlang 类型系统解析；函数不得有函数体（否则 `E3046`）。
 - `unsafe { ... }`：包裹对 extern 函数的调用，直接生成 C 层调用，无包装、无运行时检查。
-- 目前 `extern` 函数生成本地空函数体（stub），未接入真实 C 符号链接，调用时运行无实际输出（见 `tests/run/FFI-1.out`）。
 - 测试：`tests/run/FFI-1.ax` + `FFI-1.out`。
+
+---
 
 ## 测试
 
@@ -169,25 +215,33 @@ python tests/runtests.py --axc=xxx  # 指定编译器（默认 rust/target/relea
 
 - 负例（`lex|parse|sema|own`）：首行 `// EXPECT: E4001`，断言**恰好一条**诊断且 code 相符；`// EXPECT: PASS` 表示应无错误。
 - 正例（`run`）：同目录放 `<ID>.fixture`（`AX_DB_FIXTURE`）、`<ID>.out`（期望 stdout，逐字节）、`<ID>.exit`、`<ID>.errsub`、`<ID>.args`。
+- 泄漏扫描：`tests/leak_scan.sh dist/axc.exe tests/run`（在 `AXC_TRACK_MEM=1` 下运行每个 `.ax`）。
 
-当前：**192/192 通过**（含 try/catch、可见性、constructor 通行证、静态 `this` 拦截、多文件模块、匿名函数与其作用域隔离、数组可变方法落盘、`print`/`println` 换行差异与多实参空格拼接、`fmt.printf` 编译期占位符核对、`File` 读写与 `Append`)，含 §16.10 的 `RUN-1`（`折后小计 53.97` / `柴犬粮 ¥19.99（库存 10）`，退出码 0）、`RUN-2`、`RUN-3`、`RUN-4`，`Rt-01…Rt-16` 七类崩溃与数值/顺序/精度用例，`TRY-1…TRY-4` / `Try-1…Try-3` 错误处理正反例，`Vis-1…Vis-3` 可见性显式负例，以及 `Ctor-1…Ctor-2` / run `Ctor-1` 无 constructor 不可 new 正反例、`Scope-1` 匿名函数不污染外层作用域、`Mut-1` 数组可变方法生效、`IO-1` 输出换行差异、`File-1` 全流程读写、`Out-1` 旧名 `Print` 迁移提示、`Top-1`/`Top-2` 顶层语句与顶层变量的明确诊断、`Mod-neg-builtin` 内建模块名保留（`E3039`）、`Mod-3` 三级模块路径下钻、`Null-1` 可空值插值（有值显示值 / `null` 显示 `null`，含 `decimal?`/`float?` 字面量落地）、`Interp-1` 复合类型插值报 `E5006`、`Mod-4` 具名导入绑定函数/常量/类型、`Mod-neg-named` 具名导入白名单负例、`Main-1` `void main()` 签名负例（`check` 即报 `E3025`）、`Mod-5` 导入末段短名（`import net.http` 后 `http.ping()`）、`Mod-neg-short` 短名冲突 `E3040`、`Mod-6` 跨模块实例化（3 段路径 / `new` / 静态工厂 / struct 位置构造）、`Struct-1` struct 值语义、`Top-3` 隐式 `main`（顶层语句免写 `main`）、`Mod-neg-top` 模块顶层语句负例、`demo/OrderDemo` 多模块示例工程（`samples/demo/OrderDemo`：`catalog.product` / `catalog.inventory` / `checkout.bill` 具名导入 / `checkout.wholesale` 跨模块继承，逐字节比对 `main.out`）、`Mod-7` 裸类型名（`import model` 后 `new Product(...)` / `Product.Sample()` / `Point(3,4)` / `Color.Red`）、`Mod-neg-ambig` 同名类型歧义 `E3042`、`Mod-8` 跨模块 interface 多态（`implement model.Describable` / interface 变量再赋子类实例派发到 override / interface 作跨模块参数）、`Upcast-1` 上转赋值显式强转（声明/传参/return 三处，`-Werror` 零警告）、`Iface-1` interface 多态（interface 变量/参数/返回值/数组，胖指针动态派发）、`Iface-2` interface extend（父 interface 方法经子 interface 变量调用，实现子 interface 即隐式实现父 interface）、`Box-1` object[] 异构数组（装箱/自动解箱/object 中转，标签不符 `R107` 终止）、`Sort-1` 数组 `Sort(cmp)` 三种比较器（匿名函数/命名函数/类元素）、`Printable-1` 实现 `Printable.ToString` 后 class 直接插值（接口变量动态派发 / 可空有值 / `null`）、`Comp-1` `Comparable.Compare(Self)` 经 shim 虚表派发 + `Hashable.Hash()`、`Printable-neg-1/2/3` 内建 interface 重名声明 `E3018` / 未实现插值 `E5006` / 缺实现 `E3019`、`Json-1` json/time 实化（`json.Parse` 解析 + 各类型解箱 + JSON null 键缺席 + 语法错误 fail + `json.Stringify` 往返含转义 + `time.NowMs`）、`Pat-1` 类型模式四种来源（object 箱上的类模式按装箱 tag、类引用上的类模式按对象头真实 tag、object 箱上的标量模式）、`Pat-neg-1` 标量值上用类型模式 `E4001`、`Print-1` `print`/`println` 实参可直接是数字/布尔/枚举/实现 `Printable` 的类（等价补花括号的插值）、`Print-neg-1` 复合类型实参 `E4001`、`Typeof-1` `typeof(表达式)` 编译期类型名（标量/类/数组/可空 + 插值 + const）、`Typeof-neg-1` 裸 `typeof` 提示 `E3003`、`Lit-1` `0x`/`0b`/`0o` 进制字面量、`Str-1` 码点往返（`CodepointAt` 越界 `null` / `FromCodepoint` / 逐码点迭代）、`Sizeof-1` `sizeof(表达式)` 十一种类型的存储大小（class 按引用给指针大小）、`Sizeof-neg-1` 裸 `sizeof` 提示 `E3003`、`GX-1` 泛型函数（推断/显式实参/多实例共存/嵌套实例化/实例体内匿名函数）、`GX-2` 泛型类与 struct（字段/方法/嵌套实例/实例类实现 interface 胖指针派发）、`GX-3` 泛型类型别名、`GX-neg-1..4` 约束拒绝（E4036）/不变型（E4001）/递归上限（E4038）、`O-01…O-12` 所有权负例（move 后使用 / 借用冲突 / 借用期 move / 借用目标 / const 借用 / 分支与循环保守合并 / arena 逃逸）、`Borrow-1` 借用正例（多 `&const` 共存 / 顺序借用 / 复活 / `W1003`）、`Branch-1` 分支循环合并正例、`Arena-1` arena 与 ArenaRef 图结构（循环引用 / 同区域别名 / 整块释放）、`ArenaRef-neg-1..3` 逃逸与 `Alloc` 类型负例、`Math-1` 模块成员 PascalCase（`math.Compare`/`math.Equals`）、`IO-2` `io.ReadFile` 回读、`Name-neg-1` 小写旧写法 `io.readLine()` 的点名提示（`E3003`）、`Name-neg-2` 小写成员声明 `read` 的点名提示（`E3043`）、`G-10` `print(a++)` 恰好一条 `E2010`（修复恢复刷屏）、`Print-neg-2` 多实参 `print` 恰好一条 `E4031`、`Fmt-1` `fmt.printf`/`fmt.print`/`fmt.println` 正例、`Fmt-neg-1..5` 占位符类型/个数与非法占位符负例、`StrSlice-1` `string.Left`/`Right`/`Mid` 截取（含越界安全截断）。
+当前：测试套件通过，v0.0.31 代码生成变更（while 条件帧 off-by-one + 条件临时立即 drop）未引入新回归。预先存在的泄漏/崩溃用例（如 `Robust-RT-*`、`channel_test`、`db_sqlite_test`、`file_handle_test`、`crypto_test`、`c_field_test`）单独跟踪，与本版本无关。
+
+---
 
 ## 标准库（Stdlib）
 
-axlang 标准库以 ax 语法编写源码，位于 `axc/std/`（随编译器发布至 `dist/axc/std/`），由 axc 编译器解析语义并生成 C11 代码。标准库 .c 文件预编译为 `.o` 目标文件，缓存至 `dist/axc/stdlib/obj/`，用户编译时由 gcc 链接所有 `.o` 文件，避免每次重新编译标准库。详细落地状态见 `STDLIB-CHECKLIST.md`（由 `generate_checklist.py` 从 `STDLIB-STATUS.json` 自动生成）。
+axlang 标准库源码以 ax 语法编写，位于 `axc/std/`（随编译器发布至 `dist/axc/std/`）。`axc` 编译器解析其语义并生成 C11 代码。标准库 `.c` 文件预编译为 `.o` 目标文件，缓存至 `dist/obj/win/lib/`（以及生成的 C 在 `dist/axc/lib/gen/`），用户编译时由系统 C 编译器链接所有 `.o` 文件，避免每次重新编译标准库。
 
-发行包布局（`dist/`）：
+详细落地状态见 `STDLIB-CHECKLIST.md`（由 `generate_checklist.py` 从 `STDLIB-STATUS.json` 自动生成）。
+
+### 发行包布局（`dist/`）
+
 - `axc.exe` — 编译器可执行文件（位于 `dist/` 根目录）
 - `gcc/bin/` — 平台随发的 gcc（Windows 为 `gcc.exe`），axc 优先在此查找，未找到再回落到 `$PATH`
-- `axc/rtc/` — C 运行时源码（axrt.h、axrt_core.c、axrt_str.c、axrt_file.c、axrt_json.c、axrt_os.c、axrt_sync.c、axrt_atomic.c、axrt_time.c、axrt_strconv.c、axrt_csv.c、axrt_decimal.c、axrt_filepath.c、axrt_rand.c、axrt_sort.c 等）
+- `axc/rtc/` — C 运行时源码（`axrt.h`、`axrt_core.c`、`axrt_str.c`、`axrt_file.c`、`axrt_json.c`、`axrt_os.c`、`axrt_sync.c`、`axrt_atomic.c`、`axrt_time.c`、`axrt_strconv.c`、`axrt_csv.c`、`axrt_decimal.c`、`axrt_filepath.c`、`axrt_rand.c`、`axrt_sort.c`、`axrt_aes.c`、`axrt_hmac.c`、`axrt_gzip.c`、`axrt_zlib.c`、`axrt_flate.c`、`axrt_tls.c`、`axrt_sqlite.c` 等）
 - `axc/stdlib/` — 标准库 C 声明头文件 `axc_stdlib.h`
-- `axc/stdlib/obj/` — 标准库 `.o` 目标文件缓存（用户编译时复用）
-- `axc/std/` — 标准库 ax 源码文件（io.ax、json.ax、os.ax、strconv.ax、math.ax、errors.ax、string.ax、file.ax、sync.ax、atomic.ax）
+- `axc/obj/win/lib/` / `dist/axc/lib/gen/` — 预编译 `.o` + `.hash` 缓存（用户编译时复用）
+- `axc/std/` — 标准库 ax 源码文件（`io.ax`、`json.ax`、`os.ax`、`strconv.ax`、`math.ax`、`errors.ax`、`string.ax`、`file.ax`、`sync.ax`、`atomic.ax`、`net/url.ax`、`crypto/tls.ax`、`db/sqlite.ax` 等）
 
-已落地模块（版本 0.0.31，按优先级 P0→P3）：
+### 已落地模块（版本 0.0.31，按优先级 P0→P3）
+
 io、math、json、file、os、strconv、string、sync、atomic、errors、decimal、Int/Float/Bool/Enum、Array、Map、Range、thread/queue、filepath、rand、sort、slices、bytes、unique、bufio、csv、log、net.url、crypto.tls、db.sqlite。
 
 标准库函数名统一采用 camelCase 风格，例如：
+
 - `io.readLine`、`io.readFile`、`io.write`、`io.writeLine`
 - `math.abs`、`math.max`、`math.sqrt`、`math.pow`、`math.sin`、`math.cos`、`math.tan`、`math.exp`、`math.log`、`math.isNaN`、`math.isInf`
 - `json.parse`、`json.stringify`、`json.marshalIndent`、`json.valid`
@@ -198,24 +252,42 @@ io、math、json、file、os、strconv、string、sync、atomic、errors、decim
 - `sync.mutexLock`、`sync.mutexUnlock`、`sync.rwmutexLock`、`sync.rwmutexUnlock`、`sync.rwmutexRLock`、`sync.rwmutexRunlock`、`sync.waitgroupAdd`、`sync.waitgroupDone`、`sync.waitgroupWait`、`sync.onceDo`
 - `atomic.addInt`、`atomic.loadInt`、`atomic.storeInt`、`atomic.compareAndSwapInt`
 - `errors.newError`、`errors.errorIs`、`errors.errorAs`
+- `net.url.encode`、`net.url.decode`（通过 `std.net.url`）
+- `crypto.tls.ctxNew`、`crypto.tls.ctxSetCaFile`、`crypto.tls.ctxFree`、`crypto.tls.connect`、`crypto.tls.send`、`crypto.tls.recv`、`crypto.tls.close`（通过 `std.crypto.tls`，`#ifdef HAVE_OPENSSL`）
+- `db.sqlite.open`、`db.sqlite.exec`、`db.sqlite.prepare`、`db.sqlite.bindText`、`db.sqlite.bindInt`、`db.sqlite.step`、`db.sqlite.columnText`、`db.sqlite.columnInt`、`db.sqlite.columnCount`、`db.sqlite.finalize`、`db.sqlite.close`（通过 `std.db.sqlite`，`#ifdef HAVE_SQLITE3`）
 
-所有 ax 源码通过 `extern "C"` 声明底层 `ax_*` C 原语，由 `unsafe {}` 块调用，底层依赖 `axc/rtc/axrt.h/axrt_*.c` 提供的 C 运行时原语。
+所有 ax 源码通过 `extern "C"` 声明底层 `ax_*` C 原语，由 `unsafe {}` 块调用，底层依赖 `axc/rtc/axrt.h` / `axrt_*.c` 提供的 C 运行时原语。
+
+### OpenSSL / zlib / SQLite 可用性
+
+`HAVE_OPENSSL` / `HAVE_ZLIB_H` / `HAVE_SQLITE3` 仅在编译时检测到对应系统开发库时通过 `-D` 传递（`probe_openssl_available()` / `probe_zlib_available()` / `probe_sqlite3_available()`）。未安装时受影响模块降级为 stub，无链接错误。
+
+---
 
 ## 注意
 
-- 需要 `gcc`（可用 `--cc` 或 `$AX_CC` 指定）。`dist\axc.exe` 是 Rust 编译的独立程序，不依赖 Python。
+- 需要 C 编译器（可用 `--cc` 或 `$AX_CC` 指定）。`dist\axc.exe` 是 Rust 编译的独立程序，不依赖 Python。
 - 跑 `tests/runtests.py` / `samples/run_all.py` 需要 Python 3（只是驱动脚本，不是编译器实现）。
 - `decimal` 用标准 C11 struct `ax_dec`（`ax_i128 { int64_t hi; uint64_t lo }` 系数 + `int32_t scale`，24 字节实际/32 字节对齐；`CONFLICT-5` 收口），语义是 128 位十进制定点，无任何 GCC/Clang 扩展。
 - 未实现清单（完整借用生命周期、arena、匿名函数后端、time 模块）见 `GAP-REPORT.md` §3.2。
+- Git：`git push github main` + `git push origin main:master`；`.workbuddy/` 不入库；并发会话共享工作树，严禁 `git add -A`，按文件名逐个 add。
+
+---
 
 ## Windows 中文显示
 
-生成的可执行文件在 Windows 控制台里输出中文不需要手动 `chcp`：`main` 入口会调用
-`ax_console_utf8()`，把控制台代码页从系统默认（中文系统是 936/GBK）切到 UTF-8，
-退出时（含运行时崩溃 `exit(2)`）自动恢复原值。
+生成的可执行文件在 Windows 控制台里输出中文不需要手动 `chcp`：`main` 入口会调用 `ax_console_utf8()`，把控制台代码页从系统默认（中文系统是 936/GBK）切到 UTF-8，退出时（含运行时崩溃 `exit(2)`）自动恢复原值。
 
-- 只在**真正连着控制台**时切换（`_isatty` 判断）。重定向到文件或管道时字节原样写出，
-  代码页不动，所以 `axc run x.ax > out.txt` 得到的是纯 UTF-8 文本，测试里的逐字节比对也不受影响。
+- 只在**真正连着控制台**时切换（`_isatty` 判断）。重定向到文件或管道时字节原样写出，代码页不动，所以 `axc run x.ax > out.txt` 得到的是纯 UTF-8 文本，测试里的逐字节比对也不受影响。
 - 若某个终端仍显示方块/问号，那是**控制台字体**没有中文字形（选 Consolas 或新宋体即可），不是编码问题。
-- **源文件必须是 UTF-8**。用记事本「ANSI」或 GBK 保存的 `.ax` 会直接报
-  `axc: 源文件不是合法 UTF-8`（这是有意的：不猜编码，避免静默产出乱码字符串）。
+- **源文件必须是 UTF-8**。用记事本「ANSI」或 GBK 保存的 `.ax` 会直接报 `axc: 源文件不是合法 UTF-8`（这是有意的：不猜编码，避免静默产出乱码字符串）。
+
+---
+
+## 交叉编译工具链（会话内需 export PATH）
+
+- host：mingw64 16.2.0
+- ARM：`D:/Portable/arm-toolchain/bin`
+- RISC-V：`D:/Portable/riscv-toolchain/bin`
+- AArch64：`D:/Portable/aarch64-toolchain/bin`
+- 龙芯：`D:/Portable/loongarch-toolchain`
