@@ -1,7 +1,10 @@
 # axlang 语言详细说明书
 
+**Git 远端**：https://github.com/lansn/axlang.git  
+**Git 远端（Gitee）**：https://gitee.com/lansn/axlang.git  
+
 **版本**：0.0.31  
-**编译器**：axc（Rust 实现，生成 C11 代码，再由系统 gcc 编译）  
+**编译器**：axc（Rust 实现，生成 C11 代码，再由系统 C编译器 编译）  
 **真相源**：`rust/src/` 编译器源码（相对 axc 安装目录）  
 **适用**：以编译器源码为准，与之前的设计文稿和实现规格书同步更新
 

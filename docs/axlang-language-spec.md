@@ -1,7 +1,10 @@
 # axlang Language Specification
 
+**Git Remote**: https://github.com/lansn/axlang.git  
+**Git Remote (Gitee)**: https://gitee.com/lansn/axlang.git  
+
 **Version**: 0.0.31  
-**Compiler**: axc (Rust implementation, generates C11 code, then compiled by system gcc)  
+**Compiler**: axc (Rust implementation, generates C11 code, then compiled by system C compiler)  
 **Source of Truth**: `rust/src/` compiler source code (relative to the axc installation directory)  
 **Applicability**: The compiler source code takes precedence; kept in sync with previous design drafts and implementation specifications.
 
