@@ -319,11 +319,13 @@ ax_res_map ax_json_parse_result(ax_str s) {
         r.u.err = ax_err_new(1, AX_S("top-level value must be an object"));
         return r;
     }
-    /* 成功：把 map 内部所有权转移给 r.u.ok（memcpy 拷贝结构体，entries/idx/键值块归调用方），
-       仅释放 box 封装层（payload 结构体拷贝 + box 本身），不释放内部条目。 */
+    /* 成功：把 map 内部所有权转移给 r.u.ok（memcpy 拷贝结构体，entries/idx/键值块归调用方）。
+       box 内嵌的 ax_map 结构体拷贝（sizeof(ax_map) 字节）需显式释放，否则泄漏；
+       内部条目归 r.u.ok 所有，由调用方 drop 时释放。 */
     r.tag = 1;
     memcpy(&r.u.ok, v->payload, sizeof(ax_map));
-    v->payload = NULL;   /* 所有权已转移：让 ax_box_free 只释放 box 封装层，不深释放 map 内部 */
+    ax_free(v->payload);   /* 释放 box 内嵌的 ax_map 结构体拷贝 */
+    v->payload = NULL;     /* 所有权已转移：让 ax_box_free 只释放 box 封装层，不深释放 map 内部 */
     ax_box_free(v);
     return r;
 }

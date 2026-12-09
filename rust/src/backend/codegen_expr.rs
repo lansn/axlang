@@ -1179,6 +1179,40 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             let ktc = self.cg.ct(&kt);
             let vtc = self.cg.ct(&vt);
             let kind = self.map_kind(&kt);
+
+            // B4 Phase 3：arena 块内的 map 字面量，在 arena 内预分配 entries/idx，
+            // 用 ax_arena_map_put_arena 插入，不触碰 ax_alloc。
+            if let Some(arena) = self.current_arena.clone() {
+                // cap 必须是 2 的幂次，否则 ax_arena_map_put_arena 的开放寻址
+                // (h & mask, (pos+1) & mask) 会陷入死循环（mask 非 2^n-1 时
+                // probe 序列覆盖不到所有槽位）。见 axc/rtc/core/axrt_core.c map_find。
+                let cap = pairs.len().max(1).next_power_of_two();
+                self.emit(format!(
+                    "ax_map {}; ax_map_init(&{}, {}, (int64_t)sizeof({}), (int64_t)sizeof({}));",
+                    n, n, kind, ktc, vtc
+                ));
+                self.emit(format!(
+                    "{}.entries = ax_arena_map_entries_alloc({}, {});",
+                    n, arena, cap
+                ));
+                self.emit(format!("{}.idx = ax_arena_map_idx_alloc({}, {});", n, arena, cap));
+                self.emit(format!("{}.cap = {}; {}.idxcap = {};", n, cap, n, cap));
+                for (kk, v) in pairs {
+                    let klit = format!("AX_S({})", cstr(kk));
+                    let kc = self.declare(&t_string(), &klit);
+                    let vc = self.gen(v, Some(&vt), false, false);
+                    let vc = self
+                        .container_elem_dup(&vt, v, &vc)
+                        .unwrap_or(vc);
+                    let vc = self.declare(&vt, &vc);
+                    self.emit(format!(
+                        "ax_arena_map_put_arena({}, &{}, &{}, &{});",
+                        arena, n, kc, vc
+                    ));
+                }
+                return n;
+            }
+
             self.emit(format!(
                 "ax_map {}; ax_map_init(&{}, {}, (int64_t)sizeof({}), (int64_t)sizeof({}));",
                 n, n, kind, ktc, vtc

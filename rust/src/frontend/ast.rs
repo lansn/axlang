@@ -921,6 +921,11 @@ fn dump_stmt(s: &Stmt, tok: &Tok, ind: usize, out: &mut Vec<String>) {
             w(out, ind, "UNSAFE".to_string());
             dump_block(body, ind + 1, out);
         }
+        Stmt::Arena { arena_var, body } => {
+            w(out, ind, format!("ARENA {} {{", arena_var));
+            dump_block(body, ind + 1, out);
+            w(out, ind, "}".to_string());
+        }
         Stmt::GlobalAssign { name, value } => w(
             out,
             ind,

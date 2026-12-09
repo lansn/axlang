@@ -142,10 +142,9 @@ axc 语言需要系统 C 编译器来生成最终可执行文件，但未能找�
 
 /// 运行时目录（axrt.h / axrt_*.c）：优先按工作目录找，再沿可执行文件位置上溯。
 pub fn rt_dir() -> Option<PathBuf> {
-    let mut cands = vec![
-        PathBuf::from("axc/rtc"),
-        PathBuf::from("rtc"),
-    ];
+    // 先收集基于可执行文件位置的绝对路径（CWD 无关，优先检查）：
+    // dist/axc.exe -> dist/axc/rtc、dist/rtc，再上溯至项目根 axc/rtc、rtc。
+    let mut exe_cands: Vec<PathBuf> = Vec::new();
     if let Ok(exe) = std::env::current_exe() {
         let mut cur = exe.parent().map(|d| d.to_path_buf());
         for _ in 0..5 {
@@ -153,14 +152,19 @@ pub fn rt_dir() -> Option<PathBuf> {
                 Some(q) => q,
                 None => break,
             };
-            cands.push(q.join("axc/rtc"));
-            cands.push(q.join("rtc"));
+            exe_cands.push(q.join("axc/rtc"));
+            exe_cands.push(q.join("rtc"));
             cur = q.parent().map(|x| x.to_path_buf());
         }
     }
-    for c in cands {
+    // 相对路径候选仅作为兜底（开发时从项目根运行 axc 时可用）。
+    let rel_cands = vec![
+        PathBuf::from("axc/rtc"),
+        PathBuf::from("rtc"),
+    ];
+    for c in exe_cands.iter().chain(rel_cands.iter()) {
         if c.join("axrt.h").exists() {
-            return Some(c);
+            return Some(c.clone());
         }
     }
     None

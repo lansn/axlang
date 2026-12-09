@@ -5,7 +5,7 @@
 //! 支持文件变更时增量重检，避免重新编译整个模块图。
 
 use crate::diag::Diag;
-use crate::sema::Sema;
+use crate::sema::{ConstVal, Sema, py_repr};
 use crate::types::ty_str;
 use std::collections::HashMap;
 
@@ -43,6 +43,14 @@ pub struct FileCache {
     pub symbols: Vec<SymbolDef>,
     /// 函数名 -> 参数列表（参数名，类型字符串），用于 signatureHelp 类型精确化。
     pub func_params: HashMap<String, Vec<(String, String)>>,
+    /// 函数名 -> 返回类型字符串，用于 hover 显示完整签名。
+    pub func_ret_types: HashMap<String, String>,
+    /// 类型名 -> 字段列表（字段名，类型字符串），用于 completion 成员补全。
+    pub type_fields: HashMap<String, Vec<(String, String)>>,
+    /// 类型名 -> 方法名列表，用于 completion 方法补全。
+    pub type_methods: HashMap<String, Vec<String>>,
+    /// 常量名 -> 字符串值表示，用于 evaluate 表达式求值。
+    pub const_values: HashMap<String, String>,
 }
 
 /// 文件级语义缓存。
@@ -100,6 +108,10 @@ impl SemanticCache {
 
         let mut symbols: Vec<SymbolDef> = Vec::new();
         let mut func_params: HashMap<String, Vec<(String, String)>> = HashMap::new();
+        let mut func_ret_types: HashMap<String, String> = HashMap::new();
+        let mut type_fields: HashMap<String, Vec<(String, String)>> = HashMap::new();
+        let mut type_methods: HashMap<String, Vec<String>> = HashMap::new();
+        let mut const_values: HashMap<String, String> = HashMap::new();
 
         // 函数定义
         for (i, fi) in sema.funcs.iter().enumerate() {
@@ -130,6 +142,10 @@ impl SemanticCache {
                 })
                 .collect();
             func_params.insert(fi.name.clone(), params);
+
+            // 收集函数返回类型（用于 hover 显示完整签名）
+            let ret_ty_str = ty_str(&fi.ret, None);
+            func_ret_types.insert(fi.name.clone(), ret_ty_str);
         }
 
         // 类型定义
@@ -148,6 +164,24 @@ impl SemanticCache {
                 line: td.tok.line,
                 col: td.tok.col,
             });
+
+            // 收集类型字段和方法（用于 completion 成员补全）
+            let fields: Vec<(String, String)> = td
+                .fields
+                .iter()
+                .map(|(name, ty, _default, _line)| {
+                    let ty_str = ty_str(ty, None);
+                    (name.clone(), ty_str)
+                })
+                .collect();
+            if !fields.is_empty() {
+                type_fields.insert(td.name.clone(), fields);
+            }
+
+            let methods: Vec<String> = td.methods.keys().cloned().collect();
+            if !methods.is_empty() {
+                type_methods.insert(td.name.clone(), methods);
+            }
         }
 
         // 全局变量
@@ -164,6 +198,8 @@ impl SemanticCache {
 
         // 常量
         for (name, cell) in sema.consts.iter() {
+            let value_ref = cell.value.borrow();
+            let value_str = value_ref.as_ref().map(|v| py_repr(v));
             symbols.push(SymbolDef {
                 name: name.clone(),
                 kind: SymbolKind::Const,
@@ -171,6 +207,9 @@ impl SemanticCache {
                 line: 1, // ConstCell 无位置信息，退化为 1
                 col: 1,
             });
+            if let Some(v) = value_str {
+                const_values.insert(name.clone(), v);
+            }
         }
 
         let diags: Vec<Diag> = sema.d.items.clone();
@@ -181,6 +220,10 @@ impl SemanticCache {
             diagnostics: diags,
             symbols,
             func_params,
+            func_ret_types,
+            type_fields,
+            type_methods,
+            const_values,
         };
 
         // 移除旧符号索引中属于该文件的条目

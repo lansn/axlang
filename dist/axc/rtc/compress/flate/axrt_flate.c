@@ -4,6 +4,7 @@
  */
 #include "axrt.h"
 #include "axrt_internal.h"
+#include <string.h>
 
 #ifdef HAVE_ZLIB_H
 #include <zlib.h>
@@ -20,6 +21,7 @@ static uint8_t* flate_deflate_raw(const uint8_t* in, int64_t in_len, int level, 
     int64_t dest_cap = 0;
     int64_t dest_len = 0;
 
+    memset(&strm, 0, sizeof(strm));
     strm.zalloc = Z_NULL;
     strm.zfree = Z_NULL;
     strm.opaque = Z_NULL;
@@ -49,13 +51,13 @@ static uint8_t* flate_deflate_raw(const uint8_t* in, int64_t in_len, int level, 
         }
     } while (ret == Z_OK);
 
-    deflateEnd(&strm);
-
     if (ret != Z_STREAM_END) {
         ax_free(dest);
         *out_len = 0;
         return NULL;
     }
+
+    deflateEnd(&strm);
 
     *out_len = dest_len;
     return dest;
@@ -75,6 +77,7 @@ static uint8_t* flate_inflate_raw(const uint8_t* in, int64_t in_len, int64_t* ou
     int64_t dest_cap = 0;
     int64_t dest_len = 0;
 
+    memset(&strm, 0, sizeof(strm));
     strm.zalloc = Z_NULL;
     strm.zfree = Z_NULL;
     strm.opaque = Z_NULL;
@@ -102,15 +105,15 @@ static uint8_t* flate_inflate_raw(const uint8_t* in, int64_t in_len, int64_t* ou
             memcpy(dest + dest_len, outbuf, (size_t)just_written);
             dest_len += just_written;
         }
-    } while (ret == Z_OK || ret == Z_BUF_ERROR);
-
-    inflateEnd(&strm);
+    } while (ret == Z_OK);
 
     if (ret != Z_STREAM_END) {
         ax_free(dest);
         *out_len = 0;
         return NULL;
     }
+
+    inflateEnd(&strm);
 
     *out_len = dest_len;
     return dest;

@@ -550,36 +550,3 @@ ax_arr ax_filepath_walk(ax_str root) {
     return result;
 }
 
-/* ---------------- arena (region allocator) ---------------- */
-struct ax_arena {
-    void**  items;
-    int64_t n;
-    int64_t cap;
-};
-
-ax_arena* ax_arena_create(void) {
-    ax_arena* ar = (ax_arena*)ax_alloc((int64_t)sizeof(ax_arena));
-    ar->items = NULL;
-    ar->n = 0;
-    ar->cap = 0;
-    return ar;
-}
-
-void* ax_arena_adopt(ax_arena* ar, void* p) {
-    /* 收养的块改由 arena 统一释放：从字符串自有缓冲区登记表注销，
-       使 free() 对它退化为空操作，避免 arena_free 与 free 双重释放。 */
-    ax_str_owned_forget(p);
-    if (ar->n >= ar->cap) {
-        int64_t nc = ar->cap == 0 ? 8 : ar->cap * 2;
-        void** ni = (void**)ax_alloc(nc * (int64_t)sizeof(void*));
-        if (ar->items && ar->n > 0) {
-            memcpy(ni, ar->items, (size_t)ar->n * sizeof(void*));
-        }
-        if (ar->items) ax_free(ar->items);
-        ar->items = ni;
-        ar->cap = nc;
-    }
-    ar->items[ar->n] = p;
-    ar->n++;
-    return p;
-}

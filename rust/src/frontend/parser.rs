@@ -2009,14 +2009,14 @@ impl<'a> Parser<'a> {
         if k == "arena" {
             self.advance();
             self.nl();
-            self.expect("(")?;
+            self.expect("(", None)?;
             let arena_tok = self.tok(0).clone();
             if !arena_tok.is("IDENT") {
                 return self.fail("E3063", &arena_tok, "G-1", "arena 块需要 arena 变量名，如 `arena(ar) { ... }`", &[]).map(Some);
             }
-            let arena_var = arena_tok.text.clone();
+            let arena_var = arena_tok.text().to_string();
             self.advance();
-            self.expect(")")?;
+            self.expect(")", None)?;
             self.nl();
             let body = self.parse_block()?;
             return Ok(Some(self.nn(t, Stmt::Arena { arena_var, body })));

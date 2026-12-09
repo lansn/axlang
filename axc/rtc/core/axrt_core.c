@@ -535,7 +535,9 @@ void* ax_arena_map_entries_alloc(ax_arena* ar, int64_t cap) {
 
 void* ax_arena_map_idx_alloc(ax_arena* ar, int64_t cap) {
     if (cap <= 0) return NULL;
-    return (void*)ax_arena_alloc(ar, cap * (int64_t)sizeof(int32_t));
+    void* p = ax_arena_alloc(ar, cap * (int64_t)sizeof(int32_t));
+    if (p) memset(p, 0, (size_t)(cap * (int64_t)sizeof(int32_t)));  /* 开放寻址 idx 须为 0 初值 */
+    return p;
 }
 
 /* 在指定 arena 内向 map 插入一对 key/value：key/value 存储由 arena 分配，
@@ -543,6 +545,8 @@ void* ax_arena_map_idx_alloc(ax_arena* ar, int64_t cap) {
    预分配 entries/idx 缓冲区，并自行完成 ax_map_init（设置 m->entries/m->idx/
    m->cap 足够大，避免触发 ax_alloc 的 map_grow/map_rehash）。本函数仅在 arena
    内分配 key/value 副本并插入 entries，不触碰 ax_alloc。 */
+static uint64_t key_hash(const void* k, int kind);
+static int64_t map_find(ax_map* m, const void* k, uint64_t h, int64_t* slot);
 void ax_arena_map_put_arena(ax_arena* ar, void* m, const void* k, const void* v) {
     if (!ar || !m || !k || !v) return;
     ax_map* mp = (ax_map*)m;
@@ -566,6 +570,13 @@ void ax_arena_map_put_arena(ax_arena* ar, void* m, const void* k, const void* v)
     mp->entries[mp->len].hash = h;
     mp->entries[mp->len].k = kc;
     mp->entries[mp->len].v = vc;
+    /* 建立开放寻址索引（idx 为 entry 下标 +1，0 表示空） */
+    {
+        int64_t mask = mp->idxcap - 1;
+        int64_t pos = (int64_t)(h & (uint64_t)mask);
+        while (mp->idx[pos] != 0) pos = (pos + 1) & mask;
+        mp->idx[pos] = (int32_t)(mp->len + 1);
+    }
     mp->len++;
 }
 

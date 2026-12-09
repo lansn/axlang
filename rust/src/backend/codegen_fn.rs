@@ -656,6 +656,14 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             }
             // B2 编译期断言：sema 已求值校验，C 层不发射任何代码
             Stmt::StaticAssert { .. } => {}
+            // B4 Phase 3：arena(ar) { ... } 块。将 current_arena 设为 arena 变量的 C 名，
+            // 代码生成块体（块内 map/slice 字面量将走 arena 分配路径），随后恢复。
+            Stmt::Arena { arena_var, body } => {
+                let prev = self.current_arena.clone();
+                self.current_arena = Some(self.lv(arena_var));
+                self.block(Some(body), None, None);
+                self.current_arena = prev;
+            }
         }
     }
 
@@ -778,7 +786,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 Some(crate::sema::Res::Local(v)) if v.borrow().is_param
             )
         });
-        if tl.is_empty() {
+        // B4 Phase 3：arena(ar) { ... } 块内，arena 统一拥有所有容器/字符串内存，
+        // 由 arena_free() 一次性回收。此处不再注册任何 DropHelper/StrFree，
+        // 避免 ax_drop_N / ax_map_free 对 arena 内存的二次释放（double free）。
+        if tl.is_empty() && self.current_arena.is_none() {
             match &*ty {
                 TyS::Str => {
                     if !init_is_param_view {

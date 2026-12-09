@@ -62,8 +62,9 @@ impl<'a> Sema<'a> {
         // E7013：可释放资源的局部变量离开作用域时仍未显式释放或移交。
         // `free(x)` / 移值 / 返回等已把 state 置为 Moved，仅剩 Live 的才会触发。
         // 探测模式（循环首遍）不产出诊断；参数、const、`_` 前缀变量不作要求。
+        // arena 块内由 arena 统一管理内存，变量无需单独 free，故跳过 E7013。
         // 先采集再上报，避免在持有 VarInfo 借用时可变借用 self（E0502）。
-        if !self.probe {
+        if !self.probe && self.current_arena.is_none() {
             let mut undropped: Vec<(String, u32, Ty)> = Vec::new();
             if let Some(s) = &self.scope {
                 let names: Vec<String> = s.borrow().names.keys().cloned().collect();
@@ -456,7 +457,7 @@ impl<'a> Sema<'a> {
                             &s.tok,
                             "B4-P3",
                             "`arena` 块的变量必须是 Arena 类型，得到 {0}",
-                            &[&b.ty.to_string()],
+                            &[&format!("{:?}", &*b.ty)],
                         );
                     }
                 }

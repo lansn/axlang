@@ -205,6 +205,18 @@ impl LspServer {
                 let result = self.handle_workspace_symbol(&params);
                 Some(rpc_response(&id_val, &result))
             }
+            Some("axlang/evaluate") => {
+                let params = extract_json_obj(trimmed, "params");
+                let id_val = extract_json_value(trimmed, "id");
+                let result = self.handle_evaluate(&params);
+                Some(rpc_response(&id_val, &result))
+            }
+            Some("textDocument/references") => {
+                let params = extract_json_obj(trimmed, "params");
+                let id_val = extract_json_value(trimmed, "id");
+                let result = self.handle_references(&params);
+                Some(rpc_response(&id_val, &result))
+            }
             Some(m) => {
                 // 未知方法：返回方法未找到错误
                 let err = format!(
@@ -399,7 +411,31 @@ impl LspServer {
 
         let contents = match def.kind {
             SymbolKind::Function => {
-                format!("## `{}`\n\n函数定义，文件 `{}`, 行 {}，列 {}。", symbol_name, def.path, def.line, def.col)
+                // 尝试获取函数签名信息（参数列表）。
+                let sig = self.cache.get(&path).and_then(|fc| fc.func_params.get(&symbol_name));
+                let params_str = match sig {
+                    Some(params) if !params.is_empty() => {
+                        let mut s = String::from("(");
+                        for (i, (name, ty)) in params.iter().enumerate() {
+                            if i > 0 {
+                                s.push_str(", ");
+                            }
+                            s.push_str(name);
+                            s.push_str(": ");
+                            s.push_str(ty);
+                        }
+                        s.push_str(")");
+                        s
+                    }
+                    _ => "()".to_string(),
+                };
+                // 获取函数返回类型，用于显示完整签名
+                let ret_ty = self.cache.get(&path).and_then(|fc| fc.func_ret_types.get(&symbol_name));
+                let ret_str = match ret_ty {
+                    Some(t) => format!(": {}", t),
+                    None => String::new(),
+                };
+                format!("## `{}`\n\n函数定义，签名 `{}{}{}`，文件 `{}`, 行 {}，列 {}。", symbol_name, symbol_name, params_str, ret_str, def.path, def.line, def.col)
             }
             SymbolKind::Type => {
                 format!("## `{}`\n\n类型定义，文件 `{}`, 行 {}。", symbol_name, def.path, def.line)
@@ -438,6 +474,11 @@ impl LspServer {
     }
 
     /// textDocument/completion：根据光标位置返回补全候选列表。
+    /// 支持上下文感知：
+    /// - `import` 后 → 补全标准库模块名（std.io, std.net 等）
+    /// - `.`  后 → 补全该类型的字段和方法
+    /// - 类型声明位置（var/const/func 参数/返回类型） → 补全类型名
+    /// - 否则 → 关键字 + 符号（原有行为，按前缀过滤）
     /// 仅返回 result 内容，外层 jsonrpc/id/result 由 rpc_response 包装。
     fn handle_completion(&self, params: &str) -> String {
         let text_doc = extract_json_obj(params, "textDocument");
@@ -452,16 +493,70 @@ impl LspServer {
             None => return self.completion_empty(),
         };
 
+        let source_lines: Vec<&str> = fc.source.split('\n').collect();
+        let line_text = match source_lines.get(line as usize) {
+            Some(l) => *l,
+            None => return self.completion_empty(),
+        };
+
         // 提取光标处的完整标识符（作为过滤前缀和替换文本）。
         let (start_col, end_col, prefix) = self.identifier_at(&fc.source, line, character);
 
-        // 收集候选：axlang 关键字 + 缓存中的所有符号。
-        let mut items: Vec<(String, u32, String)> = Vec::new(); // (label, kind, detail)
+        // 检查光标前最近的非空白字符，用于上下文判断。
+        let prev_char = self.prev_non_space_char(line_text, character as usize);
+
+        // =====================================================================
+        // 上下文 1：`import` 关键字后 → 补全模块名
+        // =====================================================================
+        if let Some(prev_word) = self.prev_word(line_text, character as usize) {
+            if prev_word == "import" {
+                return self.completion_modules(&prefix, start_col, end_col, line, start_col as u32, end_col as u32);
+            }
+        }
+
+        // =====================================================================
+        // 上下文 2：`.` 后 → 补全该类型的字段和方法
+        // =====================================================================
+        if prev_char == Some('.') {
+            // 提取 `.` 前面的标识符（如 `obj` 在 `obj.` 中）
+            if let Some(ident_before_dot) = self.prev_identifier(line_text, character as usize) {
+                return self.completion_members(
+                    &ident_before_dot,
+                    &prefix,
+                    start_col,
+                    end_col,
+                    line,
+                    start_col as u32,
+                    end_col as u32,
+                );
+            }
+            // 没有可识别的对象名，返回空
+            return self.completion_empty();
+        }
+
+        // =====================================================================
+        // 上下文 3：类型声明位置 → 补全类型名
+        // =====================================================================
+        if let Some(prev_word) = self.prev_word(line_text, character as usize) {
+            let is_type_pos = matches!(
+                prev_word.as_str(),
+                "var" | "const" | "func"
+            ) || prev_word.ends_with(':')
+                || prev_word == "->";
+            if is_type_pos {
+                return self.completion_types(&prefix, start_col, end_col, line, start_col as u32, end_col as u32);
+            }
+        }
+
+        // =====================================================================
+        // 默认：关键字 + 符号（原有行为，按前缀过滤）
+        // =====================================================================
+        let mut items: Vec<(String, u32, String, String)> = Vec::new(); // (label, kind, detail, sort_text)
 
         // 关键字（kind=14 Keyword）。
         for kw in AXLANG_KEYWORDS {
             if kw.starts_with(&prefix) {
-                items.push((kw.to_string(), 14, "关键字".to_string()));
+                items.push((kw.to_string(), 14, "关键字".to_string(), "01".to_string()));
             }
         }
 
@@ -471,21 +566,170 @@ impl LspServer {
             if name.starts_with(&prefix) {
                 let kind = self.symbol_completion_kind(&name);
                 let detail = self.symbol_detail(&name).to_string();
-                items.push((name, kind, detail));
+                let sort_text = match kind {
+                    3 => "03",   // 函数
+                    6 => "04",   // 变量/字段
+                    22 => "05",  // 类型
+                    _ => "06",   // 其他
+                };
+                items.push((name, kind, detail, sort_text.to_string()));
             }
         }
 
         items.sort_by(|a, b| a.0.cmp(&b.0));
         items.dedup_by(|a, b| a.0 == b.0);
 
-        // LSP 是 0-based character；start_col/end_col 已是 0-based 字节偏移。
-        // 对 ASCII 标识符，字节偏移等于字符索引。
-        let start_lsp = start_col as u32;
-        let end_lsp = end_col as u32;
+        self.completion_render(items, start_col as u32, end_col as u32, line)
+    }
 
+    /// completion：import 后的模块名补全（来自 STDLIB_MODULES）。
+    fn completion_modules(
+        &self,
+        prefix: &str,
+        start_col: usize,
+        end_col: usize,
+        line: u32,
+        start_lsp: u32,
+        end_lsp: u32,
+    ) -> String {
+        let mut items: Vec<(String, u32, String, String)> = Vec::new();
+        for mod_name in sema::STDLIB_MODULES {
+            if mod_name.starts_with(prefix) {
+                items.push((mod_name.to_string(), 5, "模块".to_string(), "02".to_string())); // kind=5 Module, sortText=02
+            }
+        }
+        items.sort_by(|a, b| a.0.cmp(&b.0));
+        items.dedup_by(|a, b| a.0 == b.0);
+        self.completion_render(items, start_lsp, end_lsp, line)
+    }
+
+    /// completion：`.` 后的成员补全（字段 + 方法）。
+    fn completion_members(
+        &self,
+        obj_name: &str,
+        prefix: &str,
+        start_col: usize,
+        end_col: usize,
+        line: u32,
+        start_lsp: u32,
+        end_lsp: u32,
+    ) -> String {
+        let mut items: Vec<(String, u32, String, String)> = Vec::new();
+
+        // 遍历所有文件缓存，查找 obj_name 对应的类型定义。
+        let mut found_type = false;
+        for path in self.cache.files() {
+            if let Some(fc) = self.cache.get(&path) {
+                if let Some(fields) = fc.type_fields.get(obj_name) {
+                    found_type = true;
+                    for (field_name, field_ty) in fields {
+                        if field_name.starts_with(prefix) {
+                            items.push((
+                                field_name.clone(),
+                                6, // Variable
+                                format!("字段: {}", field_ty),
+                                "04".to_string(), // sortText=04 变量/字段
+                            ));
+                        }
+                    }
+                }
+                if let Some(methods) = fc.type_methods.get(obj_name) {
+                    found_type = true;
+                    for method_name in methods {
+                        if method_name.starts_with(prefix) {
+                            items.push((method_name.clone(), 3, "方法".to_string(), "03".to_string())); // kind=3 Function, sortText=03
+                        }
+                    }
+                }
+            }
+        }
+
+        // 如果没找到 obj_name 作为类型定义（可能是变量），则回退：
+        // 显示所有已知类型的字段和方法（按类型名限定，如 `TypeName.field`）。
+        if !found_type {
+            for path in self.cache.files() {
+                if let Some(fc) = self.cache.get(&path) {
+                    for (type_name, fields) in &fc.type_fields {
+                        for (field_name, field_ty) in fields {
+                            if field_name.starts_with(prefix) {
+                                items.push((
+                                    format!("{}.{}", type_name, field_name),
+                                    6,
+                                    format!("字段: {} (来自 {})", field_ty, type_name),
+                                    "04".to_string(), // sortText=04
+                                ));
+                            }
+                        }
+                    }
+                    for (type_name, methods) in &fc.type_methods {
+                        for method_name in methods {
+                            if method_name.starts_with(prefix) {
+                                items.push((
+                                    format!("{}.{}", type_name, method_name),
+                                    3,
+                                    format!("方法 (来自 {})", type_name),
+                                    "03".to_string(), // sortText=03
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        items.sort_by(|a, b| a.0.cmp(&b.0));
+        items.dedup_by(|a, b| a.0 == b.0);
+        self.completion_render(items, start_lsp, end_lsp, line)
+    }
+
+    /// completion：类型声明位置的类型名补全（内建 + 用户定义）。
+    fn completion_types(
+        &self,
+        prefix: &str,
+        start_col: usize,
+        end_col: usize,
+        line: u32,
+        start_lsp: u32,
+        end_lsp: u32,
+    ) -> String {
+        let mut items: Vec<(String, u32, String, String)> = Vec::new();
+
+        // 内建标量类型。
+        for ty in ["int", "float", "bool", "string", "void", "object", "result", "error", "map", "func", "range"] {
+            if ty.starts_with(prefix) {
+                items.push((ty.to_string(), 22, "内建类型".to_string(), "05".to_string())); // kind=22 Struct, sortText=05
+            }
+        }
+
+        // 用户定义的类型（从缓存符号中）。
+        for path in self.cache.files() {
+            if let Some(fc) = self.cache.get(&path) {
+                for sym in &fc.symbols {
+                    if sym.kind == crate::lsp::cache::SymbolKind::Type {
+                        if sym.name.starts_with(prefix) {
+                            items.push((sym.name.clone(), 22, "用户类型".to_string(), "05".to_string()));
+                        }
+                    }
+                }
+            }
+        }
+
+        items.sort_by(|a, b| a.0.cmp(&b.0));
+        items.dedup_by(|a, b| a.0 == b.0);
+        self.completion_render(items, start_lsp, end_lsp, line)
+    }
+
+    /// completion 渲染：将 (label, kind, detail) 列表序列化为 LSP 响应。
+    fn completion_render(
+        &self,
+        items: Vec<(String, u32, String, String)>,
+        start_lsp: u32,
+        end_lsp: u32,
+        line: u32,
+    ) -> String {
         let mut out = String::new();
         out.push_str("{\"isIncomplete\":false,\"items\":[");
-        for (i, (label, kind, detail)) in items.iter().enumerate() {
+        for (i, (label, kind, detail, sort_text)) in items.iter().enumerate() {
             if i > 0 {
                 out.push(',');
             }
@@ -495,6 +739,8 @@ impl LspServer {
             out.push_str(&kind.to_string());
             out.push_str(",\"detail\":");
             out.push_str(&diag::json_str(detail));
+            out.push_str(",\"sortText\":");
+            out.push_str(&diag::json_str(sort_text));
             out.push_str(",\"textEdit\":{\"range\":{\"start\":{\"line\":");
             out.push_str(&line.to_string());
             out.push_str(",\"character\":");
@@ -514,6 +760,95 @@ impl LspServer {
     /// 返回空的补全列表。
     fn completion_empty(&self) -> String {
         "{\"isIncomplete\":false,\"items\":[]}".to_string()
+    }
+
+    /// 提取光标前最近的非空白字符。
+    fn prev_non_space_char(&self, line_text: &str, char_idx: usize) -> Option<char> {
+        let mut idx = char_idx;
+        while idx > 0 {
+            idx -= 1;
+            let ch = line_text[idx..].chars().next()?;
+            if !ch.is_whitespace() {
+                return Some(ch);
+            }
+        }
+        None
+    }
+
+    /// 提取光标前最近的完整单词（标识符或关键字）。
+    fn prev_word(&self, line_text: &str, char_idx: usize) -> Option<String> {
+        // 向左跳过空白
+        let mut end = char_idx;
+        while end > 0 {
+            let prev_ch = line_text[..end].chars().last()?;
+            if prev_ch.is_whitespace() {
+                end -= prev_ch.len_utf8();
+            } else {
+                break;
+            }
+        }
+        if end == 0 {
+            return None;
+        }
+        // 向左扩展到单词起始
+        let mut start = end;
+        while start > 0 {
+            let prev_ch = line_text[..start].chars().last()?;
+            if is_ident_char(prev_ch) {
+                start -= prev_ch.len_utf8();
+            } else {
+                break;
+            }
+        }
+        Some(line_text[start..end].to_string())
+    }
+
+    /// 提取 `.` 前面的完整标识符（如 `obj` 在 `obj.` 中，char_idx 指向 `.` 之后的位置）。
+    fn prev_identifier(&self, line_text: &str, char_idx: usize) -> Option<String> {
+        // char_idx 应该是 `.` 之后的位置。先向左找到 `.`。
+        let mut dot_pos = char_idx;
+        while dot_pos > 0 {
+            dot_pos -= 1;
+            let ch = line_text[dot_pos..].chars().next()?;
+            if ch == '.' {
+                break;
+            }
+        }
+        if dot_pos == 0 && line_text[0..1].chars().next() != Some('.') {
+            return None;
+        }
+        // 在 `.` 之前向左提取标识符
+        let mut end = dot_pos;
+        while end > 0 {
+            let prev_ch = line_text[..end].chars().last()?;
+            if prev_ch.is_whitespace() {
+                end -= prev_ch.len_utf8();
+            } else {
+                break;
+            }
+        }
+        let mut start = end;
+        while start > 0 {
+            let prev_ch = line_text[..start].chars().last()?;
+            if is_ident_char(prev_ch) {
+                start -= prev_ch.len_utf8();
+            } else {
+                break;
+            }
+        }
+        if start == end {
+            None
+        } else {
+            Some(line_text[start..end].to_string())
+        }
+    }
+
+    /// 遍历所有文件缓存，返回 (path, FileCache) 迭代器。
+    fn cache_files_iter(&self) -> impl Iterator<Item = (String, &crate::lsp::cache::FileCache)> {
+        self.cache
+            .files()
+            .into_iter()
+            .filter_map(move |path| self.cache.get(&path).map(|fc| (path.clone(), fc)))
     }
 
     /// 在源码指定行/列处查找完整标识符范围（字节偏移，0-based）。
@@ -1068,6 +1403,20 @@ impl LspServer {
                 out.push(',');
             }
             first = false;
+            // 查找该符号在缓存中的定义位置，填充真实的 range。
+            let (start_line, start_col, end_line, end_col) = self.cache.files()
+                .iter()
+                .filter_map(|p| self.cache.get(p))
+                .flat_map(|fc| fc.symbols.iter())
+                .find(|sym| sym.name == name)
+                .map(|sym| {
+                    let s_line = sym.line.saturating_sub(1);
+                    let s_col = sym.col.saturating_sub(1);
+                    let e_line = s_line;
+                    let e_col = s_col + sym.name.len() as u32;
+                    (s_line, s_col, e_line, e_col)
+                })
+                .unwrap_or((0, 0, 0, 0));
             let uri = path_to_uri(&path);
             out.push_str("{\"name\":");
             out.push_str(&diag::json_str(&name));
@@ -1075,10 +1424,165 @@ impl LspServer {
             out.push_str(&kind.to_string());
             out.push_str(",\"location\":{\"uri\":");
             out.push_str(&diag::json_str(&uri));
-            out.push_str(",\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":0}}}");
+            out.push_str(",\"range\":{\"start\":{\"line\":");
+            out.push_str(&start_line.to_string());
+            out.push_str(",\"character\":");
+            out.push_str(&start_col.to_string());
+            out.push_str("},\"end\":{\"line\":");
+            out.push_str(&end_line.to_string());
+            out.push_str(",\"character\":");
+            out.push_str(&end_col.to_string());
+            out.push_str("}}}");
         }
         out.push(']');
         out
+    }
+
+    /// textDocument/references：返回符号在所有缓存文件中的引用位置。
+    /// 仅返回 result 内容，外层 jsonrpc/id/result 由 rpc_response 包装。
+    fn handle_references(&self, params: &str) -> String {
+        let text_doc = extract_json_obj(params, "textDocument");
+        let uri = extract_json_string_value(&text_doc, "uri");
+        let position = extract_json_obj(params, "position");
+        let line = extract_json_u32(&position, "line").unwrap_or(0);
+        let character = extract_json_u32(&position, "character").unwrap_or(0);
+
+        let path = uri_to_path(uri.as_deref());
+        let fc = match self.cache.get(&path) {
+            Some(fc) => fc,
+            None => return "[]".to_string(),
+        };
+
+        let symbol_name = match find_identifier_at(&fc.source, line, character) {
+            Some(name) => name,
+            None => return "[]".to_string(),
+        };
+
+        // 确保符号有定义。
+        if self.cache.find_symbol(&symbol_name).is_none() {
+            return "[]".to_string();
+        }
+
+        let index = SymbolIndex::new(&self.cache);
+        let refs = index.find_references(&symbol_name);
+
+        let mut out = String::new();
+        out.push('[');
+        for (i, ref_loc) in refs.iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            let target_uri = path_to_uri(&ref_loc.path);
+            let start_line = ref_loc.line.saturating_sub(1);
+            let start_col = ref_loc.col.saturating_sub(1);
+            let end_col = start_col + symbol_name.len() as u32;
+            out.push_str("{\"uri\":");
+            out.push_str(&diag::json_str(&target_uri));
+            out.push_str(",\"range\":{\"start\":{\"line\":");
+            out.push_str(&start_line.to_string());
+            out.push_str(",\"character\":");
+            out.push_str(&start_col.to_string());
+            out.push_str("},\"end\":{\"line\":");
+            out.push_str(&start_line.to_string());
+            out.push_str(",\"character\":");
+            out.push_str(&end_col.to_string());
+            out.push_str("}}}");
+        }
+        out.push(']');
+        out
+    }
+
+    /// axlang/evaluate：表达式求值（自定义请求）。
+    /// 根据当前文件的语义缓存，尝试求值表达式并返回结果和类型。
+    /// 支持：常量字面量（数字/字符串/布尔/null）、已定义的常量、变量、函数名。
+    /// 仅返回 result 内容，外层 jsonrpc/id/result 由 rpc_response 包装。
+    fn handle_evaluate(&self, params: &str) -> String {
+        let expression = extract_json_string_value(params, "expression").unwrap_or_default();
+        let text_doc = extract_json_obj(params, "textDocument");
+        let uri = extract_json_string_value(&text_doc, "uri");
+        let path = uri_to_path(uri.as_deref());
+
+        let fc = match self.cache.get(&path) {
+            Some(fc) => fc,
+            None => return self.evaluate_result(&expression, "unknown", None),
+        };
+
+        let expr = expression.trim();
+
+        // 1. 尝试解析为常量字面量
+        if let Some((value, type_)) = self.eval_literal(expr) {
+            return self.evaluate_result(&value, &type_, None);
+        }
+
+        // 2. 尝试在缓存中查找标识符（常量/变量/函数/类型）
+        if Self::is_ident_start(expr.chars().next().unwrap_or('\0')) {
+            // 常量值
+            if let Some(const_val) = fc.const_values.get(expr) {
+                return self.evaluate_result(const_val, "const", None);
+            }
+            // 符号定义（变量/函数/类型等）
+            if let Some(def) = self.cache.find_symbol(expr) {
+                let type_str = match def.kind {
+                    SymbolKind::Function => "func".to_string(),
+                    SymbolKind::Type => "type".to_string(),
+                    SymbolKind::Const => "const".to_string(),
+                    SymbolKind::GlobalVar => "global var".to_string(),
+                    SymbolKind::Parameter => "param".to_string(),
+                    SymbolKind::LocalVar => "local var".to_string(),
+                };
+                return self.evaluate_result(expr, &type_str, None);
+            }
+        }
+
+        // 3. 无法求值，返回表达式本身
+        self.evaluate_result(expr, "unknown", None)
+    }
+
+    /// 尝试将表达式解析为常量字面量，返回 (值字符串, 类型字符串)。
+    fn eval_literal(&self, expr: &str) -> Option<(String, String)> {
+        // 布尔
+        if expr == "true" {
+            return Some(("true".to_string(), "bool".to_string()));
+        }
+        if expr == "false" {
+            return Some(("false".to_string(), "bool".to_string()));
+        }
+        if expr == "null" {
+            return Some(("null".to_string(), "null".to_string()));
+        }
+        // 整数
+        if expr.chars().all(|c| c.is_ascii_digit()) || (expr.starts_with('-') && expr[1..].chars().all(|c| c.is_ascii_digit())) {
+            return Some((expr.to_string(), "int".to_string()));
+        }
+        // 浮点数
+        if expr.parse::<f64>().is_ok() && expr.contains('.') {
+            return Some((expr.to_string(), "float".to_string()));
+        }
+        // 字符串（双引号包裹）
+        if expr.starts_with('"') && expr.ends_with('"') && expr.len() >= 2 {
+            return Some((expr.to_string(), "string".to_string()));
+        }
+        None
+    }
+
+    /// 构造 evaluate 结果 JSON。
+    fn evaluate_result(&self, result: &str, type_: &str, variables_reference: Option<u64>) -> String {
+        let mut out = String::new();
+        out.push_str("{\"result\":");
+        out.push_str(&diag::json_str(result));
+        out.push_str(",\"type\":");
+        out.push_str(&diag::json_str(type_));
+        if let Some(vref) = variables_reference {
+            out.push_str(",\"variablesReference\":");
+            out.push_str(&vref.to_string());
+        }
+        out.push('}');
+        out
+    }
+
+    /// 判断字符是否可作为标识符起始。
+    fn is_ident_start(ch: char) -> bool {
+        ch.is_alphabetic() || ch == '_'
     }
 
     /// textDocument/formatting：格式化整个文档，返回 TextEdit 列表（全文替换）。
@@ -1408,6 +1912,7 @@ fn initialize_result() -> String {
       "retriggerCharacters": [")"]
     },
     "workspaceSymbolProvider": true,
+    "referencesProvider": true,
     "documentFormattingProvider": true
   },
   "serverInfo": {

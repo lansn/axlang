@@ -17,7 +17,7 @@ pub const KEYWORDS: &[&str] = &[
     "if", "else", "for", "while", "in", "match", "switch", "case", "default", "return",
     "try", "catch", "finally", "throw", "defer", "import", "public", "protected", "private",
     "static", "new", "as", "break", "continue", "constructor",
-    "extern", "unsafe", "macro",
+    "extern", "unsafe", "macro", "arena",
     "asm", "volatile", "alignof", "offsetof", "sizeof",
     "abstract",
     "export",

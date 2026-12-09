@@ -116,6 +116,10 @@
 typedef struct ax_arena ax_arena;
 ax_arena* ax_arena_create(void);
 void*     ax_arena_adopt(ax_arena* ar, void* p);
+void*     ax_arena_alloc(ax_arena* ar, int64_t size);
+void*     ax_arena_map_entries_alloc(ax_arena* ar, int64_t cap);
+void*     ax_arena_map_idx_alloc(ax_arena* ar, int64_t cap);
+void      ax_arena_map_put_arena(ax_arena* ar, void* m, const void* k, const void* v);
 void      ax_arena_free(ax_arena* ar);
 
 #ifdef __cplusplus
@@ -249,8 +253,11 @@ ax_str  ax_str_empty(void);
  * 局部 string 离开作用域自动 ax_str_free——语言层 copy 语义由运行时落实。 */
 void    ax_str_free(ax_str* s);
 /* 登记表维护（一般由运行时自动调用；ax_arena_adopt 收养块时注销，
- * 使该块改由 arena 统一释放，free() 对它退化为空操作） */
-void    ax_str_owned_remember(const void* p);
+ * 使该块改由 arena 统一释放，free() 对它退化为空操作）。
+ * ax_str_owned_remember 按 (指针, 长度) 登记，ax_str_free 仅在两者均匹配时释放——
+ * 从而避免 index-0 view（指针相同但长度更小）误释放整个 buffer。
+ * ax_str_owned_forget 按指针注销（长度不限），供 ax_free 调用。 */
+void    ax_str_owned_remember(const void* p, int64_t len);
 void    ax_str_owned_forget(const void* p);
 int64_t ax_str_len_cp(ax_str s);
 int64_t ax_str_byte_len(ax_str s);
@@ -832,8 +839,14 @@ ax_str  ax_str_unquote(ax_str s);         /* 解释双引号字符串字面量�
 typedef struct ax_arena ax_arena;
 ax_arena* ax_arena_create(void);
 void*     ax_arena_adopt(ax_arena* ar, void* p);
+void*     ax_arena_alloc(ax_arena* ar, int64_t size);
 void      ax_arena_free(ax_arena* ar);
-
+/* Per-container arena 原语（X-P1-1 深化）：在指定 arena 内分配容器缓冲区，
+ * 由 arena_free 一次性回收。适合 slice/map 等容器按容器指定分配器。 */
+ax_arena* ax_arena_arr_alloc(ax_arena* ar, int64_t n, int64_t esz);   /* 分配 n*esz 字节（8 字节对齐），返回缓冲区指针（ax 层见 Arena） */
+void*     ax_arena_map_entries_alloc(ax_arena* ar, int64_t cap);      /* 分配 map entries 缓冲区 */
+void*     ax_arena_map_idx_alloc(ax_arena* ar, int64_t cap);          /* 分配 map 开放寻址 idx 缓冲区 */
+void      ax_arena_map_put_arena(ax_arena* ar, void* m, const void* k, const void* v);
 /* ---------------- 并发（线程 + 阻塞队列）----------------
  * axlang 并发模型：显式线程 + 线程安全阻塞队列，线程间不共享可变对象，
  * 仅通过 queue 传递消息。避免 async/await 状态机和手动锁。
@@ -1130,6 +1143,39 @@ int64_t ax_net_socket_connect(ax_str host, int64_t port, int64_t timeout_ms);
 int64_t ax_net_socket_send(int64_t sock, ax_str data);
 int64_t ax_net_socket_recv(int64_t sock, ax_str* out_buf, int64_t max_len, int64_t timeout_ms);
 int64_t ax_net_socket_close(int64_t sock);
+
+/* ---------------- net/tls 模块（对标 Go crypto/tls，基于 OpenSSL SSL） ----------------
+ * TLS 客户端原语。句柄在 ax 层映射为 int64_t（SSL_CTX* / SSL*）。
+ * 若系统未安装 OpenSSL（HAVE_OPENSSL 未定义），全部走 stub：ctx 返回 -1，
+ * connect 返回 -1，send/recv 返回 -1/0，close 为空操作。
+ * 所有 ax_str 缓冲区由 ax_alloc 分配，ax_recv 的 out_buf 需调用者 ax_str_free。
+ */
+int64_t ax_tls_ctx_new(int64_t verifyPeer);         /* 创建 SSL_CTX，返回句柄；失败 -1 */
+int   ax_tls_ctx_set_ca_file(int64_t ctx, ax_str caFile); /* 设置 CA 证书文件；0=成功 -1=失败 */
+void  ax_tls_ctx_free(int64_t ctx);                  /* 释放 SSL_CTX */
+int64_t ax_tls_connect(int64_t ctx, ax_str host, int64_t port, int64_t timeout_ms); /* TCP+TLS 握手，返回 SSL* 句柄；失败 -1 */
+int64_t ax_tls_send(int64_t ssl, ax_str data);       /* 发送，返回已发送字节数；失败 -1 */
+int64_t ax_tls_recv(int64_t ssl, ax_str* out_buf, int64_t max_len, int64_t timeout_ms); /* 接收，返回已接收字节数；关闭返回 0；失败 -1 */
+void  ax_tls_close(int64_t ssl);                     /* 关闭 SSL + 底层 socket，释放句柄 */
+
+/* ---------------- db/sqlite 模块（对标 Go database/sql + SQLite 驱动，基于 libsqlite3） ----------------
+ * SQLite 客户端原语。句柄在 ax 层映射为 int64_t（sqlite3* / sqlite3_stmt*）。
+ * 步进返回码：SQLITE_ROW=100，SQLITE_DONE=101，错误为负值。
+ * 若系统未安装 SQLite 开发库（HAVE_SQLITE3 未定义），全部走 stub：open 返回 -1，
+ * prepare 返回 -1，step 返回 -1，close 为空操作。
+ * 所有 ax_str 缓冲区由 ax_alloc 分配，column_text 返回的 ax_str 需调用者 ax_str_free。
+ */
+int64_t ax_sqlite_open(ax_str dbPath);               /* 打开数据库文件，返回 db 句柄；失败 -1 */
+int   ax_sqlite_exec(int64_t db, ax_str sql);        /* 执行 SQL（无结果集），0=成功，非 0=失败 */
+int64_t ax_sqlite_prepare(int64_t db, ax_str sql);   /* 准备语句，返回 stmt 句柄；失败 -1 */
+int   ax_sqlite_bind_text(int64_t stmt, int64_t idx, ax_str text); /* 绑定文本参数（idx 从 1 开始），0=成功 */
+int   ax_sqlite_bind_int(int64_t stmt, int64_t idx, int64_t val);  /* 绑定整数参数（idx 从 1 开始），0=成功 */
+int   ax_sqlite_step(int64_t stmt);                  /* 执行一步，返回 100=ROW / 101=DONE / 负值=错误 */
+ax_str ax_sqlite_column_text(int64_t stmt, int64_t col); /* 获取列文本（需 ax_str_free 释放） */
+int64_t ax_sqlite_column_int(int64_t stmt, int64_t col);   /* 获取列整数 */
+int64_t ax_sqlite_column_count(int64_t stmt);        /* 获取结果集列数 */
+int   ax_sqlite_finalize(int64_t stmt);              /* 最终化语句，0=成功 */
+int   ax_sqlite_close(int64_t db);                   /* 关闭数据库，0=成功 */
 
 #ifdef __cplusplus
 }
