@@ -307,6 +307,12 @@ pub enum Stmt {
     Unsafe {
         body: Block,
     },
+    /// `arena(ar) { ... }`：arena 块，块内容器（map/slice）构造使用指定 arena 分配，
+    /// 内存由 arena_free 一次性释放（B4 Phase 3：按容器指定 arena）。
+    Arena {
+        arena_var: String,
+        body: Block,
+    },
     /// 模块级全局变量赋值：`global_name = expr`
     GlobalAssign { name: String, value: EPtr },
     /// B2 块级编译期断言（与 Item::StaticAssert 同构；sema 走 check_static_assert）

@@ -717,6 +717,9 @@ pub struct Sema<'a> {
     pub stmt_uses: Vec<StmtUse>,
     /// 活跃借用表：place -> 借用强度（跨语句持久化，用于 free/作用域边界检查）
     pub active_borrows: HashMap<String, BorrowKind>,
+    /// 当前 arena 上下文：Some(arena_var 名) 表示正在 arena 块内，
+    /// 代码生成器据此在容器构造时使用 arena 分配（B4 Phase 3）。
+    pub current_arena: Option<String>,
     /// 探测模式（O-5 循环第一遍）：只收集"体内会 move 哪些外层变量"的
     /// 状态变化，不产出诊断、不计错误数。第二遍按最保守合并后的状态
     /// 正式检查，此时 use-after-move 才会在使用点报 E7001。
@@ -862,6 +865,7 @@ impl<'a> Sema<'a> {
             /// 借用在取地址 `&x` 时加入，在 `free(x)` 或作用域退出时移除
             /// 跨语句持久化（不随 scan_stmt_uses 清空）
             active_borrows: HashMap::new(),
+            current_arena: None,
             probe: false,
             arena_regions: HashMap::new(),
             next_region: 1,

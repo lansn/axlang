@@ -85,6 +85,9 @@ pub struct FnGen<'s, 'a, 'c> {
     /// P6-P2-T2：panic 恢复点标签，在 body() 中设置，block() 中用于在 defer
     /// 前插入标签，以便 else 分支 goto 过去执行 defer。
     pub panic_defer_label: Option<String>,
+    /// B4 Phase 3：当前 arena 上下文。Some(arena 变量 C 名) 表示正在 arena 块内，
+    /// 代码生成器据此在容器构造时使用 arena 分配。
+    pub current_arena: Option<String>,
 }
 
 impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
@@ -116,6 +119,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             pending_param_guards: Vec::new(),
             hoisted_call_args: Vec::new(),
             panic_defer_label: None,
+            current_arena: None,
         }
     }
 

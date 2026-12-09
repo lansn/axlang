@@ -576,7 +576,7 @@ impl<'a> Parser<'a> {
     /// 与 `int f(...)`、`map<string, int> m = {}` 区分开——先跳类型前缀，再看后面是什么。
     fn top_is_stmt(&self) -> bool {
         const KW: &[&str] = &[
-            "if", "for", "while", "unsafe", "match", "return", "break", "continue", "defer", "throw", "try", "var", "static",
+            "if", "for", "while", "unsafe", "arena", "match", "return", "break", "continue", "defer", "throw", "try", "var", "static",
         ];
         if KW.iter().any(|k| self.at(k)) {
             return true;
@@ -2005,6 +2005,21 @@ impl<'a> Parser<'a> {
             self.nl();
             let body = self.parse_block()?;
             return Ok(Some(self.nn(t, Stmt::Unsafe { body })));
+        }
+        if k == "arena" {
+            self.advance();
+            self.nl();
+            self.expect("(")?;
+            let arena_tok = self.tok(0).clone();
+            if !arena_tok.is("IDENT") {
+                return self.fail("E3063", &arena_tok, "G-1", "arena 块需要 arena 变量名，如 `arena(ar) { ... }`", &[]).map(Some);
+            }
+            let arena_var = arena_tok.text.clone();
+            self.advance();
+            self.expect(")")?;
+            self.nl();
+            let body = self.parse_block()?;
+            return Ok(Some(self.nn(t, Stmt::Arena { arena_var, body })));
         }
         if k == "try" {
             let s = self.parse_try_catch(&t)?;
