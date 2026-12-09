@@ -29,7 +29,7 @@ void tuple_destruct_test() {
 
 // 三元素元组
 void tuple_triple_test() {
-    var (i, s, f) = (7, "hello", 3.14)
+    var (i, s, f) = (7, "hello", float32(3.14))
     io.writeLine("triple=")
     io.writeLine(strconv.itoa(i))
     io.writeLine(s)
@@ -72,7 +72,7 @@ void tuple_nested_test() {
 
 // 返回 (float, bool) 元组
 (float, bool) get_flag() {
-    return (2.5, true)
+    return (float32(2.5), true)
 }
 
 int main() {

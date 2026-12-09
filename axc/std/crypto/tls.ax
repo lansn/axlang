@@ -58,12 +58,13 @@ public int send(int ssl, string data) {
 
 /* 从 TLS 会话接收数据。返回接收到的字符串；连接关闭返回 ""；失败返回 "". */
 public string recv(int ssl, int maxLen, int timeoutMs) {
+    string tmp = ""
+    int n = 0
     unsafe {
-        string tmp = ""
-        int n = ax_tls_recv(ssl, &tmp, maxLen, timeoutMs)
-        if n <= 0 { return "" }
-        return tmp
+        n = ax_tls_recv(ssl, &tmp, maxLen, timeoutMs)
     }
+    if n <= 0 { return "" }
+    return tmp
 }
 
 /* 关闭 TLS 连接，释放会话句柄及底层 socket。 */

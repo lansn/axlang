@@ -1,0 +1,7 @@
+bigStripSign 17 = 17
+bigStripSign 5 = 5
+bigSignOf 17 = 0
+bigSignOf 5 = 0
+div 17/5 = 3
+div 20/4 = 5
+div 3/10 = 0

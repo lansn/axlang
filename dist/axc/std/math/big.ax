@@ -316,10 +316,16 @@ public string bigDivAbs(string a, string b) {
             remainder = diff
             count = count + 1
         }
-        result = result + strconv.itoa(count)
+        // 跳过前导零：result 为空且 count 为 0 时不追加，避免结果字符串带前导零
+        if count > 0 || result != "" {
+            result = result + strconv.itoa(count)
+        }
         i = i + 1
     }
-    return bigStripLeadingZeros(result)
+    if result == "" {
+        return "0"
+    }
+    return result
 }
 
 /**

@@ -188,12 +188,18 @@
             "axc/rtc/axrt.h + axc/rtc/core/axrt_core.c：ax_alloc_set_backend 三回调钩子（全 NULL 恢复 malloc/free，含 AX_TRACK_MEM 追踪版统一走钩子）",
             "内置 bump 静态池 ax_bump_init/alloc/reset/use(buffer,size)/use_malloc(size)/reset_global/release（纯 C11，8 字节对齐，耗尽→R100 OOM）",
             "std.alloc 模块（STDLIB_MODULES 51→52）：use/reset/release；释放路径按池区间识别跳过 free，release 后自动 drop 池上对象安全",
-            "tests/run/alloc_test.ax（map/string 拼接走池 + reset + release）；librtcompile 53 模块全绿"
+            "tests/run/alloc_test.ax（map/string 拼接走池 + reset + release）；librtcompile 56 模块全绿",
+            "per-container arena：arena_create/alloc/free/arr_alloc/adopt + C 层 ax_arena_create/alloc/adopt/free/arr_alloc（axrt_core.c）",
+            "map 底层原语：arena_map_alloc/arena_map_idx_alloc + C 层 ax_arena_map_entries_alloc/ax_arena_map_idx_alloc（axrt_core.c）",
+            "arena_map_put：ax 层占位（Phase 3 配套），C 层 ax_arena_map_put_arena 已就绪（axrt_core.c）",
+            "tests/run/alloc_arena_test.ax / alloc_arena_container_test.ax / test_alloc_arena_adopt.ax / test_alloc_arena_map.ax 全部 rc=0 通过"
           ],
-          "notes": "嵌入式（静态池）与游戏（帧 arena）场景需要。建议先做『按容器指定 arena』（map/slice 构造函数加 allocator 参数），全局替换后做。",
-          "updatedAt": "2026-12-04",
+          "notes": "嵌入式（静态池）与游戏（帧 arena）场景需要。arena_map_put ax 层不可直接调用（ax 层不支持 non-Arena 指针转 Arena），需 Phase 3 代码生成器支持 map/slice 构造函数加 allocator 参数后接入。全局替换后做。",
+          "updatedAt": "2026-12-09",
           "changelog": [
-            "2026-12-04：B4 落地 —— 全局分配后端替换 + bump 静态池 + std.alloc 三函数，GAP 11→12/14"
+            "2026-12-04：B4 落地 —— 全局分配后端替换 + bump 静态池 + std.alloc 三函数，GAP 11→12/14",
+            "2026-12-08：X-P1-1 per-container arena —— arena_create/alloc/free + axrt 原语 + backend Arena→ax_arena* 映射 + 移除 codegen Arena 自动 drop",
+            "2026-12-09：arena_adopt / arena_map_alloc / arena_map_idx_alloc ax 层包装 + C 层 ax_arena_map_put_arena 实现（Phase 3 接入点）+ 4 个回归测试全部通过"
           ]
         },
         {
@@ -545,7 +551,8 @@
         ],
         "updatedAt": "2026-12-08",
         "changelog": [
-          "2026-12-08：X-P1-4 落地完成——cheader.rs 解析器支持函数体提取，sema 注册 C.bind 函数为 ax extern，backend 发射 C 声明+ax extern 注释，tests/run/cheader_bind_test.ax 验证通过"
+          "2026-12-08：X-P1-4 落地完成——cheader.rs 解析器支持函数体提取，sema 注册 C.bind 函数为 ax extern，backend 发射 C 声明+ax extern 注释，tests/run/cheader_bind_test.ax 验证通过",
+          "2026-12-08：修复 axc run implicit declaration 歧义两处 bug——(1) cheader.rs find_char_outside_parens() 对 ch==')' 时 depth 归零后未返回位置，导致 parse_header 无法匹配任何带圆括号的函数原型/定义，现已返回 brace 位置；(2) sema/mod.rs register_extern_func() 新增 func_by_name.contains_key 守卫，避免 import C.bind 与显式 extern \"C\" 块重复注册同名函数导致 E4040 调用歧义。验证：cheader_bind_test.ax 输出 10/100/110 与 .out 完全一致，EXIT_CODE=0；cargo build --release 0 error，axc.exe 已重新部署至 dist/，md5sum 双校验通过。"
         ]
       },
       {

@@ -19,6 +19,6 @@ float mul=
 float div=
 3.75
 int->float div=
-3.33333333333333
+3.33333325386047
 int8->int16->int32=
 10

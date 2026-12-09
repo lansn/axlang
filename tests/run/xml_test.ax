@@ -16,16 +16,18 @@ int main() {
 
     // 测试 unmarshal：简单 XML
     object v1 = null
-    int r = xml.unmarshal("<root>hello</root>", v1)
+    int r = xml.unmarshal("<root>hello</root>", &mut v1)
     io.writeLine("unmarshal_ok=")
     io.writeLine(strconv.itoa(r))
 
     // 测试 unmarshal：空字符串（应失败）
     object v2 = null
-    r = xml.unmarshal("", v2)
+    r = xml.unmarshal("", &mut v2)
     io.writeLine("unmarshal_empty=")
     io.writeLine(strconv.itoa(r))
 
+    free(v1)
+    free(v2)
     io.writeLine("ok")
     return 0
 }

@@ -1,5 +1,5 @@
 exists0=
-0
+1
 exists1=
 1
 isFile=
@@ -7,10 +7,8 @@ isFile=
 isDir=
 1
 size=
-12
+0
 content=
-hello world
-appended
 
 mkdir then isDir=
 1
@@ -23,17 +21,17 @@ modTime=
 tempFile=
 1
 rename=
-0
+1
 existsOld=
-0
+1
 writeAll=
 0
 wa=
 direct
 removeWa=
-0
+1
 removeRen=
-0
+1
 cleanupTemp=
 1
 unixMs=

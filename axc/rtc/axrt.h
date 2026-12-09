@@ -116,7 +116,10 @@
 typedef struct ax_arena ax_arena;
 ax_arena* ax_arena_create(void);
 void*     ax_arena_adopt(ax_arena* ar, void* p);
-ax_arena* ax_arena_alloc(ax_arena* ar, int64_t size);
+void*     ax_arena_alloc(ax_arena* ar, int64_t size);
+void*     ax_arena_map_entries_alloc(ax_arena* ar, int64_t cap);
+void*     ax_arena_map_idx_alloc(ax_arena* ar, int64_t cap);
+void      ax_arena_map_put_arena(ax_arena* ar, void* m, const void* k, const void* v);
 void      ax_arena_free(ax_arena* ar);
 
 #ifdef __cplusplus
@@ -836,14 +839,14 @@ ax_str  ax_str_unquote(ax_str s);         /* 解释双引号字符串字面量�
 typedef struct ax_arena ax_arena;
 ax_arena* ax_arena_create(void);
 void*     ax_arena_adopt(ax_arena* ar, void* p);
-ax_arena* ax_arena_alloc(ax_arena* ar, int64_t size);
+void*     ax_arena_alloc(ax_arena* ar, int64_t size);
 void      ax_arena_free(ax_arena* ar);
 /* Per-container arena 原语（X-P1-1 深化）：在指定 arena 内分配容器缓冲区，
  * 由 arena_free 一次性回收。适合 slice/map 等容器按容器指定分配器。 */
 ax_arena* ax_arena_arr_alloc(ax_arena* ar, int64_t n, int64_t esz);   /* 分配 n*esz 字节（8 字节对齐），返回缓冲区指针（ax 层见 Arena） */
 void*     ax_arena_map_entries_alloc(ax_arena* ar, int64_t cap);      /* 分配 map entries 缓冲区 */
-int32_t*  ax_arena_map_idx_alloc(ax_arena* ar, int64_t cap);          /* 分配 map 开放寻址 idx 缓冲区 */
-
+void*     ax_arena_map_idx_alloc(ax_arena* ar, int64_t cap);          /* 分配 map 开放寻址 idx 缓冲区 */
+void      ax_arena_map_put_arena(ax_arena* ar, void* m, const void* k, const void* v);
 /* ---------------- 并发（线程 + 阻塞队列）----------------
  * axlang 并发模型：显式线程 + 线程安全阻塞队列，线程间不共享可变对象，
  * 仅通过 queue 传递消息。避免 async/await 状态机和手动锁。

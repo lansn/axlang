@@ -67,6 +67,9 @@ extern "C" {
     Arena ax_arena_create();
     Arena ax_arena_alloc(Arena ar, int size);
     Arena ax_arena_arr_alloc(Arena ar, int cap, int esz);
+    Arena ax_arena_adopt(Arena ar, Arena p);
+    Arena ax_arena_map_entries_alloc(Arena ar, int cap);
+    int*  ax_arena_map_idx_alloc(Arena ar, int cap);
     void  ax_arena_free(Arena ar);
 }
 
@@ -124,5 +127,76 @@ public void arena_free(Arena ar) {
 public Arena arena_arr_alloc(Arena ar, int cap, int esz) {
     unsafe {
         return ax_arena_arr_alloc(ar, cap, esz)
+    }
+}
+
+/**
+ * 函数名：arena_adopt
+ * 功能：把外部已分配的内存块 p 收养到指定 arena 内，使该块随 arena_free
+ *       一次性回收，避免对同一块内存再次 free 导致双重释放。
+ *       被收养后，不得再对 p 调用 free()。
+ * 输入参数：ar (Arena) - arena 句柄；p (Arena) - 待收养的内存指针
+ * 输出参数：Arena - 返回被收养的指针 p（供链式使用）
+ * 修订日期：2026-12-09
+ */
+public Arena arena_adopt(Arena ar, Arena p) {
+    unsafe {
+        return ax_arena_adopt(ar, p)
+    }
+}
+
+/**
+ * 函数名：arena_map_alloc
+ * 功能：在指定 arena 内按 bump 指针分配 map entries 缓冲区（cap 个条目，
+ *       每个条目为 ax_mentry{hash, key, value}，8 字节对齐），供 map 容器
+ *       作为底层存储使用。分配的内存随 arena_free 一并回收，无需单独 free。
+ *       对应 C 层 ax_arena_map_entries_alloc，是 arena_map_put 的底层原语。
+ * 输入参数：ar (Arena) - arena 句柄；cap (int) - 条目容量
+ * 输出参数：Arena - 分配到的 entries 缓冲区指针（底层为 void*）
+ * 修订日期：2026-12-09
+ */
+public Arena arena_map_alloc(Arena ar, int cap) {
+    unsafe {
+        return ax_arena_map_entries_alloc(ar, cap)
+    }
+}
+
+/**
+ * 函数名：arena_map_idx_alloc
+ * 功能：在指定 arena 内按 bump 指针分配 map 开放寻址 idx 缓冲区（cap 个 int32，
+ *       8 字节对齐），供 map 容器作为底层索引数组使用。分配的内存随
+ *       arena_free 一并回收，无需单独 free。
+ *       对应 C 层 ax_arena_map_idx_alloc。
+ * 输入参数：ar (Arena) - arena 句柄；cap (int) - 索引容量
+ * 输出参数：Arena - 分配到的 idx 缓冲区指针（底层为 void*）
+ * 修订日期：2026-12-09
+ */
+public int* arena_map_idx_alloc(Arena ar, int cap) {
+    unsafe {
+        return ax_arena_map_idx_alloc(ar, cap)
+    }
+}
+
+/**
+ * 函数名：arena_map_put
+ * 功能：把 key/value 放入指定 arena 内并关联到 map 容器（底层由 arena
+ *       统一管理内存，arena_free 一次性释放）。key/value 需先在 arena 内
+ *       分配存储（如 arena_alloc / arena_map_alloc），再传入指针。
+ *       注意：ax 层 map 是内建泛型类型，key/value 类型无法用单一签名统一；
+ *       完整的泛型 arena_map_put(ar, m, k, v) 将在 Phase 3（map 构造函数加
+ *       allocator 参数）配套实现。本阶段提供底层 entries/idx 分配原语，
+ *       供高层容器代码自行组装 map 存储。
+ * 输入参数：ar (Arena) - arena 句柄；m (Arena) - map 底层存储指针；
+ *           k (Arena) - key 指针；v (Arena) - value 指针
+ * 输出参数：无
+ * 修订日期：2026-12-09
+ */
+public void arena_map_put(Arena ar, Arena m, Arena k, Arena v) {
+    unsafe {
+        // 占位：Phase 3 配套实现。底层 ax_arena_map_entries_alloc /
+        // ax_arena_map_idx_alloc 原语已就绪，由高层容器代码组装。
+        // C 层 ax_arena_map_put_arena 已就绪，待 Phase 3 代码生成器支持
+        // map 构造时传入 arena 参数后，可在此处接入真实调用。
+        ar; m; k; v;
     }
 }

@@ -1,3 +1,4 @@
+// EXPECT: E3054
 // 测试 #[interrupt] 错误用例（P2）
 
 // 错误：#[interrupt] 不能有参数

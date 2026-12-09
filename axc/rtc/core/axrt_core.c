@@ -465,6 +465,140 @@ void ax_bump_release(void) {
     ax_alloc_set_backend(NULL, NULL, NULL, NULL);
 }
 
+/* ---------------- per-container arena（区域分配器） ---------------- */
+/* ax_arena 为不透明结构，实际定义在此文件内。ax_arena_alloc 在 arena 内按 bump
+ * 指针分配（8 字节对齐），arena_free 一次性回收 arena 内全部内存并释放 arena 自身。 */
+typedef struct ax_arena {
+    void**   items;
+    int64_t  n;
+    int64_t  cap;
+    uint8_t* buf;
+    int64_t  buf_size;
+    int64_t  buf_used;
+} ax_arena;
+
+ax_arena* ax_arena_create(void) {
+    ax_arena* ar = (ax_arena*)ax_alloc((int64_t)sizeof(ax_arena));
+    if (!ar) ax_oom();
+    ar->items = NULL;
+    ar->n = 0;
+    ar->cap = 0;
+    ar->buf = NULL;
+    ar->buf_size = 0;
+    ar->buf_used = 0;
+    return ar;
+}
+
+void* ax_arena_alloc(ax_arena* ar, int64_t size) {
+    if (!ar) return NULL;
+    if (size <= 0) return NULL;
+    /* 8 字节对齐 */
+    const int64_t align = 8;
+    int64_t off = (ar->buf_used + (align - 1)) & ~(align - 1);
+    if (off + size > ar->buf_size) {
+        /* 当前缓冲区不足，新申请一块并登记到 items，由 arena_free 统一回收 */
+        int64_t chunk = size > 4096 ? size : 4096;
+        uint8_t* nb = (uint8_t*)ax_alloc(chunk);
+        if (!nb) ax_oom();
+        if (ar->n >= ar->cap) {
+            int64_t nc = ar->cap == 0 ? 8 : ar->cap * 2;
+            void** ni = (void**)ax_alloc(nc * (int64_t)sizeof(void*));
+            if (!ni) ax_oom();
+            if (ar->items && ar->n > 0) {
+                memcpy(ni, ar->items, (size_t)ar->n * sizeof(void*));
+            }
+            if (ar->items) ax_free(ar->items);
+            ar->items = ni;
+            ar->cap = nc;
+        }
+        ar->items[ar->n] = nb;
+        ar->n++;
+        ar->buf = nb;
+        ar->buf_size = chunk;
+        ar->buf_used = 0;
+        off = 0;
+    }
+    void* p = ar->buf + off;
+    ar->buf_used = off + size;
+    return p;
+}
+
+ax_arena* ax_arena_arr_alloc(ax_arena* ar, int64_t n, int64_t esz) {
+    if (n <= 0 || esz <= 0) return NULL;
+    return ax_arena_alloc(ar, n * esz);
+}
+
+void* ax_arena_map_entries_alloc(ax_arena* ar, int64_t cap) {
+    if (cap <= 0) return NULL;
+    return ax_arena_alloc(ar, cap * (int64_t)sizeof(ax_mentry));
+}
+
+void* ax_arena_map_idx_alloc(ax_arena* ar, int64_t cap) {
+    if (cap <= 0) return NULL;
+    return (void*)ax_arena_alloc(ar, cap * (int64_t)sizeof(int32_t));
+}
+
+/* 在指定 arena 内向 map 插入一对 key/value：key/value 存储由 arena 分配，
+   由 arena_free 一次性回收。调用者需先通过 arena_map_alloc / arena_map_idx_alloc
+   预分配 entries/idx 缓冲区，并自行完成 ax_map_init（设置 m->entries/m->idx/
+   m->cap 足够大，避免触发 ax_alloc 的 map_grow/map_rehash）。本函数仅在 arena
+   内分配 key/value 副本并插入 entries，不触碰 ax_alloc。 */
+void ax_arena_map_put_arena(ax_arena* ar, void* m, const void* k, const void* v) {
+    if (!ar || !m || !k || !v) return;
+    ax_map* mp = (ax_map*)m;
+    if (mp->len >= mp->cap) return;  /* 容量不足，不自动 grow（arena 版本不自动扩容） */
+    uint64_t h = key_hash(k, mp->khash);
+    int64_t slot = -1;
+    int64_t ei = map_find(mp, k, h, &slot);
+    if (ei >= 0) {
+        /* key 已存在：在 arena 内重新分配 value 并替换 */
+        void* nv = ax_arena_alloc(ar, (int64_t)mp->vsz);
+        if (!nv) ax_oom();
+        memcpy(nv, v, (size_t)mp->vsz);
+        mp->entries[ei].v = nv;
+        return;
+    }
+    void* kc = ax_arena_alloc(ar, (int64_t)mp->ksz);
+    void* vc = ax_arena_alloc(ar, (int64_t)mp->vsz);
+    if (!kc || !vc) ax_oom();
+    memcpy(kc, k, (size_t)mp->ksz);
+    memcpy(vc, v, (size_t)mp->vsz);
+    mp->entries[mp->len].hash = h;
+    mp->entries[mp->len].k = kc;
+    mp->entries[mp->len].v = vc;
+    mp->len++;
+}
+
+void ax_arena_free(ax_arena* ar) {
+    if (!ar) return;
+    for (int64_t i = 0; i < ar->n; i++) {
+        ax_free(ar->items[i]);
+    }
+    ax_free(ar->items);
+    ax_free(ar);
+}
+
+void* ax_arena_adopt(ax_arena* ar, void* p) {
+    /* 收养的块改由 arena 统一释放：从字符串自有缓冲区登记表注销，
+       使 free() 对它退化为空操作，避免 arena_free 与 free 双重释放。 */
+    ax_str_owned_forget(p);
+    if (!ar) return p;
+    if (ar->n >= ar->cap) {
+        int64_t nc = ar->cap == 0 ? 8 : ar->cap * 2;
+        void** ni = (void**)ax_alloc(nc * (int64_t)sizeof(void*));
+        if (!ni) ax_oom();
+        if (ar->items && ar->n > 0) {
+            memcpy(ni, ar->items, (size_t)ar->n * sizeof(void*));
+        }
+        if (ar->items) ax_free(ar->items);
+        ar->items = ni;
+        ar->cap = nc;
+    }
+    ar->items[ar->n] = p;
+    ar->n++;
+    return p;
+}
+
 #ifdef AX_TRACK_MEM
 static ax_alloc_record ax_alloc_table[AX_MAX_ALLOC_RECORDS];
 static int ax_alloc_count = 0;
@@ -1332,26 +1466,6 @@ double ax_arr_sum_float(const double* data, int64_t len) {
 /* ---------------- csv 模块（对标 Go encoding/csv） ----------------
  * Reader/Writer 对标 Go io.Reader/io.Writer，在 axlang 中均为 File 句柄（ax_file*）。
  * 简化实现：按 '\n' 分行，每行按 ',' 分字段；不处理引号转义与换行字段。 */
-
-
-struct ax_arena {
-    void**   items;
-    int64_t  n;
-    int64_t  cap;
-    uint8_t* buf;
-    int64_t  buf_size;
-    int64_t  buf_used;
-};
-
-void ax_arena_free(ax_arena* ar) {
-    if (!ar) return;
-    for (int64_t i = 0; i < ar->n; i++) {
-        ax_free(ar->items[i]);
-    }
-    ax_free(ar->items);
-    ax_free(ar);
-}
-
 /* ================================================================ 线程 */
 #ifdef _WIN32
 struct ax_thread {

@@ -31,7 +31,7 @@ int mod_inverse(int a, int m) {
     int g = 0
     int x = 0
     int y = 0
-    ext_gcd(a, m, &g, &x, &y)
+    ext_gcd(a, m, &mut g, &mut x, &mut y)
     if g != 1 {
         return -1
     }

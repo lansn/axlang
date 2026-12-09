@@ -433,57 +433,75 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             self.ind += 1;
         }
 
-        // P6-P2-T2：panic 恢复点。每个函数入口设置 setjmp，panic 时 longjmp 回这里。
-        // 正常路径（setjmp 返回 0）：执行函数体，执行 defer，ax_panic_pop，返回。
-        // panic 路径（setjmp 返回非零）：goto defer 标签，执行 defer，ax_panic_pop，
-        //   若 ax_panic_msg 仍未清空则 ax_panic_rethrow 传播到外层。
-        let jmp_id = self.tmpn();
-        let jmp_var = format!("ax_panic_jmp_{}", jmp_id);
-        let defer_label = format!("L_defer_{}", jmp_id);
-        self.emit(format!("jmp_buf {};", jmp_var));
-        self.emit(format!("if (setjmp({}) == 0) {{", jmp_var));
-        self.ind += 1;
-        self.emit(format!("ax_panic_push(&{});", jmp_var));
-        self.panic_defer_label = Some(defer_label.clone());
+        // P6-P2-T2：panic 恢复点。@inline 函数不设 setjmp（GCC 无法内联含 setjmp 的函数；
+        // panic 由调用方的 setjmp 捕获），其余函数每个入口设置 setjmp。
+        let has_inline = self.f.fn_attrs.as_ref().map_or(false, |a| a.inline);
+        if !has_inline {
+            let jmp_id = self.tmpn();
+            let jmp_var = format!("ax_panic_jmp_{}", jmp_id);
+            let defer_label = format!("L_defer_{}", jmp_id);
+            self.emit(format!("jmp_buf {};", jmp_var));
+            self.emit(format!("if (setjmp({}) == 0) {{", jmp_var));
+            self.ind += 1;
+            self.emit(format!("ax_panic_push(&{});", jmp_var));
+            self.panic_defer_label = Some(defer_label.clone());
 
-        if !self.is_main && !is_void && !ends_with_return && last_is_value_stmt {
-            let tv = self.tmpn();
-            let tyc = self.cg.ct(ret_ty);
-            self.emit(format!("{} {};", tyc, tv));
-            self.block(body, Some(ret_ty), Some(&tv));
-            // 正常返回位于 `if (setjmp==0)` 块内，必须先弹出 panic 栈帧，否则每函数泄漏一帧。
-            self.emit("ax_panic_pop();".to_string());
-            self.emit(format!("return {};", tv));
-        } else {
-            self.block(body, None, None);
-            // 只有 main 允许末尾省略 `return`（文稿 9.4）——等价 `return 0`。
-            if self.is_main && self.f.ret == t_int() {
-                if !ends_with_return {
-                    self.emit("ax_panic_pop();".to_string());
-                    self.emit("return 0;".to_string());
+            if !self.is_main && !is_void && !ends_with_return && last_is_value_stmt {
+                let tv = self.tmpn();
+                let tyc = self.cg.ct(ret_ty);
+                self.emit(format!("{} {};", tyc, tv));
+                self.block(body, Some(ret_ty), Some(&tv));
+                // 正常返回位于 `if (setjmp==0)` 块内，必须先弹出 panic 栈帧，否则每函数泄漏一帧。
+                self.emit("ax_panic_pop();".to_string());
+                self.emit(format!("return {};", tv));
+            } else {
+                self.block(body, None, None);
+                // 只有 main 允许末尾省略 `return`（文稿 9.4）——等价 `return 0`。
+                if self.is_main && self.f.ret == t_int() {
+                    if !ends_with_return {
+                        self.emit("ax_panic_pop();".to_string());
+                        self.emit("return 0;".to_string());
+                    }
                 }
             }
-        }
 
-        // 正常路径或 panic 路径（经 goto 到达）都会执行到这里：
-        // 先弹出当前 jmp_buf，再检查是否有未被 recover 消费的 panic 需要传播。
-        self.emit("ax_panic_pop();".to_string());
-        self.emit("if (ax_panic_msg.p != NULL) {".to_string());
-        self.ind += 1;
-        self.emit("ax_panic_rethrow();".to_string());
-        self.ind -= 1;
-        self.emit("}".to_string());
-
-        self.ind -= 1;
-        self.emit("} else {".to_string());
-        self.ind += 1;
-        self.emit(format!("goto {};", defer_label));
-        self.ind -= 1;
-        self.emit("}".to_string());
-
-        if self.has_tail_recursion {
+            // 正常路径或 panic 路径（经 goto 到达）都会执行到这里：
+            // 先弹出当前 jmp_buf，再检查是否有未被 recover 消费的 panic 需要传播。
+            self.emit("ax_panic_pop();".to_string());
+            self.emit("if (ax_panic_msg.p != NULL) {".to_string());
+            self.ind += 1;
+            self.emit("ax_panic_rethrow();".to_string());
             self.ind -= 1;
             self.emit("}".to_string());
+
+            self.ind -= 1;
+            self.emit("} else {".to_string());
+            self.ind += 1;
+            self.emit(format!("goto {};", defer_label));
+            self.ind -= 1;
+            self.emit("}".to_string());
+
+            if self.has_tail_recursion {
+                self.ind -= 1;
+                self.emit("}".to_string());
+            }
+        } else {
+            // @inline 函数：直接执行函数体，不设 setjmp。panic 由调用方的 setjmp 捕获。
+            if !self.is_main && !is_void && !ends_with_return && last_is_value_stmt {
+                let tv = self.tmpn();
+                let tyc = self.cg.ct(ret_ty);
+                self.emit(format!("{} {};", tyc, tv));
+                self.block(body, Some(ret_ty), Some(&tv));
+                self.emit(format!("return {};", tv));
+            } else {
+                self.block(body, None, None);
+                // 只有 main 允许末尾省略 `return`（文稿 9.4）——等价 `return 0`。
+                if self.is_main && self.f.ret == t_int() {
+                    if !ends_with_return {
+                        self.emit("return 0;".to_string());
+                    }
+                }
+            }
         }
 
         self.raw("}");
@@ -700,13 +718,14 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             // 若初值是编译器生成的临时变量（tN，如 hoist 为 ax_box_new 等创建的），
             // 声明后将其置 NULL，避免块退出时临时量的 DropHelper 与目标变量的
             // DropHelper 双重释放同一堆块（switch_type.ax 的 object 变量双释放根因）。
-            if let Some(i) = init {
-                if let Expr::Path { segs, .. } = &i.k {
-                    let src_name = &segs[0];
-                    if src_name.starts_with('t') {
-                        self.emit(format!("{} = NULL;", src_name));
-                    }
-                }
+            // 注意：检查 gen_to() 的返回值 expr（C 表达式字符串），而非 AST 初值，
+            // 因为 tN 临时量由代码生成阶段引入，AST 中可能是 StrLit/IntLit 等。
+            // 仅当 expr != lv 时才置零：expr == lv 说明 tN 是本次声明的目标本身（如
+            // `t8 = ax_str_of_int(...)`），此时不可置零，否则会清零刚生成的值。
+            // 仅对 C 层指针类型（ct 以 '*' 结尾，如 ax_box*、ax_file*）生成 "tN = NULL;"，
+            // 避免对 ax_str/ax_map/ax_arr 等结构体类型发出非法的 "tN = NULL;"。
+            if expr.starts_with('t') && expr.len() > 1 && expr[1..].chars().all(|c| c.is_ascii_digit()) && expr != lv && ct.ends_with('*') {
+                self.emit(format!("{} = NULL;", expr));
             }
             // 字段读取赋值给新变量：若目标可释放且初值是字段访问，零化源字段
             // 转移所有权，避免目标变量与原字段双重释放同一堆块
@@ -853,6 +872,12 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         }
         if let Some(i) = init {
             if self.is_move(i.id) && matches!(&i.k, Expr::Path { .. }) {
+                self.emit_zero(i, &ty);
+            } else if matches!(&i.k, Expr::Path { .. }) {
+                // 变量声明初值为另一个变量的 Path（如 `object o = t3`），
+                // 两者别指同一堆对象。对可释放引用类型（Object/class/interface/句柄）
+                // 无条件置零源变量，转移所有权，避免作用域退出时双重释放
+                // （switch_type.ax / generic_mono_test.ax 同类根因）。
                 self.emit_zero(i, &ty);
             }
         }
@@ -2448,7 +2473,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         }
     }
 
-    fn emit_defer_action(&mut self, a: &DeferAction<'a>) {
+    pub(super) fn emit_defer_action(&mut self, a: &DeferAction<'a>) {
         match a {
             DeferAction::Call(c) => self.emit_defer_call(c),
             DeferAction::StrFree(v) => {

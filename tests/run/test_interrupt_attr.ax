@@ -19,7 +19,6 @@ void timer_isr() {
 // #[interrupt]
 // int bad_isr2() { return 0; }
 
-#[cfg(freestanding)]
 int main() {
     return 0;
 }

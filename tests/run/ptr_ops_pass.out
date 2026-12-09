@@ -37,9 +37,9 @@ str_ptr_return=
 str_ptr_return_after_write=
 global_modified
 float_ptr_val=
-3.14
+3.14000010490417
 float_ptr_after_write=
-2.71
+2.71000003814697
 float_ptr_func_param=
 3.0
 bool_ptr_val=

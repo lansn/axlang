@@ -58,12 +58,13 @@ public int send(int sock, string data) {
  * 输出参数：string - 接收到的数据；连接关闭返回空字符串；失败返回空字符串
  */
 public string recv(int sock, int max_len, int timeout_ms) {
+    string tmp = ""
+    int n = 0
     unsafe {
-        string tmp = ""
-        int n = ax_net_socket_recv(sock, &tmp, max_len, timeout_ms)
-        if n <= 0 { return "" }
-        return tmp
+        n = ax_net_socket_recv(sock, &tmp, max_len, timeout_ms)
     }
+    if n <= 0 { return "" }
+    return tmp
 }
 
 /**

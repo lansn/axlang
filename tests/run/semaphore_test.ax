@@ -27,12 +27,12 @@ public void worker(object ctx) {
     if concurrent > maxSeen {
         maxSeen = concurrent
     }
-    std.sync.mutexUnlock(&mu)
+    std.sync.mutexUnlock(&mut mu)
 
     // 持有信号量配额期间停留片刻，制造并发重叠窗口
     std.time.sleep(20)
 
-    std.sync.mutexLock(&mu)
+    std.sync.mutexLock(&mut mu)
     concurrent = concurrent - 1
     std.sync.mutexUnlock(&mut mu)
     std.sync.semaphoreRelease(&mut sem)

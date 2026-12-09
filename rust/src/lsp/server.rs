@@ -47,6 +47,12 @@ pub struct ServerCapabilities {
     pub rename_provider: bool,
     /// 是否支持代码动作。
     pub code_action_provider: bool,
+    /// 是否支持签名帮助（signatureHelp）。
+    pub signature_help_provider: bool,
+    /// 是否支持工作区符号搜索（workspace/symbol）。
+    pub workspace_symbol_provider: bool,
+    /// 是否支持文档格式化（documentFormatting）。
+    pub document_formatting_provider: bool,
 }
 
 impl Default for ServerCapabilities {
@@ -58,6 +64,9 @@ impl Default for ServerCapabilities {
             completion_provider: true,
             rename_provider: true,
             code_action_provider: true,
+            signature_help_provider: true,
+            workspace_symbol_provider: true,
+            document_formatting_provider: true,
         }
     }
 }
@@ -170,6 +179,30 @@ impl LspServer {
                 let params = extract_json_obj(trimmed, "params");
                 let id_val = extract_json_value(trimmed, "id");
                 let result = self.handle_code_action(&params);
+                Some(rpc_response(&id_val, &result))
+            }
+            Some("textDocument/documentSymbol") => {
+                let params = extract_json_obj(trimmed, "params");
+                let id_val = extract_json_value(trimmed, "id");
+                let result = self.handle_document_symbol(&params);
+                Some(rpc_response(&id_val, &result))
+            }
+            Some("textDocument/signatureHelp") => {
+                let params = extract_json_obj(trimmed, "params");
+                let id_val = extract_json_value(trimmed, "id");
+                let result = self.handle_signature_help(&params);
+                Some(rpc_response(&id_val, &result))
+            }
+            Some("textDocument/formatting") => {
+                let params = extract_json_obj(trimmed, "params");
+                let id_val = extract_json_value(trimmed, "id");
+                let result = self.handle_document_formatting(&params);
+                Some(rpc_response(&id_val, &result))
+            }
+            Some("workspace/symbol") => {
+                let params = extract_json_obj(trimmed, "params");
+                let id_val = extract_json_value(trimmed, "id");
+                let result = self.handle_workspace_symbol(&params);
                 Some(rpc_response(&id_val, &result))
             }
             Some(m) => {
@@ -659,36 +692,45 @@ impl LspServer {
     fn handle_code_action(&self, params: &str) -> String {
         let text_doc = extract_json_obj(params, "textDocument");
         let uri = extract_json_string_value(&text_doc, "uri");
-        let range = extract_json_obj(params, "range");
-        let start_line = extract_json_u32(&range, "start").and_then(|_| None).unwrap_or(0);
-        let _ = start_line;
-        let _ = range;
-        let _ = uri;
-
         let path = uri_to_path(extract_json_string_value(&text_doc, "uri").as_deref());
         let diags = match self.cache.diagnostics(&path) {
             Some(d) => d,
             None => return "[]".to_string(),
         };
 
-        let mut actions: Vec<(String, String, String)> = Vec::new(); // (title, kind, command)
+        let mut actions: Vec<(String, String)> = Vec::new(); // (title, kind)
 
         for d in diags.iter() {
-            // 仅处理 "找不到模块" 类诊断，提供 "导入模块" 动作。
-            if d.code == "E3027" {
-                // 从消息中提取模块名：如 "找不到模块 `std.io`（...）"
-                let msg = &d.msg;
-                if let Some(mod_name) = extract_module_name(msg) {
-                    let title = format!("导入模块 `{}`", mod_name);
-                    let cmd = format!("import {}", mod_name);
-                    actions.push((title, "quickfix".to_string(), cmd));
+            match d.code.as_str() {
+                // "找不到模块 `std.io`" -> 提供 "导入模块" 动作。
+                "E3027" => {
+                    if let Some(mod_name) = extract_module_name(&d.msg) {
+                        actions.push((format!("导入模块 `{}`", mod_name), "quickfix".to_string()));
+                    }
                 }
+                // 变量未释放 -> 建议添加 free()。
+                "E7013" => {
+                    actions.push(("添加 `free()` 释放资源".to_string(), "quickfix".to_string()));
+                }
+                // 变量被借用不能释放 -> 建议先结束借用。
+                "E7014" => {
+                    actions.push(("先结束对变量的借用再释放".to_string(), "quickfix".to_string()));
+                }
+                // 使用已移动的变量 -> 无自动修复，仅提示。
+                "E7001" => {
+                    actions.push(("变量已被移动，不可再次使用".to_string(), "quickfix".to_string()));
+                }
+                // 重复借用 -> 无自动修复。
+                "E7002" => {
+                    actions.push(("变量已有活跃借用，不可再次借用".to_string(), "quickfix".to_string()));
+                }
+                _ => {}
             }
         }
 
         let mut out = String::new();
         out.push('[');
-        for (i, (title, kind, _cmd)) in actions.iter().enumerate() {
+        for (i, (title, kind)) in actions.iter().enumerate() {
             if i > 0 {
                 out.push(',');
             }
@@ -699,6 +741,380 @@ impl LspServer {
             out.push_str(",\"diagnostics\":[]");
             out.push('}');
         }
+        out.push(']');
+        out
+    }
+
+    /// textDocument/documentSymbol：返回当前文件的所有符号，供 IDE 显示大纲。
+    /// 仅返回 result 内容，外层 jsonrpc/id/result 由 rpc_response 包装。
+    fn handle_document_symbol(&self, params: &str) -> String {
+        let text_doc = extract_json_obj(params, "textDocument");
+        let uri = extract_json_string_value(&text_doc, "uri");
+        let path = uri_to_path(uri.as_deref());
+
+        let fc = match self.cache.get(&path) {
+            Some(fc) => fc,
+            None => return "[]".to_string(),
+        };
+
+        let mut out = String::new();
+        out.push('[');
+        let mut first = true;
+        for sym in &fc.symbols {
+            if !first {
+                out.push(',');
+            }
+            first = false;
+
+            let lsp_kind = match sym.kind {
+                crate::lsp::cache::SymbolKind::Function => 12,   // Function
+                crate::lsp::cache::SymbolKind::Type => 23,       // Struct
+                crate::lsp::cache::SymbolKind::Const => 14,      // Constant
+                crate::lsp::cache::SymbolKind::GlobalVar => 13,  // Variable
+                crate::lsp::cache::SymbolKind::Parameter => 13,  // Variable
+                crate::lsp::cache::SymbolKind::LocalVar => 13,   // Variable
+            };
+
+            let start_line = sym.line.saturating_sub(1);
+            let start_col = sym.col.saturating_sub(1);
+            let name_len = sym.name.len() as u32;
+            let end_col = start_col + name_len;
+
+            out.push_str("{\"name\":");
+            out.push_str(&diag::json_str(&sym.name));
+            out.push_str(",\"kind\":");
+            out.push_str(&lsp_kind.to_string());
+            out.push_str(",\"range\":{\"start\":{\"line\":");
+            out.push_str(&start_line.to_string());
+            out.push_str(",\"character\":");
+            out.push_str(&start_col.to_string());
+            out.push_str("},\"end\":{\"line\":");
+            out.push_str(&start_line.to_string());
+            out.push_str(",\"character\":");
+            out.push_str(&end_col.to_string());
+            out.push_str("}},\"selectionRange\":{\"start\":{\"line\":");
+            out.push_str(&start_line.to_string());
+            out.push_str(",\"character\":");
+            out.push_str(&start_col.to_string());
+            out.push_str("},\"end\":{\"line\":");
+            out.push_str(&start_line.to_string());
+            out.push_str(",\"character\":");
+            out.push_str(&end_col.to_string());
+            out.push_str("}}}");
+        }
+        out.push(']');
+        out
+    }
+
+    /// textDocument/signatureHelp：返回光标处函数调用的签名信息（参数列表、活跃参数）。
+    /// 仅返回 result 内容，外层 jsonrpc/id/result 由 rpc_response 包装。
+    fn handle_signature_help(&self, params: &str) -> String {
+        let text_doc = extract_json_obj(params, "textDocument");
+        let uri = extract_json_string_value(&text_doc, "uri");
+        let position = extract_json_obj(params, "position");
+        let line = extract_json_u32(&position, "line").unwrap_or(0);
+        let character = extract_json_u32(&position, "character").unwrap_or(0);
+
+        let path = uri_to_path(uri.as_deref());
+        let fc = match self.cache.get(&path) {
+            Some(fc) => fc,
+            None => return self.signature_help_empty(),
+        };
+
+        let source_lines: Vec<&str> = fc.source.split('\n').collect();
+        let line_text = match source_lines.get(line as usize) {
+            Some(l) => *l,
+            None => return self.signature_help_empty(),
+        };
+
+        // 向左扫描，找到最近的标识符（作为候选函数名），并确认其后紧跟 `(`。
+        let (func_start, func_end, func_name) = match self.find_func_name_at(line_text, character) {
+            Some(t) => t,
+            None => return self.signature_help_empty(),
+        };
+
+        // 确认光标位于 `func_name(` 之后，且在匹配的 `)` 之前（即在参数列表内）。
+        let open_paren = match line_text[func_end..].find('(') {
+            Some(o) => func_end + o,
+            None => return self.signature_help_empty(),
+        };
+        if character as usize <= open_paren {
+            return self.signature_help_empty();
+        }
+        let close_paren = match self.find_matching_close_paren(line_text, open_paren) {
+            Some(c) => c,
+            None => return self.signature_help_empty(),
+        };
+        if character as usize > close_paren {
+            return self.signature_help_empty();
+        }
+
+        // 从缓存查找函数签名。
+        let sig = match self.cache.find_symbol(&func_name) {
+            Some(d) if d.kind == crate::lsp::cache::SymbolKind::Function => d,
+            _ => return self.signature_help_empty(),
+        };
+
+        // 获取函数的真实参数信息（名称 + 类型字符串）。
+        let params_info = self.cache.get(&path).and_then(|fc| fc.func_params.get(&func_name));
+        let param_count = params_info.map(|p| p.len() as u64).unwrap_or(0);
+
+        // 计算活跃参数索引：统计光标前已出现的参数分隔符 `,` 数量（不在嵌套括号内）。
+        let active_param = self.count_active_param(line_text, open_paren + 1, character as usize);
+
+        let mut out = String::new();
+        out.push_str("{\"signatures\":[");
+        out.push_str("{\"label\":\"");
+        out.push_str(&diag::json_str(&func_name));
+        out.push_str("(\"");
+        // 使用真实参数名和类型生成签名标签。
+        if let Some(params) = params_info {
+            for (i, (name, ty)) in params.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                out.push_str(name);
+                out.push_str(": ");
+                out.push_str(ty);
+            }
+        } else {
+            // 退化为按参数位置占位。
+            for i in 0..param_count {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                out.push_str("arg");
+                out.push_str(&(i + 1).to_string());
+            }
+        }
+        out.push_str(")\",");
+        out.push_str("\"documentation\":\"函数 `");
+        out.push_str(&func_name);
+        out.push_str("` 的签名帮助\",");
+        out.push_str("\"parameters\":[");
+        if let Some(params) = params_info {
+            for (i, (name, ty)) in params.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                out.push_str("{\"label\":\"");
+                out.push_str(&diag::json_str(name));
+                out.push_str("\",\"documentation\":\"");
+                out.push_str(ty);
+                out.push_str("\"}");
+            }
+        } else {
+            for i in 0..param_count {
+                if i > 0 {
+                    out.push(',');
+                }
+                out.push_str("{\"label\":\"arg");
+                out.push_str(&(i + 1).to_string());
+                out.push_str("\",\"documentation\":\"参数 ");
+                out.push_str(&(i + 1).to_string());
+                out.push_str("\"}");
+            }
+        }
+        out.push_str("],\"activeParameter\":");
+        out.push_str(&active_param.to_string());
+        out.push_str("}");
+        out.push_str("],\"activeSignature\":0}");
+        out
+    }
+
+    /// 空的 signatureHelp 结果。
+    fn signature_help_empty(&self) -> String {
+        "{\"signatures\":[],\"activeSignature\":null}".to_string()
+    }
+
+    /// 在行文本中查找光标附近的函数名：向左扫描到标识符，要求其后紧跟 `(`。
+    /// 返回 (func_name_start_byte, func_name_end_byte, func_name)。
+    fn find_func_name_at(&self, line_text: &str, character: u32) -> Option<(usize, usize, String)> {
+        let ch = character as usize;
+        if ch >= line_text.len() {
+            return None;
+        }
+        // 光标应位于标识符之后、`(` 之前或之间。
+        // 向左找到最近的标识符结束边界。
+        let mut end = ch;
+        while end > 0 {
+            let prev = &line_text[..end];
+            let prev_ch = prev.chars().last()?;
+            if is_ident_char(prev_ch) {
+                end -= prev_ch.len_utf8();
+            } else {
+                break;
+            }
+        }
+        if end == ch {
+            // 光标恰好在非标识符字符上，尝试向左一个标识符
+            return None;
+        }
+        let mut start = end;
+        while start > 0 {
+            let prev = &line_text[..start];
+            let prev_ch = prev.chars().last()?;
+            if is_ident_char(prev_ch) {
+                start -= prev_ch.len_utf8();
+            } else {
+                break;
+            }
+        }
+        let name = line_text[start..end].to_string();
+        Some((start, end, name))
+    }
+
+    /// 查找与 open_paren 位置匹配的右括号 `)`（处理嵌套括号和字符串）。
+    fn find_matching_close_paren(&self, line_text: &str, open_paren: usize) -> Option<usize> {
+        let mut depth = 0u32;
+        let mut in_string = false;
+        let mut escaped = false;
+        for (i, c) in line_text[open_paren..].char_indices() {
+            if escaped {
+                escaped = false;
+                continue;
+            }
+            if c == '\\' {
+                escaped = true;
+                continue;
+            }
+            if in_string {
+                if c == '"' {
+                    in_string = false;
+                }
+                continue;
+            }
+            match c {
+                '"' => in_string = true,
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Some(open_paren + i);
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+
+    /// 统计光标前已出现的参数分隔符数量（不在嵌套括号/字符串内），作为活跃参数索引。
+    fn count_active_param(&self, line_text: &str, start: usize, cursor: usize) -> u64 {
+        let mut depth = 0u32;
+        let mut in_string = false;
+        let mut escaped = false;
+        let mut comma_count = 0u64;
+        for c in line_text[start..cursor].chars() {
+            if escaped {
+                escaped = false;
+                continue;
+            }
+            if c == '\\' {
+                escaped = true;
+                continue;
+            }
+            if in_string {
+                if c == '"' {
+                    in_string = false;
+                }
+                continue;
+            }
+            match c {
+                '"' => in_string = true,
+                '(' | '[' | '{' => depth += 1,
+                ')' | ']' | '}' => {
+                    if depth > 0 {
+                        depth -= 1;
+                    }
+                }
+                ',' if depth == 0 => comma_count += 1,
+                _ => {}
+            }
+        }
+        comma_count
+    }
+
+    /// textDocument/workspace/symbol：返回全工作区符号列表，供 IDE 跨文件符号跳转。
+    /// 查询参数中的 `query` 可用于模糊过滤（当前实现返回全部符号，前端可自行过滤）。
+    fn handle_workspace_symbol(&self, params: &str) -> String {
+        let _query = extract_json_string_value(params, "query");
+
+        let mut out = String::new();
+        out.push('[');
+        let mut first = true;
+        // 遍历所有文件缓存，收集符号（已去重，按名称排序）。
+        let mut all: Vec<(String, u32, String, String)> = Vec::new(); // (name, kind, path, container)
+        for path in self.cache.files() {
+            if let Some(fc) = self.cache.get(&path) {
+                for sym in &fc.symbols {
+                    let lsp_kind = match sym.kind {
+                        crate::lsp::cache::SymbolKind::Function => 12,
+                        crate::lsp::cache::SymbolKind::Type => 23,
+                        crate::lsp::cache::SymbolKind::Const => 14,
+                        crate::lsp::cache::SymbolKind::GlobalVar => 13,
+                        crate::lsp::cache::SymbolKind::Parameter => 13,
+                        crate::lsp::cache::SymbolKind::LocalVar => 13,
+                    };
+                    all.push((sym.name.clone(), lsp_kind, path.clone(), String::new()));
+                }
+            }
+        }
+        all.sort_by(|a, b| a.0.cmp(&b.0));
+        all.dedup_by(|a, b| a.0 == b.0);
+
+        for (name, kind, path, _container) in all {
+            if !first {
+                out.push(',');
+            }
+            first = false;
+            let uri = path_to_uri(&path);
+            out.push_str("{\"name\":");
+            out.push_str(&diag::json_str(&name));
+            out.push_str(",\"kind\":");
+            out.push_str(&kind.to_string());
+            out.push_str(",\"location\":{\"uri\":");
+            out.push_str(&diag::json_str(&uri));
+            out.push_str(",\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":0}}}");
+        }
+        out.push(']');
+        out
+    }
+
+    /// textDocument/formatting：格式化整个文档，返回 TextEdit 列表（全文替换）。
+    /// 调用 axfmt 的 `format_source` 生成格式化后的文本，与原文本对比生成单个全文 TextEdit。
+    /// 仅返回 result 内容，外层 jsonrpc/id/result 由 rpc_response 包装。
+    fn handle_document_formatting(&self, params: &str) -> String {
+        let text_doc = extract_json_obj(params, "textDocument");
+        let uri = extract_json_string_value(&text_doc, "uri");
+        let path = uri_to_path(uri.as_deref());
+
+        let fc = match self.cache.get(&path) {
+            Some(fc) => fc,
+            None => return "[]".to_string(),
+        };
+
+        let mut d = crate::diag::Diags::new();
+        let formatted = crate::frontend::fmt::format_source(&fc.source, &path, &mut d);
+
+        // 如果格式化后与原文本相同，返回空数组（无需编辑）。
+        if formatted == fc.source {
+            return "[]".to_string();
+        }
+
+        // 生成单个全文 TextEdit：[0,0] 到 [行数-1, 末尾列]
+        let line_count = fc.source.lines().count() as u64;
+        let last_line = fc.source.lines().last().unwrap_or("");
+        let end_character = last_line.len() as u64;
+
+        let mut out = String::new();
+        out.push_str("[{\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":");
+        out.push_str(&(line_count.saturating_sub(1)).to_string());
+        out.push_str(",\"character\":");
+        out.push_str(&end_character.to_string());
+        out.push_str("}},\"newText\":");
+        out.push_str(&diag::json_str(&formatted));
+        out.push('}');
         out.push(']');
         out
     }
@@ -985,7 +1401,14 @@ fn initialize_result() -> String {
       "triggerCharacters": [".", ":", " "]
     },
     "renameProvider": true,
-    "codeActionProvider": true
+    "codeActionProvider": true,
+    "documentSymbolProvider": true,
+    "signatureHelpProvider": {
+      "triggerCharacters": ["(", ",", "<"],
+      "retriggerCharacters": [")"]
+    },
+    "workspaceSymbolProvider": true,
+    "documentFormattingProvider": true
   },
   "serverInfo": {
     "name": "axlang-lsp",

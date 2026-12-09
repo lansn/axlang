@@ -87,6 +87,13 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         // 直接生成 &operand。但若 operand 本身已是 ref 形参（C 层已是指针），
         // self.gen(operand) 已返回指针值，不再额外取地址，避免双重引用。
         if let Expr::AddrOf { operand, .. } = &e.k {
+            // 操作数是字段链 / 数组元素等左值时，用 ref_lvalue_arg 生成真实地址，
+            // 避免 gen() 把中间层 hoist 成值副本导致修改不写回原对象
+            if matches!(&operand.k, Expr::FieldAccess { .. } | Expr::Index { .. }) {
+                if let Some(v) = self.ref_lvalue_arg(operand) {
+                    return Some(v);
+                }
+            }
             let v = self.gen(operand, None, false, false);
             // v 是操作数的值（如 v_tmp），需加 & 才得到地址（如 &v_tmp = ax_str*）
             return Some(format!("&{}", v));
@@ -428,19 +435,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 format!("({} ? {} : {})", c, a2, b2)
             }
             Expr::Coalesce { lhs, rhs } => {
-                let l = self.gen(lhs, None, false, false);
                 let lty = self.ty_or_int(lhs.id);
-                // 若 lhs 为堆临时（如 at() 调用返回的 string?），登记其 scope-exit drop，
-                // 释放内层 ax_str.v 缓冲。ax_str_free 幂等，若缓冲区已被 ca/tb 等先释放，
-                // 这里退化为空操作，不会双释放。
-                if matches!(&*lty, TyS::Nullable(_)) && self.drop_temp_owned(lhs) {
-                    if let Some(h) = self.cg.drop_helper(&lty) {
-                        self.defers
-                            .last_mut()
-                            .unwrap()
-                            .push(DeferAction::DropHelper(h, l.clone()));
-                    }
-                }
+                // hoist 把非 lvalue（如函数调用）结果绑定到局部临时变量，并登记 scope-exit drop，
+                // 避免 ax_drop_1(&func_call()) 这种非法 C 代码（函数调用不是 lvalue）。
+                let l = self.hoist(lhs, &lty);
                 // 右侧要转成可空的内层类型再参与三目（object? 的兜底值要装箱）
                 let inner = match &*lty {
                     TyS::Nullable(i) => i.clone(),
@@ -1500,6 +1498,21 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     _ => format!("({} {} {})", a, op, b),
                 }
             }
+            TyS::Float32 => {
+                if simd && matches!(op, "+" | "-" | "*" | "/") {
+                    return format!("({} {} {})", a, op, b);
+                }
+                match op {
+                    "+" => format!("ax_fadd({}, {})", a, b),
+                    "-" => format!("ax_fsub({}, {})", a, b),
+                    "*" => format!("ax_fmul({}, {})", a, b),
+                    "/" => {
+                        let pa = self.pos_args(node.tok);
+                        format!("ax_fdiv({}, {}, {})", a, b, pa)
+                    }
+                    _ => format!("({} {} {})", a, op, b),
+                }
+            }
             TyS::Bool => {
                 if op == "==" {
                     return format!("({} == {})", a, b);
@@ -2417,6 +2430,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             (TyS::Float, TyS::Float) => v,
             (TyS::Float, TyS::Decimal) => format!("ax_dec_to_f64({})", v),
             (TyS::Float, _) => format!("((double)({}))", v),
+            (TyS::Float32, _) => format!("((double)({}))", v),
             (TyS::Decimal, TyS::Decimal) => v,
             (TyS::Decimal, TyS::Int(..)) => format!("ax_dec_from_i64((int64_t)({}))", v),
             // P0-4：enum ↔ 整数转换。enum 在 C 层是 uint32_t；
@@ -5642,8 +5656,16 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         }
                     }
                 }
+                // 为 case 分支 push defer 帧，避免 hoist 生成的临时量 DropHelper
+                // 在函数层级被 emit 而变量已超出作用域（switch_type.ax t4/t8 undeclared 根因）。
+                self.defers.push(Vec::new());
                 for sp in &arm.body.stmts {
                     self.stmt(sp);
+                }
+                // case 分支退出前先展开 defer（ax_str_free 等），再闭合块。
+                let frame: Vec<DeferAction<'a>> = self.defers.pop().unwrap_or_default();
+                for act in frame.iter().rev() {
+                    self.emit_defer_action(act);
                 }
                 self.ind -= 1;
                 self.emit("}".to_string());

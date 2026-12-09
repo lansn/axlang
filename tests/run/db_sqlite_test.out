@@ -2,9 +2,9 @@ db opened
 create table ok
 insert Alice ok
 insert Bob ok
-row: id= 1  name= Alice  age= 30
-row: id= 2  name= Bob  age= 25
-query ok, rows= 2
+row: id= 1  name= Alice  age= 30 
+row: id= 2  name= Bob  age= 25 
+query ok, rows= 2 
 delete ok
 db closed
 ALL TESTS PASSED

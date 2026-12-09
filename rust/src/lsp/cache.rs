@@ -6,6 +6,7 @@
 
 use crate::diag::Diag;
 use crate::sema::Sema;
+use crate::types::ty_str;
 use std::collections::HashMap;
 
 /// 单个符号的定义位置。
@@ -40,6 +41,8 @@ pub struct FileCache {
     pub diagnostics: Vec<Diag>,
     /// 该文件定义的符号位置。
     pub symbols: Vec<SymbolDef>,
+    /// 函数名 -> 参数列表（参数名，类型字符串），用于 signatureHelp 类型精确化。
+    pub func_params: HashMap<String, Vec<(String, String)>>,
 }
 
 /// 文件级语义缓存。
@@ -96,6 +99,7 @@ impl SemanticCache {
         self.next_version += 1;
 
         let mut symbols: Vec<SymbolDef> = Vec::new();
+        let mut func_params: HashMap<String, Vec<(String, String)>> = HashMap::new();
 
         // 函数定义
         for (i, fi) in sema.funcs.iter().enumerate() {
@@ -115,6 +119,17 @@ impl SemanticCache {
                 line: fi.tok.line,
                 col: fi.tok.col,
             });
+
+            // 收集函数参数信息（用于 signatureHelp 类型精确化）
+            let params: Vec<(String, String)> = fi
+                .params
+                .iter()
+                .map(|(name, ty, _default)| {
+                    let ty_str = ty_str(ty, None);
+                    (name.clone(), ty_str)
+                })
+                .collect();
+            func_params.insert(fi.name.clone(), params);
         }
 
         // 类型定义
@@ -165,6 +180,7 @@ impl SemanticCache {
             version,
             diagnostics: diags,
             symbols,
+            func_params,
         };
 
         // 移除旧符号索引中属于该文件的条目

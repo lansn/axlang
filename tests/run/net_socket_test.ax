@@ -33,14 +33,14 @@ int main() {
     io.writeLine("send=" + strconv.itoa(sent))
 
     // recv：收到夹具固定响应 "PONG:AXLANG"（11 字节）
-    string reply = ""
-    int got = socket.recv(sock, &reply, 64, 3000)
+    string reply = socket.recv(sock, 64, 3000)
+    int got = reply.len()
     io.writeLine("recv=" + strconv.itoa(got))
     io.writeLine("reply=" + reply)
 
     // 夹具半关闭后再次 recv 应返回 0（EOF 路径）
-    string eofBuf = ""
-    int eof = socket.recv(sock, &eofBuf, 64, 3000)
+    string eofBuf = socket.recv(sock, 64, 3000)
+    int eof = eofBuf.len()
     io.writeLine("eof=" + strconv.itoa(eof))
 
     // close：成功返回 0

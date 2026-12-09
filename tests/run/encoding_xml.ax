@@ -40,7 +40,7 @@ int main() {
 
     // ---------- 4. unmarshal 一层级对象，rc 应为 0（C 层已支持嵌套子元素） ----------
     object v = null
-    int rc = xml.unmarshal("<root><name>hello</name><age>42</age></root>", v)
+    int rc = xml.unmarshal("<root><name>hello</name><age>42</age></root>", &mut v)
     io.writeLine(strconv.itoa(rc))
 
     // ---------- 5. 嵌套复合类型 marshal ----------
@@ -54,5 +54,6 @@ int main() {
     string sm3 = xml.marshal(m2)
     io.writeLine(sm3)
 
+    free(v)
     return 0
 }
