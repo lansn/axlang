@@ -449,17 +449,24 @@ impl<'a> Sema<'a> {
                 // B4 Phase 3：arena 块。检查 arena 变量是否为 Arena 类型，
                 // 并将 current_arena 设置为该变量名，供代码生成器在容器构造
                 // 时使用 arena 分配。
-                if let Some(crate::sema::Res::Local(vi)) = self.res_of(s.id) {
-                    let b = vi.borrow();
-                    if !matches!(&*b.ty, crate::types::TyS::Named(crate::types::DefId::Name("Arena"), _)) {
-                        self.err(
-                            "E7016",
-                            &s.tok,
-                            "B4-P3",
-                            "`arena` 块的变量必须是 Arena 类型，得到 {0}",
-                            &[&format!("{:?}", &*b.ty)],
-                        );
+                let arena_ok = match self.lookup_var(arena_var) {
+                    Some(vi) => {
+                        let b = vi.borrow();
+                        matches!(&*b.ty, crate::types::TyS::Named(crate::types::DefId::Name("Arena"), _))
                     }
+                    None => false,
+                };
+                if !arena_ok {
+                    let ty_str = self.lookup_var(arena_var)
+                        .map(|vi| format!("{:?}", &*vi.borrow().ty))
+                        .unwrap_or_else(|| format!("未定义的变量 `{arena_var}`"));
+                    self.err(
+                        "E7016",
+                        &s.tok,
+                        "B4-P3",
+                        "`arena` 块的变量 `{0}` 必须是 Arena 类型，得到 {1}",
+                        &[arena_var, &ty_str],
+                    );
                 }
                 let prev = self.current_arena.clone();
                 self.current_arena = Some(arena_var.clone());
