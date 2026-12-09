@@ -1,0 +1,10 @@
+// EXPECT: E7014 —— free(x) 时 x 正被持有者指针 p 借用，不能释放（arr 未释放且借用越过函数体边界会伴随 E7013/E7015）
+import std.io
+
+int main() {
+    int[] arr = [1, 2, 3];
+    int[]* p = &arr   // arr 被 p 借用（active_borrows 登记 arr）
+    free(arr)         // E7014：arr 正在被借用，不能释放
+    io.writeLine("should_not_reach")
+    return 0
+}

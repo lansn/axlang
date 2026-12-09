@@ -617,6 +617,16 @@ pub struct StmtUse {
     pub tok: Tok,
 }
 
+/// 借用强度：跟踪哪些变量当前有活跃借用，用于检查
+/// 1) `free(x)` 时 x 是否正在被借用（E7014）
+/// 2) 借用是否越过了作用域边界（E7015）
+/// 3) move/写入是否越过了活跃借用（E7004 跨语句版本）
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum BorrowKind {
+    Const,   // &x —— 只读借用，多个可共存
+    Mut,     // &mut x —— 可变借用，独占
+}
+
 pub struct Sema<'a> {
     pub mod_: &'a ast::Module,
     pub d: &'a mut Diags,
@@ -705,6 +715,8 @@ pub struct Sema<'a> {
     /// 当前语句收集的使用（O-7/O-12）。`check_stmt` 入口清空、出口扫描；
     /// 借用互斥只在同一条语句内成立——语句结束借用即失效。
     pub stmt_uses: Vec<StmtUse>,
+    /// 活跃借用表：place -> 借用强度（跨语句持久化，用于 free/作用域边界检查）
+    pub active_borrows: HashMap<String, BorrowKind>,
     /// 探测模式（O-5 循环第一遍）：只收集"体内会 move 哪些外层变量"的
     /// 状态变化，不产出诊断、不计错误数。第二遍按最保守合并后的状态
     /// 正式检查，此时 use-after-move 才会在使用点报 E7001。
@@ -846,6 +858,10 @@ impl<'a> Sema<'a> {
             pending_insts: Vec::new(),
             cur_gdepth: 0,
             stmt_uses: Vec::new(),
+            /// 活跃借用表：place -> 借用强度
+            /// 借用在取地址 `&x` 时加入，在 `free(x)` 或作用域退出时移除
+            /// 跨语句持久化（不随 scan_stmt_uses 清空）
+            active_borrows: HashMap::new(),
             probe: false,
             arena_regions: HashMap::new(),
             next_region: 1,
@@ -3786,6 +3802,49 @@ let ty = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, p.k.varargs);
                 );
             }
         }
+
+        // E7015：活跃借用不能越过函数体作用域边界（变量被销毁时仍有借用指向它）
+        if !self.probe {
+            if let Some(s) = &self.scope {
+                let scope_names: Vec<String> = s.borrow().names.keys().cloned().collect();
+                // 先 collect 出独立副本，避免可变/不可变借用冲突（E0502）
+                let entries: Vec<(String, BorrowKind)> = self
+                    .active_borrows
+                    .iter()
+                    .map(|(p, k)| (p.clone(), *k))
+                    .collect();
+                let mut to_remove: Vec<String> = Vec::new();
+                for (place, kind) in entries.iter() {
+                    let root = place.split('.').next().unwrap_or(place).split('[').next().unwrap_or(place);
+                    if scope_names.iter().any(|n| n == root) {
+                        let k = match kind {
+                            BorrowKind::Const => "只读",
+                            BorrowKind::Mut => "可变",
+                        };
+                        let mut tok = dummy_tok();
+                        tok.line = 1;
+                        tok.col = 1;
+                        tok.eline = 1;
+                        tok.ecol = 2;
+                        self.err(
+                            "E7015",
+                            &tok,
+                            "O-22",
+                            "变量 `{0}` 的{1}借用越过了作用域边界，会导致悬垂引用",
+                            &[
+                                &place as &dyn std::fmt::Display,
+                                &k,
+                            ],
+                        );
+                        to_remove.push(place.clone());
+                    }
+                }
+                for place in to_remove {
+                    self.active_borrows.remove(&place);
+                }
+            }
+        }
+
         let is_void = matches!(&*ret, TyS::Void);
         let is_abs = self.funcs[f].is_abstract;
         if !is_abs && !is_void && !self.in_main && !self.block_returns(body) {

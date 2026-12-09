@@ -4,7 +4,7 @@
 
 use crate::frontend::ast;
 use crate::frontend::ast::Expr;
-use crate::sema::{INTERNAL_BUILTINS, is_builtin_type_name, is_reserved, ConstVal, ExportSym, Res, Sema, StmtUse, UseKind, VarState};
+use crate::sema::{BorrowKind, INTERNAL_BUILTINS, is_builtin_type_name, is_reserved, ConstVal, ExportSym, Res, Sema, StmtUse, UseKind, VarState};
 use crate::types::*;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
@@ -1955,7 +1955,9 @@ impl<'a> Sema<'a> {
                         &[],
                     );
                 }
-                self.check_borrow(&a.k.expr, mutable);
+                // 函数传参借用仅参与本语句的借用互斥（stmt_uses / scan_stmt_uses，
+                // 语句出口即清空），不写入跨语句的 active_borrows，避免把正常的
+                // `foo(&mut x)` 调用污染成"x 持续被借用"，从而误触 E7014/E7015。
                 self.record_borrow_use(&a.k.expr, mutable);
             } else if let Some(e) = &exp {
                 if !rejected {
@@ -1984,6 +1986,8 @@ impl<'a> Sema<'a> {
                 self.check_borrow(operand, mutable);
             }
             Expr::Path { segs, .. } => {
+                let place = segs[0].clone();
+                self.register_borrow(&place, mutable, &e.tok);
                 if let Some(v) = self.lookup_var(&segs[0]) {
                     let (is_const, name, ty) = {
                         let b = v.borrow();
@@ -2000,13 +2004,56 @@ impl<'a> Sema<'a> {
                     }
                 }
             }
-            Expr::FieldAccess { .. } | Expr::Index { .. } => {}
+            Expr::FieldAccess { .. } | Expr::Index { .. } => {
+                if let Some(place) = self.place_key(e) {
+                    self.register_borrow(&place, mutable, &e.tok);
+                }
+            }
             _ => {
                 self.err("E7007", &e.tok, "O-8", "`&` 只能作用于可写位置（变量、字段、元素）", &[]);
             }
         }
     }
 
+    /// 注册一条活跃借用（跨语句持久化）：
+    /// - Const + Const：允许共存（多只读借用可并行）
+    /// - 其它组合：冲突，报 E7002
+    /// 注册后，`free(x)` / `move(x)` / 作用域退出时会检查此表。
+    fn register_borrow(&mut self, place: &str, mutable: bool, tok: &crate::frontend::lexer::Tok) {
+        let kind = if mutable {
+            BorrowKind::Mut
+        } else {
+            BorrowKind::Const
+        };
+        match self.active_borrows.get(place) {
+            Some(existing) => {
+                if *existing == BorrowKind::Const && !mutable {
+                    // Const + Const 可共存，无需重复插入
+                    return;
+                }
+                self.err(
+                    "E7002",
+                    tok,
+                    "O-7",
+                    "变量 `{0}` 已有活跃借用，不能再次借用（已有借用不可与新借用共存）",
+                    {
+                        let d: &dyn std::fmt::Display = &place;
+                        &[d]
+                    },
+                );
+            }
+            None => {
+                self.active_borrows.insert(place.to_string(), kind);
+            }
+        }
+    }
+
+    /// 由变量声明初值 `&x` 调用：将可释放资源 `x` 登记为活跃借用（跨语句持久化）。
+    /// 仅在 `check_var_decl` 中用于 `int[]* p = &arr;` 这类“取地址赋给持有者”的场景；
+    /// 函数传参 `foo(&x)` 不走此路径，避免污染 `active_borrows` 导致正常代码误触 E7014/E7015。
+    pub fn register_decl_borrow(&mut self, place: &str, mutable: bool, tok: &crate::frontend::lexer::Tok) {
+        self.register_borrow(place, mutable, tok);
+    }
     /// O-10 判据：赋值即整份复制、不走 move 的类型（规格书 11.1 表）。
     /// 堆对象（class / T[] / map / object / ArenaRef）不在其列。
     fn is_copy_ty(t: &Ty) -> bool {
@@ -2117,7 +2164,7 @@ impl<'a> Sema<'a> {
                         &b.tok,
                         "O-12",
                         "`{0}` 正在被借用，同一语句内不能移动或写入它",
-                        &[place],
+                        &[place as &dyn std::fmt::Display],
                     );
                     return;
                 }
@@ -2303,6 +2350,23 @@ impl<'a> Sema<'a> {
             return t_void();
         }
         self.sl(arg.id).ty = Some(ty);
+        // O-21：free 之前检查是否有活跃借用，防止释放被借用的对象
+        if let Some(kind) = self.active_borrows.get(&name) {
+            let k = match kind {
+                BorrowKind::Const => "只读",
+                BorrowKind::Mut => "可变",
+            };
+            self.err(
+                "E7014",
+                &arg.tok,
+                "O-21",
+                "变量 `{0}` 正在被{1}借用，不能释放；先结束借用或移交所有权",
+                &[&name as &dyn std::fmt::Display, &k],
+            );
+            return t_void();
+        }
+        // 释放后从活跃借用表移除（若之前有借用记录）
+        self.active_borrows.remove(&name);
         // 所有权独占转移：释放后变量失效，二次使用由 E7001 拦截。
         if let Some(v) = self.lookup_var(&name) {
             v.borrow_mut().state = VarState::Moved;
@@ -3193,7 +3257,8 @@ impl<'a> Sema<'a> {
                         &[],
                     );
                 }
-                self.check_borrow(&a.k.expr, mutable);
+                // 函数传参借用仅参与本语句的借用互斥（stmt_uses / scan_stmt_uses，
+                // 语句出口即清空），不写入跨语句的 active_borrows。
                 self.record_borrow_use(&a.k.expr, mutable);
             } else if let Some(ex) = &exp {
                 if !rejected {

@@ -1,0 +1,13 @@
+// EXPECT: E7015 —— 块内取地址赋给持有者指针后，块退出时借用越界（inner 未释放会伴随 E7013）
+import std.io
+
+int main() {
+    int[] arr = [1, 2, 3];
+    {
+        int[] inner = [4, 5, 6];
+        int[]* p = &inner   // inner 被 p 借用
+    }                       // inner 离开块作用域，借用仍活跃 → E7015
+    free(arr)               // arr 未被借用，正常释放，避免 E7013
+    io.writeLine("should_not_reach")
+    return 0
+}

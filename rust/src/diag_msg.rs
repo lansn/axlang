@@ -532,6 +532,8 @@ pub static CATALOG: &[(&str, &str, &str)] = &[
     ("E7011", "返回指向局部变量 `{0}` 的指针会悬垂（局部变量随函数结束而释放）", "returning pointer to local variable `{0}` would dangle"),
     ("E7012", "解引用操作数必须是指针类型，得到 {0}", "dereference operand must be a pointer type, found {0}"),
     ("E7013", "变量 `{0}` 的类型 {1} 是可释放资源，离开作用域时仍未释放，请在离开前调用 `free({0})`、`defer free({0})`，或将其移交给他人", "variable `{0}` of type {1} is a releasable resource still held at scope exit; call `free({0})`, `defer free({0})`, or move it before leaving"),
+    ("E7014", "变量 `{0}` 正在被借用，不能释放；先结束借用或移交所有权", "variable `{0}` is currently borrowed; cannot free it until borrows end or ownership is transferred"),
+    ("E7015", "变量 `{0}` 的借用越过了作用域边界，会导致悬垂引用", "borrow of variable `{0}` escapes its scope, would dangle"),
     ("E7031", "`{0}` 不含可释放的堆内存（可释放：string、数组、map、object、class 实例）", "`{0}` holds no releasable heap memory (freeable: strings, arrays, maps, objects, class instances)"),
     ("E7032", "`free` 只能作用于变量名（不能是表达式、字段或元素）", "`free` only accepts a variable name (not an expression, field, or element)"),
     ("W1003", "对 copy 类型 `{0}` 写借用等价于传值，`&` 是多余的", "a borrow of copy type `{0}` is equivalent to pass-by-value; `&` is redundant"),

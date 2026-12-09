@@ -6,7 +6,7 @@
 
 use crate::frontend::ast;
 use crate::frontend::ast::{Expr, IfTail, Stmt};
-use crate::sema::{ConstVal, Res, ScopeNode, Sema, StmtUse, UseKind, VarInfo, VarState};
+use crate::sema::{BorrowKind, ConstVal, Res, ScopeNode, Sema, StmtUse, UseKind, VarInfo, VarState};
 use crate::types::*;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
@@ -92,6 +92,48 @@ impl<'a> Sema<'a> {
                     "变量 `{0}` 的类型 {1} 是可释放资源，离开作用域时仍未释放，请在离开前调用 `free({0})`、`defer free({0})`，或将其移交给他人",
                     &[&name, &self.ts(&ty)],
                 );
+            }
+        }
+
+        // E7015：活跃借用不能越过作用域边界（变量被销毁时仍有借用指向它）
+        if !self.probe {
+            if let Some(s) = &self.scope {
+                let scope_names: Vec<String> = s.borrow().names.keys().cloned().collect();
+                // 先 collect 出独立副本，避免可变/不可变借用冲突（E0502）
+                let entries: Vec<(String, BorrowKind)> = self
+                    .active_borrows
+                    .iter()
+                    .map(|(p, k)| (p.clone(), *k))
+                    .collect();
+                let mut to_remove: Vec<String> = Vec::new();
+                for (place, kind) in entries.iter() {
+                    let root = place.split('.').next().unwrap_or(place).split('[').next().unwrap_or(place);
+                    if scope_names.iter().any(|n| n == root) {
+                        let k = match kind {
+                            BorrowKind::Const => "只读",
+                            BorrowKind::Mut => "可变",
+                        };
+                        let mut tok = super::dummy_tok();
+                        tok.line = 1;
+                        tok.col = 1;
+                        tok.eline = 1;
+                        tok.ecol = 2;
+                        self.err(
+                            "E7015",
+                            &tok,
+                            "O-22",
+                            "变量 `{0}` 的{1}借用越过了作用域边界，会导致悬垂引用",
+                            &[
+                                &place as &dyn std::fmt::Display,
+                                &k,
+                            ],
+                        );
+                        to_remove.push(place.clone());
+                    }
+                }
+                for place in to_remove {
+                    self.active_borrows.remove(&place);
+                }
             }
         }
 
@@ -386,8 +428,21 @@ impl<'a> Sema<'a> {
             Stmt::While { .. } => self.check_while(s),
             Stmt::Unsafe { body } => {
                 self.unsafe_depth += 1;
+                // snapshot active borrows before entering the unsafe block so we can
+                // clear any borrows created inside (they must not escape the block;
+                // otherwise E7015 fires when the enclosing scope pops).
+                let before: Vec<String> = self.active_borrows.keys().cloned().collect();
                 self.check_block(body, true);
                 self.unsafe_depth -= 1;
+                let to_remove: Vec<String> = self
+                    .active_borrows
+                    .keys()
+                    .filter(|k| !before.contains(*k))
+                    .cloned()
+                    .collect();
+                for k in to_remove {
+                    self.active_borrows.remove(&k);
+                }
             }
             Stmt::Return { .. } => self.check_return(s),
             Stmt::Throw { .. } => self.check_throw(s),
@@ -521,6 +576,23 @@ impl<'a> Sema<'a> {
             }
         };
         let t = self.check_expr(init, ty.as_ref());
+        // 变量声明初值为 `&x`（如 `int[]* p = &arr;`）：将可释放资源 x 登记为活跃借用（跨语句持久化），
+        // 以便后续 `free(x)` / 移动 / 作用域退出时检测“借用越过 free 或作用域边界”（E7014/E7004/E7015）。
+        // 函数传参 `foo(&x)` 不走此路径，避免把正常调用污染成"x 持续被借用"。
+        if let Expr::AddrOf { operand, .. } = &init.k {
+            if let Expr::Path { segs, .. } = &operand.k {
+                if let Some(dst) = ty.as_ref() {
+                    if matches!(&**dst, TyS::Ptr(_)) {
+                        if let Some(v) = self.lookup_var(&segs[0]) {
+                            let vi = v.borrow();
+                            if self.moves(&vi.ty) {
+                                self.register_decl_borrow(&segs[0], false, &init.tok);
+                            }
+                        }
+                    }
+                }
+            }
+        }
         if ty.is_none() {
             ty = Some(match &*t {
                 TyS::Null => {
@@ -1825,6 +1897,23 @@ impl<'a> Sema<'a> {
         match &node.k {
             Expr::Path { segs, .. } => {
                 if let Some(v) = self.lookup_var(&segs[0]) {
+                    // O-12：move 前检查是否有活跃借用，防止移动被借用的对象
+                    if let Some(kind) = self.active_borrows.get(&segs[0]) {
+                        let k = match kind {
+                            BorrowKind::Const => "只读",
+                            BorrowKind::Mut => "可变",
+                        };
+                        self.err(
+                            "E7004",
+                            &node.tok,
+                            "O-12",
+                            "变量 `{0}` 正在被{1}借用，不能移动或写入",
+                            &[
+                                &segs[0] as &dyn std::fmt::Display,
+                                &k,
+                            ],
+                        );
+                    }
                     v.borrow_mut().state = VarState::Moved;
                 }
                 self.sl(node.id).is_move = true;
