@@ -1,0 +1,8 @@
+// EXPECT: E4027
+import std.io
+int main() {
+    var a = 1
+    var b = 2
+    a, b = 1
+    return 0
+}
