@@ -1,0 +1,16 @@
+// tests/core/run/arena_auto_free.ax —— arena 块自动 arena_free 验证
+// 验证点：arena(ar) { ... } 离开块时自动 ax_arena_free，无需手写 arena_free
+// 仅用内建功能，避免 std 全量链接问题
+
+int main() {
+    var ar = new Arena()
+
+    arena(ar) {
+        int[] arr = []
+        arr.push(1)
+        arr.push(2)
+        arr.push(3)
+    }
+    // arena 已自动释放，无需 hand-write arena_free(ar)
+    return 0
+}

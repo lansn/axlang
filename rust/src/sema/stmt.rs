@@ -75,8 +75,12 @@ impl<'a> Sema<'a> {
                             continue;
                         }
                         // autodrop 指针由后端在作用域退出时自动 ax_free，不触发 E7013。
+                        // Object/Map/Str/Array/class/interface 等 backend 已在 var_decl
+                        // 注册 DropHelper/StrFree，作用域退出自动释放，也不触发 E7013。
+                        // 固定长度数组 [N]T 数据内嵌、无独立堆缓冲，无需释放，亦豁免。
                         if self.moves(&vi.ty) && vi.state == VarState::Live
-                            && !matches!(&*vi.ty, TyS::Autodrop(_))
+                            && !self.ty_auto_drop_backend(&vi.ty)
+                            && !matches!(&*vi.ty, TyS::Array(_, Some(_)))
                         {
                             undropped.push((vi.name.clone(), vi.decl_line, vi.ty.clone()));
                         }
@@ -2067,6 +2071,16 @@ impl<'a> Sema<'a> {
                 .map_or(false, |d| d.kind == "class"),
             _ => false,
         }
+    }
+
+    /// 后端 var_decl 已为该类型注册 DropHelper/StrFree，作用域退出自动释放，
+    /// 无需用户手写 free/defer free，故不触发 E7013。
+    /// 覆盖：Object、Map、Autodrop、Str、所有 Array（固定数组无堆缓冲也无需释放）、
+    /// class/interface 类型、以及 is_ref 为 true 的引用类型。
+    pub fn ty_auto_drop_backend(&self, t: &Ty) -> bool {
+        matches!(&**t,
+            TyS::Object | TyS::Map(..) | TyS::Autodrop(_) | TyS::Str
+        ) || self.is_ref(t)
     }
 
     /// 检查 `global name = expr`：name 必须是已声明的模块级全局变量，

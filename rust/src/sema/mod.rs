@@ -3792,8 +3792,14 @@ let ty = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, p.k.varargs);
                             continue;
                         }
                         // autodrop 指针由后端在作用域退出时自动 ax_free，不触发 E7013。
+                        // 此外，backend var_decl 已为 Str/Nullable/变长数组/Map/Result/
+                        // Object/Error/Slice/class/interface/内建句柄等注册 defer DropHelper/StrFree，
+                        // 作用域退出时自动释放，无需用户手写 free/defer free，故也不触发 E7013。
+                        // 唯一不需要且不应触发的是定长数组 [N]T（数据内嵌，无独立 heap 缓冲）。
+                        let ty_no_auto_drop = matches!(&*vi.ty, TyS::Array(_, Some(_)));
                         if self.moves(&vi.ty) && vi.state == VarState::Live
-                            && !matches!(&*vi.ty, TyS::Autodrop(_))
+                            && !self.ty_auto_drop_backend(&vi.ty)
+                            && !ty_no_auto_drop
                         {
                             undropped.push((vi.name.clone(), vi.decl_line, vi.ty.clone()));
                         }

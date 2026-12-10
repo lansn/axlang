@@ -675,10 +675,28 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             Stmt::StaticAssert { .. } => {}
             // B4 Phase 3：arena(ar) { ... } 块。将 current_arena 设为 arena 变量的 C 名，
             // 代码生成块体（块内 map/slice 字面量将走 arena 分配路径），随后恢复。
+            // 块退出时自动 ax_arena_free，实现一次性回收，无需 hand-write free。
             Stmt::Arena { arena_var, body } => {
                 let prev = self.current_arena.clone();
-                self.current_arena = Some(self.lv(arena_var));
-                self.block(Some(body), None, None);
+                let arena_cname = self.lv(arena_var);
+                self.current_arena = Some(arena_cname.clone());
+                // 手动生成 C 块，确保 ax_arena_free 在块退出时执行
+                self.emit("{".to_string());
+                self.ind += 1;
+                self.defers.push(Vec::new());
+                for sp in &body.stmts {
+                    self.stmt(sp);
+                }
+                // 离开 arena 块时一次性释放 arena 内全部对象
+                self.emit(format!("ax_arena_free({});", arena_cname));
+                // 置 NULL，避免外层块 defer DropHelper 对已释放 arena 的 double free
+                self.emit(format!("{} = NULL;", arena_cname));
+                let frame = self.defers.pop().unwrap_or_default();
+                for act in frame.iter().rev() {
+                    self.emit_defer_action(act);
+                }
+                self.ind -= 1;
+                self.emit("}".to_string());
                 self.current_arena = prev;
             }
         }
