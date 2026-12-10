@@ -1,0 +1,43 @@
+// tests/run/math_big.ax —— math.big 模块功能测试（对标 Go math/big，任意精度整数运算）
+// 验证 big.add / big.mul / big.div 的语义检查与运行时正确性。
+import std.io
+import std.math.big
+
+int main() {
+    // ---------- add ----------
+    io.writeLine("add(123, 456)=")
+    io.writeLine(big.add("123", "456"))
+    io.writeLine("add(999, 1)=")
+    io.writeLine(big.add("999", "1"))
+    io.writeLine("add(-123, 456)=")
+    io.writeLine(big.add("-123", "456"))
+    io.writeLine("add(123, -456)=")
+    io.writeLine(big.add("123", "-456"))
+    io.writeLine("add(-123, -456)=")
+    io.writeLine(big.add("-123", "-456"))
+    io.writeLine("add(0, 0)=")
+    io.writeLine(big.add("0", "0"))
+    // ---------- mul ----------
+    io.writeLine("mul(123, 456)=")
+    io.writeLine(big.mul("123", "456"))
+    io.writeLine("mul(999, 999)=")
+    io.writeLine(big.mul("999", "999"))
+    io.writeLine("mul(-123, 456)=")
+    io.writeLine(big.mul("-123", "456"))
+    io.writeLine("mul(0, 123)=")
+    io.writeLine(big.mul("0", "123"))
+    // ---------- div ----------
+    io.writeLine("div(1000, 3)=")
+    io.writeLine(big.div("1000", "3"))
+    io.writeLine("div(100, 7)=")
+    io.writeLine(big.div("100", "7"))
+    io.writeLine("div(-100, 7)=")
+    io.writeLine(big.div("-100", "7"))
+    io.writeLine("div(100, -7)=")
+    io.writeLine(big.div("100", "-7"))
+    io.writeLine("div(1000, 1000)=")
+    io.writeLine(big.div("1000", "1000"))
+    io.writeLine("div(5, 10)=")
+    io.writeLine(big.div("5", "10"))
+    return 0
+}

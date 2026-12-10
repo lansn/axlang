@@ -1,0 +1,67 @@
+// P6-P1-T1 回归：运算符重载（按参数签名查找）
+// 同名 operator<op> 函数可共存，调用点按实参类型选择正确重载。
+
+import std.io
+import std.strconv
+
+class Point {
+    public int x
+    public int y
+    constructor(int x, int y) {
+        this.x = x
+        this.y = y
+    }
+}
+
+// operator+ 重载：Point + Point → Point
+@alias("operator+")
+public Point op_add(Point a, Point b) {
+    return Point(a.x + b.x, a.y + b.y)
+}
+
+// operator- 重载：Point - Point → Point
+@alias("operator-")
+public Point op_sub(Point a, Point b) {
+    return Point(a.x - b.x, a.y - b.y)
+}
+
+// operator== 重载：Point == Point → bool
+@alias("operator==")
+public bool op_eq(Point a, Point b) {
+    return a.x == b.x && a.y == b.y
+}
+
+// operator!= 重载：Point != Point → bool
+@alias("operator!=")
+public bool op_ne(Point a, Point b) {
+    return a.x != b.x || a.y != b.y
+}
+
+int main() {
+    Point a = Point(1, 2)
+    Point b = Point(3, 4)
+    Point c = Point(1, 2)
+
+    Point sum = a + b       // Point(4, 6)
+    Point diff = b - a      // Point(2, 2)
+    bool eq1 = (a == c)     // true
+    bool eq2 = (a == b)     // false
+    bool ne1 = (a != b)     // true
+    bool ne2 = (a != c)     // false
+
+    io.writeLine(strconv.itoa(sum.x))
+    io.writeLine(strconv.itoa(sum.y))
+    io.writeLine(strconv.itoa(diff.x))
+    io.writeLine(strconv.itoa(diff.y))
+    io.writeLine(strconv.formatBool(eq1))
+    io.writeLine(strconv.formatBool(eq2))
+    io.writeLine(strconv.formatBool(ne1))
+    io.writeLine(strconv.formatBool(ne2))
+    free(a)
+    free(b)
+    free(c)
+    free(sum)
+    free(diff)
+
+    return 0
+}

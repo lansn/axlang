@@ -1,0 +1,4 @@
+map_in_arena: b=2
+map_in_arena: a=1, c=3
+slice_in_arena: len=3, s[1]=20
+arena_free: ok

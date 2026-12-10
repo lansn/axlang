@@ -1,0 +1,3 @@
+pool: 70 from pooled allocs
+after reset: alive
+after release: alive2

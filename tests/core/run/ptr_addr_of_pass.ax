@@ -1,0 +1,13 @@
+// tests/run/ptr_addr_of_pass.ax —— 取地址 & 与解引用 *：&x 作为一等值可赋值、读写
+import std.io
+import std.strconv
+
+int main() {
+    int x = 100
+    int* p = &x          // &x 赋值给 int* 变量（一等公民）
+    io.writeLine(strconv.itoa(*p))   // 读取：100
+    *p = 200             // 通过指针写入
+    io.writeLine(strconv.itoa(*p))   // 读取：200
+    io.writeLine(strconv.itoa(*(&x))) // 取地址后立即解引用：200
+    return 0
+}

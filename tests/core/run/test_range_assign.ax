@@ -1,0 +1,35 @@
+// 测试数组范围赋值：arr[lo..hi] = rhs / arr[lo..=hi] = rhs
+import std.io
+import std.strconv
+
+int main() {
+    // 定长数组范围赋值
+    int[5] arr = [1, 2, 3, 4, 5];
+    arr[1..3] = [10, 20];
+    io.writeLine("arr[1]=");
+    io.writeLine(strconv.formatInt(arr[1], 10));
+    io.writeLine("arr[2]=");
+    io.writeLine(strconv.formatInt(arr[2], 10));
+
+    // 包含端点范围赋值
+    int[5] arr2 = [1, 2, 3, 4, 5];
+    arr2[1..=2] = [30, 40];
+    io.writeLine("arr2[1]=");
+    io.writeLine(strconv.formatInt(arr2[1], 10));
+    io.writeLine("arr2[2]=");
+    io.writeLine(strconv.formatInt(arr2[2], 10));
+
+    // 动态数组范围赋值
+    int[] darr = [1, 2, 3, 4, 5];
+    darr[1..3] = [50, 60];
+    io.writeLine("darr[1]=");
+    io.writeLine(strconv.formatInt(darr[1], 10));
+    io.writeLine("darr[2]=");
+    io.writeLine(strconv.formatInt(darr[2], 10));
+
+    // 离开 main 作用域前释放所有可释放资源（E7013）
+    free(arr)
+    free(arr2)
+    free(darr)
+    return 0;
+}

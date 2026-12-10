@@ -1,0 +1,11 @@
+// tests/run/tmp_bigdiv_test.ax —— 临时隔离测试 bigDivAbs 直接调用
+import std.io
+import std.math.big
+
+int main() {
+    io.writeLine("bigDivAbs direct 17/5 = " + std.math.big.bigDivAbs("17", "5"))
+    io.writeLine("bigDivAbs direct 20/4 = " + std.math.big.bigDivAbs("20", "4"))
+    io.writeLine("bigDivAbs direct 3/10 = " + std.math.big.bigDivAbs("3", "10"))
+    io.writeLine("div wrapper 17/5 = " + std.math.big.div("17", "5"))
+    return 0
+}

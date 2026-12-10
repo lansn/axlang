@@ -1,0 +1,23 @@
+// tests/run/gzip_file_test.ax —— 测试 std.compress.gzip 的 compressFile / decompressFile（文件变体）
+// 系统未安装 zlib 时，compressFile/decompressFile 返回 -1（依赖缺失）；
+// 源文件不存在时，也返回 -1。
+import std.io
+import std.strconv
+import std.compress.gzip
+
+int main() {
+    // 测试 compressFile：源文件不存在，应返回 -1
+    io.writeLine("gzip.compressFile(noexist)=")
+    int r1 = gzip.compressFile("nonexistent_src.gz", "nonexistent_dst.gz")
+    io.writeLine(strconv.itoa(r1))
+    io.writeLine("gzip.compressFile end")
+
+    // 测试 decompressFile：源文件不存在，应返回 -1
+    io.writeLine("gzip.decompressFile(noexist)=")
+    int r2 = gzip.decompressFile("nonexistent_src.gz", "nonexistent_dst.out")
+    io.writeLine(strconv.itoa(r2))
+    io.writeLine("gzip.decompressFile end")
+
+    io.writeLine("ok")
+    return 0
+}

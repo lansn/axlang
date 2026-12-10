@@ -1,0 +1,73 @@
+// tests/run/generic_method_test.ax —— P2 泛型方法（方法级类型形参）
+// 覆盖：实例方法显式类型实参 / 从实参推断、同一方法多实例并存（int/string）、
+//       静态泛型方法（显式 + 推断）、泛型类 + 泛型方法叠加（类实参 ∪ 方法实参）、
+//       非泛型类 / 泛型类两种宿主、方法体内使用 this 字段
+import std.io
+import std.strconv
+
+class Holder {
+    public int base
+    constructor(int b) { this.base = b }
+    public T pick<T>(T a, T b) {
+        if this.base > 0 { return a }
+        return b
+    }
+    public static U identity<U>(U x) {
+        return x
+    }
+    public static U first<U>(U x, U y) {
+        return x
+    }
+}
+
+class Pair<T> {
+    public T a
+    public T b
+    constructor(T x, T y) { this.a = x; this.b = y }
+    public U pick<U>(U x, U y) {
+        if this.cmp() > 0 { return x }
+        return y
+    }
+    public int cmp() {
+        return 1
+    }
+}
+
+int main() {
+    // 非泛型类宿主：显式类型实参
+    Holder h = new Holder(1)
+    int r1 = h.pick<int>(100, 200)
+    io.writeLine("r1=" + strconv.itoa(r1))
+
+    // 非泛型类宿主：从实参推断
+    int r2 = h.pick(11, 22)
+    io.writeLine("r2=" + strconv.itoa(r2))
+
+    // 同一方法多实例并存（int / string）
+    string r3 = h.pick("a", "b")
+    io.writeLine("r3=" + r3)
+
+    // 静态泛型方法：显式 + 推断
+    int r4 = Holder.identity<int>(42)
+    io.writeLine("r4=" + strconv.itoa(r4))
+    int r5 = Holder.identity(43)
+    io.writeLine("r5=" + strconv.itoa(r5))
+    string r6 = Holder.first("x", "y")
+    io.writeLine("r6=" + r6)
+
+    // 泛型类宿主 + 泛型方法叠加：类实参（int）∪ 方法实参（string）
+    Pair<int> p = new Pair<int>(7, 8)
+    string r7 = p.pick("hello", "world")
+    io.writeLine("r7=" + r7)
+
+    // 泛型类宿主：方法实参推断
+    int r8 = p.pick(9, 10)
+    io.writeLine("r8=" + strconv.itoa(r8))
+
+    // 方法实例与类实例的组合复用（同一 pick<int> 二次调用命中已物化实例）
+    int r9 = p.pick(1, 2)
+    io.writeLine("r9=" + strconv.itoa(r9))
+    free(h)
+    free(p)
+    return 0
+}

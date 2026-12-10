@@ -1,0 +1,34 @@
+// tests/run/generic_constraint_test.ax —— P1 泛型约束完善
+// 验证：显式/推断类型实参下的约束检查、多约束 T: A + B、
+//       类实现 Comparable 接口后作为类型实参（a > b 按 compare 派发）、
+//       标量约束满足规则（int/string 满足 Comparable + Printable）
+import std.io
+import std.strconv
+
+class Point implement Comparable {
+    public int x
+    constructor(int px) { this.x = px }
+    int compare(Point other) {
+        if this.x < other.x { return -1 }
+        if this.x > other.x { return 1 }
+        return 0
+    }
+}
+
+T maxOf<T: Comparable>(T a, T b) {
+    if a > b { return a }
+    return b
+}
+
+T id2<T: Comparable + Printable>(T a) { return a }
+
+int main() {
+    io.writeLine(strconv.itoa(maxOf<int>(3, 9)))
+    io.writeLine(strconv.itoa(maxOf(4, 2)))
+    io.writeLine(maxOf<string>("apple", "pear"))
+    io.writeLine(strconv.itoa(id2<int>(5)))
+    Point p = maxOf<Point>(new Point(1), new Point(7))
+    io.writeLine(strconv.itoa(p.x))
+    free(p)
+    return 0
+}

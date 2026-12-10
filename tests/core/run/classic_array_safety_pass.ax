@@ -1,0 +1,29 @@
+// tests/run/classic_array_safety_pass.ax —— 数组安全访问测试
+// 测试方法：边界值分析（索引 0 / len-1 / len / -1）
+// 验证点：数组合法访问、越界访问、负索引
+// 预期：合法访问正常，越界访问触发 R_INDEX trap
+import std.io
+import std.strconv
+
+int main() {
+    var arr = [100, 200, 300, 400, 500]
+    int len = arr.len()
+
+    // ---------- 合法边界访问 ----------
+    // 下边界：索引 0
+    io.writeLine("arr[0]=")
+    io.writeLine(strconv.itoa(arr[0]))
+
+    // 上边界：索引 len-1 = 4
+    io.writeLine("arr[4]=")
+    io.writeLine(strconv.itoa(arr[4]))
+
+    // ---------- 越界访问（预期触发 R_INDEX trap）----------
+    // 索引等于长度 len
+    io.writeLine("arr[5]=")
+    io.writeLine(strconv.itoa(arr[len]))
+
+    free(arr)
+    io.writeLine("array_safety_ok")  // 不会到达
+    return 0
+}

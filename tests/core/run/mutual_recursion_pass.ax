@@ -1,0 +1,54 @@
+// tests/run/mutual_recursion_pass.ax —— 互递归显式栈转换（Scheme B 扩展）测试
+// 验证点：互递归（如 even/odd）自动转为显式栈 while(1)+switch(stage) 状态机，
+// 避免栈溢出。
+import std.io
+import std.strconv
+
+// ---------- 案例 1：even/odd 互递归（应自动转显式栈） ----------
+// int even(int n) { if (n <= 0) return 1; return odd(n - 1) }
+// int odd(int n)  { if (n <= 0) return 0; return even(n - 1) }
+int even(int n) {
+    if n <= 0 { return 1 }
+    return odd(n - 1)
+}
+
+int odd(int n) {
+    if n <= 0 { return 0 }
+    return even(n - 1)
+}
+
+int main() {
+    // even(0) = 1
+    io.writeLine("even0=")
+    io.writeLine(strconv.itoa(even(0)))
+
+    // even(1) = odd(0) = 0
+    io.writeLine("even1=")
+    io.writeLine(strconv.itoa(even(1)))
+
+    // even(2) = odd(1) = even(0) = 1
+    io.writeLine("even2=")
+    io.writeLine(strconv.itoa(even(2)))
+
+    // even(3) = odd(2) = even(1) = odd(0) = 0
+    io.writeLine("even3=")
+    io.writeLine(strconv.itoa(even(3)))
+
+    // odd(0) = 0
+    io.writeLine("odd0=")
+    io.writeLine(strconv.itoa(odd(0)))
+
+    // odd(1) = even(0) = 1
+    io.writeLine("odd1=")
+    io.writeLine(strconv.itoa(odd(1)))
+
+    // odd(2) = even(1) = odd(0) = 0
+    io.writeLine("odd2=")
+    io.writeLine(strconv.itoa(odd(2)))
+
+    // odd(3) = even(2) = odd(1) = 1
+    io.writeLine("odd3=")
+    io.writeLine(strconv.itoa(odd(3)))
+
+    return 0
+}

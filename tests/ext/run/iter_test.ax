@@ -1,0 +1,15 @@
+// tests/run/iter_test.ax —— 测试 std.iter 的 rangeSeq（stub，返回空数组）
+import std.io
+import std.strconv
+import std.iter
+
+int main() {
+    io.writeLine("iter.rangeSeq=")
+    int[] r = std.iter.rangeSeq(0, 5)
+    io.writeLine(strconv.itoa(r.len()))
+    io.writeLine("iter.rangeSeq end")
+    free(r)
+
+    io.writeLine("ok")
+    return 0
+}

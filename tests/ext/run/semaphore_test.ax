@@ -1,0 +1,77 @@
+// tests/run/semaphore_test.ax —— 计数信号量（P1-3：Semaphore 句柄类型）
+// 验证：init 设置初始计数、tryAcquire 非阻塞获取、acquire/release 阻塞配对、
+// 并发限流（4 线程竞争计数为 2 的信号量，同时在临界区内的线程数不超过 2）。
+//
+// 预期输出：
+//   tryAcquire: 1 1 0 ->
+//   1
+//   1
+//   0
+//   maxConcurrent (expect 2):
+//   2
+//
+import std.io
+import std.strconv
+import std.sync
+import std.time
+
+Semaphore sem
+Mutex mu
+int concurrent = 0
+int maxSeen = 0
+
+public void worker(object ctx) {
+    std.sync.semaphoreAcquire(&mut sem)
+    std.sync.mutexLock(&mut mu)
+    concurrent = concurrent + 1
+    if concurrent > maxSeen {
+        maxSeen = concurrent
+    }
+    std.sync.mutexUnlock(&mut mu)
+
+    // 持有信号量配额期间停留片刻，制造并发重叠窗口
+    std.time.sleep(20)
+
+    std.sync.mutexLock(&mut mu)
+    concurrent = concurrent - 1
+    std.sync.mutexUnlock(&mut mu)
+    std.sync.semaphoreRelease(&mut sem)
+}
+
+int main() {
+    // init：初始计数 2
+    std.sync.semaphoreInit(&mut sem, 2)
+
+    // tryAcquire：前两次成功，第三次计数为 0 立即失败
+    bool a = std.sync.semaphoreTryAcquire(&mut sem)
+    bool b = std.sync.semaphoreTryAcquire(&mut sem)
+    bool c = std.sync.semaphoreTryAcquire(&mut sem)
+    int n1 = 0
+    int n2 = 0
+    int n3 = 0
+    if a { n1 = 1 }
+    if b { n2 = 1 }
+    if c { n3 = 1 }
+    io.writeLine("tryAcquire: 1 1 0 ->")
+    io.writeLine(strconv.itoa(n1))
+    io.writeLine(strconv.itoa(n2))
+    io.writeLine(strconv.itoa(n3))
+
+    // 释放两次恢复计数到 2
+    std.sync.semaphoreRelease(&mut sem)
+    std.sync.semaphoreRelease(&mut sem)
+
+    // 4 线程并发，信号量限流为 2
+    var t0 = thread(worker, 0)
+    var t1 = thread(worker, 0)
+    var t2 = thread(worker, 0)
+    var t3 = thread(worker, 0)
+    t0.join()
+    t1.join()
+    t2.join()
+    t3.join()
+
+    io.writeLine("maxConcurrent (expect 2):")
+    io.writeLine(strconv.itoa(maxSeen))
+    return 0
+}

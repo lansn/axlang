@@ -1,0 +1,27 @@
+// tests/run/tco_try_pass.ax —— TCO 与 try/catch 交互测试
+// 验证点：尾递归函数若包含 try/catch，TCO 应被禁用（try_stack 非空），
+//         函数回退到常规递归，小输入应正常工作。
+// 预期：fact_try(5,1) = 120
+
+import std.io
+import std.strconv
+
+// 尾递归阶乘，但函数体内有 try/catch，导致 TCO 被禁用
+int fact_try(int n, int acc) {
+    try {
+        if n <= 1 {
+            return acc
+        }
+        return fact_try(n - 1, n * acc)
+    } catch (error e) {
+        return 0
+    }
+}
+
+int main() {
+    io.writeLine("fact_try(5,1)=")
+    io.writeLine(strconv.itoa(fact_try(5, 1)))   // 120
+    io.writeLine("fact_try(0,1)=")
+    io.writeLine(strconv.itoa(fact_try(0, 1)))   // 1
+    return 0
+}

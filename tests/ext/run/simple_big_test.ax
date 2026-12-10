@@ -1,0 +1,21 @@
+import std.io
+import std.math.big
+
+int main() {
+    string r1 = std.math.big.div("5", "5")
+    io.writeLine("div 5/5 = " + r1)
+
+    string r2 = std.math.big.div("10", "5")
+    io.writeLine("div 10/5 = " + r2)
+
+    string r3 = std.math.big.div("17", "5")
+    io.writeLine("div 17/5 = " + r3)
+
+    string r4 = std.math.big.mod("17", "5")
+    io.writeLine("mod 17%5 = " + r4)
+
+    string r5 = std.math.big.mod("20", "4")
+    io.writeLine("mod 20%4 = " + r5)
+
+    return 0
+}

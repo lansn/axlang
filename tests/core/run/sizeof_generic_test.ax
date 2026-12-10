@@ -1,0 +1,40 @@
+// tests/run/sizeof_generic_test.ax —— P2 收尾：sizeof/alignof 支持泛型实例
+// 验证：
+//   sizeof(泛型实例)：`sizeof(Box<int>)`（class 实例 = 指针大小）、
+//     `sizeof(Pair<int>)`（struct 值类型 = 字段布局大小）——此前 parser 把
+//     `Box < int` 试探 reset 成链式比较而报 E4016（P2 #820）
+//   alignof(泛型实例)
+//   变量优先消歧：`sizeof(x)`（x 是变量）仍按变量类型取大小
+//   表达式形式回归：`sizeof(expr)`、`sizeof(数组变量)`
+import std.io
+import std.strconv
+
+class Box<T> {
+    public T v
+    constructor(T pv) { this.v = pv }
+}
+
+struct Pair<T> {
+    T a
+    T b
+}
+
+int main() {
+    io.writeLine(strconv.itoa(sizeof(Box<int>)))
+    io.writeLine(strconv.itoa(sizeof(Box<string>)))
+    io.writeLine(strconv.itoa(sizeof(Pair<int>)))
+    io.writeLine(strconv.itoa(sizeof(Pair<decimal>)))
+    io.writeLine(strconv.itoa(alignof(Box<int>)))
+    io.writeLine(strconv.itoa(alignof(Pair<int>)))
+    Box<int> b = new Box<int>(11)
+    io.writeLine(strconv.itoa(sizeof(b)))
+    io.writeLine(strconv.itoa(sizeof(Pair<int>)))
+    int x = 5
+    io.writeLine(strconv.itoa(sizeof(x)))
+    io.writeLine(strconv.itoa(sizeof(x + 1)))
+    var arr = [0, 0, 0, 0]
+    io.writeLine(strconv.itoa(sizeof(arr)))
+    free(b)
+    free(arr)
+    return 0
+}

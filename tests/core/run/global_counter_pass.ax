@@ -1,0 +1,55 @@
+// tests/run/global_counter_pass.ax —— 模块级全局变量累加测试
+// 验证：axlang 支持模块级全局变量，用于跨函数状态共享与累加
+// 预期输出：见 global_counter_pass.out
+
+import std.io
+import std.strconv
+
+// ---------- 模块级全局变量（文件顶层声明） ----------
+int counter = 0
+int total = 100
+
+// ---------- 累加函数 ----------
+void add_counter(int delta) {
+    counter = counter + delta
+}
+
+void add_counter_assign(int delta) {
+    counter += delta   // 复合赋值 +=
+}
+
+int get_counter() {
+    return counter
+}
+
+int main() {
+    // 初始值
+    io.writeLine("counter_init=")
+    io.writeLine(strconv.itoa(counter))   // 0
+
+    // 第一次累加（使用 = ）
+    add_counter(10)
+    io.writeLine("counter_after_add10=")
+    io.writeLine(strconv.itoa(counter))   // 10
+
+    // 第二次累加（使用 += ）
+    add_counter_assign(20)
+    io.writeLine("counter_after_add20=")
+    io.writeLine(strconv.itoa(counter))   // 30
+
+    // 多次累加
+    add_counter(5)
+    add_counter_assign(5)
+    io.writeLine("counter_after_add10_total=")
+    io.writeLine(strconv.itoa(counter))   // 40
+
+    // 全局变量 total 不变
+    io.writeLine("total=")
+    io.writeLine(strconv.itoa(total))     // 100
+
+    // 获取器读取
+    io.writeLine("get_counter()=")
+    io.writeLine(strconv.itoa(get_counter()))  // 40
+
+    return 0
+}

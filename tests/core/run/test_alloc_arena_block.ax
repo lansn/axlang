@@ -1,0 +1,21 @@
+// B4 Phase 3：arena(ar) { ... } 块内 map 字面量走 arena 分配
+// 验证：arena 块内构建 map 字面量，arena_free 一次性释放，exit code 0。
+import std.alloc;
+import std.io;
+import std.strconv;
+
+int main() {
+    Arena ar = alloc.arena_create();
+
+    // arena 块内：map 字面量构造应使用 arena 分配（entries/idx/key/value 均在 arena 内）
+    arena(ar) {
+        map<string, int> m = {"a": 1, "b": 2, "c": 3};
+        int v = m["b"];
+        io.writeLine("map_in_arena: b=" + strconv.itoa(v));
+    }
+
+    alloc.arena_free(ar);
+
+    io.writeLine("arena_free: ok");
+    return 0
+}

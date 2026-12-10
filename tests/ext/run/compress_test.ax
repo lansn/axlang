@@ -1,0 +1,17 @@
+// tests/run/compress_test.ax —— 标准库 std.compress.gzip / std.compress.zlib（依赖 zlib，缺时为空结果）
+import std.io
+import std.strconv
+import std.compress.gzip
+import std.compress.zlib
+
+int main() {
+    io.writeLine("gzipCompressLen=")
+    io.writeLine(strconv.itoa(gzip.compress([1, 2, 3]).len()))
+    io.writeLine("gzipDecompressLen=")
+    io.writeLine(strconv.itoa(gzip.decompress([1, 2, 3]).len()))
+    io.writeLine("zlibCompressLen=")
+    io.writeLine(strconv.itoa(zlib.compress([1, 2, 3]).len()))
+    io.writeLine("zlibDecompressLen=")
+    io.writeLine(strconv.itoa(zlib.decompress([1, 2, 3]).len()))
+    return 0
+}

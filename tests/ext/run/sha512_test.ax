@@ -1,0 +1,40 @@
+// tests/run/sha512_test.ax —— 标准库 std.crypto.sha512（FIPS 180-4）。所有函数采用 camelCase 命名。
+import std.io
+import std.strconv
+import std.crypto.sha512
+
+int main() {
+    // FIPS 180-4 测试向量：输出 64 字节摘要的每个字节（整数 0-255）
+
+    // SHA512("") = cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e
+    io.writeLine("sha512(\"\")=")
+    int[] d1 = std.crypto.sha512.sum([])
+    int i1 = 0
+    while i1 < 64 {
+        io.writeLine(strconv.itoa(d1[i1]))
+        i1 = i1 + 1
+    }
+
+    // SHA512("a") = ff0bc5... (需校验)
+    io.writeLine("sha512(\"a\")=")
+    int[] d2 = std.crypto.sha512.sum([97])
+    int i2 = 0
+    while i2 < 64 {
+        io.writeLine(strconv.itoa(d2[i2]))
+        i2 = i2 + 1
+    }
+
+    // SHA512("abc") = af25... (需校验)
+    io.writeLine("sha512(\"abc\")=")
+    int[] d3 = std.crypto.sha512.sum([97, 98, 99])
+    int i3 = 0
+    while i3 < 64 {
+        io.writeLine(strconv.itoa(d3[i3]))
+        i3 = i3 + 1
+    }
+
+    free(d1)
+    free(d2)
+    free(d3)
+    return 0
+}

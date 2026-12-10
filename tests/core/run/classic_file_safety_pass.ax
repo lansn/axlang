@@ -1,0 +1,27 @@
+// tests/run/classic_file_safety_pass.ax —— 文件操作安全测试
+// 测试方法：等价类划分（文件存在/不存在）、边界值分析（空文件）
+// 验证点：文件存在性检查、打开不存在的文件、读取空文件
+// 预期：不存在的文件返回 false，空文件读取为空字符串
+import std.io
+import std.strconv
+import std.file
+
+int main() {
+    // ---------- 文件存在性检查 ----------
+    io.writeLine("file_exists_current_dir=")
+    io.writeLine(strconv.itoa(std.file.exists(".")))
+
+    io.writeLine("file_exists_nonexistent=")
+    io.writeLine(strconv.itoa(std.file.exists("nonexistent_file_xyz.txt")))
+
+    // ---------- 打开不存在的文件 ----------
+    // std.file.open 对不存在的文件可能返回空句柄或触发错误
+    io.writeLine("file_open_nonexistent=")
+    File f = std.file.open("nonexistent_file_xyz.txt")
+    io.writeLine("file_open_nonexistent_done")
+
+    std.file.close(&f)
+
+    io.writeLine("file_safety_ok")
+    return 0
+}

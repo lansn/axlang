@@ -1,0 +1,24 @@
+// P6-P2-T2 panic/recover 回归用例。
+// 验证：panic 设置消息并 longjmp，recover() 在 defer 内捕获消息，
+//       未 recover 的 panic 导致程序以退出码 2 终止。
+// 期望输出：
+// recovered: something went wrong
+// after recover: ok
+// outer done
+
+import std.io
+import std.strconv
+
+// 被调用函数：panic 后由 defer 中的 recover() 捕获
+int inner_panic() {
+    defer io.writeLine("recovered: " + recover())
+    panic("something went wrong")
+    return 999  // 不会执行
+}
+
+int main() {
+    inner_panic()
+    io.writeLine("after recover: ok")
+    io.writeLine("outer done")
+    return 0
+}

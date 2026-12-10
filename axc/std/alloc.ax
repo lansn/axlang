@@ -71,6 +71,7 @@ extern "C" {
     Arena ax_arena_adopt(Arena ar, Arena p);
     Arena ax_arena_map_entries_alloc(Arena ar, int cap);
     int*  ax_arena_map_idx_alloc(Arena ar, int cap);
+    void  ax_arena_map_put_arena(Arena ar, Arena m, Arena k, Arena v);
     void  ax_arena_free(Arena ar);
 }
 
@@ -194,10 +195,6 @@ public int* arena_map_idx_alloc(Arena ar, int cap) {
  */
 public void arena_map_put(Arena ar, Arena m, Arena k, Arena v) {
     unsafe {
-        // 占位：Phase 3 配套实现。底层 ax_arena_map_entries_alloc /
-        // ax_arena_map_idx_alloc 原语已就绪，由高层容器代码组装。
-        // C 层 ax_arena_map_put_arena 已就绪，待 Phase 3 代码生成器支持
-        // map 构造时传入 arena 参数后，可在此处接入真实调用。
-        ar; m; k; v;
+        ax_arena_map_put_arena(ar, m, k, v)
     }
 }

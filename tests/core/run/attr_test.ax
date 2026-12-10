@@ -1,0 +1,40 @@
+// A3 函数属性回归用例：@inline/@noinline/@cold/@section/@weak/@alias
+// 验证属性解析、sema 校验与 C 层 AX_ATTR 发射均不影响运行语义。
+// 期望输出：42 / 22 / 40（三行）
+
+import std.io
+import std.strconv
+
+// @inline + @alias 叠加：always_inline + 额外导出别名 fastAddCompat
+@inline
+@alias("fastAddCompat")
+int fastAdd(int a, int b) {
+    return a + b
+}
+
+// @noinline：符号必须保留为独立函数
+@noinline
+int slowMul(int a, int b) {
+    return a * b
+}
+
+// @cold + @section 叠加：冷路径提示 + 自定义节区
+@cold
+@section("ax_test_cold_text")
+int coldPath() {
+    return 20
+}
+
+// @weak：弱符号（外部链接）
+@weak
+int weakDefault() {
+    return 22
+}
+
+int main() {
+    io.writeLine(std.strconv.formatInt(fastAdd(20, 22), 10))     // 42
+    io.writeLine(std.strconv.formatInt(weakDefault(), 10))       // 22
+    int v = slowMul(2, 10) + coldPath()                          // 20 + 20 = 40
+    io.writeLine(std.strconv.formatInt(v, 10))                   // 40
+    return 0
+}

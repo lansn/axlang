@@ -1,0 +1,24 @@
+// 测试 #[interrupt] 中断属性语法（P2）
+// #[interrupt] 与 @interrupt 等价，函数签名必须是 void(void)
+
+#[interrupt]
+void uart_isr() {
+    // 中断服务程序体
+}
+
+#[interrupt]
+void timer_isr() {
+    // 中断服务程序体
+}
+
+// 错误：#[interrupt] 不能有参数
+// #[interrupt]
+// void bad_isr(int x) { }
+
+// 错误：#[interrupt] 返回类型必须是 void
+// #[interrupt]
+// int bad_isr2() { return 0; }
+
+int main() {
+    return 0;
+}

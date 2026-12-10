@@ -1,0 +1,74 @@
+import std.io
+import std.strconv
+import std.atomic
+
+// A6 原子内存序测试：release/acquire 旗语、relaxed 计数、acq_rel CAS、非法序归一化。
+// 内存序常量取 C11 memory_order 枚举值（atomic.ordXxx）。
+
+int data = 0
+int flag = 0
+int counter = 0
+int casVal = 5
+int badOrder = 0
+
+// 场景 1：release/acquire 旗语——子线程普通写 data 后 release 置 flag，
+// 主线程 acquire 自旋读 flag，happens-before 保证看到 data 的完整写入。
+public void flagWorker(object ctx) {
+    data = 42
+    atomic.storeIntOrd(&mut flag, 1, atomic.ordRelease)
+}
+
+// 场景 2：relaxed 计数——8 线程无锁累加，relaxed 保证原子性（计数足够）。
+public void countWorker(object ctx) {
+    atomic.addIntOrd(&mut counter, 1, atomic.ordRelaxed)
+}
+
+int main() {
+    var t0 = thread(flagWorker, 0)
+    // join 前自旋 acquire 读 flag：真实旗语使用模式
+    int spins = 0
+    while atomic.loadIntOrd(&mut flag, atomic.ordAcquire) == 0 && spins < 100000000 {
+        spins = spins + 1
+    }
+    t0.join()
+    io.writeLine("flag (期望 1):")
+    io.writeLine(strconv.formatInt(atomic.loadIntOrd(&mut flag, atomic.ordAcquire), 10))
+    io.writeLine("data (期望 42，acquire 同步后可见):")
+    io.writeLine(strconv.formatInt(data, 10))
+
+    // 场景 2：relaxed 多线程计数
+    var t1 = thread(countWorker, 0)
+    var t2 = thread(countWorker, 0)
+    var t3 = thread(countWorker, 0)
+    var t4 = thread(countWorker, 0)
+    var t5 = thread(countWorker, 0)
+    var t6 = thread(countWorker, 0)
+    var t7 = thread(countWorker, 0)
+    var t8 = thread(countWorker, 0)
+    t1.join()
+    t2.join()
+    t3.join()
+    t4.join()
+    t5.join()
+    t6.join()
+    t7.join()
+    t8.join()
+    io.writeLine("counter (期望 8):")
+    io.writeLine(strconv.formatInt(atomic.loadIntOrd(&mut counter, atomic.ordSeqCst), 10))
+
+    // 场景 3：acq_rel CAS
+    bool ok = atomic.compareAndSwapIntOrd(&mut casVal, 5, 99, atomic.ordAcqRel)
+    io.writeLine("cas ok (期望 1):")
+    io.writeLine(strconv.formatInt(if ok { 1 } else { 0 }, 10))
+    io.writeLine("casVal (期望 99):")
+    io.writeLine(strconv.formatInt(atomic.loadIntOrd(&mut casVal, atomic.ordSeqCst), 10))
+    bool ok2 = atomic.compareAndSwapIntOrd(&mut casVal, 5, 77, atomic.ordAcqRel)
+    io.writeLine("cas2 ok (期望 0，旧值不匹配):")
+    io.writeLine(strconv.formatInt(if ok2 { 1 } else { 0 }, 10))
+
+    // 场景 4：非法 order 归一化——99 不是合法 memory_order，运行时归一化 seq_cst
+    atomic.addIntOrd(&mut badOrder, 7, 99)
+    io.writeLine("badOrder (期望 7，非法序归一化 seq_cst):")
+    io.writeLine(strconv.formatInt(atomic.loadIntOrd(&mut badOrder, atomic.ordSeqCst), 10))
+    return 0
+}

@@ -1,0 +1,2 @@
+arena_map_alloc: entries + idx allocated
+arena_free: ok

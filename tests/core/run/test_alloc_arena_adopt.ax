@@ -1,0 +1,19 @@
+// B4 arena_adopt：把 arena 分配的块 collect 到另一 arena，由新 arena 统一释放
+// 验证：arena_adopt 接口可调用，arena_free 一次性释放被 adopt 的块，不崩溃
+import std.alloc;
+import std.io;
+
+int main() {
+    Arena ar1 = alloc.arena_create();
+    Arena p1 = alloc.arena_alloc(ar1, 16);
+
+    Arena ar2 = alloc.arena_create();
+    alloc.arena_adopt(ar2, p1);
+
+    io.writeLine("arena_adopt: block adopted");
+
+    alloc.arena_free(ar2);
+
+    io.writeLine("arena_free: ok");
+    return 0
+}

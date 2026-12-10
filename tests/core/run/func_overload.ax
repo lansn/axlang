@@ -1,0 +1,21 @@
+// P6-P1-T1 回归：函数重载（按签名查找）
+// 同名函数不同参数数量可共存，调用点按实参数量选择正确重载。
+import std.io
+import std.strconv
+
+// 不同参数数量的重载
+int add(int a, int b) {
+    return a + b
+}
+
+int add(int a, int b, int c) {
+    return a + b + c
+}
+
+int main() {
+    // 参数数量重载：add(1, 2) -> 3
+    io.writeLine(strconv.itoa(add(1, 2)))
+    // 参数数量重载：add(1, 2, 3) -> 6
+    io.writeLine(strconv.itoa(add(1, 2, 3)))
+    return 0
+}

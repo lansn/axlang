@@ -1,0 +1,19 @@
+// 测试 B：ptr_cast 反向（指针→整数）（P3-B）
+import std.io
+import std.strconv
+
+int main() {
+    unsafe {
+        uint8* p = ptr_cast<uint8*>(0x1000);
+        int addr = ptr_cast<int>(p);
+        io.writeLine("addr=")
+        io.writeLine(strconv.formatInt(addr, 10))
+
+        // 验证往返：ptr_cast<int>(ptr_cast<uint8*>(0x1000)) == 0x1000
+        int expected = 4096;
+        int ok = (addr == expected) ? 1 : 0;
+        io.writeLine("ok=")
+        io.writeLine(strconv.formatInt(ok, 10))
+    }
+    return 0;
+}

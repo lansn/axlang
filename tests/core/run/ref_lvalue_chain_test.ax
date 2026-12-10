@@ -1,0 +1,59 @@
+// ref 形参传左值链：必须修改原对象，不能落到值拷贝临时。
+// 覆盖：struct 嵌套字段（隐式/显式 &）、动态数组元素字段、固定数组元素字段、
+//       class 链字段、静态方法 ref 形参、指针解引用、全局变量（旧修复防退化）。
+
+struct P {
+    int x
+    int y
+}
+struct Holder {
+    P p
+    int tag
+}
+
+class Inner {
+    public int v
+    constructor(int x) { this.v = x }
+}
+class HolderC {
+    public Inner inner
+    constructor(int x) { this.inner = new Inner(x) }
+}
+class Bumper {
+    public static void bump2(ref int v) { v = v + 2000 }
+}
+
+int g_tag = 5
+
+void bump(ref int v) { v = v + 1000 }
+
+int main() {
+    Holder h = Holder()
+    h.p.y = 9
+    bump(h.p.y)          // 隐式借用：链式字段
+    bump(&mut h.p.y)         // 显式 &mut：链式字段
+
+    P[] ps = []
+    ps.push(P())
+    bump(&mut ps[0].x)        // 动态数组元素字段
+
+    P[2] fs = [P(), P()]
+    bump(&mut fs[1].x)        // 固定数组元素字段
+
+    HolderC o = new HolderC(1)
+    bump(o.inner.v)      // class 链字段
+    Bumper.bump2(o.inner.v)  // 静态方法 ref 形参
+
+    int q = 7
+    int* pq = &q
+    bump(*pq)            // 指针解引用
+
+    bump(g_tag)          // 全局变量：P1-3 修复防退化
+
+    fmt.printf("h=%d ps=%d fs=%d class=%d deref=%d global=%d\n",
+        h.p.y, ps[0].x, fs[1].x, o.inner.v, q, g_tag)
+    free(ps)
+    free(fs)
+    free(o)
+    return 0
+}

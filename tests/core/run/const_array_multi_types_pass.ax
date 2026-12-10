@@ -1,0 +1,53 @@
+// tests/run/const_array_multi_types_pass.ax —— 多维数组各类型全面测试
+// axlang 类型后缀从内向外解析（与 int?、int[] 风格一致）：
+//   int[2][3] = Array(Array(int, Some(2)), Some(3)) = 3 个 int[2]
+// 字面量写法：[[1,2],[3,4],[5,6]]（3 个数组，每个 2 个元素）
+// 预期输出：见 const_array_multi_types_pass.out
+
+import std.io
+import std.strconv
+
+int main() {
+    // ========== 二维 int 数组（非 const，可读写） ==========
+    int[2][3] mi = [[1, 2], [3, 4], [5, 6]]
+    io.writeLine(strconv.itoa(mi[0][0]))   // 1
+    io.writeLine(strconv.itoa(mi[2][1]))   // 6
+    mi[1][0] = 100
+    io.writeLine(strconv.itoa(mi[1][0]))   // 100
+    io.writeLine(strconv.itoa(mi.len()))   // 3
+    free(mi)
+
+    // ========== 二维 const int 数组 ==========
+    const int[2][3] m2 = [[10, 20], [30, 40], [50, 60]]
+    io.writeLine(strconv.itoa(m2[0][1]))   // 20
+    io.writeLine(strconv.itoa(m2[2][0]))   // 50
+
+    // ========== 三维 int 数组 const ==========
+    const int[2][2][2] c3 = [[[1, 2], [3, 4]], [[5, 6], [7, 8]]]
+    io.writeLine(strconv.itoa(c3[0][0][0]))  // 1
+    io.writeLine(strconv.itoa(c3[1][1][1]))  // 8
+
+    // ========== 二维 float 数组 const ==========
+    const float[2][2] f2 = [[1.5f32, 2.5f32], [3.5f32, 4.5f32]]
+    io.writeLine(strconv.formatFloat(f2[0][0]))  // 1.5
+    io.writeLine(strconv.formatFloat(f2[1][1]))  // 4.5
+
+    // ========== 二维 string 数组 const ==========
+    const string[2][2] s2 = [["a", "b"], ["c", "d"]]
+    io.writeLine(s2[0][1])                 // b
+    io.writeLine(s2[1][0])                 // c
+
+    // ========== 二维 bool 数组 const ==========
+    const bool[2][2] b2 = [[true, false], [false, true]]
+    io.writeLine(strconv.formatBool(b2[0][0]))  // true
+    io.writeLine(strconv.formatBool(b2[1][1]))  // true
+
+    // ========== 二维 int 数组嵌套访问边界 ==========
+    // int[3][2] = 2 个 int[3]（从内向外：先[3]后[2]）
+    const int[3][2] b3 = [[7, 8, 9], [10, 11, 12]]
+    io.writeLine(strconv.itoa(b3[0][0]))  // 7
+    io.writeLine(strconv.itoa(b3[1][2]))  // 12
+    io.writeLine(strconv.itoa(b3.len()))  // 2
+
+    return 0
+}

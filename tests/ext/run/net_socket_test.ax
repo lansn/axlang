@@ -1,0 +1,59 @@
+// tests/run/net_socket_test.ax —— std.net.socket 端到端测试
+// 由 tests/run_all_tests.sh 启动 tests/fixtures/tcp_echo_server.py 后执行。
+// 端口由夹具动态分配并写入本地文件，不依赖外网，输出确定可与 .out 逐字节比对。
+
+import std.io
+import std.file
+import std.strconv
+import std.net.socket
+
+int main() {
+    // 读取夹具写入的两个端口：可用端口 + 必然拒绝连接的端口
+    File pf = file.open("socket_fixture.port")
+    string portText = file.readAll(pf)
+    file.close(&pf)
+
+    File cf = file.open("socket_fixture.closed.port")
+    string closedText = file.readAll(cf)
+    file.close(&cf)
+
+    int port = strconv.parseInt(portText, 10)
+    int closedPort = strconv.parseInt(closedText, 10)
+
+    // connect：成功返回非负句柄
+    int sock = socket.connect("127.0.0.1", port, 3000)
+    if sock < 0 {
+        io.writeLine("connect=0")
+        return 1
+    }
+    io.writeLine("connect=1")
+
+    // send：返回已发送字节数（"PING" = 4）
+    int sent = socket.send(sock, "PING")
+    io.writeLine("send=" + strconv.itoa(sent))
+
+    // recv：收到夹具固定响应 "PONG:AXLANG"（11 字节）
+    string reply = socket.recv(sock, 64, 3000)
+    int got = reply.len()
+    io.writeLine("recv=" + strconv.itoa(got))
+    io.writeLine("reply=" + reply)
+
+    // 夹具半关闭后再次 recv 应返回 0（EOF 路径）
+    string eofBuf = socket.recv(sock, 64, 3000)
+    int eof = eofBuf.len()
+    io.writeLine("eof=" + strconv.itoa(eof))
+
+    // close：成功返回 0
+    int closed = socket.close(sock)
+    io.writeLine("close=" + strconv.itoa(closed))
+
+    // 连接未监听端口：connect 失败返回 -1
+    int bad = socket.connect("127.0.0.1", closedPort, 1000)
+    if bad < 0 {
+        io.writeLine("connect_refused=1")
+    } else {
+        io.writeLine("connect_refused=0")
+        socket.close(bad)
+    }
+    return 0
+}

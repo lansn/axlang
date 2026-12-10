@@ -1,0 +1,40 @@
+// tests/run/math_cmp_test.ax —— 标准库 std.math.cmp
+import std.io
+import std.strconv
+import std.math.cmp
+
+int main() {
+    /* 整数比较 */
+    io.writeLine("compare(1,2)=")
+    io.writeLine(strconv.itoa(std.math.cmp.compare(int(1), int(2))))
+    io.writeLine("compare(2,1)=")
+    io.writeLine(strconv.itoa(std.math.cmp.compare(int(2), int(1))))
+    io.writeLine("compare(1,1)=")
+    io.writeLine(strconv.itoa(std.math.cmp.compare(int(1), int(1))))
+
+    /* less 测试 */
+    io.writeLine("less(1,2)=")
+    io.writeLine(strconv.itoa(std.math.cmp.less(int(1), int(2))))
+    io.writeLine("less(2,1)=")
+    io.writeLine(strconv.itoa(std.math.cmp.less(int(2), int(1))))
+    io.writeLine("less(1,1)=")
+    io.writeLine(strconv.itoa(std.math.cmp.less(int(1), int(1))))
+
+    /* 浮点数比较 */
+    io.writeLine("compare(1.5,2.5)=")
+    io.writeLine(strconv.itoa(std.math.cmp.compare(float(1.5), float(2.5))))
+    io.writeLine("compare(2.5,1.5)=")
+    io.writeLine(strconv.itoa(std.math.cmp.compare(float(2.5), float(1.5))))
+
+    /* 字符串比较 */
+    io.writeLine("compare(\"abc\",\"abd\")=")
+    io.writeLine(strconv.itoa(std.math.cmp.compare("abc", "abd")))
+    io.writeLine("compare(\"abd\",\"abc\")=")
+    io.writeLine(strconv.itoa(std.math.cmp.compare("abd", "abc")))
+
+    /* 不同类型：int < float */
+    io.writeLine("compare(int(1),float(1.5))=")
+    io.writeLine(strconv.itoa(std.math.cmp.compare(int(1), float(1.5))))
+
+    return 0
+}

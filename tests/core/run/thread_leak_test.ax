@@ -1,0 +1,99 @@
+// tests/run/thread_leak_test.ax —— 多线程内存压力测试（配合 AX_TRACK_MEM 泄漏检测）
+// 验证点：
+//   1. 8 个线程通过 thread() 并发启动，各自执行字符串拼接 / map 增删 / 切片分配
+//   2. 每线程使用 arena 分配 class 实例（ArenaRef<Node>），函数退出时整体释放
+//   3. 全局 Mutex 保护 doneCount，join 后计数应为 8（无丢失更新）
+//   4. 配合追踪构建（gcc -DAX_TRACK_MEM 编译 axrt + lib + 用户 C），
+//      退出时 ax_rt_dump_leaks() 报告未释放分配，用于泄漏分析
+//
+// 预期输出：
+//   threads-done=
+//   8
+//   thread-leak-test: PASS
+//
+// 注意：AX_TRACK_MEM 追踪表本身无锁（单线程辅助设施），
+// 多线程并发分配时泄漏统计可能受竞态影响，结论需结合多次运行对比。
+
+import std.io
+import std.strconv
+import std.sync
+
+class Node {
+    public int v
+    constructor(int n) {
+        this.v = n
+    }
+    public int value() {
+        return this.v
+    }
+}
+
+int doneCount = 0
+Mutex mu
+
+public void worker(object ctx) {
+    // 每线程独立的 arena：函数退出时 ax_arena_free 整体释放
+    var ar = new Arena()
+    int arenaAcc = 0
+
+    int acc = 0
+    int i = 0
+    while i < 150 {
+        // 字符串拼接：每轮产生多个临时堆分配
+        string s = "worker-" + strconv.itoa(i) + "-payload-abcdefg"
+        acc = acc + s.len()
+
+        // map 增删：键与桶的堆分配
+        map<string, int> m = {}
+        m["k" + strconv.itoa(i)] = i
+        acc = acc + m["k" + strconv.itoa(i)]
+        free(m)
+
+        // 切片：数组的堆分配
+        int[] a = [i, i + 1, i + 2]
+        acc = acc + a[0] + a[2]
+        free(a)
+
+        // arena 分配 class 实例（40 个/线程，作用域退出统一释放）
+        if i < 40 {
+            ArenaRef<Node> n = ar.alloc(Node(i))
+            arenaAcc = arenaAcc + n.value()
+        }
+
+        i = i + 1
+    }
+
+    std.sync.mutexLock(&mut mu)
+    doneCount = doneCount + 1
+    std.sync.mutexUnlock(&mut mu)
+}
+
+int main() {
+    var t0 = thread(worker, 0)
+    var t1 = thread(worker, 0)
+    var t2 = thread(worker, 0)
+    var t3 = thread(worker, 0)
+    var t4 = thread(worker, 0)
+    var t5 = thread(worker, 0)
+    var t6 = thread(worker, 0)
+    var t7 = thread(worker, 0)
+
+    t0.join()
+    t1.join()
+    t2.join()
+    t3.join()
+    t4.join()
+    t5.join()
+    t6.join()
+    t7.join()
+
+    io.writeLine("threads-done=")
+    io.writeLine(strconv.itoa(doneCount))
+    if doneCount == 8 {
+        io.writeLine("thread-leak-test: PASS")
+    } else {
+        io.writeLine("thread-leak-test: FAIL")
+        return 1
+    }
+    return 0
+}

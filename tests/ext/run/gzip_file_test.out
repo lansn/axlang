@@ -1,0 +1,7 @@
+gzip.compressFile(noexist)=
+-1
+gzip.compressFile end
+gzip.decompressFile(noexist)=
+-1
+gzip.decompressFile end
+ok

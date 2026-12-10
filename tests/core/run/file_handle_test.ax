@@ -1,0 +1,113 @@
+// tests/run/file_handle_test.ax —— std.file OS 句柄行为测试
+// 覆盖：失败句柄安全性（open 不存在文件）、create 截断、append、
+// writeLine 字节数、rename/remove 生命周期、tempFile 句柄。
+// 不依赖外部夹具；临时文件用相对路径，结束前清理。
+// 已知限制（见审计 F-6）：File 句柄为 copy 语义，double close 是
+// 悬空指针 UB 会崩溃，不可作为运行用例，仅登记审计。
+
+import std.io
+import std.file
+import std.strconv
+import std.filepath
+
+int main() {
+    // 1. 失败句柄（open 不存在的文件）：readAll 空串 / write -1 / close no-op，全程不崩溃
+    File bad = file.open("no_such_file_xyz_12345.txt")
+    string s0 = file.readAll(bad)
+    if s0 == "" {
+        io.writeLine("read_invalid=empty")
+    } else {
+        io.writeLine("read_invalid=nonempty")
+    }
+    io.writeLine("write_invalid=" + strconv.itoa(file.write(bad, "x")))
+    file.close(bad)
+    io.writeLine("close_invalid_ok=1")
+
+    // 2. 路径级 API 的失败路径
+    io.writeLine("size_missing=" + strconv.itoa(file.size("no_such_file_xyz_12345.txt")))
+    io.writeLine("modtime_missing=" + strconv.itoa(file.modTime("no_such_file_xyz_12345.txt")))
+    io.writeLine("exists_missing=" + strconv.itoa(file.exists("no_such_file_xyz_12345.txt")))
+    io.writeLine("isfile_missing=" + strconv.itoa(file.isFile("no_such_file_xyz_12345.txt")))
+    io.writeLine("writeall_nodir=" + strconv.itoa(file.writeAll("no_such_dir_xyz/fh.txt", "x") == 0 ? 1 : 0))
+    io.writeLine("remove_missing=" + strconv.itoa(file.remove("no_such_file_xyz_12345.txt") == 0 ? 1 : 0))
+
+    // 3. create 截断语义：已有内容被覆盖
+    file.writeAll("fh_trunc.txt", "AAAA")
+    File f1 = file.create("fh_trunc.txt")
+    file.write(f1, "B")
+    file.close(f1)
+    File r1 = file.open("fh_trunc.txt")
+    string t1 = file.readAll(r1)
+    file.close(r1)
+    if t1 == "B" {
+        io.writeLine("create_trunc=1")
+    } else {
+        io.writeLine("create_trunc=0")
+    }
+
+    // 4. append 追加语义
+    File f2 = file.append("fh_trunc.txt")
+    file.write(f2, "CD")
+    file.close(f2)
+    File r2 = file.open("fh_trunc.txt")
+    string t2 = file.readAll(r2)
+    file.close(r2)
+    if t2 == "BCD" {
+        io.writeLine("append=1")
+    } else {
+        io.writeLine("append=0")
+    }
+
+    // 5. writeLine 返回字节数（含换行），内容为 "hi\n"（rtc 一律二进制模式，无 CRLF 改写）
+    File f3 = file.create("fh_wl.txt")
+    int wn = file.writeLine(f3, "hi")
+    file.close(f3)
+    io.writeLine("writeline_bytes=" + strconv.itoa(wn))
+    File r3 = file.open("fh_wl.txt")
+    string t3 = file.readAll(r3)
+    file.close(r3)
+    if t3 == "hi\n" {
+        io.writeLine("writeline_content=1")
+    } else {
+        io.writeLine("writeline_content=0")
+    }
+
+    // 6. rename / exists / isFile 生命周期
+    file.writeAll("fh_a.txt", "R")
+    int rn = file.rename("fh_a.txt", "fh_b.txt")
+    io.writeLine("rename_rc=" + strconv.itoa(rn))
+    io.writeLine("rename_old_gone=" + strconv.itoa(file.exists("fh_a.txt") == 0 ? 1 : 0))
+    io.writeLine("rename_new_isfile=" + strconv.itoa(file.isFile("fh_b.txt")))
+
+    // 7. remove 后 reopen 失败（返回失败句柄，readAll 空串）
+    file.remove("fh_b.txt")
+    File r4 = file.open("fh_b.txt")
+    string s4 = file.readAll(r4)
+    file.close(r4)
+    if s4 == "" {
+        io.writeLine("reopen_removed=empty")
+    } else {
+        io.writeLine("reopen_removed=nonempty")
+    }
+
+    // 8. tempFile 句柄可写；文件名含时间戳，用 glob 清理
+    File tf = file.tempFile(".", "fh_tmp_")
+    int tw = file.write(tf, "T")
+    file.close(tf)
+    io.writeLine("tempfile_write=" + strconv.itoa(tw))
+    string[] tmps = filepath.glob("fh_tmp_*.tmp")
+    int cleaned = 0
+    for x in tmps {
+        file.remove(x)
+        cleaned = cleaned + 1
+    }
+    io.writeLine("tempfile_cleaned=" + strconv.itoa(cleaned))
+    free(tmps)
+
+    // 清理本轮产物
+    file.remove("fh_trunc.txt")
+    file.remove("fh_wl.txt")
+    file.remove("fh_b.txt")
+    file.remove("fh_a.txt")
+    return 0
+}

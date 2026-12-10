@@ -1,0 +1,67 @@
+// tests/run/mutual_recursion_multi_site_pass.ax —— ≥3 函数环中单函数多站点调用测试
+// 验证点：f1 在 3 函数环中同时调用 f2 和 f3（多站点调用）。
+import std.io
+import std.strconv
+
+// ---------- 案例：3 函数环，f1 有 2 个调用站点 ----------
+// int f1(int n) { if (n <= 0) return 1; return f2(n - 1) + f3(n - 1) }
+// int f2(int n) { if (n <= 0) return 0; return f3(n - 1) }
+// int f3(int n) { if (n <= 0) return 1; return f1(n - 1) }
+int f1(int n) {
+    if n <= 0 { return 1 }
+    return f2(n - 1) + f3(n - 1)
+}
+
+int f2(int n) {
+    if n <= 0 { return 0 }
+    return f3(n - 1)
+}
+
+int f3(int n) {
+    if n <= 0 { return 1 }
+    return f1(n - 1)
+}
+
+int main() {
+    // f1(0) = 1
+    io.writeLine("f1_0=")
+    io.writeLine(strconv.itoa(f1(0)))
+
+    // f1(1) = f2(0) + f3(0) = 0 + 1 = 1
+    io.writeLine("f1_1=")
+    io.writeLine(strconv.itoa(f1(1)))
+
+    // f1(2) = f2(1) + f3(1) = f3(0) + f1(0) = 1 + 1 = 2
+    io.writeLine("f1_2=")
+    io.writeLine(strconv.itoa(f1(2)))
+
+    // f1(3) = f2(2) + f3(2) = f3(1) + f1(1) = f1(0) + f2(0)+f3(0) = 1 + 0 + 1 = 2
+    io.writeLine("f1_3=")
+    io.writeLine(strconv.itoa(f1(3)))
+
+    // f2(0) = 0
+    io.writeLine("f2_0=")
+    io.writeLine(strconv.itoa(f2(0)))
+
+    // f2(1) = f3(0) = 1
+    io.writeLine("f2_1=")
+    io.writeLine(strconv.itoa(f2(1)))
+
+    // f2(2) = f3(1) = f1(0) = 1
+    io.writeLine("f2_2=")
+    io.writeLine(strconv.itoa(f2(2)))
+
+    // f3(0) = 1
+    io.writeLine("f3_0=")
+    io.writeLine(strconv.itoa(f3(0)))
+
+    // f3(1) = f1(0) = 1
+    io.writeLine("f3_1=")
+    io.writeLine(strconv.itoa(f3(1)))
+
+    // f3(2) = f1(1) = 1
+    io.writeLine("f3_2=")
+    io.writeLine(strconv.itoa(f3(2)))
+
+    return 0
+}

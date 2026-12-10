@@ -1,0 +1,70 @@
+// tests/run/mutual_recursion_acc_pass.ax —— 带累加器的互递归显式栈转换测试
+// 验证点：互递归环中携带累加器参数，基准情况返回累加器，递归调用更新累加器。
+import std.io
+import std.strconv
+
+// ---------- 案例 1：带累加器的 2 函数互递归 f1/f2 ----------
+// 计算 1+2+...+n
+// int f1(int n, int acc) { if (n <= 0) return acc; return f2(n - 1, acc + n) }
+// int f2(int n, int acc) { if (n <= 0) return acc; return f1(n - 1, acc + n) }
+int f1(int n, int acc) {
+    if n <= 0 { return acc }
+    return f2(n - 1, acc + n)
+}
+
+int f2(int n, int acc) {
+    if n <= 0 { return acc }
+    return f1(n - 1, acc + n)
+}
+
+int main() {
+    // f1(0, 0) = 0
+    io.writeLine("f1_0_0=")
+    io.writeLine(strconv.itoa(f1(0, 0)))
+
+    // f1(1, 0) = f2(0, 1) = 1
+    io.writeLine("f1_1_0=")
+    io.writeLine(strconv.itoa(f1(1, 0)))
+
+    // f1(2, 0) = f2(1, 2) = f1(0, 3) = 3
+    io.writeLine("f1_2_0=")
+    io.writeLine(strconv.itoa(f1(2, 0)))
+
+    // f1(3, 0) = 6
+    io.writeLine("f1_3_0=")
+    io.writeLine(strconv.itoa(f1(3, 0)))
+
+    // f1(4, 0) = 10
+    io.writeLine("f1_4_0=")
+    io.writeLine(strconv.itoa(f1(4, 0)))
+
+    // f1(5, 0) = 15
+    io.writeLine("f1_5_0=")
+    io.writeLine(strconv.itoa(f1(5, 0)))
+
+    // f1(10, 0) = 55
+    io.writeLine("f1_10_0=")
+    io.writeLine(strconv.itoa(f1(10, 0)))
+
+    // f2(0, 0) = 0
+    io.writeLine("f2_0_0=")
+    io.writeLine(strconv.itoa(f2(0, 0)))
+
+    // f2(1, 0) = f1(0, 1) = 1
+    io.writeLine("f2_1_0=")
+    io.writeLine(strconv.itoa(f2(1, 0)))
+
+    // f2(2, 0) = f1(1, 2) = f2(0, 3) = 3
+    io.writeLine("f2_2_0=")
+    io.writeLine(strconv.itoa(f2(2, 0)))
+
+    // f2(3, 0) = 6
+    io.writeLine("f2_3_0=")
+    io.writeLine(strconv.itoa(f2(3, 0)))
+
+    // f2(4, 0) = 10
+    io.writeLine("f2_4_0=")
+    io.writeLine(strconv.itoa(f2(4, 0)))
+
+    return 0
+}

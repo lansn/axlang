@@ -1,0 +1,24 @@
+// X-P1-1 per-container arena 深化：axrt C 层 arena 容器分配原语
+// 验证：在单一 arena 内依次分配多个容器底层缓冲区（模拟 int[]/string[]/map 存储），
+// arena_free 一次性释放全部，不崩溃，exit code 0。
+// 通过 std.alloc ax 层包装函数调用 axrt 原语（arena_create/arena_alloc/arena_arr_alloc/arena_free），
+// 这些原语在 axrt 中实现，通过运行时 .o 链接。
+import std.alloc;
+import std.io;
+
+int main() {
+    Arena ar = alloc.arena_create();
+
+    // 模拟三个容器在 arena 内分配底层缓冲区（元素大小分别为 8/8/16 字节）
+    Arena buf1 = alloc.arena_arr_alloc(ar, 10, 8);   // int[10] 等价缓冲区
+    Arena buf2 = alloc.arena_arr_alloc(ar, 20, 8);   // int[20] 等价缓冲区
+    Arena buf3 = alloc.arena_arr_alloc(ar, 5, 16);   // map entries 等价缓冲区
+    buf1; buf2; buf3;                              // 引用以避免 W1005
+
+    io.writeLine("arena_container: 3 containers created");
+
+    alloc.arena_free(ar);
+
+    io.writeLine("arena_free: ok");
+    return 0
+}

@@ -1,0 +1,28 @@
+import std.io
+import std.strconv
+
+struct Point {
+    int x
+    int y
+}
+
+struct Rec {
+    byte tag
+    int val
+}
+
+int main() {
+    io.writeLine("alignof(int):")
+    io.writeLine(strconv.formatInt(alignof(int), 10))
+    io.writeLine("alignof(bool):")
+    io.writeLine(strconv.formatInt(alignof(bool), 10))
+    io.writeLine("offsetof(Point, x):")
+    io.writeLine(strconv.formatInt(offsetof(Point, x), 10))
+    io.writeLine("offsetof(Point, y):")
+    io.writeLine(strconv.formatInt(offsetof(Point, y), 10))
+    io.writeLine("offsetof(Rec, tag):")
+    io.writeLine(strconv.formatInt(offsetof(Rec, tag), 10))
+    io.writeLine("offsetof(Rec, val):")
+    io.writeLine(strconv.formatInt(offsetof(Rec, val), 10))
+    return 0
+}
