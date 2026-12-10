@@ -1859,6 +1859,9 @@ impl<'a> Sema<'a> {
             if segs.len() == 1 && (name == "print" || name == "println") {
                 return self.call_print(e, args, name);
             }
+            if segs.len() == 1 && (name == "readFile" || name == "writeFile") {
+                return self.call_file_rw(e, args, name);
+            }
             if segs.len() == 1 && name == "parent" {
                 return self.call_parent_ctor(e, args);
             }
@@ -2998,6 +3001,46 @@ impl<'a> Sema<'a> {
         };
         self.sl(e.id).bname = Some(base.to_string());
         t_void()
+    }
+
+    /// `readFile(path: string) -> string` / `writeFile(path: string, content: string) -> int`
+    /// 内建全局函数，无需 import std.io，直接调用 axrt C 原语 ax_read_file / ax_file_write_all。
+    fn call_file_rw(&mut self, e: &ast::EPtr, args: &[ast::N<ast::Arg>], name: &str) -> Ty {
+        match name {
+            "readFile" => {
+                // readFile(path: string) -> string
+                if args.len() != 1 {
+                    self.err("E4031", &e.tok, "N-20", "`readFile` 需要 1 个实参，得到 {0}", &[&args.len()]);
+                } else {
+                    let t = self.check_expr(&args[0].k.expr, None);
+                    if !matches!(&*t, TyS::Str) {
+                        self.coerce(&args[0].k.expr, &t_string(), "readFile 路径实参");
+                    }
+                }
+                self.sl(e.id).ckind = Some("builtin");
+                self.sl(e.id).bname = Some("readFile".to_string());
+                t_string()
+            }
+            "writeFile" => {
+                // writeFile(path: string, content: string) -> int
+                if args.len() != 2 {
+                    self.err("E4031", &e.tok, "N-20", "`writeFile` 需要 2 个实参，得到 {0}", &[&args.len()]);
+                } else {
+                    let t0 = self.check_expr(&args[0].k.expr, None);
+                    if !matches!(&*t0, TyS::Str) {
+                        self.coerce(&args[0].k.expr, &t_string(), "writeFile 路径实参");
+                    }
+                    let t1 = self.check_expr(&args[1].k.expr, None);
+                    if !matches!(&*t1, TyS::Str) {
+                        self.coerce(&args[1].k.expr, &t_string(), "writeFile 内容实参");
+                    }
+                }
+                self.sl(e.id).ckind = Some("builtin");
+                self.sl(e.id).bname = Some("writeFile".to_string());
+                t_int()
+            }
+            _ => t_void(),
+        }
     }
 
     fn call_plain(

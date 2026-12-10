@@ -2076,6 +2076,21 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 self.emit_print(args, bname == "println");
                 return "0".to_string();
             }
+            if bname == "readFile" {
+                // readFile(path: string) -> string
+                // 生成: ax_str result = AX_S(""); ax_read_file(path, &result);
+                let path_val = self.gen(&args[0].k.expr, None, false, false);
+                let t = self.tmpn();
+                self.emit(format!("ax_str {} = AX_S(\"\");", t));
+                self.emit(format!("ax_read_file({}, &{});", path_val, t));
+                return t;
+            }
+            if bname == "writeFile" {
+                // writeFile(path: string, content: string) -> int
+                let path_val = self.gen(&args[0].k.expr, None, false, false);
+                let content_val = self.gen(&args[1].k.expr, None, false, false);
+                return format!("ax_file_write_all({}, {})", path_val, content_val);
+            }
             return "0".to_string();
         }
         if ck == "module" {
