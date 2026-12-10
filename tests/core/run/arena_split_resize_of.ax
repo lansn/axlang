@@ -1,0 +1,31 @@
+// P3：arena 块内 split / resize / 数组字面量 走 arena 分配
+// 验证：arena 块内使用 split/resize/[] 触发多次扩容，arena_free 一次性释放，exit code 0。
+import std.alloc;
+import std.io;
+import std.strconv;
+
+int main() {
+    Arena ar = alloc.arena_create();
+
+    arena(ar) {
+        // 数组字面量：[] 在 arena 块内构造（走 ax_arr_of_arena）
+        int[] nums = [1, 2, 3, 4, 5];
+        io.writeLine("nums_len=" + strconv.itoa(nums.len));
+
+        // resize：在 arena 块内扩容（走 ax_arr_resize_arena）
+        nums.resize(10);
+        io.writeLine("nums_resize_len=" + strconv.itoa(nums.len));
+        io.writeLine("nums_resize_5=" + strconv.itoa(nums[5]));
+
+        // split：在 arena 块内分割字符串（走 ax_str_split_arena + ax_arr_from_arena）
+        string[] parts = "a,b,c,d,e".split(",");
+        io.writeLine("parts_len=" + strconv.itoa(parts.len));
+        io.writeLine("parts_0=" + parts[0]);
+        io.writeLine("parts_4=" + parts[4]);
+    }
+
+    alloc.arena_free(ar);
+
+    io.writeLine("arena_free: ok");
+    return 0
+}

@@ -922,6 +922,47 @@ static inline void ax_arr_push_arena(ax_arena* ar, ax_arr* a, const void* v, int
     a->len++;
 }
 
+/* arena 版本的数组 resize：扩容在 arena 内 bump 分配，旧缓冲区不 free（随 arena_free 一并回收）。
+ * 不足时零初始化新增元素，超出时截断。 */
+static inline void ax_arr_resize_arena(ax_arena* ar, ax_arr* a, int64_t n, int64_t esz) {
+    if (n < 0) n = 0;
+    if (n > a->cap) {
+        int64_t cap = a->cap ? a->cap * 2 : 4;
+        while (cap < n) cap *= 2;
+        void* nd = ax_arena_alloc(ar, cap * esz);
+        if (a->len > 0 && a->data != NULL) memcpy(nd, a->data, (size_t)(a->len * esz));
+        /* 不 ax_free(a->data)：arena 内的旧块由 arena_free 统一回收 */
+        a->data = nd;
+        a->cap = cap;
+    }
+    if (n > a->len && a->data != NULL)
+        memset((uint8_t*)a->data + a->len * esz, 0, (size_t)((n - a->len) * esz));
+    a->len = n;
+}
+
+/* arena 版本的 ax_arr_from：在 arena 内分配并拷贝 src 的 n 个元素到 out。 */
+static inline void ax_arr_from_arena(ax_arena* ar, void* out, const void* src, int64_t n, int64_t esz) {
+    ax_arr* a = (ax_arr*)out;
+    a->len = n;
+    a->cap = n;
+    if (n <= 0) { a->data = NULL; return; }
+    a->data = ax_arena_alloc(ar, n * esz);
+    memcpy(a->data, src, (size_t)(n * esz));
+}
+
+/* arena 版本的 ax_arr_of：在 arena 内创建包含 src 前 n 个元素的数组。 */
+static inline ax_arr ax_arr_of_arena(ax_arena* ar, const void* src, int64_t n, int64_t esz) {
+    ax_arr a;
+    ax_arr_from_arena(ar, &a, src, n, esz);
+    return a;
+}
+
+/* arena 版本的 string split：结果数组在 arena 内 bump 分配，不触碰 malloc/free。
+ * 元素 ax_str 仅为原字符串的视图，不单独分配。 */
+ax_str* ax_str_split_arena(ax_arena* ar, ax_str s, ax_str sep, int64_t* n);
+ax_str* ax_str_split_n_arena(ax_arena* ar, ax_str s, ax_str sep, int64_t n, int64_t* out_n);
+ax_str* ax_str_split_after_arena(ax_arena* ar, ax_str s, ax_str sep, int64_t* n);
+
 /* ---------------- 并发（线程 + 阻塞队列）----------------
  * axlang 并发模型：显式线程 + 线程安全阻塞队列，线程间不共享可变对象，
  * 仅通过 queue 传递消息。避免 async/await 状态机和手动锁。

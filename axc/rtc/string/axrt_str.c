@@ -558,6 +558,113 @@ ax_str* ax_str_split_after(ax_str s, ax_str sep, int64_t* n) {
     return out;
 }
 
+/* string.Split arena 版本：结果数组在 arena 内 bump 分配，不触碰 malloc/free。 */
+ax_str* ax_str_split_arena(ax_arena* ar, ax_str s, ax_str sep, int64_t* n) {
+    int64_t cap = 8, cnt = 0;
+    ax_str* out = (ax_str*)ax_arena_alloc(ar, (int64_t)sizeof(ax_str) * cap);
+    if (sep.len == 0) {
+        out[0] = s; *n = 1; return out;
+    }
+    int64_t start = 0;
+    int64_t i = 0;
+    while (i + sep.len <= s.len) {
+        if (memcmp(s.p + i, sep.p, (size_t)sep.len) == 0) {
+            if (cnt + 1 >= cap) {
+                cap *= 2;
+                ax_str* nout = (ax_str*)ax_arena_alloc(ar, (int64_t)sizeof(ax_str) * cap);
+                memcpy(nout, out, (size_t)cnt * sizeof(ax_str));
+                /* 不 ax_free(out)：arena 内的旧块由 arena_free 统一回收 */
+                out = nout;
+            }
+            out[cnt++] = ax_str_from_bytes(s.p + start, i - start);
+            i += sep.len;
+            start = i;
+        } else {
+            i++;
+        }
+    }
+    if (cnt + 1 > cap) {
+        cap = cnt + 1;
+        ax_str* nout = (ax_str*)ax_arena_alloc(ar, (int64_t)sizeof(ax_str) * cap);
+        memcpy(nout, out, (size_t)cnt * sizeof(ax_str));
+        /* 不 ax_free(out)：arena 内的旧块由 arena_free 统一回收 */
+        out = nout;
+    }
+    out[cnt++] = ax_str_from_bytes(s.p + start, s.len - start);
+    *n = cnt;
+    return out;
+}
+
+/* string.SplitN arena 版本。 */
+ax_str* ax_str_split_n_arena(ax_arena* ar, ax_str s, ax_str sep, int64_t n, int64_t* out_n) {
+    int64_t cap = 8, cnt = 0;
+    ax_str* out = (ax_str*)ax_arena_alloc(ar, (int64_t)sizeof(ax_str) * cap);
+    if (n <= 0) { *out_n = 0; return out; }
+    if (sep.len == 0) {
+        out[0] = s; *out_n = 1; return out;
+    }
+    int64_t start = 0;
+    int64_t i = 0;
+    while (cnt + 1 < n && i + sep.len <= s.len) {
+        if (memcmp(s.p + i, sep.p, (size_t)sep.len) == 0) {
+            if (cnt + 1 >= cap) {
+                cap *= 2;
+                ax_str* nout = (ax_str*)ax_arena_alloc(ar, (int64_t)sizeof(ax_str) * cap);
+                memcpy(nout, out, (size_t)cnt * sizeof(ax_str));
+                /* 不 ax_free(out)：arena 内的旧块由 arena_free 统一回收 */
+                out = nout;
+            }
+            out[cnt++] = ax_str_from_bytes(s.p + start, i - start);
+            i += sep.len;
+            start = i;
+        } else {
+            i++;
+        }
+    }
+    out[cnt++] = ax_str_from_bytes(s.p + start, s.len - start);
+    *out_n = cnt;
+    return out;
+}
+
+/* string.SplitAfter arena 版本。 */
+ax_str* ax_str_split_after_arena(ax_arena* ar, ax_str s, ax_str sep, int64_t* n) {
+    int64_t cap = 8, cnt = 0;
+    ax_str* out = (ax_str*)ax_arena_alloc(ar, (int64_t)sizeof(ax_str) * cap);
+    if (sep.len == 0) {
+        out[0] = s; *n = 1; return out;
+    }
+    int64_t start = 0;
+    int64_t i = 0;
+    while (i + sep.len <= s.len) {
+        if (memcmp(s.p + i, sep.p, (size_t)sep.len) == 0) {
+            if (cnt + 1 >= cap) {
+                cap *= 2;
+                ax_str* nout = (ax_str*)ax_arena_alloc(ar, (int64_t)sizeof(ax_str) * cap);
+                memcpy(nout, out, (size_t)cnt * sizeof(ax_str));
+                /* 不 ax_free(out)：arena 内的旧块由 arena_free 统一回收 */
+                out = nout;
+            }
+            out[cnt++] = ax_str_from_bytes(s.p + start, i + sep.len - start);
+            i += sep.len;
+            start = i;
+        } else {
+            i++;
+        }
+    }
+    if (start < s.len) {
+        if (cnt + 1 > cap) {
+            cap = cnt + 1;
+            ax_str* nout = (ax_str*)ax_arena_alloc(ar, (int64_t)sizeof(ax_str) * cap);
+            memcpy(nout, out, (size_t)cnt * sizeof(ax_str));
+            /* 不 ax_free(out)：arena 内的旧块由 arena_free 统一回收 */
+            out = nout;
+        }
+        out[cnt++] = ax_str_from_bytes(s.p + start, s.len - start);
+    }
+    *n = cnt;
+    return out;
+}
+
 
 ax_str ax_str_trim(ax_str s) {
     int64_t a = 0, b = s.len;

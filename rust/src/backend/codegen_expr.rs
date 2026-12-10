@@ -1157,13 +1157,20 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             .map(|x| self.gen(x, Some(&et), false, false))
             .collect();
         let etc = self.cg.ct(&et);
-        format!(
-            "ax_arr_of(({}[]){{ {} }}, {}, (int64_t)sizeof({}))",
-            etc,
-            vals.join(", "),
-            elems.len(),
-            etc
-        )
+        if let Some(ar) = &self.current_arena {
+            format!(
+                "ax_arr_of_arena({}, ({}[]){{ {} }}, {}, (int64_t)sizeof({}))",
+                ar, etc, vals.join(", "), elems.len(), etc
+            )
+        } else {
+            format!(
+                "ax_arr_of(({}[]){{ {} }}, {}, (int64_t)sizeof({}))",
+                etc,
+                vals.join(", "),
+                elems.len(),
+                etc
+            )
+        }
     }
 
     fn brace_lit(&mut self, e: &'a ast::EPtr) -> String {
@@ -4483,14 +4490,18 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         let n = self.tmpn();
                         let cnt = self.tmpn();
                         self.emit(format!("int64_t {} = 0;", cnt));
-                        self.emit(format!(
-                            "ax_str* {0}_raw = ax_str_split({1}, {2}, &{3});",
-                            n, tv, a[0], cnt
-                        ));
-                        self.emit(format!(
-                            "ax_arr {0}; ax_arr_from(&{0}, {0}_raw, {1}, (int64_t)sizeof(ax_str)); ax_free({0}_raw);",
-                            n, cnt
-                        ));
+                        let split_stmt = if let Some(ar) = &self.current_arena {
+                            format!(
+                                "ax_str* {0}_raw = ax_str_split_arena({1}, {2}, {3}, &{4}); ax_arr {0}; ax_arr_from_arena({1}, &{0}, {0}_raw, {4}, (int64_t)sizeof(ax_str)); /* 不 ax_free({0}_raw)：arena 内由 arena_free 统一回收 */",
+                                n, ar, tv, a[0], cnt
+                            )
+                        } else {
+                            format!(
+                                "ax_str* {0}_raw = ax_str_split({1}, {2}, &{3}); ax_arr {0}; ax_arr_from(&{0}, {0}_raw, {1}, (int64_t)sizeof(ax_str)); ax_free({0}_raw);",
+                                n, tv, a[0], cnt
+                            )
+                        };
+                        self.emit(split_stmt);
                         n
                     }
                     _ => "0".to_string(),
@@ -4689,10 +4700,12 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     "resize" => {
                         // 调整长度为 n，不足时零初始化，超出时截断
                         let etc = self.cg.ct(&et);
-                        self.emit(format!(
-                            "ax_arr_resize(&{}, {}, (int64_t)sizeof({}));",
-                            tv, a[0], etc
-                        ));
+                        let resize_stmt = if let Some(ar) = &self.current_arena {
+                            format!("ax_arr_resize_arena({}, &{}, {}, (int64_t)sizeof({}));", ar, tv, a[0], etc)
+                        } else {
+                            format!("ax_arr_resize(&{}, {}, (int64_t)sizeof({}));", tv, a[0], etc)
+                        };
+                        self.emit(resize_stmt);
                         "0".to_string()
                     }
                     "merge" => {
