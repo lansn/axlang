@@ -270,6 +270,29 @@ ax_str ax_str_concat(ax_str a, ax_str b) {
     return ax_str_make_heap(q, total);
 }
 
+/* ---------------- arena 版本的字符串拼接 ----------------
+ * 结果缓冲区在 arena 内 bump 分配，不 ax_free（由 arena_free 一次性回收）。
+ * 短结果（≤SSO_MAX）走内嵌，不触碰 arena。长结果走 arena 堆，不登记 owned 表，
+ * 调用者不应对返回值调用 ax_str_free（arena 统一回收）。 */
+ax_str ax_str_concat_arena(ax_arena* ar, ax_str a, ax_str b) {
+    int64_t la = ax_str_len(a), lb = ax_str_len(b);
+    if (la == 0) return b;
+    if (lb == 0) return a;
+    int64_t total = la + lb;
+    if (total <= AX_STR_SSO_MAX) {
+        uint8_t buf[AX_STR_SSO_MAX];
+        memcpy(buf, ax_str_data(a), (size_t)la);
+        memcpy(buf + la, ax_str_data(b), (size_t)lb);
+        return ax_str_make_inline(buf, total);
+    }
+    uint8_t* q = (uint8_t*)ax_arena_alloc(ar, total + 1);
+    memcpy(q, ax_str_data(a), (size_t)la);
+    memcpy(q + la, ax_str_data(b), (size_t)lb);
+    q[total] = 0;
+    /* 不 ax_str_owned_remember：arena 内存由 arena_free 统一回收 */
+    return ax_str_make_heap(q, total);
+}
+
 
 
 
@@ -826,19 +849,9 @@ ax_str ax_str_to_lower(ax_str s) {
     return r;
 }
 
-/* string.ToUpperRune：对单个码点做大小写转换（对标 Go strings.ToUpperRune / C toupper，
- * 仅处理 ASCII 范围：a-z -> A-Z，非 ASCII 码点原样返回）。标准 C11 实现。 */
-int64_t ax_str_to_upper_rune(int64_t c) {
-    if (c >= (int64_t)'a' && c <= (int64_t)'z') return c - (int64_t)'a' + (int64_t)'A';
-    return c;
-}
+/* string.ToUpperRune / ToLowerRune：已在 axrt.h 中作为 static inline 定义，
+ * 此处不再重复定义（避免跨 TU 重定义冲突）。*/
 
-/* string.ToLowerRune：对单个码点做小写转换（对标 Go strings.ToLowerRune / C tolower，
- * 仅处理 ASCII 范围：A-Z -> a-z，非 ASCII 码点原样返回）。标准 C11 实现。 */
-int64_t ax_str_to_lower_rune(int64_t c) {
-    if (c >= (int64_t)'A' && c <= (int64_t)'Z') return c - (int64_t)'A' + (int64_t)'a';
-    return c;
-}
 
 /* string.Title：每个单词首字母大写（对标 Go strings.Title，仅处理 ASCII。
  * 单词由空白符分隔；非 ASCII 字符不作大小写变换。 */
@@ -1037,6 +1050,52 @@ ax_str ax_str_join(ax_str sep, ax_str* parts, int64_t n) {
     return r;
 }
 
+/* ---------------- arena 版本的字符串连接 ----------------
+ * 结果缓冲区在 arena 内 bump 分配，不 ax_free（由 arena_free 一次性回收）。
+ * 短结果（≤SSO_MAX）走内嵌，不触碰 arena。长结果走 arena 堆，不登记 owned 表，
+ * 调用者不应对返回值调用 ax_str_free（arena 统一回收）。 */
+ax_str ax_str_join_arena(ax_arena* ar, ax_str sep, ax_str* parts, int64_t n) {
+    if (n <= 0) return ax_str_empty();
+    int64_t sepl = ax_str_len(sep);
+    const uint8_t* sepd = ax_str_data(sep);
+    int64_t total = 0;
+    for (int64_t i = 0; i < n; i++) {
+        total += ax_str_len(parts[i]);
+        if (i + 1 < n) total += sepl;
+    }
+    if (total <= AX_STR_SSO_MAX) {
+        uint8_t buf[AX_STR_SSO_MAX];
+        int64_t pos = 0;
+        for (int64_t i = 0; i < n; i++) {
+            int64_t l = ax_str_len(parts[i]);
+            if (l > 0) {
+                memcpy(buf + pos, ax_str_data(parts[i]), (size_t)l);
+                pos += l;
+            }
+            if (i + 1 < n && sepl > 0) {
+                memcpy(buf + pos, sepd, (size_t)sepl);
+                pos += sepl;
+            }
+        }
+        return ax_str_make_inline(buf, total);
+    }
+    uint8_t* buf = (uint8_t*)ax_arena_alloc(ar, total <= 0 ? 1 : total);
+    int64_t pos = 0;
+    for (int64_t i = 0; i < n; i++) {
+        int64_t l = ax_str_len(parts[i]);
+        if (l > 0) {
+            memcpy(buf + pos, ax_str_data(parts[i]), (size_t)l);
+            pos += l;
+        }
+        if (i + 1 < n && sepl > 0) {
+            memcpy(buf + pos, sepd, (size_t)sepl);
+            pos += sepl;
+        }
+    }
+    /* 不 ax_free(buf)：arena 内由 arena_free 统一回收 */
+    return ax_str_make_heap(buf, pos);
+}
+
 /* ---------------- 替换所有出现 ---------------- */
 
 
@@ -1083,6 +1142,65 @@ ax_str ax_str_replace(ax_str s, ax_str old, ax_str new) {
     return r;
 }
 
+/* ---------------- arena 版本的字符串替换 ----------------
+ * 结果缓冲区在 arena 内 bump 分配，不 ax_free（由 arena_free 一次性回收）。
+ * 短结果（≤SSO_MAX）走内嵌，不触碰 arena。长结果走 arena 堆，不登记 owned 表，
+ * 调用者不应对返回值调用 ax_str_free（arena 统一回收）。 */
+ax_str ax_str_replace_arena(ax_arena* ar, ax_str s, ax_str old, ax_str new) {
+    int64_t sl = ax_str_len(s), ol = ax_str_len(old), nl = ax_str_len(new);
+    const uint8_t* sp = ax_str_data(s);
+    const uint8_t* oldp = ax_str_data(old);
+    const uint8_t* newp = ax_str_data(new);
+    if (ol == 0) return s; /* 空模式不替换，直接返回原视图 */
+    /* 第一遍：计算结果长度 */
+    int64_t count = 0, pos = 0;
+    while (pos + ol <= sl) {
+        if (memcmp(sp + pos, oldp, (size_t)ol) == 0) {
+            count++;
+            pos += ol;
+        } else {
+            pos++;
+        }
+    }
+    int64_t total = sl + count * (nl - ol);
+    if (total < 0) total = 0;
+    if (total <= AX_STR_SSO_MAX) {
+        uint8_t buf[AX_STR_SSO_MAX];
+        int64_t out = 0;
+        pos = 0;
+        while (pos + ol <= sl) {
+            if (memcmp(sp + pos, oldp, (size_t)ol) == 0) {
+                if (nl > 0) {
+                    memcpy(buf + out, newp, (size_t)nl);
+                    out += nl;
+                }
+                pos += ol;
+            } else {
+                buf[out++] = sp[pos++];
+            }
+        }
+        while (pos < sl) buf[out++] = sp[pos++];
+        return ax_str_make_inline(buf, total);
+    }
+    uint8_t* buf = (uint8_t*)ax_arena_alloc(ar, total <= 0 ? 1 : total);
+    int64_t out = 0;
+    pos = 0;
+    while (pos + ol <= sl) {
+        if (memcmp(sp + pos, oldp, (size_t)ol) == 0) {
+            if (nl > 0) {
+                memcpy(buf + out, newp, (size_t)nl);
+                out += nl;
+            }
+            pos += ol;
+        } else {
+            buf[out++] = sp[pos++];
+        }
+    }
+    while (pos < sl) buf[out++] = sp[pos++];
+    /* 不 ax_free(buf)：arena 内由 arena_free 统一回收 */
+    return ax_str_make_heap(buf, out);
+}
+
 /* ---------------- 重复 n 次 ---------------- */
 
 
@@ -1100,6 +1218,26 @@ ax_str ax_str_repeat(ax_str s, int64_t n) {
     ax_str r = ax_str_from_bytes(buf, total);
     ax_free(buf);
     return r;
+}
+
+/* ---------------- arena 版本的字符串重复 ----------------
+ * 结果缓冲区在 arena 内 bump 分配，不 ax_free（由 arena_free 一次性回收）。
+ * 短结果（≤SSO_MAX）走内嵌，不触碰 arena。长结果走 arena 堆，不登记 owned 表，
+ * 调用者不应对返回值调用 ax_str_free（arena 统一回收）。 */
+ax_str ax_str_repeat_arena(ax_arena* ar, ax_str s, int64_t n) {
+    int64_t sl = ax_str_len(s);
+    const uint8_t* sp = ax_str_data(s);
+    if (n <= 0 || sl == 0) return ax_str_empty();
+    int64_t total = sl * n;
+    if (total <= AX_STR_SSO_MAX) {
+        uint8_t buf[AX_STR_SSO_MAX];
+        for (int64_t i = 0; i < n; i++) memcpy(buf + i * sl, sp, (size_t)sl);
+        return ax_str_make_inline(buf, total);
+    }
+    uint8_t* buf = (uint8_t*)ax_arena_alloc(ar, total <= 0 ? 1 : total);
+    for (int64_t i = 0; i < n; i++) memcpy(buf + i * sl, sp, (size_t)sl);
+    /* 不 ax_free(buf)：arena 内由 arena_free 统一回收 */
+    return ax_str_make_heap(buf, total);
 }
 
 

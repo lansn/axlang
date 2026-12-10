@@ -365,9 +365,16 @@ ax_str  ax_str_to_upper(ax_str s);
 ax_str  ax_str_to_lower(ax_str s);
 
 /* 单字符大小写转换（对标 Go strings.ToUpperRune/ToLowerRune / C toupper/tolower，
- * 仅处理 ASCII 范围：a-z<->A-Z，非 ASCII 码点原样返回；标准 C11 实现） */
-int64_t ax_str_to_upper_rune(int64_t c);
-int64_t ax_str_to_lower_rune(int64_t c);
+ * 仅处理 ASCII 范围：a-z<->A-Z，非 ASCII 码点原样返回；标准 C11 实现。
+ * 做成 static inline 以消除单字符转换的函数调用开销（热点）。 */
+static inline int64_t ax_str_to_upper_rune(int64_t c) {
+    if (c >= (int64_t)'a' && c <= (int64_t)'z') return c - (int64_t)'a' + (int64_t)'A';
+    return c;
+}
+static inline int64_t ax_str_to_lower_rune(int64_t c) {
+    if (c >= (int64_t)'A' && c <= (int64_t)'Z') return c - (int64_t)'A' + (int64_t)'a';
+    return c;
+}
 
 /* 忽略大小写的字符串相等比较（对标 Go strings.EqualFold，仅处理 ASCII 大小写，
  * 非 ASCII 字符按字节比较；相等返回 1，否则返回 0） */
@@ -1003,6 +1010,15 @@ static inline ax_arr ax_arr_of_arena(ax_arena* ar, const void* src, int64_t n, i
 ax_str* ax_str_split_arena(ax_arena* ar, ax_str s, ax_str sep, int64_t* n);
 ax_str* ax_str_split_n_arena(ax_arena* ar, ax_str s, ax_str sep, int64_t n, int64_t* out_n);
 ax_str* ax_str_split_after_arena(ax_arena* ar, ax_str s, ax_str sep, int64_t* n);
+
+/* ---------------- arena 版本的字符串拼接/连接/替换/重复 ----------------
+ * 结果缓冲区在 arena 内 bump 分配，不 ax_free（由 arena_free 一次性回收）。
+ * 适合 arena(ar){} 块内的字符串操作，避免每次调用触碰 malloc/free，
+ * 预期 10-30% 字符串拼接场景提升。 */
+ax_str  ax_str_concat_arena(ax_arena* ar, ax_str a, ax_str b);
+ax_str  ax_str_join_arena(ax_arena* ar, ax_str sep, ax_str* parts, int64_t n);
+ax_str  ax_str_replace_arena(ax_arena* ar, ax_str s, ax_str old, ax_str new);
+ax_str  ax_str_repeat_arena(ax_arena* ar, ax_str s, int64_t n);
 
 /* ---------------- 并发（线程 + 阻塞队列）----------------
  * axlang 并发模型：显式线程 + 线程安全阻塞队列，线程间不共享可变对象，
