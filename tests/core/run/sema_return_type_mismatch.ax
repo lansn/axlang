@@ -1,5 +1,5 @@
-// tests/core/run/sema_return_type_mismatch.ax —— 函数返回类型不匹配（负用例）
 // EXPECT: E4001
+// tests/core/run/sema_return_type_mismatch.ax —— 函数返回类型不匹配（负用例）
 import std.io
 
 int bad_return() {

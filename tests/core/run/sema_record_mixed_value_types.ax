@@ -1,5 +1,5 @@
-// tests/core/run/sema_record_mixed_value_types.ax —— record/map 值类型不一致（负用例）
 // EXPECT: E4001
+// tests/core/run/sema_record_mixed_value_types.ax —— record/map 值类型不一致（负用例）
 import std.io
 
 int main() {

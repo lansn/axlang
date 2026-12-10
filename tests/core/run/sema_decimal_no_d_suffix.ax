@@ -1,5 +1,5 @@
-// tests/core/run/sema_decimal_no_d_suffix.ax —— decimal 字面量缺少 d 后缀（负用例）
 // EXPECT: E4003
+// tests/core/run/sema_decimal_no_d_suffix.ax —— decimal 字面量缺少 d 后缀（负用例）
 import std.io
 
 int main() {
