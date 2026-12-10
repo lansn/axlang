@@ -11,9 +11,10 @@ int main() {
     io.writeLine(strconv.itoa(dst))
 
     // 输出约束 "=m"（内存），输入约束 "g"（任意）
+    // 使用寄存器中转，避免 x86 非法的 mov mem, mem
     int msrc = 7;
     int mdst = 0;
-    asm volatile("mov %1, %0" : "=m"(mdst) : "g"(msrc));
+    asm volatile("mov %1, %%eax ; mov %%eax, %0" : "=m"(mdst) : "g"(msrc) : "eax");
     io.writeLine(strconv.itoa(mdst))
 
     // 旧形式兼容：裸标识符（输出推断 "=r"，输入推断 "r"）
