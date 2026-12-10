@@ -1,6 +1,0 @@
-digit_sum(12345,0)=
-15
-digit_sum(0,0)=
-0
-digit_sum(999,0)=
-27

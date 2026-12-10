@@ -1,5 +1,0 @@
-struct Foo { int arr[5] }
-
-int main() {
-    return 0
-}

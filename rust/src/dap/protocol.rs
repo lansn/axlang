@@ -217,7 +217,8 @@ pub struct InitializeResponseBody {
     pub supports_variables_request: bool,
     #[serde(rename = "supportsStepInTargetsRequest")]
     pub supports_step_in_targets_request: bool,
-    #[serde(rename = "supportsCompletionsRequest")]
+    #[serde(rename = "supportsGotoTargetsRequest")]
+    pub supports_goto_targets_request: bool,
     pub supports_completions_request: bool,
     #[serde(rename = "supportsModulesRequest")]
     pub supports_modules_request: bool,
@@ -235,10 +236,6 @@ pub struct InitializeResponseBody {
     pub supports_step_back: bool,
     #[serde(rename = "supportsRestartFrame")]
     pub supports_restart_frame: bool,
-    #[serde(rename = "supportsGotoTargetsRequest")]
-    pub supports_goto_targets_request: bool,
-    #[serde(rename = "supportsStepInTargetsRequest")]
-    pub supports_step_in_targets_request_dup: bool,
     #[serde(rename = "exceptionBreakpointFilters")]
     pub exception_breakpoint_filters: Vec<serde_json::Value>,
 }
@@ -253,7 +250,7 @@ impl Default for InitializeResponseBody {
             supports_stack_trace_request: true,
             supports_scopes_request: true,
             supports_variables_request: true,
-            supports_step_in_targets_request: false,
+            supports_step_in_targets_request: true,
             supports_completions_request: true,
             supports_modules_request: false,
             supports_terminate_debuggee: true,
@@ -263,8 +260,7 @@ impl Default for InitializeResponseBody {
             supports_evaluate: true,
             supports_step_back: false,
             supports_restart_frame: false,
-            supports_goto_targets_request: false,
-            supports_step_in_targets_request_dup: false,
+            supports_goto_targets_request: true,
             exception_breakpoint_filters: vec![
                 serde_json::json!({
                     "filter": "all",
@@ -324,6 +320,56 @@ pub struct BreakpointLocation {
 #[derive(Debug, Serialize)]
 pub struct BreakpointLocationsResponseBody {
     pub breakpoints: Vec<BreakpointLocation>,
+}
+
+/// stepInTargets 请求参数（DAP：查找给定栈帧可单步进入的目标）。
+#[derive(Debug, Default, Deserialize)]
+pub struct StepInTargetsRequestArgs {
+    pub frameId: u64,
+}
+
+/// 单步进入目标。
+#[derive(Debug, Serialize)]
+pub struct StepInTarget {
+    pub id: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
+
+/// stepInTargets 响应体。
+#[derive(Debug, Serialize)]
+pub struct StepInTargetsResponseBody {
+    pub targets: Vec<StepInTarget>,
+}
+
+/// gotoTargets 请求参数（DAP：查找给定源位置可跳转的目标）。
+#[derive(Debug, Default, Deserialize)]
+pub struct GotoTargetsRequestArgs {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<Source>,
+    pub line: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub column: Option<u64>,
+}
+
+/// 跳转目标。
+#[derive(Debug, Serialize)]
+pub struct GotoTarget {
+    pub id: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<Source>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub column: Option<u64>,
+}
+
+/// gotoTargets 响应体。
+#[derive(Debug, Serialize)]
+pub struct GotoTargetsResponseBody {
+    pub targets: Vec<GotoTarget>,
 }
 
 /// launch 请求参数

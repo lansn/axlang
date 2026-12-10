@@ -1,4 +1,5 @@
 // axc/std/compress/zip.ax —— axlang 标准库 compress.zip 子模块（ax 语法源码）
+// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
 // 对标 Go archive/zip（ZIP 归档格式）。
 // ax 层仅定义接口，C 层负责 ZIP 归档的读写。
 //

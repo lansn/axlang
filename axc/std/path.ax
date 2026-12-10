@@ -1,4 +1,5 @@
-// axc/std/path.ax —— axlang 标准库 path 模块（纯 ax 实现，无 extern "C"）
+// axc/std/path.ax —— axlang 标准库 path 模块（纯 ax 实现，无 extern "C")
+// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
 //
 // 对标 Go path 包（斜杠分隔路径，与 OS 路径分隔符无关）。所有操作仅依赖
 // ax 层的字符串方法（split/len/+）和 std.string 函数，不依赖 axrt C 原语，

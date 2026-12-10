@@ -63,6 +63,8 @@ pub struct Debugger {
     /// 变量引用 -> gdb 变量对象名（用于 disconnect 时的 -var-delete 清理）
     pub gdb_var_objects: HashMap<u64, String>,
     pub next_var_ref: u64,
+    /// 栈帧 ID -> (源码路径, 行号)，供 stepInTargets 用于目标解析
+    pub frame_locations: HashMap<u64, (String, u64)>,
 }
 
 impl Debugger {
@@ -87,6 +89,7 @@ impl Debugger {
             var_children: HashMap::new(),
             gdb_var_objects: HashMap::new(),
             next_var_ref: 1,
+            frame_locations: HashMap::new(),
         }
     }
 
@@ -438,6 +441,17 @@ impl Debugger {
             None => vec![],
         };
 
+        // 填充帧位置映射，供 stepInTargets 用于目标解析
+        for frame in &frames {
+            if let Some(ref source) = frame.source {
+                if let Some(ref path) = source.path {
+                    if let Some(line) = frame.line {
+                        self.frame_locations.insert(frame.id, (path.clone(), line));
+                    }
+                }
+            }
+        }
+
         let locals_opt: Option<crate::dap::mi::MiResult> =
             if let Some(ref mut mi) = self.mi { mi.stack_info_locals().ok() } else { None };
         // mi 借用已释放
@@ -783,6 +797,89 @@ impl Debugger {
         })
     }
 
+    /// 处理 stepInTargets 请求（DAP：返回给定栈帧可单步进入的目标）。
+    /// 根据帧 ID 查找源码位置，读取该行源码，解析其中的函数调用作为单步进入目标。
+    pub fn handle_step_in_targets(
+        &mut self,
+        args: &StepInTargetsRequestArgs,
+    ) -> Result<StepInTargetsResponseBody, String> {
+        let (path, line) = match self.frame_locations.get(&args.frameId) {
+            Some(loc) => loc.clone(),
+            None => return Ok(StepInTargetsResponseBody { targets: vec![] }),
+        };
+
+        let source_line = match read_source_line(&path, line) {
+            Some(l) => l,
+            None => return Ok(StepInTargetsResponseBody { targets: vec![] }),
+        };
+
+        let targets = extract_call_targets(&source_line)
+            .into_iter()
+            .enumerate()
+            .map(|(i, name)| StepInTarget {
+                id: args.frameId * 1000 + i as u64 + 1,
+                label: Some(name),
+            })
+            .collect();
+
+        Ok(StepInTargetsResponseBody { targets })
+    }
+
+    /// 处理 gotoTargets 请求（DAP：返回给定源位置可跳转的目标）。
+    /// 读取指定行源码，若含函数定义则返回函数入口；同时始终返回当前位置本身作为跳转目标。
+    pub fn handle_goto_targets(
+        &mut self,
+        args: &GotoTargetsRequestArgs,
+    ) -> Result<GotoTargetsResponseBody, String> {
+        let path = match args.source.as_ref().and_then(|s| s.path.as_deref()) {
+            Some(p) => p.to_string(),
+            None => return Ok(GotoTargetsResponseBody { targets: vec![] }),
+        };
+
+        let source_line = match read_source_line(&path, args.line) {
+            Some(l) => l,
+            None => return Ok(GotoTargetsResponseBody { targets: vec![] }),
+        };
+
+        let file_name = std::path::Path::new(&path)
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
+
+        let mut targets: Vec<GotoTarget> = Vec::new();
+
+        // 若该行包含函数定义，返回函数入口作为跳转目标
+        if let Some(func_name) = extract_func_def(&source_line) {
+            targets.push(GotoTarget {
+                id: args.line,
+                label: Some(format!("函数定义：{}", func_name)),
+                source: Some(Source {
+                    name: Some(file_name.clone()),
+                    path: Some(path.clone()),
+                    sourceReference: None,
+                }),
+                line: Some(args.line),
+                column: args.column,
+            });
+        }
+
+        // 始终返回当前位置本身作为跳转目标
+        targets.push(GotoTarget {
+            id: args.line * 1000 + 1,
+            label: Some(format!("第 {} 行", args.line)),
+            source: Some(Source {
+                name: Some(file_name),
+                path: Some(path),
+                sourceReference: None,
+            }),
+            line: Some(args.line),
+            column: args.column,
+        });
+
+        Ok(GotoTargetsResponseBody { targets })
+    }
+
     /// 处理 setVariable 请求：修改变量值。
     pub fn handle_set_variable(
         &mut self,
@@ -970,4 +1067,97 @@ fn parse_var_list_children(res: &crate::dap::mi::MiResult) -> Result<Vec<ChildVa
     }
 
     Ok(children)
+}
+
+/// 读取源码文件的指定行（1-based 行号）。
+fn read_source_line(path: &str, line: u64) -> Option<String> {
+    use std::fs::File;
+    use std::io::{BufRead, BufReader};
+
+    let file = File::open(path).ok()?;
+    let reader = BufReader::new(file);
+    for (i, l) in reader.lines().enumerate() {
+        let ok_line = l.ok()?;
+        if (i as u64) + 1 == line {
+            return Some(ok_line);
+        }
+    }
+    None
+}
+
+/// 从源码行中提取函数调用目标（如 `foo(a, b)` → `foo`，`obj.method(...)` → `method`）。
+/// 跳过字符串字面量、字符字面量和行注释。
+fn extract_call_targets(line: &str) -> Vec<String> {
+    let mut targets: Vec<String> = Vec::new();
+    let bytes = line.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i].is_ascii_whitespace() {
+            i += 1;
+            continue;
+        }
+        // 跳过字符串字面量
+        if bytes[i] == b'"' {
+            i += 1;
+            while i < bytes.len() && bytes[i] != b'"' {
+                if bytes[i] == b'\\' {
+                    i += 2;
+                    continue;
+                }
+                i += 1;
+            }
+            i += 1;
+            continue;
+        }
+        // 跳过字符字面量
+        if bytes[i] == b'\'' {
+            i += 1;
+            while i < bytes.len() && bytes[i] != b'\'' {
+                if bytes[i] == b'\\' {
+                    i += 2;
+                    continue;
+                }
+                i += 1;
+            }
+            i += 1;
+            continue;
+        }
+        // 跳过行注释
+        if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'/' {
+            break;
+        }
+        // 读取标识符
+        if bytes[i].is_ascii_alphabetic() || bytes[i] == b'_' {
+            let start = i;
+            while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                i += 1;
+            }
+            let ident = &line[start..i];
+            // 跳过空白
+            while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            // 如果后面是 `(`，说明是函数调用
+            if i < bytes.len() && bytes[i] == b'(' {
+                targets.push(ident.to_string());
+            }
+        } else {
+            i += 1;
+        }
+    }
+    targets
+}
+
+/// 从源码行中提取函数定义名（如 `func foo(...)` → `foo`）。
+fn extract_func_def(line: &str) -> Option<String> {
+    let pos = line.find("func")?;
+    let after = &line[pos + 4..];
+    let trimmed = after.trim_start();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let ident_end = trimmed
+        .char_indices()
+        .find(|(_, c)| !c.is_alphanumeric() && *c != '_')?;
+    Some(trimmed[..ident_end.0].to_string())
 }

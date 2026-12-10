@@ -217,6 +217,18 @@ impl LspServer {
                 let result = self.handle_references(&params);
                 Some(rpc_response(&id_val, &result))
             }
+            Some("textDocument/documentHighlight") => {
+                let params = extract_json_obj(trimmed, "params");
+                let id_val = extract_json_value(trimmed, "id");
+                let result = self.handle_document_highlight(&params);
+                Some(rpc_response(&id_val, &result))
+            }
+            Some("textDocument/prepareRename") => {
+                let params = extract_json_obj(trimmed, "params");
+                let id_val = extract_json_value(trimmed, "id");
+                let result = self.handle_prepare_rename(&params);
+                Some(rpc_response(&id_val, &result))
+            }
             Some(m) => {
                 // 未知方法：返回方法未找到错误
                 let err = format!(
@@ -581,6 +593,36 @@ impl LspServer {
         }
 
         // =====================================================================
+        // 上下文 4：函数调用参数位置 → 根据期望参数类型过滤补全
+        // =====================================================================
+        if let Some((func_start, func_end, func_name)) = self.find_func_name_at(line_text, character) {
+            // 确认函数名后紧跟 `(`，且光标位于参数列表内部（`(` 之后，`)` 之前）。
+            if let Some(open_paren) = line_text[func_end..].find('(').map(|o| func_end + o) {
+                if character as usize > open_paren {
+                    if let Some(close_paren) = self.find_matching_close_paren(line_text, open_paren) {
+                        if (character as usize) < close_paren {
+                            // 排除字符串字面量内部的情况
+                            if !self.is_inside_string(line_text, open_paren + 1, character as usize) {
+                                return self.completion_func_args(
+                                    fc,
+                                    &func_name,
+                                    open_paren,
+                                    character as usize,
+                                    start_col,
+                                    end_col,
+                                    &prefix,
+                                    line,
+                                    start_col as u32,
+                                    end_col as u32,
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // =====================================================================
         // 默认：关键字 + 符号（原有行为，按前缀过滤）
         // =====================================================================
         let mut items: Vec<(String, u32, String, String)> = Vec::new(); // (label, kind, detail, sort_text)
@@ -808,6 +850,93 @@ impl LspServer {
         self.completion_render(items, start_lsp, end_lsp, line)
     }
 
+    /// completion：函数调用参数位置 → 根据期望参数类型过滤补全候选。
+    /// 从 `func_params` 获取函数签名，计算活跃参数索引，只返回类型匹配的符号。
+    fn completion_func_args(
+        &self,
+        fc: &crate::lsp::cache::FileCache,
+        func_name: &str,
+        open_paren: usize,
+        cursor: usize,
+        start_col: usize,
+        end_col: usize,
+        prefix: &str,
+        line: u32,
+        start_lsp: u32,
+        end_lsp: u32,
+    ) -> String {
+        // 从源码中提取当前行文本。
+        let line_text = fc.source.lines().nth(line as usize).unwrap_or("");
+
+        // 获取函数参数列表。
+        let params_info = fc.func_params.get(func_name);
+        let param_count = params_info.map(|p| p.len()).unwrap_or(0);
+
+        // 计算活跃参数索引（光标前出现的顶层逗号数量）。
+        let active_param = self.count_active_param(line_text, open_paren + 1, cursor);
+
+        // 确定期望参数类型。
+        let expected_type = params_info.and_then(|params| {
+            params.get(active_param as usize).map(|(_, ty)| ty.clone())
+        });
+
+        let mut items: Vec<(String, u32, String, String)> = Vec::new();
+
+        // 遍历所有缓存符号，按期望类型过滤。
+        let index = SymbolIndex::new(&self.cache);
+        for name in index.list_symbols() {
+            if !name.starts_with(prefix) {
+                continue;
+            }
+
+            let sym = self.cache.find_symbol(name.as_str());
+            let kind = sym.map(|s| s.kind.clone());
+
+            // 类型匹配检查：若有期望类型，只保留类型匹配的符号。
+            if let Some(ref exp_ty) = expected_type {
+                let type_match = match kind {
+                    Some(SymbolKind::GlobalVar) => {
+                        fc.var_types.get(name.as_str()).map_or(false, |vt| vt == exp_ty)
+                    }
+                    Some(SymbolKind::Const) => {
+                        fc.const_values.get(name.as_str()).map_or(false, |cv| {
+                            self.infer_const_type(cv) == *exp_ty
+                        })
+                    }
+                    Some(SymbolKind::Function) => {
+                        fc.func_ret_types.get(name.as_str()).map_or(false, |rt| rt == exp_ty)
+                    }
+                    _ => false,
+                };
+                if !type_match {
+                    continue;
+                }
+            }
+
+            let kind_num = match kind {
+                Some(SymbolKind::Function) => 3,
+                Some(SymbolKind::Type) => 22,
+                Some(SymbolKind::Const) => 21,
+                Some(SymbolKind::GlobalVar) => 6,
+                Some(SymbolKind::Parameter) => 6,
+                Some(SymbolKind::LocalVar) => 6,
+                None => 1,
+            };
+            let detail = self.symbol_detail(name.as_str()).to_string();
+            let sort_text = match kind_num {
+                3 => "03",
+                6 => "04",
+                22 => "05",
+                _ => "06",
+            };
+            items.push((name, kind_num, detail, sort_text.to_string()));
+        }
+
+        items.sort_by(|a, b| a.0.cmp(&b.0));
+        items.dedup_by(|a, b| a.0 == b.0);
+        self.completion_render(items, start_lsp, end_lsp, line)
+    }
+
     /// completion 渲染：将 (label, kind, detail) 列表序列化为 LSP 响应。
     fn completion_render(
         &self,
@@ -844,6 +973,41 @@ impl LspServer {
         }
         out.push_str("]}");
         out
+    }
+
+    /// 判断光标位置是否在字符串字面量内部（用于排除字符串内的误触发）。
+    fn is_inside_string(&self, line_text: &str, start: usize, end: usize) -> bool {
+        let mut in_string = false;
+        let mut escaped = false;
+        for (i, c) in line_text[start..end].char_indices() {
+            if escaped {
+                escaped = false;
+                continue;
+            }
+            if c == '\\' {
+                escaped = true;
+                continue;
+            }
+            if c == '"' {
+                in_string = !in_string;
+            }
+        }
+        in_string
+    }
+
+    /// 根据常量值推断其类型（用于参数位置的常量类型匹配）。
+    fn infer_const_type(&self, value: &str) -> String {
+        if value == "true" || value == "false" {
+            "bool".to_string()
+        } else if value.chars().all(|c| c.is_ascii_digit()) {
+            "int".to_string()
+        } else if value.parse::<f64>().is_ok() && value.contains('.') {
+            "float".to_string()
+        } else if value.starts_with('"') && value.ends_with('"') {
+            "string".to_string()
+        } else {
+            "unknown".to_string()
+        }
     }
 
     /// 返回空的补全列表。
@@ -1579,6 +1743,114 @@ impl LspServer {
         }
         out.push(']');
         out
+    }
+
+    /// textDocument/documentHighlight：返回光标处符号在当前文件中的所有高亮范围。
+    /// 仅返回 result 内容，外层 jsonrpc/id/result 由 rpc_response 包装。
+    fn handle_document_highlight(&self, params: &str) -> String {
+        let text_doc = extract_json_obj(params, "textDocument");
+        let uri = extract_json_string_value(&text_doc, "uri");
+        let position = extract_json_obj(params, "position");
+        let line = extract_json_u32(&position, "line").unwrap_or(0);
+        let character = extract_json_u32(&position, "character").unwrap_or(0);
+
+        let path = uri_to_path(uri.as_deref());
+        let fc = match self.cache.get(&path) {
+            Some(fc) => fc,
+            None => return "null".to_string(),
+        };
+
+        let symbol_name = match find_identifier_at(&fc.source, line, character) {
+            Some(name) => name,
+            None => return "null".to_string(),
+        };
+
+        // 确保符号有定义。
+        if self.cache.find_symbol(&symbol_name).is_none() {
+            return "null".to_string();
+        }
+
+        // 查找当前文件中该符号的所有出现位置。
+        let index = SymbolIndex::new(&self.cache);
+        let refs = index.find_references(&symbol_name);
+
+        let mut out = String::new();
+        out.push('[');
+        let mut first = true;
+        for ref_loc in refs.iter() {
+            if ref_loc.path != path {
+                continue; // 仅当前文件
+            }
+            if !first {
+                out.push(',');
+            }
+            first = false;
+            let start_line = ref_loc.line.saturating_sub(1);
+            let start_col = ref_loc.col.saturating_sub(1);
+            let end_col = start_col + symbol_name.len() as u32;
+            // kind: 1=Text, 2=Read, 3=Write；此处简单文本匹配，统一用 Text。
+            out.push_str("{\"range\":{\"start\":{\"line\":");
+            out.push_str(&start_line.to_string());
+            out.push_str(",\"character\":");
+            out.push_str(&start_col.to_string());
+            out.push_str("},\"end\":{\"line\":");
+            out.push_str(&start_line.to_string());
+            out.push_str(",\"character\":");
+            out.push_str(&end_col.to_string());
+            out.push_str("}},\"kind\":1}");
+        }
+        out.push(']');
+        out
+    }
+
+    /// textDocument/prepareRename：为重命名操作做准备，返回重命名范围和占位符。
+    /// 仅返回 result 内容，外层 jsonrpc/id/result 由 rpc_response 包装。
+    fn handle_prepare_rename(&self, params: &str) -> String {
+        let text_doc = extract_json_obj(params, "textDocument");
+        let uri = extract_json_string_value(&text_doc, "uri");
+        let position = extract_json_obj(params, "position");
+        let line = extract_json_u32(&position, "line").unwrap_or(0);
+        let character = extract_json_u32(&position, "character").unwrap_or(0);
+
+        let path = uri_to_path(uri.as_deref());
+        let fc = match self.cache.get(&path) {
+            Some(fc) => fc,
+            None => return "null".to_string(),
+        };
+
+        let symbol_name = match find_identifier_at(&fc.source, line, character) {
+            Some(name) => name,
+            None => return "null".to_string(),
+        };
+
+        // 确保符号有定义（可重命名）。
+        if self.cache.find_symbol(&symbol_name).is_none() {
+            return "null".to_string();
+        }
+
+        // 查找符号定义位置，作为重命名范围。
+        let index = SymbolIndex::new(&self.cache);
+        match index.find_definition(&symbol_name) {
+            Some(loc) => {
+                let start_line = loc.line.saturating_sub(1);
+                let start_col = loc.col.saturating_sub(1);
+                let end_col = start_col + symbol_name.len() as u32;
+                let mut out = String::new();
+                out.push_str("{\"range\":{\"start\":{\"line\":");
+                out.push_str(&start_line.to_string());
+                out.push_str(",\"character\":");
+                out.push_str(&start_col.to_string());
+                out.push_str("},\"end\":{\"line\":");
+                out.push_str(&start_line.to_string());
+                out.push_str(",\"character\":");
+                out.push_str(&end_col.to_string());
+                out.push_str("}},\"placeholder\":");
+                out.push_str(&diag::json_str(&symbol_name));
+                out.push('}');
+                out
+            }
+            None => "null".to_string(),
+        }
     }
 
     /// axlang/evaluate：表达式求值（自定义请求）。

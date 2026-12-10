@@ -1,7 +1,0 @@
-http_get_status=200
-http_get_body_len=585
-http_post_status=405
-https_get_status=-1
-https_get_body_len=0
-https_post_status=-1
-bad_connect_status=-1

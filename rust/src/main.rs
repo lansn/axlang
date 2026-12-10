@@ -9,14 +9,25 @@
 //!
 //! # 模块导览
 //!
-//! | 模块       | 职责 |
-//! |------------|------|
-//! | `cli`      | 子命令分发、cc 调用、临时目录管理、退出码契约 |
-//! | `diag`     | 诊断收集 / 排序 / 输出（text 与 JSONL 两种格式）|
-//! | `types`    | 类型表示、canonical 规范名、assignable 判定（全项目唯一入口）|
-//! | `frontend` | 词法（lexer）、语法（parser）、AST 定义（ast）|
-//! | `sema`     | 语义核心（本模块）+ 语句（stmt）/ 表达式（expr）/ 成员（member）|
-//! | `backend`  | C 生成：程序级（本模块）+ 语句级 FnGen（codegen_fn）+ 表达式级（codegen_expr）|
+//! 分层说明：
+//! - [CORE] 核心层：编译器本命，必须扎实，零容忍回归
+//! - [SUP]  支撑层：基本可用，冻结，不追加新特性
+//! - [EXT]  扩展层：基本可用，冻结，不追加新特性
+//!
+//! | 模块       | 层级 | 职责 |
+//! |------------|------|------|
+//! | `cli`      | CORE | 子命令分发（check/build/run/env）、cc 调用、临时目录管理、退出码契约 |
+//! | `diag`     | CORE | 诊断收集 / 排序 / 输出（text 与 JSONL 两种格式）|
+//! | `types`    | CORE | 类型表示、canonical 规范名、assignable 判定（全项目唯一入口）|
+//! | `frontend` | CORE | 词法（lexer）、语法（parser）、AST 定义（ast）|
+//! | `sema`     | CORE | 语义核心（本模块）+ 语句（stmt）/ 表达式（expr）/ 成员（member）|
+//! | `backend`  | CORE | C 生成：程序级（本模块）+ 语句级 FnGen（codegen_fn）+ 表达式级（codegen_expr）|
+//! | `driver`   | CORE | C 多文件编译链接驱动，运行时 / 标准库预编译缓存管理 |
+//! | `binding`  | SUP  | C.header 自动绑定（cheader），基本可用，冻结 |
+//! | `dap`      | SUP  | 调试适配器协议（DAP），基本可用，冻结 |
+//! | `lsp`      | SUP  | 语言服务器协议（LSP），基本可用，冻结 |
+//! | `fmt_spec` | EXT  | 格式化规格说明，基本可用，冻结 |
+//! | `semver`   | EXT  | SemVer 版本解析，基本可用，冻结 |
 //!
 //! 数据单向流动：frontend 产出 AST，sema 把检查结果挂在 `Sema::slots` 上，
 //! backend 只读 AST + slots，不做任何重新检查。跨阶段的公共类型

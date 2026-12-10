@@ -1,4 +1,5 @@
 // axc/std/strconv.ax —— axlang 标准库 strconv 模块（大部分纯 ax 实现）
+// [CORE] 核心标准库：必须扎实，E7013 零泄漏
 //
 // 对标 Go strconv。绝大多数函数纯 ax 实现，仅 formatFloat 保留 extern "C"
 // 调用 axrt C 原语（浮点转字符串算法较复杂，后续可考虑纯 ax 重写）。

@@ -1,4 +1,5 @@
 // axc/std/io.ax —— axlang 标准库 io 模块（ax 语法源码）
+// [CORE] 核心标准库：必须扎实，E7013 零泄漏
 // 与用户库一样，由 ax 编译器直接解析，生成对应的 C 源码供 gcc 编译。
 //
 // 对标 Go io / C stdio。ax 层仅包装 axrt C 原语，

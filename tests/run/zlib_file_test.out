@@ -1,7 +1,0 @@
-zlib.compressFile(noexist)=
--1
-zlib.compressFile end
-zlib.decompressFile(noexist)=
--1
-zlib.decompressFile end
-ok

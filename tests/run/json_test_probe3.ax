@@ -1,9 +1,0 @@
-// 最小复现：只调用 json.parse，result 变量未消费
-import std.io
-import std.json
-
-int main() {
-    result<map<string, object>> r = json.parse("{\"a\":1,\"b\":2}")
-    io.writeLine("done")
-    return 0
-}

@@ -1,4 +1,5 @@
 // axc/std/alloc.ax —— axlang 标准库 alloc 模块（B4 自定义分配器）
+// [CORE] 核心标准库 + B4 分配器：必须扎实，E7013 零泄漏
 //
 // 包装 axrt 自定义分配器后端：可把全局 ax_alloc/ax_calloc/ax_free 的底层
 // 从 malloc/free 替换为静态 bump 池 —— 嵌入式固定内存 / 帧循环批量回收场景。

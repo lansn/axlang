@@ -1,4 +1,5 @@
 // axc/std/net/http.ax —— axlang 标准库 net.http 模块（纯 ax 实现，无 extern "C"，无 unsafe）
+// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
 //
 // 对标 Go net/http，提供 HTTP/HTTPS GET/POST 客户端能力。
 // 底层使用 std.net.socket 的 TCP Socket 原语（http://）及 std.crypto.tls 的 TLS 原语（https：）

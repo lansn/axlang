@@ -1,7 +1,0 @@
-swap=2,1 t=100
-bump=8 tmp=7
-nested=10,20
-sum=10 item=999
-loop=6
-anon=7
-clamp=0

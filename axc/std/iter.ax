@@ -1,4 +1,5 @@
 // axc/std/iter.ax —— axlang 标准库 iter 子模块（纯 ax 实现，无 extern "C"）
+// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
 // 对标 Go iter，迭代器定义与操作。
 // 纯 ax 实现：仅依赖内建 int / int[] / func 类型与数组方法 push / resize / len / 索引，
 // 无需在 module_sig()、codegen_expr.rs、compile.rs stdlib_prefixes 中注册。

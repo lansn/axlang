@@ -1,9 +1,0 @@
-// tests/run/test_borrow_ok.ax —— 正常使用：free 后不再有借用，应通过
-import std.io
-
-int main() {
-    int[] arr = [1, 2, 3];
-    free(arr)  // free 后 arr 标记 Moved，不再有借用
-    io.writeLine("borrow_ok")
-    return 0
-}

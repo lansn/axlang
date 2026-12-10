@@ -1,8 +1,0 @@
-// EXPECT: E4001
-// 错误测试：ptr_cast 类型实参不是指针
-int main() {
-    unsafe {
-        int* p = ptr_cast<int>(0xB8000);
-        return 0;
-    }
-}

@@ -1,4 +1,5 @@
 // axc/std/assert.ax —— axlang 标准库 assert 模块（纯 ax 实现）
+// [CORE] 核心标准库：必须扎实，E7013 零泄漏
 //
 // C2 内建测试框架的断言库：配合 @test 函数与 `axc test` 子命令使用。
 // 断言失败时打印 ASSERT FAILED 详情（含期望值/实际值）并 exit(1)——

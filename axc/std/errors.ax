@@ -1,4 +1,5 @@
-// axc/std/errors.ax —— axlang 标准库 errors 模块（纯 ax 实现，无 extern "C"）
+// axc/std/errors.ax —— axlang 标准库 errors 模块（纯 ax 实现，无 extern "C"")
+// [CORE] 核心标准库：必须扎实，E7013 零泄漏
 //
 // 直接调用编译器内建 errors.new / errors.is / errors.as，
 // 在 codegen_expr.rs 中直接映射为 ax_err_new / ax_err_is / ax_err_as C 原语，

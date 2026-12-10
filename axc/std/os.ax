@@ -1,4 +1,5 @@
 // axc/std/os.ax —— axlang 标准库 os 模块（ax 语法源码）
+// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
 // 与用户库一样，由 ax 编译器直接解析，生成对应的 C 源码供 gcc 编译。
 //
 // 对标 Go os / C stdlib。ax 层仅包装 axrt C 原语，

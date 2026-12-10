@@ -260,6 +260,22 @@ impl DapServer {
                     Err(e) => resp_err!(&e),
                 }
             }
+            "stepInTargets" => {
+                let args: StepInTargetsRequestArgs =
+                    serde_json::from_str(arguments).unwrap_or_default();
+                match self.debugger.handle_step_in_targets(&args) {
+                    Ok(body) => resp_ok!(body),
+                    Err(e) => resp_err!(&e),
+                }
+            }
+            "gotoTargets" => {
+                let args: GotoTargetsRequestArgs =
+                    serde_json::from_str(arguments).unwrap_or_default();
+                match self.debugger.handle_goto_targets(&args) {
+                    Ok(body) => resp_ok!(body),
+                    Err(e) => resp_err!(&e),
+                }
+            }
             _ => resp_err!(&format!("未知 DAP 命令：{command}")),
         };
 

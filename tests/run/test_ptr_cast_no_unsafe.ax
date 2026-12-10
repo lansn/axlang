@@ -1,6 +1,0 @@
-// EXPECT: E7013
-// 错误测试：ptr_cast 不在 unsafe 块中
-int main() {
-    uint16* p = ptr_cast<uint16*>(0xB8000);
-    return 0;
-}

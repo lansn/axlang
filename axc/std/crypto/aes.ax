@@ -1,4 +1,5 @@
 // axc/std/crypto/aes/aes.ax —— axlang 标准库 crypto.aes 子模块（ax 语法源码）
+// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
 // 对标 Go crypto/aes（FIPS 197，AES 加密标准）。
 // ax 层仅定义接口，C 层依赖 OpenSSL 或类似密码库实现 AES。
 //

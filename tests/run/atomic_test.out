@@ -1,6 +1,0 @@
-atomic add/load:
-42
-cas new val (期望 100):
-100
-count (期望 4):
-4

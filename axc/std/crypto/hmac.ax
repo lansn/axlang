@@ -1,4 +1,5 @@
 // axc/std/crypto/hmac/hmac.ax —— axlang 标准库 crypto.hmac 子模块（ax 语法源码）
+// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
 // 对标 Go crypto/hmac（FIPS 198-1，基于哈希的消息认证码）。
 // ax 层仅定义接口，C 层依赖 OpenSSL 或类似密码库实现 HMAC。
 //

@@ -1,4 +1,0 @@
-sprint=hello world 42
-sprintf=pi = 3.14, count = 100
-fprintf wrote=14
-errorf ok

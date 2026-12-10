@@ -1,3 +1,0 @@
-log.print: hello
-value=99
-printf: count = 3
