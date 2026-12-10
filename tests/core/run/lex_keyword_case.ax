@@ -1,0 +1,5 @@
+// EXPECT: E3003
+int main() {
+    Int x = 5
+    return 0
+}

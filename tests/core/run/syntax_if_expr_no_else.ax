@@ -1,0 +1,5 @@
+// EXPECT: E2005
+int main() {
+    int x = if true { 1 }
+    return 0
+}

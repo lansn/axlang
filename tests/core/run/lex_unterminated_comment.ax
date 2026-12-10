@@ -1,0 +1,5 @@
+// EXPECT: E1003
+int main() {
+    /* this comment is never closed
+    return 0
+}

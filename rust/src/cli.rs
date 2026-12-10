@@ -395,6 +395,10 @@ pub struct Opts {
     /// axrt 运行时以 -DAX_TRACK_MEM 编译进独立缓存目录（rtc-tracked），生成的 main
     /// 退出前 ax_rt_dump_leaks() 在 stderr 报告未释放分配；生产构建零开销不受影响。
     pub track_mem: bool,
+    /// `--timing`：打印各编译阶段（lex/parse/sema/codegen/gcc）耗时，用于性能分析
+    pub timing: bool,
+    /// `--opt-level=<0|1|2|3|s|z|fast>`：gcc 优化级别，默认 1（平衡编译速度与运行性能）
+    pub opt_level: String,
     /// `--stack-limit=<bytes>`：栈使用量上限（字节，默认 0 = 运行时默认 1 MiB）
     pub stack_limit: Option<u64>,
     /// `--gcc-prefix=<prefix>`：交叉工具链前缀覆盖（如 `arm-none-eabi-`），
@@ -438,6 +442,8 @@ impl Default for Opts {
             debug_info: false,
             stack_check: false,
             track_mem: std::env::var("AXC_TRACK_MEM").map(|v| v == "1").unwrap_or(false),
+            timing: false,
+            opt_level: "1".to_string(),
             stack_limit: None,
             gcc_prefix: None,
             cc_explicit: false,
@@ -1759,6 +1765,10 @@ pub fn parse_args(argv: &[String]) -> Opts {
             "--debug-info" => o.debug_info = true,
             "--stack-check" => o.stack_check = true,
             "--track-mem" => o.track_mem = true,
+            "--timing" => o.timing = true,
+            a if a.starts_with("--opt-level=") => {
+                o.opt_level = a.strip_prefix("--opt-level=").unwrap().to_string();
+            }
             "-l" | "--link-lib" => {
                 i += 1;
                 if i < argv.len() {
@@ -1864,6 +1874,8 @@ pub fn print_help() {
     println!("  -k | --keep         保留构建目录（排查生成代码用）");
     println!("  --debug-info        用户代码加 -g 编译并保留 DWARF 调试信息（配合 gdb/lldb 使用）");
     println!("  --stack-check       用户函数 prologue 插桩栈溢出检测（默认关闭）");
+    println!("  --timing            打印各编译阶段（lex/parse/sema/codegen）耗时，用于性能分析");
+    println!("  --opt-level=<0|1|2|3|s|z|fast>  gcc 优化级别，默认 1（平衡编译速度与运行性能）");
     println!("  --stack-limit=<bytes>  栈使用量上限（字节，默认 1 MiB）");
     println!("  --kind=exe|shared|static   产物类型：exe（默认可执行文件）、shared（动态链接库 .dll/.so/.dylib）、static（静态链接库 .a/.lib）");
     println!("  --target=<platform>        目标平台：arm / x86_64 / riscv 等，决定 freestanding 链接器脚本的 MEMORY 地址");
@@ -2493,7 +2505,17 @@ pub fn run(argv: &[String]) -> i32 {
     // 为每个输入文件做词法/语法/语义分析 + C 代码生成，收集 (csrc, path) 对。
     // 每个文件独立编译为自己的翻译单元，互不共享 Diags/Sema，避免生命周期纠缠。
     let mut srcs: Vec<(String, String)> = Vec::new(); // (c_source, file_path)
+
+    // 各编译阶段耗时累积（--timing 开启时输出）
+    let mut t_read = std::time::Duration::ZERO;
+    let mut t_lex = std::time::Duration::ZERO;
+    let mut t_parse = std::time::Duration::ZERO;
+    let mut t_import = std::time::Duration::ZERO;
+    let mut t_sema = std::time::Duration::ZERO;
+    let mut t_codegen = std::time::Duration::ZERO;
+
     for path in &opts.files {
+        let t0 = std::time::Instant::now();
         let raw = match fs::read(path) {
             Ok(b) => b,
             Err(_) => {
@@ -2504,6 +2526,7 @@ pub fn run(argv: &[String]) -> i32 {
                 return 1;
             }
         };
+        t_read += t0.elapsed();
         let src = match String::from_utf8(raw) {
             Ok(s) => s,
             Err(_) => {
@@ -2517,7 +2540,9 @@ pub fn run(argv: &[String]) -> i32 {
         let normalized = lexer::normalize(&src);
         d.add_source(path, &normalized);
 
+        let t0 = std::time::Instant::now();
         let toks = lexer::lex(&src, path, &mut d);
+        t_lex += t0.elapsed();
 
         // 词法一错，token 流已不可信；继续解析只会追加源于同一处的假语法错误
         if d.has_error() {
@@ -2529,7 +2554,9 @@ pub fn run(argv: &[String]) -> i32 {
             return 1;
         }
 
+        let t0 = std::time::Instant::now();
         let mod_ = parser::parse_module(toks, path, &mut d, 0);
+        t_parse += t0.elapsed();
         // --dump=ast：对每个文件输出 AST，打印完直接返回
         if opts.dump.as_deref() == Some("ast") {
             println!("{}", ast::dump_module(&mod_));
@@ -2546,7 +2573,9 @@ pub fn run(argv: &[String]) -> i32 {
 
         // 用户模块加载（文稿 9）：解析 import，递归加载非内建模块，循环导入报错
         let mut arena: Vec<(String, String, ast::Module)> = Vec::new();
+        let t0 = std::time::Instant::now();
         let (extras, path_canon) = load_user_imports(&mod_, path, &opts.includes, &mut d, &mut arena);
+        t_import += t0.elapsed();
         if d.has_error() {
             report(&d, &opts.diag);
             eprintln!(
@@ -2556,7 +2585,9 @@ pub fn run(argv: &[String]) -> i32 {
             return 1;
         }
 
+        let t0 = std::time::Instant::now();
         let s = sema::analyze_multi(&mod_, &mut d, path, need_main, extras, path_canon, "", opts.target.clone(), opts.freestanding);
+        t_sema += t0.elapsed();
 
         // --dump=hir：对每个文件输出 HIR
         if opts.dump.as_deref() == Some("hir") {
@@ -2587,14 +2618,34 @@ pub fn run(argv: &[String]) -> i32 {
 
         // 生成该文件的 C 源码（skip_stdlib=true，标准库 .o 由预编译缓存提供）；
         // test 模式生成测试 runner 替代用户 main
+        let t0 = std::time::Instant::now();
         let csrc = backend::CodeGen::build_c_stack_check(&s, path, &opts.kind, true, None, opts.freestanding, opts.target.as_deref(), opts.stack_check, opts.stack_limit.unwrap_or(0), opts.cmd == "test", opts.debug_info);
+        t_codegen += t0.elapsed();
         srcs.push((csrc, path.clone()));
+    }
+
+    // 打印各阶段耗时（--timing 开启时）
+    if opts.timing {
+        let t_ax_total = t_read + t_lex + t_parse + t_import + t_sema + t_codegen;
+        eprintln!("axc timing (ax stages):");
+        eprintln!("  read      : {:>8.3} ms", t_read.as_secs_f64() * 1000.0);
+        eprintln!("  lex       : {:>8.3} ms", t_lex.as_secs_f64() * 1000.0);
+        eprintln!("  parse     : {:>8.3} ms", t_parse.as_secs_f64() * 1000.0);
+        eprintln!("  import    : {:>8.3} ms", t_import.as_secs_f64() * 1000.0);
+        eprintln!("  sema      : {:>8.3} ms", t_sema.as_secs_f64() * 1000.0);
+        eprintln!("  codegen   : {:>8.3} ms", t_codegen.as_secs_f64() * 1000.0);
+        eprintln!("  ax total  : {:>8.3} ms", t_ax_total.as_secs_f64() * 1000.0);
     }
 
     // --dump=hir 已在循环中逐文件打印并 continue，到这里说明不是 dump=hir
     // (若所有文件都是 dump=hir，循环结束后继续走到 finish_multi)
 
-    finish_multi(&srcs, &opts, &opts.kind)
+    let t0 = std::time::Instant::now();
+    let rc = finish_multi(&srcs, &opts, &opts.kind);
+    if opts.timing {
+        eprintln!("  gcc       : {:>8.3} ms", t0.elapsed().as_secs_f64() * 1000.0);
+    }
+    rc
 }
 
 /// 多文件产出阶段：将多个 C 源码分别编译为 {stem}.o（带 hash 缓存），

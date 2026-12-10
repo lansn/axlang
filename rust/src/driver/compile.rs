@@ -1551,7 +1551,7 @@ pub fn compile_multi_c_files(
     // 构建 gcc 链接命令：所有用户 .o + axrt .o + 标准库 .o
     let mut cmd = std::process::Command::new(&opts.cc);
     cmd.arg("-std=c11")
-        .arg("-O2")
+        .arg(format!("-O{}", opts.opt_level))
         .arg("-ffunction-sections")
         .arg("-fdata-sections")
         .arg("-Wall")
@@ -1724,7 +1724,10 @@ fn compile_user_file_to_obj(
         }
         None => 0,
     };
-    let src_hash = file_content_hash(cpath).map(|h| h ^ debug_mix ^ target_mix);
+    let mut opt_hasher = DefaultHasher::new();
+    opts.opt_level.hash(&mut opt_hasher);
+    let opt_level_hash: u64 = opt_hasher.finish();
+    let src_hash = file_content_hash(cpath).map(|h| h ^ debug_mix ^ target_mix ^ opt_level_hash);
     let cache_dir = user_obj_dir(project_dir, tinfo.cache_subdir().as_deref());
     let obj_path = cache_dir.join(format!("{}.o", stem));
     let hash_path = cache_dir.join(format!("{}.hash", stem));
@@ -1748,7 +1751,7 @@ fn compile_user_file_to_obj(
         }
         let mut cc_cmd = std::process::Command::new(&opts.cc);
         cc_cmd.arg("-std=c11")
-            .arg("-O2")
+            .arg(format!("-O{}", opts.opt_level))
             .arg("-ffunction-sections")
             .arg("-fdata-sections")
             .arg("-Wall")
