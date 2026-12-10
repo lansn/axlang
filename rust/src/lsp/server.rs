@@ -441,16 +441,40 @@ impl LspServer {
                 format!("## `{}`\n\n类型定义，文件 `{}`, 行 {}。", symbol_name, def.path, def.line)
             }
             SymbolKind::Const => {
-                format!("## `{}`\n\n常量定义，文件 `{}`, 行 {}。", symbol_name, def.path, def.line)
+                // 尝试获取常量值和类型。
+                let const_val = self.cache.get(&path).and_then(|fc| fc.const_values.get(&symbol_name));
+                let var_ty = self.cache.get(&path).and_then(|fc| fc.var_types.get(&symbol_name));
+                let detail = match (const_val, var_ty) {
+                    (Some(v), Some(t)) => format!("，值 `{}`，类型 `{}`", v, t),
+                    (Some(v), None) => format!("，值 `{}`", v),
+                    (None, Some(t)) => format!("，类型 `{}`", t),
+                    (None, None) => String::new(),
+                };
+                format!("## `{}`\n\n常量定义{}，文件 `{}`, 行 {}。", symbol_name, detail, def.path, def.line)
             }
             SymbolKind::GlobalVar => {
-                format!("## `{}`\n\n全局变量，文件 `{}`, 行 {}。", symbol_name, def.path, def.line)
+                let var_ty = self.cache.get(&path).and_then(|fc| fc.var_types.get(&symbol_name));
+                let ty_str = match var_ty {
+                    Some(t) => format!("，类型 `{}`", t),
+                    None => String::new(),
+                };
+                format!("## `{}`\n\n全局变量{}，文件 `{}`, 行 {}。", symbol_name, ty_str, def.path, def.line)
             }
             SymbolKind::Parameter => {
-                format!("## `{}`\n\n参数，文件 `{}`, 行 {}，列 {}。", symbol_name, def.path, def.line, def.col)
+                let var_ty = self.cache.get(&path).and_then(|fc| fc.var_types.get(&symbol_name));
+                let ty_str = match var_ty {
+                    Some(t) => format!("，类型 `{}`", t),
+                    None => String::new(),
+                };
+                format!("## `{}`\n\n参数{}，文件 `{}`, 行 {}，列 {}。", symbol_name, ty_str, def.path, def.line, def.col)
             }
             SymbolKind::LocalVar => {
-                format!("## `{}`\n\n局部变量，文件 `{}`, 行 {}，列 {}。", symbol_name, def.path, def.line, def.col)
+                let var_ty = self.cache.get(&path).and_then(|fc| fc.var_types.get(&symbol_name));
+                let ty_str = match var_ty {
+                    Some(t) => format!("，类型 `{}`", t),
+                    None => String::new(),
+                };
+                format!("## `{}`\n\n局部变量{}，文件 `{}`, 行 {}，列 {}。", symbol_name, ty_str, def.path, def.line, def.col)
             }
         };
 
@@ -515,12 +539,13 @@ impl LspServer {
         }
 
         // =====================================================================
-        // 上下文 2：`.` 后 → 补全该类型的字段和方法
+        // 上下文 2：`.` 后 → 补全该类型的字段和方法（精确类型过滤）
         // =====================================================================
         if prev_char == Some('.') {
             // 提取 `.` 前面的标识符（如 `obj` 在 `obj.` 中）
             if let Some(ident_before_dot) = self.prev_identifier(line_text, character as usize) {
                 return self.completion_members(
+                    fc,
                     &ident_before_dot,
                     &prefix,
                     start_col,
@@ -538,13 +563,20 @@ impl LspServer {
         // 上下文 3：类型声明位置 → 补全类型名
         // =====================================================================
         if let Some(prev_word) = self.prev_word(line_text, character as usize) {
+            // `var x: ` / `const x: ` / `func foo(x: ` 等位置不应允许 void；
+            // `->` 返回类型位置允许 void。
+            let allow_void = prev_word == "->";
             let is_type_pos = matches!(
                 prev_word.as_str(),
                 "var" | "const" | "func"
             ) || prev_word.ends_with(':')
                 || prev_word == "->";
             if is_type_pos {
-                return self.completion_types(&prefix, start_col, end_col, line, start_col as u32, end_col as u32);
+                return self.completion_types(
+                    &prefix, start_col, end_col, line,
+                    start_col as u32, end_col as u32,
+                    allow_void,
+                );
             }
         }
 
@@ -604,8 +636,11 @@ impl LspServer {
     }
 
     /// completion：`.` 后的成员补全（字段 + 方法）。
+    /// 精确类型过滤：优先根据 obj_name 的实际类型（从 var_types 缓存或类型定义）查找成员，
+    /// 只显示该类型拥有的字段和方法；若无法确定类型，回退到显示所有类型的成员。
     fn completion_members(
         &self,
+        fc: &crate::lsp::cache::FileCache,
         obj_name: &str,
         prefix: &str,
         start_col: usize,
@@ -616,61 +651,109 @@ impl LspServer {
     ) -> String {
         let mut items: Vec<(String, u32, String, String)> = Vec::new();
 
-        // 遍历所有文件缓存，查找 obj_name 对应的类型定义。
-        let mut found_type = false;
-        for path in self.cache.files() {
-            if let Some(fc) = self.cache.get(&path) {
-                if let Some(fields) = fc.type_fields.get(obj_name) {
-                    found_type = true;
-                    for (field_name, field_ty) in fields {
-                        if field_name.starts_with(prefix) {
-                            items.push((
-                                field_name.clone(),
-                                6, // Variable
-                                format!("字段: {}", field_ty),
-                                "04".to_string(), // sortText=04 变量/字段
-                            ));
-                        }
-                    }
-                }
-                if let Some(methods) = fc.type_methods.get(obj_name) {
-                    found_type = true;
-                    for method_name in methods {
-                        if method_name.starts_with(prefix) {
-                            items.push((method_name.clone(), 3, "方法".to_string(), "03".to_string())); // kind=3 Function, sortText=03
-                        }
+        // 确定 obj_name 对应的类型名：
+        // 1. 先检查是否是类型定义名（在 type_fields / type_methods 中）。
+        // 2. 再检查是否是全局变量（从 var_types 获取其类型名）。
+        let type_name = if fc.type_fields.contains_key(obj_name) || fc.type_methods.contains_key(obj_name) {
+            // obj_name 本身就是类型定义名。
+            Some(obj_name.to_string())
+        } else if let Some(ty) = fc.var_types.get(obj_name) {
+            // obj_name 是全局变量，获取其类型名。
+            Some(ty.clone())
+        } else {
+            // 遍历所有文件缓存的 var_types，查找同名全局变量。
+            let mut found = None;
+            for path in self.cache.files() {
+                if let Some(other_fc) = self.cache.get(path.as_str()) {
+                    if let Some(ty) = other_fc.var_types.get(obj_name) {
+                        found = Some(ty.clone());
+                        break;
                     }
                 }
             }
-        }
+            found
+        };
 
-        // 如果没找到 obj_name 作为类型定义（可能是变量），则回退：
-        // 显示所有已知类型的字段和方法（按类型名限定，如 `TypeName.field`）。
-        if !found_type {
+        // 根据确定的类型名，只显示该类型的字段和方法。
+        if let Some(ref tn) = type_name {
+            // 当前文件缓存。
+            if let Some(fields) = fc.type_fields.get(tn) {
+                for (field_name, field_ty) in fields {
+                    if field_name.starts_with(prefix) {
+                        items.push((
+                            field_name.clone(),
+                            6, // Variable
+                            format!("字段: {}", field_ty),
+                            "04".to_string(), // sortText=04 变量/字段
+                        ));
+                    }
+                }
+            }
+            if let Some(methods) = fc.type_methods.get(tn) {
+                for method_name in methods {
+                    if method_name.starts_with(prefix) {
+                        items.push((method_name.clone(), 3, "方法".to_string(), "03".to_string())); // kind=3 Function, sortText=03
+                    }
+                }
+            }
+
+            // 遍历所有文件缓存，查找该类型在其他文件中的定义。
             for path in self.cache.files() {
-                if let Some(fc) = self.cache.get(&path) {
-                    for (type_name, fields) in &fc.type_fields {
+                if let Some(other_fc) = self.cache.get(path.as_str()) {
+                    if std::ptr::eq(other_fc, fc) {
+                        continue; // 当前文件已处理
+                    }
+                    if let Some(fields) = other_fc.type_fields.get(tn) {
                         for (field_name, field_ty) in fields {
                             if field_name.starts_with(prefix) {
                                 items.push((
-                                    format!("{}.{}", type_name, field_name),
-                                    6,
-                                    format!("字段: {} (来自 {})", field_ty, type_name),
+                                    field_name.clone(),
+                                    6, // Variable
+                                    format!("字段: {} (来自 {})", field_ty, tn),
                                     "04".to_string(), // sortText=04
                                 ));
                             }
                         }
                     }
-                    for (type_name, methods) in &fc.type_methods {
+                    if let Some(methods) = other_fc.type_methods.get(tn) {
                         for method_name in methods {
                             if method_name.starts_with(prefix) {
-                                items.push((
-                                    format!("{}.{}", type_name, method_name),
-                                    3,
-                                    format!("方法 (来自 {})", type_name),
-                                    "03".to_string(), // sortText=03
-                                ));
+                                items.push((method_name.clone(), 3, format!("方法 (来自 {})", tn), "03".to_string())); // kind=3 Function, sortText=03
                             }
+                        }
+                    }
+                }
+            }
+
+            items.sort_by(|a, b| a.0.cmp(&b.0));
+            items.dedup_by(|a, b| a.0 == b.0);
+            return self.completion_render(items, start_lsp, end_lsp, line);
+        }
+
+        // 如果无法确定 obj_name 的类型，回退：显示所有已知类型的字段和方法（按类型名限定）。
+        for path in self.cache.files() {
+            if let Some(other_fc) = self.cache.get(path.as_str()) {
+                for (type_name, fields) in &other_fc.type_fields {
+                    for (field_name, field_ty) in fields {
+                        if field_name.starts_with(prefix) {
+                            items.push((
+                                format!("{}.{}", type_name, field_name),
+                                6,
+                                format!("字段: {} (来自 {})", field_ty, type_name),
+                                "04".to_string(), // sortText=04
+                            ));
+                        }
+                    }
+                }
+                for (type_name, methods) in &other_fc.type_methods {
+                    for method_name in methods {
+                        if method_name.starts_with(prefix) {
+                            items.push((
+                                format!("{}.{}", type_name, method_name),
+                                3,
+                                format!("方法 (来自 {})", type_name),
+                                "03".to_string(), // sortText=03
+                            ));
                         }
                     }
                 }
@@ -683,6 +766,7 @@ impl LspServer {
     }
 
     /// completion：类型声明位置的类型名补全（内建 + 用户定义）。
+    /// `allow_void` 控制是否包含 `void` 类型（变量声明位置不应允许 void，函数返回类型位置应允许）。
     fn completion_types(
         &self,
         prefix: &str,
@@ -691,14 +775,19 @@ impl LspServer {
         line: u32,
         start_lsp: u32,
         end_lsp: u32,
+        allow_void: bool,
     ) -> String {
         let mut items: Vec<(String, u32, String, String)> = Vec::new();
 
         // 内建标量类型。
-        for ty in ["int", "float", "bool", "string", "void", "object", "result", "error", "map", "func", "range"] {
+        for ty in ["int", "float", "bool", "string", "object", "result", "error", "map", "func", "range"] {
             if ty.starts_with(prefix) {
                 items.push((ty.to_string(), 22, "内建类型".to_string(), "05".to_string())); // kind=22 Struct, sortText=05
             }
+        }
+        // void 仅在允许时（如函数返回类型位置）出现。
+        if allow_void && "void".starts_with(prefix) {
+            items.push(("void".to_string(), 22, "内建类型".to_string(), "05".to_string()));
         }
 
         // 用户定义的类型（从缓存符号中）。

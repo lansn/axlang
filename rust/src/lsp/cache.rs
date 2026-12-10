@@ -51,6 +51,8 @@ pub struct FileCache {
     pub type_methods: HashMap<String, Vec<String>>,
     /// 常量名 -> 字符串值表示，用于 evaluate 表达式求值。
     pub const_values: HashMap<String, String>,
+    /// 全局变量名 -> 类型字符串，用于 hover 显示变量类型。
+    pub var_types: HashMap<String, String>,
 }
 
 /// 文件级语义缓存。
@@ -112,6 +114,7 @@ impl SemanticCache {
         let mut type_fields: HashMap<String, Vec<(String, String)>> = HashMap::new();
         let mut type_methods: HashMap<String, Vec<String>> = HashMap::new();
         let mut const_values: HashMap<String, String> = HashMap::new();
+        let mut var_types: HashMap<String, String> = HashMap::new();
 
         // 函数定义
         for (i, fi) in sema.funcs.iter().enumerate() {
@@ -194,6 +197,9 @@ impl SemanticCache {
                 line: vi.decl_line,
                 col: 1,
             });
+            // 缓存全局变量类型（用于 hover 显示）。
+            let ty_str = ty_str(&vi.ty, None);
+            var_types.insert(name.clone(), ty_str);
         }
 
         // 常量
@@ -224,6 +230,7 @@ impl SemanticCache {
             type_fields,
             type_methods,
             const_values,
+            var_types,
         };
 
         // 移除旧符号索引中属于该文件的条目
