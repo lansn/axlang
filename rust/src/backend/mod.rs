@@ -23,6 +23,7 @@ use crate::sema::{
 };
 use crate::types::*;
 use std::collections::{HashMap, HashSet};
+use std::cell::RefCell;
 use std::rc::Rc;
 
 pub const AX_OK: u32 = 1;
@@ -322,6 +323,9 @@ pub struct CodeGen<'s, 'a> {
     /// `--debug-info`：生成 `#line` 指令将 ax 源码行号映射到生成的 C，
     /// 配合 gcc `-g` 使 gdb/lldb 能直接显示 ax 源码、断点、单步（P1-6）
     pub debug_info: bool,
+    /// P3 函数重载优化：fn_name_idx 结果缓存，fid → 已 mangle 的 C 符号名。
+    /// 避免同一函数在多处调用点重复计算 overload_suffix + mangle_ty。
+    pub fn_name_cache: RefCell<HashMap<usize, String>>,
 }
 
 impl<'s, 'a> CodeGen<'s, 'a> {
@@ -364,6 +368,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             stack_limit: 0,
             test_mode: false,
             debug_info: false,
+            fn_name_cache: RefCell::new(HashMap::new()),
         }
     }
 
@@ -1688,6 +1693,10 @@ void Reset_Handler(void) {
         if f.is_extern {
             return f.name.clone();
         }
+        // P3 函数重载优化：命中缓存则直接返回，避免重复计算 overload_suffix + mangle_ty
+        if let Some(cached) = self.fn_name_cache.borrow().get(&fid) {
+            return cached.clone();
+        }
         // P6-P1-T1 函数重载：同名多个时，基于参数类型生成 mangle 后缀，
         // 避免 C 层符号冲突（如 add(int,int) vs add(int,int,int)）。
         let overload_suffix = if self
@@ -1757,8 +1766,11 @@ void Reset_Handler(void) {
         };
         // 导出函数加 ax_export_ 前缀，便于 cc_compile 扫描并生成链接器导出列表
         if f.is_export {
-            return format!("ax_export_{}", base);
+            let result = format!("ax_export_{}", base);
+            self.fn_name_cache.borrow_mut().insert(fid, result.clone());
+            return result;
         }
+        self.fn_name_cache.borrow_mut().insert(fid, base.clone());
         base
     }
 
