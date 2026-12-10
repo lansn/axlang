@@ -133,15 +133,9 @@ impl<'a> Sema<'a> {
         }
         if let TyS::Nullable(inner) = &*rt {
             // T-20：可空值不能直接取成员，必须先收窄（判空 / `?.` / `??`）
+            // 报 E4022 后返回 t_unknown，不再把字段类型当作合法类型回传，
+            // 防止下游 codegen 把对可空值的 `.field` 访问当成合法表达式生成 C 代码。
             self.err("E4022", &e.tok, "T-20", "`{0}` 可能为 null，不能直接用 `.{1}`；请先判空收窄或用 `?.`", &[&self.ts(&rt), &name]);
-            if let TyS::Named(DefId::Id(id), _) = &**inner {
-                if let Some(d) = self.typedefs.get(*id as usize) {
-                    let ft = self.find_field(d.id, &name);
-                    if let Some(ft) = ft {
-                        return ft;
-                    }
-                }
-            }
             return t_unknown();
         }
         // ArenaRef<T> 解引用：字段访问落到 T 的字段（C 层 ArenaRef<T> 就是 T*，
@@ -339,12 +333,9 @@ impl<'a> Sema<'a> {
         let rt = self.check_expr(recv, None);
         if !matches!(&*rt, TyS::Nullable(_)) {
             self.err("E4022", &recv.tok, "T-20", "`?.` 左侧必须是可空类型，得到 {0}", &[&self.ts(&rt)]);
-            if matches!(&*rt, TyS::Named(DefId::Id(_), _)) {
-                let tmp = self.mk_field_access(&e.tok, recv.clone(), &name);
-                let ft = self.check_field_access(&tmp, expected);
-                return t_nullable(ft);
-            }
-            return t_object();
+            // 报 E4022 后返回 t_unknown，不再把字段类型错误地包装成 t_nullable(ft)；
+            // 非空接收者的 `?.` 是误用，不应产生可空类型，避免下游 ?? / 嵌套 ?. 生成错误的 has/v 访问。
+            return t_unknown();
         }
         let inner = match &*rt {
             TyS::Nullable(i) => i.clone(),
@@ -402,7 +393,7 @@ impl<'a> Sema<'a> {
         }
         let tmp = self.mk_method_call(&e.tok, recv.clone(), &name, args);
         self.sl(e.id).inner_node = Some(tmp.clone());
-        let t = self.check_method_call(&tmp, None);
+        let t = self.check_method_call_inner(&tmp, None, false);
         t_nullable(t)
     }
 
@@ -576,6 +567,10 @@ impl<'a> Sema<'a> {
     // ---------------------------------------------------------------- 方法调用
 
     pub fn check_method_call(&mut self, e: &ast::EPtr, expected: Option<&Ty>) -> Ty {
+        self.check_method_call_inner(e, expected, true)
+    }
+
+    fn check_method_call_inner(&mut self, e: &ast::EPtr, expected: Option<&Ty>, report_nullable_err: bool) -> Ty {
         let (recv, name, call_targs, args) = match &e.k {
             Expr::MethodCall { recv, name, targs, args } => (recv, name.clone(), targs.clone(), args),
             _ => unreachable!(),
@@ -640,7 +635,9 @@ impl<'a> Sema<'a> {
                 Expr::Path { segs, .. } => segs[0].clone(),
                 _ => "该值".to_string(),
             };
-            self.err("E4022", &e.tok, "T-20", "`{0}` 可能为空，先判空或用 `?.`", &[&rn]);
+            if report_nullable_err {
+                self.err("E4022", &e.tok, "T-20", "`{0}` 可能为空，先判空或用 `?.`", &[&rn]);
+            }
             unnullable(&rt)
         } else {
             rt.clone()
