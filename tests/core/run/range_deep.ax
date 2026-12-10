@@ -1,0 +1,101 @@
+// tests/core/run/range_deep.ax —— 范围表达式深度测试
+// 验证点：
+//   1. for range 循环（int 范围，左开右闭）
+//   2. for range 循环（包含端点 ..=）
+//   3. switch range 表达式（判断值落在哪个区间）
+//   4. 数组范围赋值 arr[lo..hi] = rhs
+//   5. 范围作为表达式（判断值是否在范围内）
+//   6. 嵌套范围循环
+import std.io
+import std.strconv
+
+int sum_range(int lo, int hi) {
+    int s = 0
+    for i in lo..hi {
+        s = s + i
+    }
+    return s
+}
+
+int sum_range_incl(int lo, int hi) {
+    int s = 0
+    for i in lo..=hi {
+        s = s + i
+    }
+    return s
+}
+
+string range_bucket(int v) {
+    if v >= 0 && v <= 9 { return "0-9" }
+    if v >= 10 && v <= 19 { return "10-19" }
+    if v >= 20 && v <= 29 { return "20-29" }
+    if v >= 30 && v <= 39 { return "30-39" }
+    return "other"
+}
+
+int main() {
+    // ---------- 1. for range（左开右闭：1..5 = 1,2,3,4） ----------
+    int s1 = sum_range(1, 5)
+    io.writeLine("sum 1..5=")
+    io.writeLine(strconv.itoa(s1))   // 10
+
+    // ---------- 2. for range 包含端点（1..=4 = 1,2,3,4） ----------
+    int s2 = sum_range_incl(1, 4)
+    io.writeLine("sum 1..=4=")
+    io.writeLine(strconv.itoa(s2))   // 10
+
+    // ---------- 3. switch range 表达式 ----------
+    io.writeLine("bucket 5=")
+    io.writeLine(range_bucket(5))    // 0-9
+    io.writeLine("bucket 15=")
+    io.writeLine(range_bucket(15))   // 10-19
+    io.writeLine("bucket 25=")
+    io.writeLine(range_bucket(25))   // 20-29
+    io.writeLine("bucket 35=")
+    io.writeLine(range_bucket(35))   // 30-39
+    io.writeLine("bucket 50=")
+    io.writeLine(range_bucket(50))   // other
+
+    // ---------- 4. 数组范围赋值 ----------
+    int[6] arr = [1, 2, 3, 4, 5, 6]
+    arr[1..3] = [10, 20]
+    io.writeLine("arr[1]=")
+    io.writeLine(strconv.formatInt(arr[1], 10))   // 10
+    io.writeLine("arr[2]=")
+    io.writeLine(strconv.formatInt(arr[2], 10))   // 20
+    io.writeLine("arr[0]=")
+    io.writeLine(strconv.formatInt(arr[0], 10))   // 1 (未变)
+
+    // 包含端点范围赋值
+    int[6] arr2 = [1, 2, 3, 4, 5, 6]
+    arr2[2..=3] = [30, 40]
+    io.writeLine("arr2[2]=")
+    io.writeLine(strconv.formatInt(arr2[2], 10))  // 30
+    io.writeLine("arr2[3]=")
+    io.writeLine(strconv.formatInt(arr2[3], 10))  // 40
+
+    // ---------- 5. 嵌套范围循环 ----------
+    int nest = 0
+    for i in 1..3 {
+        for j in 1..4 {
+            nest = nest + i * j
+        }
+    }
+    io.writeLine("nest_sum=")
+    io.writeLine(strconv.itoa(nest))   // 1*(1+2+3) + 2*(1+2+3) = 6+12 = 18
+
+    // ---------- 6. 动态数组范围赋值 ----------
+    int[] darr = [1, 2, 3, 4, 5]
+    darr[1..3] = [50, 60]
+    io.writeLine("darr[1]=")
+    io.writeLine(strconv.formatInt(darr[1], 10))   // 50
+    io.writeLine("darr[2]=")
+    io.writeLine(strconv.formatInt(darr[2], 10))   // 60
+
+    // 释放可释放资源（避免 E7013）
+    free(arr)
+    free(arr2)
+    free(darr)
+
+    return 0
+}

@@ -1,0 +1,72 @@
+// tests/mod/Module-Deep/main.ax —— 模块深度测试入口
+// 验证点：
+//   1. 导入多个用户自定义模块
+//   2. 跨模块调用公共函数（math_add, math_mul, str_len, point_dist）
+//   3. 跨模块使用公共常量（MOD_MATH_VERSION, MOD_STR_VERSION）
+//   4. 跨模块使用公共结构体（Vec2, Point）
+//   5. 跨模块实例化公共类（Counter）
+//   6. 模块间符号不冲突（同名函数在不同模块中）
+import std.io
+import std.strconv
+import math_mod
+import str_mod
+import model_mod
+
+int main() {
+    // ---------- 1. 跨模块公共常量 ----------
+    io.writeLine("math_mod version=")
+    io.writeLine(strconv.itoa(math_mod.MOD_MATH_VERSION))
+    io.writeLine("str_mod version=")
+    io.writeLine(strconv.itoa(str_mod.MOD_STR_VERSION))
+
+    // ---------- 2. 跨模块公共函数 ----------
+    io.writeLine("math_add(3,4)=")
+    io.writeLine(strconv.itoa(math_mod.math_add(3, 4)))   // 7
+    io.writeLine("math_mul(3,4)=")
+    io.writeLine(strconv.itoa(math_mod.math_mul(3, 4)))   // 12
+    io.writeLine("math_pow2(5)=")
+    io.writeLine(strconv.itoa(math_mod.math_pow2(5)))     // 25
+
+    io.writeLine("str_len(axlang)=")
+    io.writeLine(strconv.itoa(str_mod.str_len("axlang"))) // 7
+    io.writeLine("str_repeat(ab,3)=")
+    io.writeLine(str_mod.str_repeat("ab", 3))              // ababab
+    io.writeLine("str_has_prefix(axlang,ax)=")
+    io.writeLine(strconv.itoa(str_mod.str_has_prefix("axlang", "ax")))  // 1
+
+    // ---------- 3. 跨模块结构体 ----------
+    math_mod.Vec2 v1 = math_mod.Vec2(1.0, 2.0)
+    math_mod.Vec2 v2 = math_mod.Vec2(3.0, 4.0)
+    math_mod.Vec2 v3 = math_mod.vec2_add(v1, v2)
+    io.writeLine("vec2_add.x=")
+    io.writeLine(strconv.formatFloat(v3.x))   // 4.0
+    io.writeLine("vec2_add.y=")
+    io.writeLine(strconv.formatFloat(v3.y))   // 6.0
+    io.writeLine("vec2_dot=")
+    io.writeLine(strconv.formatFloat(math_mod.vec2_dot(v1, v2)))  // 11.0
+
+    // ---------- 4. 跨模块类 ----------
+    model_mod.Counter c1 = model_mod.Counter.makeZero()
+    c1.inc()
+    c1.inc()
+    io.writeLine("counter1.get=")
+    io.writeLine(strconv.itoa(c1.get()))   // 2
+
+    model_mod.Counter c2 = new model_mod.Counter(10)
+    io.writeLine("counter2.get=")
+    io.writeLine(strconv.itoa(c2.get()))   // 10
+    io.writeLine("counter_sum=")
+    io.writeLine(strconv.itoa(model_mod.counter_sum(c1, c2)))  // 12
+
+    // ---------- 5. 跨模块结构体作为参数 ----------
+    model_mod.Point p = model_mod.point_make(3, 4)
+    io.writeLine("point_dist=")
+    io.writeLine(strconv.itoa(model_mod.point_dist(p)))  // 7
+
+    // ---------- 6. 模块日志函数 ----------
+    math_mod.math_log("module_deep test")
+    str_mod.str_log("MOD", "cross-module call ok")
+
+    io.writeLine("module_deep done")
+    return 0
+}

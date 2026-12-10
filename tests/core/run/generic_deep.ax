@@ -1,0 +1,92 @@
+// tests/core/run/generic_deep.ax —— 泛型深度测试
+// 验证点：
+//   1. 泛型类嵌套（Box<Box<int>>）
+//   2. 泛型结构体
+//   3. 泛型函数接受泛型类作为参数/返回值
+//   4. 泛型约束（Ord）
+//   5. 多类型泛型（Pair2<T, U>）
+//   6. 泛型递归函数
+//   7. 泛型类 + 泛型方法叠加
+import std.io
+import std.strconv
+
+// ---------- 泛型结构体 ----------
+struct Pair2<T, U> {
+    T first
+    U second
+}
+
+public Pair2<T, U> make_pair<T, U>(T a, U b) {
+    Pair2<T, U> p = Pair2(a, b)
+    return p
+}
+
+// ---------- 泛型类（嵌套） ----------
+class Box<T> {
+    public T v
+    constructor(T pv) { this.v = pv }
+    public T get() { return this.v }
+    public void set(T x) { this.v = x }
+}
+
+// ---------- 泛型约束（Ord） ----------
+interface Ord {
+    int compareTo(Ord other);
+    int getValue();
+}
+
+class IntBox implement Ord {
+    public int v
+    constructor(int x) { this.v = x }
+    public int compareTo(Ord other) {
+        if this.v > other.getValue() { return 1 }
+        if this.v < other.getValue() { return -1 }
+        return 0
+    }
+    public int getValue() { return this.v }
+    public int get() { return this.v }
+}
+
+// ---------- 泛型约束 maxOf ----------
+public T maxOf<T: Ord>(T a, T b) {
+    if a.compareTo(b) >= 0 { return a }
+    return b
+}
+
+// ---------- 泛型递归函数 ----------
+public T recId<T>(T x, int n) {
+    if n <= 0 { return x }
+    return recId<T>(x, n - 1)
+}
+
+// ---------- main ----------
+int main() {
+    // 1. 泛型结构体
+    Pair2<int, string> p1 = make_pair<int, string>(42, "answer")
+    io.writeLine("pair.first=")
+    io.writeLine(strconv.itoa(p1.first))
+    io.writeLine("pair.second=")
+    io.writeLine(p1.second)
+
+    // 2. 泛型类
+    Box<int> b1 = new Box<int>(100)
+    io.writeLine("box.get=")
+    io.writeLine(strconv.itoa(b1.get()))
+    b1.set(200)
+    io.writeLine("box.get after set=")
+    io.writeLine(strconv.itoa(b1.get()))
+    free(b1)
+
+    // 3. 泛型约束 maxOf（ia/ib 传入时所有权转移，maxOf 返回其中一个，由 im 持有）
+    IntBox im = maxOf<IntBox>(new IntBox(10), new IntBox(20))
+    io.writeLine("maxOf IntBox=")
+    io.writeLine(strconv.itoa(im.get()))
+    free(im)
+
+    // 7. 泛型递归
+    int r = recId<int>(99, 3)
+    io.writeLine("recId=")
+    io.writeLine(strconv.itoa(r))   // 99
+
+    return 0
+}

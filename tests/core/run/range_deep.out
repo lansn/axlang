@@ -1,0 +1,30 @@
+sum 1..5=
+10
+sum 1..=4=
+10
+bucket 5=
+0-9
+bucket 15=
+10-19
+bucket 25=
+20-29
+bucket 35=
+30-39
+bucket 50=
+other
+arr[1]=
+10
+arr[2]=
+20
+arr[0]=
+1
+arr2[2]=
+30
+arr2[3]=
+40
+nest_sum=
+18
+darr[1]=
+50
+darr[2]=
+60

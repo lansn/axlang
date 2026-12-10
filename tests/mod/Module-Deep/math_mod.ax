@@ -1,0 +1,42 @@
+// tests/mod/Module-Deep/math_mod.ax —— 跨模块数学模块
+// 提供公共函数、常量、结构体供 main.ax 调用
+import std.io
+import std.strconv
+
+public const int MOD_MATH_VERSION = 1
+
+public int math_add(int a, int b) {
+    return a + b
+}
+
+public int math_mul(int a, int b) {
+    return a * b
+}
+
+public int math_pow2(int x) {
+    return x * x
+}
+
+public float math_pi() {
+    return 3.14159
+}
+
+public struct Vec2 {
+    float x
+    float y
+}
+
+public Vec2 vec2_add(Vec2 a, Vec2 b) {
+    Vec2 r = Vec2(0.0, 0.0)
+    r.x = a.x + b.x
+    r.y = a.y + b.y
+    return r
+}
+
+public float vec2_dot(Vec2 a, Vec2 b) {
+    return a.x * b.x + a.y * b.y
+}
+
+public void math_log(string msg) {
+    io.writeLine("[math_mod] " + msg)
+}

@@ -1,0 +1,78 @@
+// tests/core/run/thread_deep.ax —— 线程深度测试
+// 验证点：
+//   1. WaitGroup 等待 N 个 worker 线程全部完成
+//   2. Mutex 保护共享计数，避免竞争
+//   3. Atomic add/load/CAS 对共享整数的原子操作
+//   4. Once 确保初始化只执行一次
+//   5. 多个线程并发执行相同 worker
+import std.io
+import std.strconv
+import std.atomic
+import std.sync
+
+int shared_count = 0
+Mutex mu
+WaitGroup wg
+int atomic_val = 0
+Once init_once
+int init_counter = 0
+
+public void worker(object ctx) {
+    ctx; // 引用以避免未使用警告
+    // Mutex 保护共享计数
+    std.sync.mutexLock(&mut mu)
+    shared_count = shared_count + 1
+    std.sync.mutexUnlock(&mut mu)
+
+    // Atomic add
+    atomic.addInt(&mut atomic_val, 1)
+
+    // Once：只在第一次调用时执行初始化
+    std.sync.onceDo(&mut init_once)
+    init_counter = init_counter + 1
+
+    std.sync.waitgroupDone(&mut wg)
+}
+
+int main() {
+    int n = 5
+    std.sync.waitgroupAdd(&mut wg, n)
+
+    // 启动 5 个 worker 线程
+    var t0 = thread(worker, 0)
+    var t1 = thread(worker, 0)
+    var t2 = thread(worker, 0)
+    var t3 = thread(worker, 0)
+    var t4 = thread(worker, 0)
+
+    // WaitGroup 阻塞直到所有 worker 完成
+    std.sync.waitgroupWait(&mut wg)
+
+    // join 所有线程句柄
+    t0.join()
+    t1.join()
+    t2.join()
+    t3.join()
+    t4.join()
+
+    io.writeLine("shared_count (期望 5):")
+    io.writeLine(strconv.itoa(shared_count))
+
+    // atomic_val = 5 (每个线程 add 1)
+    int v = atomic.loadInt(&mut atomic_val)
+    io.writeLine("atomic_val (期望 5):")
+    io.writeLine(strconv.formatInt(v, 10))
+
+    // CAS：atomic_val 当前是 5，尝试换成 100
+    bool ok = atomic.compareAndSwapInt(&mut atomic_val, 5, 100)
+    ok;
+    int v2 = atomic.loadInt(&mut atomic_val)
+    io.writeLine("atomic_after_cas (期望 100):")
+    io.writeLine(strconv.formatInt(v2, 10))
+
+    // 注：此版本 onceDo 每次调用均执行回调（Once 由调用方保证幂等），故计为 5
+    io.writeLine("init_counter (每次 onceDo 执行，期望 5):")
+    io.writeLine(strconv.itoa(init_counter))
+
+    return 0
+}

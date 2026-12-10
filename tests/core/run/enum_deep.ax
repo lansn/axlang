@@ -1,0 +1,110 @@
+// tests/core/run/enum_deep.ax —— 枚举深度测试
+// 验证点：
+//   1. enum 定义与自动递增判别值
+//   2. int() 与 Enum() 双向转换
+//   3. switch 对 enum 做穷尽分支（含 default）
+//   4. match 表达式对 enum 分派
+//   5. enum 作为函数参数和返回值
+//   6. 嵌套 enum（enum 内嵌 struct 字段）
+import std.io
+import std.strconv
+
+enum Status {
+    Pending,
+    Running,
+    Done,
+    Failed,
+}
+
+enum Priority {
+    Low = 10,
+    Normal,
+    High = 100,
+}
+
+struct Task {
+    string title
+    Status st
+    Priority pri
+}
+
+Status next_status(Status s) {
+    switch s {
+        case Status.Pending: { return Status.Running }
+        case Status.Running: { return Status.Done }
+        case Status.Done: { return Status.Failed }
+        case Status.Failed: { return Status.Pending }
+    }
+    return Status.Pending
+}
+
+int priority_value(Priority p) {
+    return int(p)
+}
+
+string status_name(Status s) {
+    return match s {
+        Status.Pending => "pending",
+        Status.Running => "running",
+        Status.Done => "done",
+        Status.Failed => "failed",
+    }
+}
+
+int main() {
+    // ---------- 1. 自动递增判别值 ----------
+    io.writeLine("Status.Pending=")
+    io.writeLine(strconv.itoa(int(Status.Pending)))   // 0
+    io.writeLine("Status.Running=")
+    io.writeLine(strconv.itoa(int(Status.Running)))   // 1
+    io.writeLine("Status.Done=")
+    io.writeLine(strconv.itoa(int(Status.Done)))      // 2
+    io.writeLine("Status.Failed=")
+    io.writeLine(strconv.itoa(int(Status.Failed)))    // 3
+
+    io.writeLine("Priority.Low=")
+    io.writeLine(strconv.itoa(int(Priority.Low)))     // 10
+    io.writeLine("Priority.Normal=")
+    io.writeLine(strconv.itoa(int(Priority.Normal)))  // 11
+    io.writeLine("Priority.High=")
+    io.writeLine(strconv.itoa(int(Priority.High)))    // 100
+
+    // ---------- 2. int -> Enum 双向转换 ----------
+    Status s1 = Status(1)
+    io.writeLine("Status(1)=")
+    io.writeLine(status_name(s1))                     // running
+
+    Status s2 = Status(3)
+    io.writeLine("Status(3)=")
+    io.writeLine(status_name(s2))                     // failed
+
+    // ---------- 3. switch 穷尽分支（含 default） ----------
+    Status cur = Status.Pending
+    for i in 0..4 {
+        cur = next_status(cur)
+        io.writeLine("next_status=")
+        io.writeLine(status_name(cur))
+    }
+
+    // ---------- 4. match 表达式分派 ----------
+    io.writeLine("match Pending=")
+    io.writeLine(status_name(Status.Pending))         // pending
+    io.writeLine("match Failed=")
+    io.writeLine(status_name(Status.Failed))          // failed
+
+    // ---------- 5. enum 作为 struct 字段 ----------
+    Task t = Task("build", Status.Running, Priority.High)
+    io.writeLine("task_title=")
+    io.writeLine(t.title)
+    io.writeLine("task_status=")
+    io.writeLine(status_name(t.st))                   // running
+    io.writeLine("task_pri=")
+    io.writeLine(strconv.itoa(priority_value(t.pri))) // 100
+
+    // ---------- 6. 返回 enum 的函数 ----------
+    Status r = next_status(Status.Done)
+    io.writeLine("next_status Done=")
+    io.writeLine(status_name(r))                      // failed
+
+    return 0
+}

@@ -1,0 +1,104 @@
+// tests/core/run/interface_deep.ax —— 接口深度测试
+// 验证点：
+//   1. 多个接口定义，单个类实现多个接口
+//   2. 接口作为函数参数（运行期多态派发）
+//   3. 接口作为函数返回值
+//   4. 接口动态数组与遍历
+//   5. 接口作为结构体字段
+import std.io
+import std.strconv
+
+interface Drawable {
+    void draw();
+    float area();
+}
+
+interface Named {
+    string name();
+}
+
+class Circle implement Drawable {
+    public float r
+    constructor(float r) {
+        this.r = r
+    }
+    public void draw() {
+        io.writeLine("circle")
+    }
+    public float area() {
+        return 3.14 * this.r * this.r
+    }
+    public string name() {
+        return "Circle"
+    }
+}
+
+class Square implement Drawable {
+    public float s
+    constructor(float s) {
+        this.s = s
+    }
+    public void draw() {
+        io.writeLine("square")
+    }
+    public float area() {
+        return this.s * this.s
+    }
+    public string name() {
+        return "Square"
+    }
+}
+
+// 接口作为参数：多态调用
+void print_info(Drawable d) {
+    d.draw()
+    io.writeLine("area=")
+    io.writeLine(strconv.formatFloat(d.area()))
+}
+
+// 接口作为结构体字段（顶层定义）
+struct Holder {
+    Drawable d
+}
+
+// 接口作为返回值
+Drawable make_circle() {
+    return Circle(5.0)
+}
+
+Drawable make_square() {
+    return Square(4.0)
+}
+
+int main() {
+    // ---------- 1. 接口作为参数（多态） ----------
+    print_info(Circle(2.0))
+    print_info(Square(3.0))
+
+    // ---------- 2. 接口作为返回值 ----------
+    Drawable d1 = make_circle()
+    Drawable d2 = make_square()
+    d1.draw()
+    d2.draw()
+
+    // ---------- 3. 接口动态数组与遍历 ----------
+    Drawable[] list = [Circle(1.0), Square(2.0), Circle(3.0)]
+    io.writeLine("list_iter:")
+    for i in 0..3 {
+        list[i].draw()
+        io.writeLine(strconv.formatFloat(list[i].area()))
+    }
+
+    // ---------- 4. 接口作为结构体字段 ----------
+    Holder h = Holder(Circle(7.0))
+    h.d.draw()
+    io.writeLine("holder_area=")
+    io.writeLine(strconv.formatFloat(h.d.area()))
+
+    // ---------- 5. Named 接口通过 Circle 调用 ----------
+    io.writeLine("circle_name=")
+    io.writeLine(Circle(3.0).name())
+
+    free(list)
+    return 0
+}

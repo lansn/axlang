@@ -1,0 +1,100 @@
+// tests/core/run/nullable_deep.ax —— 可空类型深度测试
+// 验证点：
+//   1. int? / string? 声明与 null 赋值
+//   2. ?? 空合并运算符（有值保留，null 取默认）
+//   3. ??= 空合并赋值（仅当 lhs 为 null 时赋值）
+//   4. 可空类型判空（== null / != null）
+//   5. 可空类型作为函数参数和返回值
+//   6. 嵌套 nullable（int?? 的简化：只测一层 nullable 的多层嵌套使用）
+//   7. 可空类型与非空类型的显式转换
+import std.io
+import std.strconv
+
+int? safe_div(int a, int b) {
+    if b == 0 {
+        return null
+    }
+    return a / b
+}
+
+string? safe_name(string? s) {
+    if s == null {
+        return null
+    }
+    return s
+}
+
+int main() {
+    // ---------- 1. 声明与 null ----------
+    int? a = null
+    int? b = 42
+    string? s1 = null
+    string? s2 = "hello"
+
+    io.writeLine("a_is_null=")
+    io.writeLine(strconv.itoa(a == null ? 1 : 0))
+    io.writeLine("b_is_null=")
+    io.writeLine(strconv.itoa(b == null ? 1 : 0))
+    io.writeLine("s1_is_null=")
+    io.writeLine(strconv.itoa(s1 == null ? 1 : 0))
+    io.writeLine("s2_is_null=")
+    io.writeLine(strconv.itoa(s2 == null ? 1 : 0))
+
+    // ---------- 2. ?? 空合并运算符 ----------
+    io.writeLine("a_def=")
+    io.writeLine(strconv.formatInt(a ?? -1, 10))      // -1
+    io.writeLine("b_def=")
+    io.writeLine(strconv.formatInt(b ?? -1, 10))      // 42
+    io.writeLine("s1_def=")
+    io.writeLine(s1 ?? "<null>")                      // <null>
+    io.writeLine("s2_def=")
+    io.writeLine(s2 ?? "<null>")                      // hello
+
+    // ---------- 3. ??= 空合并赋值 ----------
+    int? x = null
+    x ??= 100                                         // x 为 null，赋值 100
+    x ??= 200                                         // x 已有值 100，保持不变
+    io.writeLine("x_after=")
+    io.writeLine(strconv.formatInt(x ?? 0, 10))       // 100
+
+    string? y = null
+    y ??= "first"
+    y ??= "second"
+    io.writeLine("y_after=")
+    io.writeLine(y ?? "<null>")                       // first
+
+    // ---------- 4. 可空类型作为参数/返回值 ----------
+    int? d1 = safe_div(10, 2)
+    int? d2 = safe_div(10, 0)
+    io.writeLine("d1=")
+    io.writeLine(strconv.formatInt(d1 ?? 0, 10))      // 5
+    io.writeLine("d2=")
+    io.writeLine(strconv.formatInt(d2 ?? 0, 10))      // 0
+
+    string? n1 = safe_name(null)
+    string? n2 = safe_name("world")
+    io.writeLine("n1=")
+    io.writeLine(n1 ?? "<null>")                      // <null>
+    io.writeLine("n2=")
+    io.writeLine(n2 ?? "<null>")                      // world
+
+    // ---------- 5. 可空与非空显式转换 ----------
+    int? v = 7
+    int plain = int(v ?? 0)                                // 7
+    io.writeLine("plain=")
+    io.writeLine(strconv.itoa(plain))
+
+    // ---------- 6. 判空分支 ----------
+    if d1 != null {
+        io.writeLine("d1_not_null=1")
+    } else {
+        io.writeLine("d1_not_null=0")
+    }
+    if d2 == null {
+        io.writeLine("d2_is_null=1")
+    } else {
+        io.writeLine("d2_is_null=0")
+    }
+
+    return 0
+}
