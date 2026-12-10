@@ -1,0 +1,19 @@
+// tests/core/run/sema_switch_missing_default.ax —— switch 穷举枚举但缺少分支（负用例）
+// EXPECT: E3003
+import std.io
+
+enum Color {
+    Red,
+    Green,
+    Blue
+}
+
+int main() {
+    var c = Color.Red
+    switch c {
+        case Color.Red: {
+            io.writeLine("red")
+        }
+    }
+    return 0
+}

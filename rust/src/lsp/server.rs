@@ -2278,7 +2278,7 @@ fn initialize_result() -> String {
   },
   "serverInfo": {
     "name": "axlang-lsp",
-    "version": "0.0.31"
+    "version": "0.0.32"
   }
 }"#
     .to_string()

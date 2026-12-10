@@ -220,11 +220,8 @@ ax_str ax_str_from_cstr(const char* s) {
    只在真正连着控制台时切换：重定向到文件或管道时字节原样写出，不做任何干预，
    保证 `axc run x.ax > out.txt` 与测试里的逐字节比对不受影响。 */
 
-ax_str ax_str_empty(void) {
-    static const uint8_t e = 0;
-    ax_str s; s.p = &e; s.len = 0;
-    return s;
-}
+
+
 
 int64_t ax_str_len_cp(ax_str s) {
     int64_t i = 0, n = 0;
@@ -238,15 +235,14 @@ int64_t ax_str_len_cp(ax_str s) {
     return n;
 }
 
-int64_t ax_str_byte_len(ax_str s) { return s.len; }
+
+
 
 /* ax_str_byte_at：返回 s 中索引 i 处的字节值（0~255），越界返回 -1。
  * 面向 freestanding/裸机场景：无 UTF-8 解码、无堆分配、O(1)，可直接用于
  * 逐字节遍历字符串（配合 std.string.len 使用），无需 ax_str 输出指针。 */
-int64_t ax_str_byte_at(ax_str s, int64_t i) {
-    if (i < 0 || i >= s.len) return -1;
-    return (int64_t)s.p[i];
-}
+
+
 
 
 ax_str ax_str_concat(ax_str a, ax_str b) {
@@ -265,20 +261,12 @@ ax_str ax_str_concat(ax_str a, ax_str b) {
 }
 
 
-int ax_str_eq(ax_str a, ax_str b) {
-    if (a.len != b.len) return 0;
-    if (a.len == 0) return 1;
-    return memcmp(a.p, b.p, (size_t)a.len) == 0;
-}
 
 
-int ax_str_cmp(ax_str a, ax_str b) {
-    int64_t n = a.len < b.len ? a.len : b.len;
-    int r = n ? memcmp(a.p, b.p, (size_t)n) : 0;
-    if (r != 0) return r < 0 ? -1 : 1;
-    if (a.len == b.len) return 0;
-    return a.len < b.len ? -1 : 1;
-}
+
+
+
+
 
 
 int ax_str_at(ax_str s, int64_t i, ax_str* out) {
@@ -758,33 +746,20 @@ ax_str ax_str_map(ax_str s, int64_t (*mapping)(int64_t)) {
 /* string.EqualFold：忽略大小写的字符串相等比较，对标 Go strings.EqualFold。
  * 仅处理 ASCII 大小写（A-Z<->a-z），非 ASCII 字符按字节比较；相等返回 1，否则返回 0。
  * 空字符串相等返回 1。标准 C11 实现。 */
-int ax_str_equal_fold(ax_str a, ax_str b) {
-    if (a.len != b.len) return 0;
-    for (int64_t i = 0; i < a.len; i++) {
-        uint8_t ca = u8_to_ascii_lower(a.p[i]);
-        uint8_t cb = u8_to_ascii_lower(b.p[i]);
-        if (ca != cb) return 0;
-    }
-    return 1;
-}
+
+
 
 /* ---------------- 前缀/后缀判断 ---------------- */
 
 
 /* ---------------- 前缀/后缀判断 ---------------- */
 
-int ax_str_starts_with(ax_str s, ax_str prefix) {
-    if (prefix.len == 0) return 1;
-    if (prefix.len > s.len) return 0;
-    return memcmp(s.p, prefix.p, (size_t)prefix.len) == 0 ? 1 : 0;
-}
 
 
-int ax_str_ends_with(ax_str s, ax_str suffix) {
-    if (suffix.len == 0) return 1;
-    if (suffix.len > s.len) return 0;
-    return memcmp(s.p + s.len - suffix.len, suffix.p, (size_t)suffix.len) == 0 ? 1 : 0;
-}
+
+
+
+
 
 /* ---------------- 字符属性判断（对标 C <ctype.h>） ----------------
  * 作用于整个字符串：所有字符均满足返回 1，否则返回 0；空字符串返回 0。
@@ -986,15 +961,7 @@ ax_str ax_str_of_uint(uint64_t v) {
 }
 
 
-/* 返回静态只读视图（AX_S 同款）：bool 只有两种字面形态，堆分配纯属
-   泄漏源——print/println/插值/formatBool 全部调用点从未接管所有权，
-   字符串不可变使视图对语义完全透明（ax_str_free 对未登记指针退化为空操作）。*/
-ax_str ax_str_of_bool(int v) {
-    ax_str s;
-    if (v) { s.p = (const uint8_t*)"true";  s.len = 4; }
-    else   { s.p = (const uint8_t*)"false"; s.len = 5; }
-    return s;
-}
+
 
 
 ax_str ax_str_of_f64(double v) {

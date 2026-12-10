@@ -808,18 +808,6 @@ ax_arr ax_arr_of(const void* src, int64_t n, int64_t esz) {
 }
 
 
-void ax_arr_push(ax_arr* a, const void* v, int64_t esz) {
-    if (a->len >= a->cap) {
-        int64_t cap = a->cap ? a->cap * 2 : 4;
-        void* nd = ax_alloc(cap * esz);
-        if (a->len > 0) memcpy(nd, a->data, (size_t)(a->len * esz));
-        if (a->data) ax_free(a->data);
-        a->data = nd;
-        a->cap = cap;
-    }
-    memcpy((uint8_t*)a->data + a->len * esz, v, (size_t)esz);
-    a->len++;
-}
 
 void* ax_arr_at(ax_arr* a, int64_t i, int64_t esz, const char* f, int l, int c) {
     if (i < 0 || i >= a->len)
@@ -869,17 +857,6 @@ void ax_arr_delete_range(ax_arr* a, int64_t i, int64_t j, int64_t esz, const cha
 void ax_arr_clear(ax_arr* a) { a->len = 0; }
 
 
-int ax_arr_eq(const ax_arr* a, const ax_arr* b, int64_t esz) {
-    if (a->len != b->len) return 0;
-    if (a->len == 0) return 1;
-    if (a->data == NULL || b->data == NULL) return a->data == b->data;
-    for (int64_t i = 0; i < a->len; i++) {
-        const void* pa = (const uint8_t*)a->data + i * esz;
-        const void* pb = (const uint8_t*)b->data + i * esz;
-        if (memcmp(pa, pb, (size_t)esz) != 0) return 0;
-    }
-    return 1;
-}
 
 /* ================================================================ map */
 static uint64_t hash_bytes(const uint8_t* p, int64_t n) {

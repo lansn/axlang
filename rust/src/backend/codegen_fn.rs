@@ -438,9 +438,31 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         }
 
         // P6-P2-T2：panic 恢复点。@inline 函数不设 setjmp（GCC 无法内联含 setjmp 的函数；
-        // panic 由调用方的 setjmp 捕获），其余函数每个入口设置 setjmp。
+        // panic 由调用方的 setjmp 捕获）。P1 叶子函数优化：不含任何函数调用的
+        // 纯叶子函数同样不设 setjmp，panic 由最近的祖先恢复点通过 longjmp 捕获。
         let has_inline = self.f.fn_attrs.as_ref().map_or(false, |a| a.inline);
-        if !has_inline {
+        let is_leaf = !has_inline && self.is_leaf_function();
+        let no_setjmp = has_inline || is_leaf;
+
+        if no_setjmp {
+            // 无 setjmp 路径：直接生成函数体，panic 由调用方恢复点捕获。
+            if !self.is_main && !is_void && !ends_with_return && last_is_value_stmt {
+                let tv = self.tmpn();
+                let tyc = self.cg.ct(ret_ty);
+                self.emit(format!("{} {};", tyc, tv));
+                self.block(body, Some(ret_ty), Some(&tv));
+                self.emit(format!("return {};", tv));
+            } else {
+                self.block(body, None, None);
+                // 只有 main 允许末尾省略 `return`（文稿 9.4）——等价 `return 0`。
+                if self.is_main && self.f.ret == t_int() {
+                    if !ends_with_return {
+                        self.emit("return 0;".to_string());
+                    }
+                }
+            }
+        } else {
+            // 有 setjmp 路径：每个入口设置恢复点。
             let jmp_id = self.tmpn();
             let jmp_var = format!("ax_panic_jmp_{}", jmp_id);
             let defer_label = format!("L_defer_{}", jmp_id);
@@ -488,23 +510,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             if self.has_tail_recursion {
                 self.ind -= 1;
                 self.emit("}".to_string());
-            }
-        } else {
-            // @inline 函数：直接执行函数体，不设 setjmp。panic 由调用方的 setjmp 捕获。
-            if !self.is_main && !is_void && !ends_with_return && last_is_value_stmt {
-                let tv = self.tmpn();
-                let tyc = self.cg.ct(ret_ty);
-                self.emit(format!("{} {};", tyc, tv));
-                self.block(body, Some(ret_ty), Some(&tv));
-                self.emit(format!("return {};", tv));
-            } else {
-                self.block(body, None, None);
-                // 只有 main 允许末尾省略 `return`（文稿 9.4）——等价 `return 0`。
-                if self.is_main && self.f.ret == t_int() {
-                    if !ends_with_return {
-                        self.emit("return 0;".to_string());
-                    }
-                }
             }
         }
 
@@ -2287,6 +2292,183 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             }
         }
         self.emit("continue;".to_string());
+    }
+
+    // ---------- P1：叶子函数免 setjmp 检测 ----------
+
+    /// 判断当前函数是否为纯叶子函数：函数体内不含任何函数调用（Call/MethodCall/SafeCall/New）。
+    /// 纯叶子函数不会触发 `ax_panic_begin`（longjmp 式 panic），因此可安全跳过 setjmp；
+    ///  panic 若发生，会由最近的带 setjmp 的祖先恢复点捕获。
+    /// `throw`/`try` 使用常规返回/跳转（不涉及 longjmp），`ax_trap`（除零、越界）直接 exit，
+    /// 都不依赖 setjmp，故无需保护。
+    pub fn is_leaf_function(&self) -> bool {
+        let body = match self.f.body {
+            Some(b) => b,
+            None => return true, // 无函数体（仅声明），视为无调用
+        };
+        !self.block_has_call(body)
+    }
+
+    fn block_has_call(&self, block: &'a ast::Block) -> bool {
+        for sp in &block.stmts {
+            if self.stmt_has_call(sp) {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn stmt_has_call(&self, s: &'a ast::N<ast::Stmt>) -> bool {
+        match &s.k {
+            ast::Stmt::Block(b) => self.block_has_call(b),
+            ast::Stmt::VarDecl { init, .. } => {
+                init.as_ref().map_or(false, |e| self.expr_has_call(e))
+            }
+            ast::Stmt::VarTuple { init, .. } => self.expr_has_call(init),
+            ast::Stmt::Const { init, .. } => self.expr_has_call(init),
+            ast::Stmt::Simple { lhs, rhs, .. } => {
+                self.expr_has_call(lhs)
+                    || rhs.as_ref().map_or(false, |e| self.expr_has_call(e))
+            }
+            ast::Stmt::If(n) => {
+                self.expr_has_call(&n.cond)
+                    || self.block_has_call(&n.then_)
+                    || self.if_tail_has_call(&n.els)
+            }
+            ast::Stmt::Match(n) => {
+                self.expr_has_call(&n.scrutinee)
+                    || n.arms.iter().any(|arm| self.expr_has_call(&arm.body))
+            }
+            ast::Stmt::Switch(n) => {
+                n.scrutinee
+                    .as_ref()
+                    .map_or(false, |e| self.expr_has_call(e))
+                    || n.arms.iter().any(|arm| self.switch_arm_has_call(arm))
+            }
+            ast::Stmt::For { kind, body, .. } => {
+                self.for_kind_has_call(kind) || self.block_has_call(body)
+            }
+            ast::Stmt::While { cond, body, .. } => {
+                self.expr_has_call(cond) || self.block_has_call(body)
+            }
+            ast::Stmt::Return { value } => {
+                value.as_ref().map_or(false, |e| self.expr_has_call(e))
+            }
+            ast::Stmt::Throw { msg, .. } => self.expr_has_call(msg),
+            ast::Stmt::TryCatch(n) => {
+                self.block_has_call(&n.body)
+                    || n.catches.iter().any(|c| self.block_has_call(&c.body))
+                    || n.finally.as_ref().map_or(false, |f| self.block_has_call(f))
+            }
+            ast::Stmt::Defer { call } => self.expr_has_call(call),
+            ast::Stmt::Break { .. } | ast::Stmt::Continue { .. } => false,
+            ast::Stmt::Unsafe { body } => self.block_has_call(body),
+            ast::Stmt::Arena { body, .. } => self.block_has_call(body),
+            ast::Stmt::GlobalAssign { value, .. } => self.expr_has_call(value),
+            ast::Stmt::StaticAssert { cond, .. } => self.expr_has_call(cond),
+        }
+    }
+
+    /// tail 是 `&Option<IfTail>`（sema/ast 中 els 为 Option）。None 表示无 else 分支。
+    fn if_tail_has_call(&self, tail: &'a Option<ast::IfTail>) -> bool {
+        match tail {
+            Some(t) => match t {
+                ast::IfTail::Block(b) => self.block_has_call(b),
+                ast::IfTail::If(inner) => {
+                    self.expr_has_call(&inner.k.cond)
+                        || self.block_has_call(&inner.k.then_)
+                        || self.if_tail_has_call(&inner.k.els)
+                }
+            },
+            None => false,
+        }
+    }
+
+    fn switch_arm_has_call(&self, arm: &'a ast::SwitchArm) -> bool {
+        self.block_has_call(&arm.body)
+    }
+
+    fn for_kind_has_call(&self, kind: &'a ast::ForKind) -> bool {
+        match kind {
+            ast::ForKind::Cond => false,
+            ast::ForKind::Range { lo, hi, .. } => {
+                self.expr_has_call(lo) || self.expr_has_call(hi)
+            }
+            ast::ForKind::Iter { iterable, .. } => self.expr_has_call(iterable),
+            ast::ForKind::Kv { iterable, .. } => self.expr_has_call(iterable),
+            ast::ForKind::Step { lo, hi, step, .. } => {
+                self.expr_has_call(lo) || self.expr_has_call(hi) || self.expr_has_call(step)
+            }
+        }
+    }
+
+    fn expr_has_call(&self, e: &'a ast::EPtr) -> bool {
+        match &e.k {
+            ast::Expr::Call { .. }
+            | ast::Expr::MethodCall { .. }
+            | ast::Expr::SafeCall { .. }
+            | ast::Expr::New { .. } => true,
+            ast::Expr::IntLit { .. }
+            | ast::Expr::FloatLit { .. }
+            | ast::Expr::DecLit { .. }
+            | ast::Expr::BoolLit { .. }
+            | ast::Expr::NullLit
+            | ast::Expr::Path { .. }
+            | ast::Expr::This
+            | ast::Expr::Parent
+            | ast::Expr::GlobalRef { .. }
+            | ast::Expr::OffsetOf { .. } => false,
+            ast::Expr::StrLit { parts } => parts.iter().any(|p| {
+                if let ast::SPart::Interp { expr, .. } = p {
+                    self.expr_has_call(expr)
+                } else {
+                    false
+                }
+            }),
+            ast::Expr::TupleLit { elems } => elems.iter().any(|e| self.expr_has_call(e)),
+            ast::Expr::ArrayLit { elems } => elems.iter().any(|e| self.expr_has_call(e)),
+            ast::Expr::BraceLit { pairs } => pairs.iter().any(|(_, v)| self.expr_has_call(v)),
+            ast::Expr::FieldAccess { recv, .. }
+            | ast::Expr::SafeAccess { recv, .. }
+            | ast::Expr::Index { recv, .. } => self.expr_has_call(recv),
+            ast::Expr::AddrOf { operand, .. } | ast::Expr::Deref { operand, .. } => {
+                self.expr_has_call(operand)
+            }
+            ast::Expr::Unary { operand, .. } => self.expr_has_call(operand),
+            ast::Expr::Binary { lhs, rhs, .. } => {
+                self.expr_has_call(lhs) || self.expr_has_call(rhs)
+            }
+            ast::Expr::Ternary { cond, then_, els } => {
+                self.expr_has_call(cond)
+                    || self.expr_has_call(then_)
+                    || self.expr_has_call(els)
+            }
+            ast::Expr::Coalesce { lhs, rhs } => {
+                self.expr_has_call(lhs) || self.expr_has_call(rhs)
+            }
+            ast::Expr::Range { lo, hi, .. } => self.expr_has_call(lo) || self.expr_has_call(hi),
+            ast::Expr::Try { inner } => self.expr_has_call(inner),
+            ast::Expr::Await { inner } => self.expr_has_call(inner),
+            ast::Expr::If(n) => {
+                self.expr_has_call(&n.cond)
+                    || self.block_has_call(&n.then_)
+                    || self.if_tail_has_call(&n.els)
+            }
+            ast::Expr::Match(n) => {
+                self.expr_has_call(&n.scrutinee)
+                    || n.arms.iter().any(|arm| self.expr_has_call(&arm.body))
+            }
+            ast::Expr::AnonFunc { body, .. } => self.block_has_call(body),
+            ast::Expr::BlockLit { body } => self.block_has_call(body),
+            ast::Expr::InlineAsm { outputs, inputs, .. } => {
+                outputs.iter().any(|o| self.expr_has_call(&o.expr))
+                    || inputs.iter().any(|i| self.expr_has_call(&i.expr))
+            }
+            ast::Expr::AlignOf { expr, .. } | ast::Expr::SizeOf { expr, .. } => {
+                expr.as_ref().map_or(false, |e| self.expr_has_call(e))
+            }
+            ast::Expr::IsType { expr, .. } => expr.as_ref().map_or(false, |e| self.expr_has_call(e)),
+        }
     }
 
     /// 按内→外生成各层 finally 的代码（`return` 离开函数时补跑）。

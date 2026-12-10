@@ -397,8 +397,11 @@ pub struct Opts {
     pub track_mem: bool,
     /// `--timing`：打印各编译阶段（lex/parse/sema/codegen/gcc）耗时，用于性能分析
     pub timing: bool,
-    /// `--opt-level=<0|1|2|3|s|z|fast>`：gcc 优化级别，默认 1（平衡编译速度与运行性能）
+    /// `--opt-level=<0|1|2|3|s|z|fast>`：gcc 优化级别。
+    /// 未显式指定时：`run` 默认 0（编译快，快速迭代），`build` 默认 2（运行性能优先），其余命令默认 1。
     pub opt_level: String,
+    /// 用户是否显式指定了 `--opt-level`（用于区分自动默认值与用户指定）
+    pub opt_level_explicit: bool,
     /// `--stack-limit=<bytes>`：栈使用量上限（字节，默认 0 = 运行时默认 1 MiB）
     pub stack_limit: Option<u64>,
     /// `--gcc-prefix=<prefix>`：交叉工具链前缀覆盖（如 `arm-none-eabi-`），
@@ -444,6 +447,7 @@ impl Default for Opts {
             track_mem: std::env::var("AXC_TRACK_MEM").map(|v| v == "1").unwrap_or(false),
             timing: false,
             opt_level: "1".to_string(),
+            opt_level_explicit: false,
             stack_limit: None,
             gcc_prefix: None,
             cc_explicit: false,
@@ -1768,6 +1772,7 @@ pub fn parse_args(argv: &[String]) -> Opts {
             "--timing" => o.timing = true,
             a if a.starts_with("--opt-level=") => {
                 o.opt_level = a.strip_prefix("--opt-level=").unwrap().to_string();
+                o.opt_level_explicit = true;
             }
             "-l" | "--link-lib" => {
                 i += 1;
@@ -1835,6 +1840,17 @@ pub fn parse_args(argv: &[String]) -> Opts {
         }
         i += 1;
     }
+    // 未显式指定 --opt-level 时，按子命令自动选择默认优化等级：
+    //   run   → 0（不优化，编译最快，快速迭代）
+    //   build → 2（优化，运行性能优先）
+    //   其余  → 1（平衡）
+    if !o.opt_level_explicit {
+        o.opt_level = match o.cmd.as_str() {
+            "run" => "0".to_string(),
+            "build" => "2".to_string(),
+            _ => "1".to_string(),
+        };
+    }
     o
 }
 
@@ -1875,7 +1891,7 @@ pub fn print_help() {
     println!("  --debug-info        用户代码加 -g 编译并保留 DWARF 调试信息（配合 gdb/lldb 使用）");
     println!("  --stack-check       用户函数 prologue 插桩栈溢出检测（默认关闭）");
     println!("  --timing            打印各编译阶段（lex/parse/sema/codegen）耗时，用于性能分析");
-    println!("  --opt-level=<0|1|2|3|s|z|fast>  gcc 优化级别，默认 1（平衡编译速度与运行性能）");
+    println!("  --opt-level=<0|1|2|3|s|z|fast>  gcc 优化级别。未显式指定时：run 默认 0（编译快，快速迭代），build 默认 2（运行性能优先），其余命令默认 1（平衡）");
     println!("  --stack-limit=<bytes>  栈使用量上限（字节，默认 1 MiB）");
     println!("  --kind=exe|shared|static   产物类型：exe（默认可执行文件）、shared（动态链接库 .dll/.so/.dylib）、static（静态链接库 .a/.lib）");
     println!("  --target=<platform>        目标平台：arm / x86_64 / riscv 等，决定 freestanding 链接器脚本的 MEMORY 地址");

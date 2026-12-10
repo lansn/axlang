@@ -1563,6 +1563,10 @@ pub fn compile_multi_c_files(
         .arg("-o")
         .arg(&out_abs)
         .arg("-Wl,--gc-sections");
+    // LTO 链接：跨 .o 内联、常量传播、死代码剔除（仅在启用优化时开启）
+    if opts.opt_level != "0" {
+        cmd.arg("-flto");
+    }
     // Wasm32 目标：clang 需 --target=wasm32-unknown-unknown 指定目标架构（编译和链接均需）
     if tinfo.triple.as_deref() == Some("wasm32-unknown-unknown") {
         cmd.arg("--target=wasm32-unknown-unknown");
@@ -1760,6 +1764,11 @@ fn compile_user_file_to_obj(
             .arg("-Wno-unused-label")
             .arg("-I")
             .arg(workdir);
+        // LTO（链接时优化）：用户 .o 带 -flto -ffat-lto-objects，供链接阶段跨文件内联
+        // 仅在启用优化（-O1 及以上）时开启，-O0 保持纯净快速编译（axc run 默认 -O0）
+        if opts.opt_level != "0" {
+            cc_cmd.arg("-flto").arg("-ffat-lto-objects");
+        }
         // freestanding 模式：不依赖标准 C 库，纯裸机环境
         if opts.freestanding {
             cc_cmd.arg("-ffreestanding").arg("-nostdlib");

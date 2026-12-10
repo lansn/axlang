@@ -1,0 +1,44 @@
+// 性能基准测试：循环密集型数值计算
+import std.io
+import std.time
+import std.strconv
+
+int sum_array(int n) {
+    var sum = 0
+    var i = 0
+    while i < n {
+        sum = sum + i
+        i = i + 1
+    }
+    return sum
+}
+
+int mat_mul_trace(int n) {
+    var trace = 0
+    var i = 0
+    while i < n {
+        var j = 0
+        while j < n {
+            trace = trace + (i * j) % 7
+            j = j + 1
+        }
+        i = i + 1
+    }
+    return trace
+}
+
+int main() {
+    var t0 = time.now()
+    var r1 = sum_array(100000000)
+    var t1 = time.now()
+    var d1 = time.since(t0)
+    var r2 = mat_mul_trace(20000)
+    var t2 = time.now()
+    var d2 = time.since(t1)
+    io.writeLine("sum_array(1e8) = " + strconv.formatInt(r1, 10))
+    io.writeLine("mat_mul_trace(20000) = " + strconv.formatInt(r2, 10))
+    io.writeLine("sum_ms = " + strconv.formatInt(d1, 10))
+    io.writeLine("mat_ms = " + strconv.formatInt(d2, 10))
+    io.writeLine("total_ms = " + strconv.formatInt(d1 + d2, 10))
+    return 0
+}
