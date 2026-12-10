@@ -177,33 +177,34 @@ void ax_str_owned_forget(const void* p) {
 }
 
 void ax_str_free(ax_str* s) {
-    if (!s || s->len <= 0 || !s->p) return;
-    void* p = (void*)s->p;
+    if (!s || ax_str_is_inline(*s)) return; /* 内嵌模式：无堆缓冲，空操作 */
+    if (s->len <= 0 || !s->heap) return;
+    void* p = (void*)s->heap;
     int owned;
     AX_STRREG_LOCK();
     owned = ax_strreg_take_len(p, s->len);  /* 仅在指针+长度均匹配时才释放 */
     AX_STRREG_UNLOCK();
     if (owned) ax_free(p);
     /* 无论是否在册都置空：若是视图，把悬垂引用变成空串 */
-    s->p = NULL;
-    s->len = 0;
+    s->tag = 0;
+    /* buf 自动全 0（tag=0 已表征空串） */
 }
 
 ax_str ax_str_from_bytes(const uint8_t* p, int64_t n) {
     if (n <= 0) return ax_str_empty();
+    if (n <= AX_STR_SSO_MAX) return ax_str_make_inline(p, n); /* 短字符串：内嵌，无 malloc */
     uint8_t* q = (uint8_t*)ax_alloc(n + 1);
     memcpy(q, p, (size_t)n);
     q[n] = 0;
     ax_str_owned_remember(q, n);
-    ax_str s; s.p = q; s.len = n;
-    return s;
+    return ax_str_make_heap(q, n); /* 长字符串：堆分配 + 登记 */
 }
 
 /* 深拷贝字符串（copy 语义赋值/容器元素入存用）：新缓冲登记在册，
    源与目标各持独立缓冲，作用域 drop 互不影响。空串/空视图原样返回。*/
 ax_str ax_str_dup(ax_str s) {
-    if (s.len <= 0 || !s.p) return ax_str_empty();
-    return ax_str_from_bytes(s.p, s.len);
+    if (ax_str_len(s) <= 0) return ax_str_empty();
+    return ax_str_from_bytes(ax_str_data(s), ax_str_len(s));
 }
 
 
@@ -224,10 +225,11 @@ ax_str ax_str_from_cstr(const char* s) {
 
 
 int64_t ax_str_len_cp(ax_str s) {
-    int64_t i = 0, n = 0;
-    while (i < s.len) {
+    int64_t i = 0, n = 0, len = ax_str_len(s);
+    const uint8_t* data = ax_str_data(s);
+    while (i < len) {
         int32_t cp;
-        int k = u8_decode(s.p + i, s.len - i, &cp);
+        int k = u8_decode(data + i, len - i, &cp);
         if (k <= 0) break;
         i += k;
         n++;
@@ -249,15 +251,23 @@ ax_str ax_str_concat(ax_str a, ax_str b) {
     /* 契约：返回独立持有的新缓冲（或静态空串）。空操作数不能别名返回
        另一侧——调用方（含 codegen 释放模式）随后会释放操作数临时，
        别名会变悬垂（math_big 数字拼接非确定错乱即此因）。 */
-    if (a.len == 0) return ax_str_dup(b);
-    if (b.len == 0) return ax_str_dup(a);
-    uint8_t* q = (uint8_t*)ax_alloc(a.len + b.len + 1);
-    memcpy(q, a.p, (size_t)a.len);
-    memcpy(q + a.len, b.p, (size_t)b.len);
-    q[a.len + b.len] = 0;
-    ax_str_owned_remember(q, a.len + b.len);
-    ax_str s; s.p = q; s.len = a.len + b.len;
-    return s;
+    int64_t la = ax_str_len(a), lb = ax_str_len(b);
+    if (la == 0) return ax_str_dup(b);
+    if (lb == 0) return ax_str_dup(a);
+    int64_t total = la + lb;
+    if (total <= AX_STR_SSO_MAX) {
+        /* 短字符串：内嵌，无 malloc */
+        uint8_t buf[AX_STR_SSO_MAX];
+        memcpy(buf, ax_str_data(a), (size_t)la);
+        memcpy(buf + la, ax_str_data(b), (size_t)lb);
+        return ax_str_make_inline(buf, total);
+    }
+    uint8_t* q = (uint8_t*)ax_alloc(total + 1);
+    memcpy(q, ax_str_data(a), (size_t)la);
+    memcpy(q + la, ax_str_data(b), (size_t)lb);
+    q[total] = 0;
+    ax_str_owned_remember(q, total);
+    return ax_str_make_heap(q, total);
 }
 
 
@@ -271,12 +281,13 @@ ax_str ax_str_concat(ax_str a, ax_str b) {
 
 int ax_str_at(ax_str s, int64_t i, ax_str* out) {
     if (i < 0) return 1;
-    int64_t pos = 0;
-    while (pos < s.len) {
+    int64_t pos = 0, len = ax_str_len(s);
+    const uint8_t* data = ax_str_data(s);
+    while (pos < len) {
         int32_t cp;
-        int k = u8_decode(s.p + pos, s.len - pos, &cp);
+        int k = u8_decode(data + pos, len - pos, &cp);
         if (k <= 0) return 1;
-        if (i == 0) { *out = ax_str_from_bytes(s.p + pos, k); return 0; }
+        if (i == 0) { *out = ax_str_from_bytes(data + pos, k); return 0; }
         pos += k;
         i--;
     }
@@ -286,10 +297,11 @@ int ax_str_at(ax_str s, int64_t i, ax_str* out) {
 
 int ax_str_codepoint_at(ax_str s, int64_t i, int32_t* out) {
     if (i < 0) return 1;
-    int64_t pos = 0;
-    while (pos < s.len) {
+    int64_t pos = 0, len = ax_str_len(s);
+    const uint8_t* data = ax_str_data(s);
+    while (pos < len) {
         int32_t cp;
-        int k = u8_decode(s.p + pos, s.len - pos, &cp);
+        int k = u8_decode(data + pos, len - pos, &cp);
         if (k <= 0) return 1;
         if (i == 0) { *out = cp; return 0; }
         pos += k;
@@ -309,24 +321,23 @@ int ax_str_from_codepoint(int32_t cp, ax_str* out) {
 
 
 int ax_str_contains(ax_str s, ax_str sub) {
-    if (sub.len == 0) return 1;
-    if (sub.len > s.len) return 0;
-    for (int64_t i = 0; i + sub.len <= s.len; i++) {
-        if (memcmp(s.p + i, sub.p, (size_t)sub.len) == 0) return 1;
+    int64_t sl = ax_str_len(s), ssl = ax_str_len(sub);
+    if (ssl == 0) return 1;
+    if (ssl > sl) return 0;
+    const uint8_t* sp = ax_str_data(s);
+    const uint8_t* subp = ax_str_data(sub);
+    for (int64_t i = 0; i + ssl <= sl; i++) {
+        if (memcmp(sp + i, subp, (size_t)ssl) == 0) return 1;
     }
     return 0;
 }
 
-/* string.ContainsRune：判断 s 是否包含码点 cp，对标 Go strings.ContainsRune，
- * 按 UTF-8 码点比较，找到返回 1，否则返回 0。标准 C11 实现。 */
-
-/* string.ContainsRune：判断 s 是否包含码点 cp，对标 Go strings.ContainsRune，
- * 按 UTF-8 码点比较，找到返回 1，否则返回 0。标准 C11 实现。 */
 int ax_str_contains_rune(ax_str s, int32_t cp) {
-    int64_t i = 0;
-    while (i < s.len) {
+    int64_t i = 0, len = ax_str_len(s);
+    const uint8_t* data = ax_str_data(s);
+    while (i < len) {
         int32_t ccp;
-        int k = u8_decode(s.p + i, s.len - i, &ccp);
+        int k = u8_decode(data + i, len - i, &ccp);
         if (k <= 0) k = 1;
         if (ccp == cp) return 1;
         i += k;
@@ -334,14 +345,12 @@ int ax_str_contains_rune(ax_str s, int32_t cp) {
     return 0;
 }
 
-/* 判断码点 cp 是否在字符集 chars 中（按 UTF-8 码点比较） */
-
-/* 判断码点 cp 是否在字符集 chars 中（按 UTF-8 码点比较） */
 static int ax_str_char_in_set(int32_t cp, ax_str chars) {
-    int64_t i = 0;
-    while (i < chars.len) {
+    int64_t i = 0, len = ax_str_len(chars);
+    const uint8_t* data = ax_str_data(chars);
+    while (i < len) {
         int32_t ccp;
-        int k = u8_decode(chars.p + i, chars.len - i, &ccp);
+        int k = u8_decode(data + i, len - i, &ccp);
         if (k <= 0) k = 1;
         if (ccp == cp) return 1;
         i += k;
@@ -349,15 +358,13 @@ static int ax_str_char_in_set(int32_t cp, ax_str chars) {
     return 0;
 }
 
-/* string.ContainsAny：s 是否包含 chars 中任意字符，1=是 0=否 */
-
-/* string.ContainsAny：s 是否包含 chars 中任意字符，1=是 0=否 */
 int ax_str_contains_any(ax_str s, ax_str chars) {
-    if (chars.len == 0) return 0;
-    int64_t i = 0;
-    while (i < s.len) {
+    if (ax_str_len(chars) == 0) return 0;
+    int64_t i = 0, len = ax_str_len(s);
+    const uint8_t* data = ax_str_data(s);
+    while (i < len) {
         int32_t cp;
-        int k = u8_decode(s.p + i, s.len - i, &cp);
+        int k = u8_decode(data + i, len - i, &cp);
         if (k <= 0) k = 1;
         if (ax_str_char_in_set(cp, chars)) return 1;
         i += k;
@@ -365,14 +372,14 @@ int ax_str_contains_any(ax_str s, ax_str chars) {
     return 0;
 }
 
-/* string.IndexAny：首次出现 chars 中任意字符的码点索引，未找到返回 -1 */
 int64_t ax_str_index_any(ax_str s, ax_str chars) {
-    if (chars.len == 0) return -1;
-    int64_t i = 0;
+    if (ax_str_len(chars) == 0) return -1;
+    int64_t i = 0, len = ax_str_len(s);
     int64_t cp_idx = 0;
-    while (i < s.len) {
+    const uint8_t* data = ax_str_data(s);
+    while (i < len) {
         int32_t cp;
-        int k = u8_decode(s.p + i, s.len - i, &cp);
+        int k = u8_decode(data + i, len - i, &cp);
         if (k <= 0) k = 1;
         if (ax_str_char_in_set(cp, chars)) return cp_idx;
         i += k;
@@ -381,15 +388,15 @@ int64_t ax_str_index_any(ax_str s, ax_str chars) {
     return -1;
 }
 
-/* string.LastIndexAny：最后出现 chars 中任意字符的码点索引，未找到返回 -1 */
 int64_t ax_str_last_index_any(ax_str s, ax_str chars) {
-    if (chars.len == 0) return -1;
-    int64_t i = 0;
+    if (ax_str_len(chars) == 0) return -1;
+    int64_t i = 0, len = ax_str_len(s);
     int64_t cp_idx = 0;
     int64_t last = -1;
-    while (i < s.len) {
+    const uint8_t* data = ax_str_data(s);
+    while (i < len) {
         int32_t cp;
-        int k = u8_decode(s.p + i, s.len - i, &cp);
+        int k = u8_decode(data + i, len - i, &cp);
         if (k <= 0) k = 1;
         if (ax_str_char_in_set(cp, chars)) last = cp_idx;
         i += k;
@@ -398,16 +405,18 @@ int64_t ax_str_last_index_any(ax_str s, ax_str chars) {
     return last;
 }
 
-/* string.Count：非重叠子串出现次数 */
 int64_t ax_str_count(ax_str s, ax_str substr) {
-    if (substr.len == 0) return ax_str_len_cp(s) + 1;
-    if (substr.len > s.len) return 0;
+    int64_t sl = ax_str_len(s), ssl = ax_str_len(substr);
+    if (ssl == 0) return ax_str_len_cp(s) + 1;
+    if (ssl > sl) return 0;
     int64_t count = 0;
     int64_t i = 0;
-    while (i + substr.len <= s.len) {
-        if (memcmp(s.p + i, substr.p, (size_t)substr.len) == 0) {
+    const uint8_t* sp = ax_str_data(s);
+    const uint8_t* subp = ax_str_data(substr);
+    while (i + ssl <= sl) {
+        if (memcmp(sp + i, subp, (size_t)ssl) == 0) {
             count++;
-            i += substr.len;  /* 非重叠：跳过已匹配的子串 */
+            i += ssl;
         } else {
             i++;
         }
@@ -419,14 +428,17 @@ int64_t ax_str_count(ax_str s, ax_str substr) {
 
 /* 返回 sub 在 s 中首次出现的码点索引；空子串匹配索引 0。 */
 int64_t ax_str_index_of(ax_str s, ax_str sub) {
-    if (sub.len == 0) return 0;
-    if (sub.len > s.len) return -1;
+    int64_t sl = ax_str_len(s), ssl = ax_str_len(sub);
+    if (ssl == 0) return 0;
+    if (ssl > sl) return -1;
     int64_t cp_idx = 0;
     int64_t i = 0;
-    while (i + sub.len <= s.len) {
-        if (memcmp(s.p + i, sub.p, (size_t)sub.len) == 0) return cp_idx;
+    const uint8_t* sp = ax_str_data(s);
+    const uint8_t* subp = ax_str_data(sub);
+    while (i + ssl <= sl) {
+        if (memcmp(sp + i, subp, (size_t)ssl) == 0) return cp_idx;
         int32_t cp;
-        int k = u8_decode(s.p + i, s.len - i, &cp);
+        int k = u8_decode(sp + i, sl - i, &cp);
         if (k <= 0) k = 1;
         i += k;
         cp_idx++;
@@ -436,15 +448,18 @@ int64_t ax_str_index_of(ax_str s, ax_str sub) {
 
 /* 返回 sub 在 s 中最后出现的码点索引；空子串匹配尾部索引。 */
 int64_t ax_str_last_index_of(ax_str s, ax_str sub) {
-    if (sub.len == 0) return ax_str_len_cp(s);
-    if (sub.len > s.len) return -1;
+    int64_t sl = ax_str_len(s), ssl = ax_str_len(sub);
+    if (ssl == 0) return ax_str_len_cp(s);
+    if (ssl > sl) return -1;
     int64_t cp_idx = 0;
     int64_t i = 0;
     int64_t last = -1;
-    while (i + sub.len <= s.len) {
-        if (memcmp(s.p + i, sub.p, (size_t)sub.len) == 0) last = cp_idx;
+    const uint8_t* sp = ax_str_data(s);
+    const uint8_t* subp = ax_str_data(sub);
+    while (i + ssl <= sl) {
+        if (memcmp(sp + i, subp, (size_t)ssl) == 0) last = cp_idx;
         int32_t cp;
-        int k = u8_decode(s.p + i, s.len - i, &cp);
+        int k = u8_decode(sp + i, sl - i, &cp);
         if (k <= 0) k = 1;
         i += k;
         cp_idx++;
@@ -453,15 +468,18 @@ int64_t ax_str_last_index_of(ax_str s, ax_str sub) {
 }
 
 ax_str* ax_str_split(ax_str s, ax_str sep, int64_t* n) {
+    int64_t sl = ax_str_len(s), sepl = ax_str_len(sep);
     int64_t cap = 8, cnt = 0;
     ax_str* out = (ax_str*)ax_alloc((int64_t)sizeof(ax_str) * cap);
-    if (sep.len == 0) {
+    if (sepl == 0) {
         out[0] = s; *n = 1; return out;
     }
     int64_t start = 0;
     int64_t i = 0;
-    while (i + sep.len <= s.len) {
-        if (memcmp(s.p + i, sep.p, (size_t)sep.len) == 0) {
+    const uint8_t* sp = ax_str_data(s);
+    const uint8_t* sepd = ax_str_data(sep);
+    while (i + sepl <= sl) {
+        if (memcmp(sp + i, sepd, (size_t)sepl) == 0) {
             if (cnt + 1 >= cap) {
                 cap *= 2;
                 ax_str* nout = (ax_str*)ax_alloc((int64_t)sizeof(ax_str) * cap);
@@ -469,8 +487,8 @@ ax_str* ax_str_split(ax_str s, ax_str sep, int64_t* n) {
                 ax_free(out);
                 out = nout;
             }
-            out[cnt++] = ax_str_from_bytes(s.p + start, i - start);
-            i += sep.len;
+            out[cnt++] = ax_str_from_bytes(sp + start, i - start);
+            i += sepl;
             start = i;
         } else {
             i++;
@@ -483,23 +501,26 @@ ax_str* ax_str_split(ax_str s, ax_str sep, int64_t* n) {
         ax_free(out);
         out = nout;
     }
-    out[cnt++] = ax_str_from_bytes(s.p + start, s.len - start);
+    out[cnt++] = ax_str_from_bytes(sp + start, sl - start);
     *n = cnt;
     return out;
 }
 
 /* string.SplitN：按 sep 分割，最多分 n 份，达到 n 后停止，剩余部分作为最后一份 */
 ax_str* ax_str_split_n(ax_str s, ax_str sep, int64_t n, int64_t* out_n) {
+    int64_t sl = ax_str_len(s), sepl = ax_str_len(sep);
     int64_t cap = 8, cnt = 0;
     ax_str* out = (ax_str*)ax_alloc((int64_t)sizeof(ax_str) * cap);
     if (n <= 0) { *out_n = 0; return out; }
-    if (sep.len == 0) {
+    if (sepl == 0) {
         out[0] = s; *out_n = 1; return out;
     }
     int64_t start = 0;
     int64_t i = 0;
-    while (cnt + 1 < n && i + sep.len <= s.len) {
-        if (memcmp(s.p + i, sep.p, (size_t)sep.len) == 0) {
+    const uint8_t* sp = ax_str_data(s);
+    const uint8_t* sepd = ax_str_data(sep);
+    while (cnt + 1 < n && i + sepl <= sl) {
+        if (memcmp(sp + i, sepd, (size_t)sepl) == 0) {
             if (cnt + 1 >= cap) {
                 cap *= 2;
                 ax_str* nout = (ax_str*)ax_alloc((int64_t)sizeof(ax_str) * cap);
@@ -507,29 +528,32 @@ ax_str* ax_str_split_n(ax_str s, ax_str sep, int64_t n, int64_t* out_n) {
                 ax_free(out);
                 out = nout;
             }
-            out[cnt++] = ax_str_from_bytes(s.p + start, i - start);
-            i += sep.len;
+            out[cnt++] = ax_str_from_bytes(sp + start, i - start);
+            i += sepl;
             start = i;
         } else {
             i++;
         }
     }
-    out[cnt++] = ax_str_from_bytes(s.p + start, s.len - start);
+    out[cnt++] = ax_str_from_bytes(sp + start, sl - start);
     *out_n = cnt;
     return out;
 }
 
 /* string.SplitAfter：按 sep 分割，并将 sep 保留在每一部分的末尾 */
 ax_str* ax_str_split_after(ax_str s, ax_str sep, int64_t* n) {
+    int64_t sl = ax_str_len(s), sepl = ax_str_len(sep);
     int64_t cap = 8, cnt = 0;
     ax_str* out = (ax_str*)ax_alloc((int64_t)sizeof(ax_str) * cap);
-    if (sep.len == 0) {
+    if (sepl == 0) {
         out[0] = s; *n = 1; return out;
     }
     int64_t start = 0;
     int64_t i = 0;
-    while (i + sep.len <= s.len) {
-        if (memcmp(s.p + i, sep.p, (size_t)sep.len) == 0) {
+    const uint8_t* sp = ax_str_data(s);
+    const uint8_t* sepd = ax_str_data(sep);
+    while (i + sepl <= sl) {
+        if (memcmp(sp + i, sepd, (size_t)sepl) == 0) {
             if (cnt + 1 >= cap) {
                 cap *= 2;
                 ax_str* nout = (ax_str*)ax_alloc((int64_t)sizeof(ax_str) * cap);
@@ -537,14 +561,14 @@ ax_str* ax_str_split_after(ax_str s, ax_str sep, int64_t* n) {
                 ax_free(out);
                 out = nout;
             }
-            out[cnt++] = ax_str_from_bytes(s.p + start, i + sep.len - start);
-            i += sep.len;
+            out[cnt++] = ax_str_from_bytes(sp + start, i + sepl - start);
+            i += sepl;
             start = i;
         } else {
             i++;
         }
     }
-    if (start < s.len) {
+    if (start < sl) {
         if (cnt + 1 > cap) {
             cap = cnt + 1;
             ax_str* nout = (ax_str*)ax_alloc((int64_t)sizeof(ax_str) * cap);
@@ -552,7 +576,7 @@ ax_str* ax_str_split_after(ax_str s, ax_str sep, int64_t* n) {
             ax_free(out);
             out = nout;
         }
-        out[cnt++] = ax_str_from_bytes(s.p + start, s.len - start);
+        out[cnt++] = ax_str_from_bytes(sp + start, sl - start);
     }
     *n = cnt;
     return out;
@@ -560,15 +584,18 @@ ax_str* ax_str_split_after(ax_str s, ax_str sep, int64_t* n) {
 
 /* string.Split arena 版本：结果数组在 arena 内 bump 分配，不触碰 malloc/free。 */
 ax_str* ax_str_split_arena(ax_arena* ar, ax_str s, ax_str sep, int64_t* n) {
+    int64_t sl = ax_str_len(s), sepl = ax_str_len(sep);
     int64_t cap = 8, cnt = 0;
     ax_str* out = (ax_str*)ax_arena_alloc(ar, (int64_t)sizeof(ax_str) * cap);
-    if (sep.len == 0) {
+    if (sepl == 0) {
         out[0] = s; *n = 1; return out;
     }
     int64_t start = 0;
     int64_t i = 0;
-    while (i + sep.len <= s.len) {
-        if (memcmp(s.p + i, sep.p, (size_t)sep.len) == 0) {
+    const uint8_t* sp = ax_str_data(s);
+    const uint8_t* sepd = ax_str_data(sep);
+    while (i + sepl <= sl) {
+        if (memcmp(sp + i, sepd, (size_t)sepl) == 0) {
             if (cnt + 1 >= cap) {
                 cap *= 2;
                 ax_str* nout = (ax_str*)ax_arena_alloc(ar, (int64_t)sizeof(ax_str) * cap);
@@ -576,8 +603,8 @@ ax_str* ax_str_split_arena(ax_arena* ar, ax_str s, ax_str sep, int64_t* n) {
                 /* 不 ax_free(out)：arena 内的旧块由 arena_free 统一回收 */
                 out = nout;
             }
-            out[cnt++] = ax_str_from_bytes(s.p + start, i - start);
-            i += sep.len;
+            out[cnt++] = ax_str_from_bytes(sp + start, i - start);
+            i += sepl;
             start = i;
         } else {
             i++;
@@ -590,23 +617,26 @@ ax_str* ax_str_split_arena(ax_arena* ar, ax_str s, ax_str sep, int64_t* n) {
         /* 不 ax_free(out)：arena 内的旧块由 arena_free 统一回收 */
         out = nout;
     }
-    out[cnt++] = ax_str_from_bytes(s.p + start, s.len - start);
+    out[cnt++] = ax_str_from_bytes(sp + start, sl - start);
     *n = cnt;
     return out;
 }
 
 /* string.SplitN arena 版本。 */
 ax_str* ax_str_split_n_arena(ax_arena* ar, ax_str s, ax_str sep, int64_t n, int64_t* out_n) {
+    int64_t sl = ax_str_len(s), sepl = ax_str_len(sep);
     int64_t cap = 8, cnt = 0;
     ax_str* out = (ax_str*)ax_arena_alloc(ar, (int64_t)sizeof(ax_str) * cap);
     if (n <= 0) { *out_n = 0; return out; }
-    if (sep.len == 0) {
+    if (sepl == 0) {
         out[0] = s; *out_n = 1; return out;
     }
     int64_t start = 0;
     int64_t i = 0;
-    while (cnt + 1 < n && i + sep.len <= s.len) {
-        if (memcmp(s.p + i, sep.p, (size_t)sep.len) == 0) {
+    const uint8_t* sp = ax_str_data(s);
+    const uint8_t* sepd = ax_str_data(sep);
+    while (cnt + 1 < n && i + sepl <= sl) {
+        if (memcmp(sp + i, sepd, (size_t)sepl) == 0) {
             if (cnt + 1 >= cap) {
                 cap *= 2;
                 ax_str* nout = (ax_str*)ax_arena_alloc(ar, (int64_t)sizeof(ax_str) * cap);
@@ -614,29 +644,32 @@ ax_str* ax_str_split_n_arena(ax_arena* ar, ax_str s, ax_str sep, int64_t n, int6
                 /* 不 ax_free(out)：arena 内的旧块由 arena_free 统一回收 */
                 out = nout;
             }
-            out[cnt++] = ax_str_from_bytes(s.p + start, i - start);
-            i += sep.len;
+            out[cnt++] = ax_str_from_bytes(sp + start, i - start);
+            i += sepl;
             start = i;
         } else {
             i++;
         }
     }
-    out[cnt++] = ax_str_from_bytes(s.p + start, s.len - start);
+    out[cnt++] = ax_str_from_bytes(sp + start, sl - start);
     *out_n = cnt;
     return out;
 }
 
 /* string.SplitAfter arena 版本。 */
 ax_str* ax_str_split_after_arena(ax_arena* ar, ax_str s, ax_str sep, int64_t* n) {
+    int64_t sl = ax_str_len(s), sepl = ax_str_len(sep);
     int64_t cap = 8, cnt = 0;
     ax_str* out = (ax_str*)ax_arena_alloc(ar, (int64_t)sizeof(ax_str) * cap);
-    if (sep.len == 0) {
+    if (sepl == 0) {
         out[0] = s; *n = 1; return out;
     }
     int64_t start = 0;
     int64_t i = 0;
-    while (i + sep.len <= s.len) {
-        if (memcmp(s.p + i, sep.p, (size_t)sep.len) == 0) {
+    const uint8_t* sp = ax_str_data(s);
+    const uint8_t* sepd = ax_str_data(sep);
+    while (i + sepl <= sl) {
+        if (memcmp(sp + i, sepd, (size_t)sepl) == 0) {
             if (cnt + 1 >= cap) {
                 cap *= 2;
                 ax_str* nout = (ax_str*)ax_arena_alloc(ar, (int64_t)sizeof(ax_str) * cap);
@@ -644,14 +677,14 @@ ax_str* ax_str_split_after_arena(ax_arena* ar, ax_str s, ax_str sep, int64_t* n)
                 /* 不 ax_free(out)：arena 内的旧块由 arena_free 统一回收 */
                 out = nout;
             }
-            out[cnt++] = ax_str_from_bytes(s.p + start, i + sep.len - start);
-            i += sep.len;
+            out[cnt++] = ax_str_from_bytes(sp + start, i + sepl - start);
+            i += sepl;
             start = i;
         } else {
             i++;
         }
     }
-    if (start < s.len) {
+    if (start < sl) {
         if (cnt + 1 > cap) {
             cap = cnt + 1;
             ax_str* nout = (ax_str*)ax_arena_alloc(ar, (int64_t)sizeof(ax_str) * cap);
@@ -659,7 +692,7 @@ ax_str* ax_str_split_after_arena(ax_arena* ar, ax_str s, ax_str sep, int64_t* n)
             /* 不 ax_free(out)：arena 内的旧块由 arena_free 统一回收 */
             out = nout;
         }
-        out[cnt++] = ax_str_from_bytes(s.p + start, s.len - start);
+        out[cnt++] = ax_str_from_bytes(sp + start, sl - start);
     }
     *n = cnt;
     return out;
@@ -667,63 +700,72 @@ ax_str* ax_str_split_after_arena(ax_arena* ar, ax_str s, ax_str sep, int64_t* n)
 
 
 ax_str ax_str_trim(ax_str s) {
-    int64_t a = 0, b = s.len;
-    while (a < b && (s.p[a] == ' ' || s.p[a] == '\t' || s.p[a] == '\n' || s.p[a] == '\r')) a++;
-    while (b > a && (s.p[b-1] == ' ' || s.p[b-1] == '\t' || s.p[b-1] == '\n' || s.p[b-1] == '\r')) b--;
-    return ax_str_from_bytes(s.p + a, b - a);
+    int64_t sl = ax_str_len(s), a = 0, b = sl;
+    const uint8_t* sp = ax_str_data(s);
+    while (a < b && (sp[a] == ' ' || sp[a] == '\t' || sp[a] == '\n' || sp[a] == '\r')) a++;
+    while (b > a && (sp[b-1] == ' ' || sp[b-1] == '\t' || sp[b-1] == '\n' || sp[b-1] == '\r')) b--;
+    return ax_str_from_bytes(sp + a, b - a);
 }
 
 /* string.TrimLeft：去除左侧 cutset 中任意字符，按 UTF-8 码点返回剩余部分 */
 
 /* string.TrimLeft：去除左侧 cutset 中任意字符，按 UTF-8 码点返回剩余部分 */
 ax_str ax_str_trim_left(ax_str s, ax_str cutset) {
-    int64_t a = 0;
-    while (a < s.len) {
+    int64_t sl = ax_str_len(s), a = 0;
+    const uint8_t* sp = ax_str_data(s);
+    while (a < sl) {
         int32_t cp;
-        int k = u8_decode(s.p + a, s.len - a, &cp);
+        int k = u8_decode(sp + a, sl - a, &cp);
         if (k <= 0) k = 1;
         if (!ax_str_char_in_set(cp, cutset)) break;
         a += k;
     }
-    return ax_str_from_bytes(s.p + a, s.len - a);
+    return ax_str_from_bytes(sp + a, sl - a);
 }
 
 /* string.TrimRight：去除右侧 cutset 中任意字符，按 UTF-8 码点返回剩余部分 */
 
 /* string.TrimRight：去除右侧 cutset 中任意字符，按 UTF-8 码点返回剩余部分 */
 ax_str ax_str_trim_right(ax_str s, ax_str cutset) {
-    int64_t b = s.len;
+    int64_t sl = ax_str_len(s), b = sl;
+    const uint8_t* sp = ax_str_data(s);
     while (b > 0) {
         int64_t i = b - 1;
-        while (i > 0 && (s.p[i] & 0xC0) == 0x80) i--;
+        while (i > 0 && (sp[i] & 0xC0) == 0x80) i--;
         int32_t cp;
-        int k = u8_decode(s.p + i, b - i, &cp);
+        int k = u8_decode(sp + i, b - i, &cp);
         if (k <= 0) k = 1;
         if (!ax_str_char_in_set(cp, cutset)) break;
         b = i;
     }
-    return ax_str_from_bytes(s.p, b);
+    return ax_str_from_bytes(sp, b);
 }
 
 /* string.TrimPrefix：去除前缀 prefix（按字节匹配），不匹配返回原串副本 */
 
 /* string.TrimPrefix：去除前缀 prefix（按字节匹配），不匹配返回原串副本 */
 ax_str ax_str_trim_prefix(ax_str s, ax_str prefix) {
-    if (prefix.len == 0) return ax_str_from_bytes(s.p, s.len);
-    if (prefix.len > s.len) return ax_str_from_bytes(s.p, s.len);
-    if (memcmp(s.p, prefix.p, (size_t)prefix.len) != 0) return ax_str_from_bytes(s.p, s.len);
-    return ax_str_from_bytes(s.p + prefix.len, s.len - prefix.len);
+    int64_t sl = ax_str_len(s), pl = ax_str_len(prefix);
+    const uint8_t* sp = ax_str_data(s);
+    const uint8_t* pp = ax_str_data(prefix);
+    if (pl == 0) return ax_str_from_bytes(sp, sl);
+    if (pl > sl) return ax_str_from_bytes(sp, sl);
+    if (memcmp(sp, pp, (size_t)pl) != 0) return ax_str_from_bytes(sp, sl);
+    return ax_str_from_bytes(sp + pl, sl - pl);
 }
 
 /* string.TrimSuffix：去除后缀 suffix（按字节匹配），不匹配返回原串副本 */
 
 /* string.TrimSuffix：去除后缀 suffix（按字节匹配），不匹配返回原串副本 */
 ax_str ax_str_trim_suffix(ax_str s, ax_str suffix) {
-    if (suffix.len == 0) return ax_str_from_bytes(s.p, s.len);
-    if (suffix.len > s.len) return ax_str_from_bytes(s.p, s.len);
-    if (memcmp(s.p + s.len - suffix.len, suffix.p, (size_t)suffix.len) != 0)
-        return ax_str_from_bytes(s.p, s.len);
-    return ax_str_from_bytes(s.p, s.len - suffix.len);
+    int64_t sl = ax_str_len(s), spl = ax_str_len(suffix);
+    const uint8_t* sp = ax_str_data(s);
+    const uint8_t* spp = ax_str_data(suffix);
+    if (spl == 0) return ax_str_from_bytes(sp, sl);
+    if (spl > sl) return ax_str_from_bytes(sp, sl);
+    if (memcmp(sp + sl - spl, spp, (size_t)spl) != 0)
+        return ax_str_from_bytes(sp, sl);
+    return ax_str_from_bytes(sp, sl - spl);
 }
 
 
@@ -738,14 +780,15 @@ static int ax_is_space(uint8_t c) {
 ax_arr ax_str_fields(ax_str s) {
     ax_arr arr;
     ax_arr_init(&arr);
-    int64_t i = 0;
-    while (i < s.len) {
+    int64_t sl = ax_str_len(s), i = 0;
+    const uint8_t* sp = ax_str_data(s);
+    while (i < sl) {
         /* 跳过空白符 */
-        while (i < s.len && ax_is_space(s.p[i])) i++;
-        if (i >= s.len) break;
+        while (i < sl && ax_is_space(sp[i])) i++;
+        if (i >= sl) break;
         int64_t start = i;
-        while (i < s.len && !ax_is_space(s.p[i])) i++;
-        ax_str field = ax_str_from_bytes(s.p + start, i - start);
+        while (i < sl && !ax_is_space(sp[i])) i++;
+        ax_str field = ax_str_from_bytes(sp + start, i - start);
         ax_arr_push(&arr, &field, (int64_t)sizeof(ax_str));
     }
     return arr;
@@ -763,18 +806,22 @@ static uint8_t u8_to_ascii_lower(uint8_t c) { return u8_is_ascii_upper(c) ? (uin
 
 
 ax_str ax_str_to_upper(ax_str s) {
-    uint8_t* buf = (uint8_t*)ax_alloc(s.len <= 0 ? 1 : s.len);
-    for (int64_t i = 0; i < s.len; i++) buf[i] = u8_to_ascii_upper(s.p[i]);
-    ax_str r = ax_str_from_bytes(buf, s.len);
+    int64_t sl = ax_str_len(s);
+    uint8_t* buf = (uint8_t*)ax_alloc(sl <= 0 ? 1 : sl);
+    const uint8_t* sp = ax_str_data(s);
+    for (int64_t i = 0; i < sl; i++) buf[i] = u8_to_ascii_upper(sp[i]);
+    ax_str r = ax_str_from_bytes(buf, sl);
     ax_free(buf);
     return r;
 }
 
 
 ax_str ax_str_to_lower(ax_str s) {
-    uint8_t* buf = (uint8_t*)ax_alloc(s.len <= 0 ? 1 : s.len);
-    for (int64_t i = 0; i < s.len; i++) buf[i] = u8_to_ascii_lower(s.p[i]);
-    ax_str r = ax_str_from_bytes(buf, s.len);
+    int64_t sl = ax_str_len(s);
+    uint8_t* buf = (uint8_t*)ax_alloc(sl <= 0 ? 1 : sl);
+    const uint8_t* sp = ax_str_data(s);
+    for (int64_t i = 0; i < sl; i++) buf[i] = u8_to_ascii_lower(sp[i]);
+    ax_str r = ax_str_from_bytes(buf, sl);
     ax_free(buf);
     return r;
 }
@@ -799,11 +846,13 @@ int64_t ax_str_to_lower_rune(int64_t c) {
 /* string.Title：每个单词首字母大写（对标 Go strings.Title，仅处理 ASCII。
  * 单词由空白符分隔；非 ASCII 字符不作大小写变换。 */
 ax_str ax_str_title(ax_str s) {
-    uint8_t* buf = (uint8_t*)ax_alloc(s.len <= 0 ? 1 : s.len);
+    int64_t sl = ax_str_len(s);
+    uint8_t* buf = (uint8_t*)ax_alloc(sl <= 0 ? 1 : sl);
+    const uint8_t* sp = ax_str_data(s);
     int64_t pos = 0;
     int new_word = 1;
-    for (int64_t i = 0; i < s.len; i++) {
-        uint8_t c = s.p[i];
+    for (int64_t i = 0; i < sl; i++) {
+        uint8_t c = sp[i];
         if (ax_is_space(c)) {
             buf[pos++] = c;
             new_word = 1;
@@ -826,19 +875,20 @@ ax_str ax_str_title(ax_str s) {
 /* string.Map：对每个字符调用 mapping(int) -> int，结果拼接成新字符串。
  * mapping 返回 0 表示删除该字符；按 UTF-8 码点处理。（axlang int 映射为 int64_t） */
 ax_str ax_str_map(ax_str s, int64_t (*mapping)(int64_t)) {
-    uint8_t* buf = (uint8_t*)ax_alloc(s.len <= 0 ? 1 : s.len * 4);
+    int64_t sl = ax_str_len(s);
+    uint8_t* buf = (uint8_t*)ax_alloc(sl <= 0 ? 1 : sl * 4);
+    const uint8_t* sp = ax_str_data(s);
     int64_t pos = 0;
     int64_t i = 0;
-    while (i < s.len) {
+    while (i < sl) {
         int32_t cp;
-        int k = u8_decode(s.p + i, s.len - i, &cp);
-        if (k <= 0) { buf[pos++] = s.p[i]; i++; continue; }
+        int k = u8_decode(sp + i, sl - i, &cp);
+        if (k <= 0) { buf[pos++] = sp[i]; i++; continue; }
         int r = mapping(cp);
         if (r > 0) {
             int kk = u8_encode((int32_t)r, buf + pos);
             if (kk > 0) pos += kk;
         }
-        /* r <= 0：删除该字符 */
         i += k;
     }
     ax_str r = ax_str_from_bytes(buf, pos);
@@ -891,54 +941,66 @@ static int ax_u8_is_alnum(uint8_t c) { return ax_u8_is_digit(c) || ax_u8_is_alph
 
 
 int ax_str_is_digit(ax_str s) {
-    if (s.len == 0) return 0;
-    for (int64_t i = 0; i < s.len; i++) {
-        if (!ax_u8_is_digit(s.p[i])) return 0;
+    if (ax_str_len(s) == 0) return 0;
+    const uint8_t* sp = ax_str_data(s);
+    int64_t sl = ax_str_len(s);
+    for (int64_t i = 0; i < sl; i++) {
+        if (!ax_u8_is_digit(sp[i])) return 0;
     }
     return 1;
 }
 
 
 int ax_str_is_alpha(ax_str s) {
-    if (s.len == 0) return 0;
-    for (int64_t i = 0; i < s.len; i++) {
-        if (!ax_u8_is_alpha(s.p[i])) return 0;
+    if (ax_str_len(s) == 0) return 0;
+    const uint8_t* sp = ax_str_data(s);
+    int64_t sl = ax_str_len(s);
+    for (int64_t i = 0; i < sl; i++) {
+        if (!ax_u8_is_alpha(sp[i])) return 0;
     }
     return 1;
 }
 
 
 int ax_str_is_space(ax_str s) {
-    if (s.len == 0) return 0;
-    for (int64_t i = 0; i < s.len; i++) {
-        if (!ax_u8_is_space(s.p[i])) return 0;
+    if (ax_str_len(s) == 0) return 0;
+    const uint8_t* sp = ax_str_data(s);
+    int64_t sl = ax_str_len(s);
+    for (int64_t i = 0; i < sl; i++) {
+        if (!ax_u8_is_space(sp[i])) return 0;
     }
     return 1;
 }
 
 
 int ax_str_is_lower(ax_str s) {
-    if (s.len == 0) return 0;
-    for (int64_t i = 0; i < s.len; i++) {
-        if (!ax_u8_is_lower(s.p[i])) return 0;
+    if (ax_str_len(s) == 0) return 0;
+    const uint8_t* sp = ax_str_data(s);
+    int64_t sl = ax_str_len(s);
+    for (int64_t i = 0; i < sl; i++) {
+        if (!ax_u8_is_lower(sp[i])) return 0;
     }
     return 1;
 }
 
 
 int ax_str_is_upper(ax_str s) {
-    if (s.len == 0) return 0;
-    for (int64_t i = 0; i < s.len; i++) {
-        if (!ax_u8_is_upper(s.p[i])) return 0;
+    if (ax_str_len(s) == 0) return 0;
+    const uint8_t* sp = ax_str_data(s);
+    int64_t sl = ax_str_len(s);
+    for (int64_t i = 0; i < sl; i++) {
+        if (!ax_u8_is_upper(sp[i])) return 0;
     }
     return 1;
 }
 
 
 int ax_str_is_alnum(ax_str s) {
-    if (s.len == 0) return 0;
-    for (int64_t i = 0; i < s.len; i++) {
-        if (!ax_u8_is_alnum(s.p[i])) return 0;
+    if (ax_str_len(s) == 0) return 0;
+    const uint8_t* sp = ax_str_data(s);
+    int64_t sl = ax_str_len(s);
+    for (int64_t i = 0; i < sl; i++) {
+        if (!ax_u8_is_alnum(sp[i])) return 0;
     }
     return 1;
 }
@@ -950,21 +1012,24 @@ int ax_str_is_alnum(ax_str s) {
 
 ax_str ax_str_join(ax_str sep, ax_str* parts, int64_t n) {
     if (n <= 0) return ax_str_empty();
+    int64_t sepl = ax_str_len(sep);
+    const uint8_t* sepd = ax_str_data(sep);
     int64_t total = 0;
     for (int64_t i = 0; i < n; i++) {
-        total += parts[i].len;
-        if (i + 1 < n) total += sep.len;
+        total += ax_str_len(parts[i]);
+        if (i + 1 < n) total += sepl;
     }
     uint8_t* buf = (uint8_t*)ax_alloc(total <= 0 ? 1 : total);
     int64_t pos = 0;
     for (int64_t i = 0; i < n; i++) {
-        if (parts[i].len > 0) {
-            memcpy(buf + pos, parts[i].p, (size_t)parts[i].len);
-            pos += parts[i].len;
+        int64_t l = ax_str_len(parts[i]);
+        if (l > 0) {
+            memcpy(buf + pos, ax_str_data(parts[i]), (size_t)l);
+            pos += l;
         }
-        if (i + 1 < n && sep.len > 0) {
-            memcpy(buf + pos, sep.p, (size_t)sep.len);
-            pos += sep.len;
+        if (i + 1 < n && sepl > 0) {
+            memcpy(buf + pos, sepd, (size_t)sepl);
+            pos += sepl;
         }
     }
     ax_str r = ax_str_from_bytes(buf, pos);
@@ -978,36 +1043,40 @@ ax_str ax_str_join(ax_str sep, ax_str* parts, int64_t n) {
 /* ---------------- 替换所有出现 ---------------- */
 
 ax_str ax_str_replace(ax_str s, ax_str old, ax_str new) {
-    if (old.len == 0) return ax_str_from_bytes(s.p, s.len); /* 空模式不替换 */
+    int64_t sl = ax_str_len(s), ol = ax_str_len(old), nl = ax_str_len(new);
+    const uint8_t* sp = ax_str_data(s);
+    const uint8_t* oldp = ax_str_data(old);
+    const uint8_t* newp = ax_str_data(new);
+    if (ol == 0) return ax_str_from_bytes(sp, sl); /* 空模式不替换 */
     /* 第一遍：计算结果长度 */
     int64_t count = 0, pos = 0;
-    while (pos + old.len <= s.len) {
-        if (memcmp(s.p + pos, old.p, (size_t)old.len) == 0) {
+    while (pos + ol <= sl) {
+        if (memcmp(sp + pos, oldp, (size_t)ol) == 0) {
             count++;
-            pos += old.len;
+            pos += ol;
         } else {
             pos++;
         }
     }
-    int64_t total = s.len + count * (new.len - old.len);
+    int64_t total = sl + count * (nl - ol);
     if (total < 0) total = 0;
     uint8_t* buf = (uint8_t*)ax_alloc(total <= 0 ? 1 : total);
     int64_t out = 0;
     pos = 0;
-    while (pos + old.len <= s.len) {
-        if (memcmp(s.p + pos, old.p, (size_t)old.len) == 0) {
-            if (new.len > 0) {
-                memcpy(buf + out, new.p, (size_t)new.len);
-                out += new.len;
+    while (pos + ol <= sl) {
+        if (memcmp(sp + pos, oldp, (size_t)ol) == 0) {
+            if (nl > 0) {
+                memcpy(buf + out, newp, (size_t)nl);
+                out += nl;
             }
-            pos += old.len;
+            pos += ol;
         } else {
-            buf[out++] = s.p[pos++];
+            buf[out++] = sp[pos++];
         }
     }
     /* 拷贝剩余尾部 */
-    while (pos < s.len) {
-        buf[out++] = s.p[pos++];
+    while (pos < sl) {
+        buf[out++] = sp[pos++];
     }
     ax_str r = ax_str_from_bytes(buf, out);
     ax_free(buf);
@@ -1020,11 +1089,13 @@ ax_str ax_str_replace(ax_str s, ax_str old, ax_str new) {
 /* ---------------- 重复 n 次 ---------------- */
 
 ax_str ax_str_repeat(ax_str s, int64_t n) {
-    if (n <= 0 || s.len == 0) return ax_str_empty();
-    int64_t total = s.len * n;
+    int64_t sl = ax_str_len(s);
+    const uint8_t* sp = ax_str_data(s);
+    if (n <= 0 || sl == 0) return ax_str_empty();
+    int64_t total = sl * n;
     uint8_t* buf = (uint8_t*)ax_alloc(total <= 0 ? 1 : total);
     for (int64_t i = 0; i < n; i++) {
-        memcpy(buf + i * s.len, s.p, (size_t)s.len);
+        memcpy(buf + i * sl, sp, (size_t)sl);
     }
     ax_str r = ax_str_from_bytes(buf, total);
     ax_free(buf);
@@ -1033,22 +1104,24 @@ ax_str ax_str_repeat(ax_str s, int64_t n) {
 
 
 ax_str ax_str_slice_cp(ax_str s, int64_t from, int64_t to) {
+    int64_t sl = ax_str_len(s);
+    const uint8_t* sp = ax_str_data(s);
     if (from < 0) from = 0;
     int64_t pos = 0, c0 = -1, c1 = -1, idx = 0;
-    while (pos <= s.len) {
+    while (pos <= sl) {
         if (idx == from) c0 = pos;
         if (idx == to) { c1 = pos; break; }
-        if (pos == s.len) break;
+        if (pos == sl) break;
         int32_t cp;
-        int k = u8_decode(s.p + pos, s.len - pos, &cp);
+        int k = u8_decode(sp + pos, sl - pos, &cp);
         if (k <= 0) break;
         pos += k;
         idx++;
     }
-    if (c0 < 0) c0 = s.len;
-    if (c1 < 0) c1 = s.len;
+    if (c0 < 0) c0 = sl;
+    if (c1 < 0) c1 = sl;
     if (c1 < c0) c1 = c0;
-    return ax_str_from_bytes(s.p + c0, c1 - c0);
+    return ax_str_from_bytes(sp + c0, c1 - c0);
 }
 
 
@@ -1104,10 +1177,11 @@ static void sb_reserve(ax_sb* b, int64_t need) {
 
 
 void ax_sb_push(ax_sb* b, ax_str s) {
-    if (s.len <= 0) return;
-    sb_reserve(b, s.len);
-    memcpy(b->buf + b->len, s.p, (size_t)s.len);
-    b->len += s.len;
+    int64_t sl = ax_str_len(s);
+    if (sl <= 0) return;
+    sb_reserve(b, sl);
+    memcpy(b->buf + b->len, ax_str_data(s), (size_t)sl);
+    b->len += sl;
 }
 
 void ax_sb_push_byte(ax_sb* b, uint8_t c) {
@@ -1119,7 +1193,7 @@ void ax_sb_push_byte(ax_sb* b, uint8_t c) {
 /* 内部辅助：push 一个临时串后释放其缓冲。ax_str_empty() 为静态指针，len==0 不释放。 */
 static void sb_push_owned(ax_sb* b, ax_str s) {
     ax_sb_push(b, s);
-    if (s.len > 0) ax_free((void*)s.p);
+    if (ax_str_len(s) > 0) ax_free((void*)ax_str_data(s));
 }
 
 void ax_sb_push_cstr(ax_sb* b, const char* s) {
@@ -1158,11 +1232,12 @@ void ax_sb_push_dec_n(ax_sb* b, ax_dec v, int32_t digits) {
        ax_dec_to_str 会去掉无意义的尾零（10.50 → "10.5"），不能直接用它收尾。 */
     ax_dec d = ax_dec_round(v, digits, ROUND_HALF_UP);
     ax_str s = ax_dec_to_str(d);
+    int64_t sl = ax_str_len(s);
     int64_t dot = -1;
-    for (int64_t i = 0; i < s.len; i++) {
-        if (s.p[i] == '.') { dot = i; break; }
+    for (int64_t i = 0; i < sl; i++) {
+        if (ax_str_data(s)[i] == '.') { dot = i; break; }
     }
-    int64_t frac = dot < 0 ? 0 : (s.len - dot - 1);
+    int64_t frac = dot < 0 ? 0 : (sl - dot - 1);
     sb_push_owned(b, s);
     if (digits > 0 && frac < digits) {
         if (dot < 0) ax_sb_push_cstr(b, ".");
@@ -1219,13 +1294,14 @@ ax_str ax_str_of_int_base(int64_t v, int base) {
  * base 支持 2、8、10、16；base<=0 时按字符串前缀自动判断。 */
 int64_t ax_parse_uint_base(ax_str s, int base) {
     char buf[64];
-    if (s.len <= 0 || s.len >= 63) return 0;
-    memcpy(buf, s.p, (size_t)s.len);
-    buf[s.len] = 0;
+    int64_t sl = ax_str_len(s);
+    if (sl <= 0 || sl >= 63) return 0;
+    memcpy(buf, ax_str_data(s), (size_t)sl);
+    buf[sl] = 0;
     char* end = NULL;
     int b = base;
     if (b <= 0) {
-        if (s.len >= 2 && buf[0] == '0' && (buf[1] == 'x' || buf[1] == 'X')) b = 16;
+        if (sl >= 2 && buf[0] == '0' && (buf[1] == 'x' || buf[1] == 'X')) b = 16;
         else if (buf[0] == '0') b = 8;
         else b = 10;
     }
@@ -1291,8 +1367,10 @@ int ax_u8_is_printable(uint8_t c) {
 
 int ax_str_can_backquote(ax_str s) {
     /* 单行反引号字符串：不含换行符，不含除 tab 外的控制字符 */
-    for (int64_t i = 0; i < s.len; i++) {
-        uint8_t c = s.p[i];
+    int64_t sl = ax_str_len(s);
+    const uint8_t* sp = ax_str_data(s);
+    for (int64_t i = 0; i < sl; i++) {
+        uint8_t c = sp[i];
         if (c == (uint8_t)'\n' || c == (uint8_t)'\r') return 0;
         if (c != (uint8_t)'\t' && (c < (uint8_t)0x20 || c == (uint8_t)0x7f)) return 0;
     }
@@ -1304,13 +1382,15 @@ int ax_str_can_backquote(ax_str s) {
 
 ax_str ax_str_quote(ax_str s) {
     /* 最坏情况：每个字节都转义为 \xHH（4 字节），加首尾引号和 NUL */
-    int64_t cap = s.len * 4 + 3;
+    int64_t sl = ax_str_len(s);
+    const uint8_t* sp = ax_str_data(s);
+    int64_t cap = sl * 4 + 3;
     uint8_t* buf = (uint8_t*)ax_alloc(cap);
     int64_t pos = 0;
     buf[pos++] = '"';
-    for (int64_t i = 0; i < s.len; i++) {
+    for (int64_t i = 0; i < sl; i++) {
         char esc[8];
-        int n = ax_quote_escape(s.p[i], esc);
+        int n = ax_quote_escape(sp[i], esc);
         if (pos + n > cap - 2) break;  /* 保留空间给结尾引号和 NUL */
         memcpy(buf + pos, esc, (size_t)n);
         pos += n;
@@ -1326,12 +1406,14 @@ ax_str ax_str_quote(ax_str s) {
 
 ax_str ax_str_unquote(ax_str s) {
     /* 必须以双引号开始和结束，且长度至少 2 */
-    if (s.len < 2 || s.p[0] != (uint8_t)'"' || s.p[s.len - 1] != (uint8_t)'"')
+    int64_t sl = ax_str_len(s);
+    const uint8_t* sp = ax_str_data(s);
+    if (sl < 2 || sp[0] != (uint8_t)'"' || sp[sl - 1] != (uint8_t)'"')
         return ax_str_empty();
 
-    const uint8_t* p = s.p + 1;       /* 跳过首引号 */
-    const uint8_t* end = s.p + s.len - 1;  /* 不含尾引号 */
-    int64_t cap = s.len;              /* 最多不超过原长度（去掉引号后） */
+    const uint8_t* p = sp + 1;       /* 跳过首引号 */
+    const uint8_t* end = sp + sl - 1;  /* 不含尾引号 */
+    int64_t cap = sl;              /* 最多不超过原长度（去掉引号后） */
     uint8_t* buf = (uint8_t*)ax_alloc(cap <= 0 ? 1 : cap);
     int64_t pos = 0;
 

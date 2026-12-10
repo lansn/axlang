@@ -210,8 +210,46 @@ typedef struct { ax_i128 coeff; int32_t scale; int32_t _pad; } ax_dec;
 #define ROUND_HALF_EVEN 1
 #define ROUND_DOWN      2
 
-/* ---------------- 字符串（Rt-6） ---------------- */
-typedef struct { const uint8_t* p; int64_t len; } ax_str;
+/* ---------------- 字符串（Rt-6，SSO 短字符串内嵌）---------------
+ * ax_str：24 字节，bit63=1 堆模式（heap 指向 NUL 结尾缓冲），
+ * bit63=0 内嵌模式（buf 直接存字符，低 6 位为长度，0~15 字节）。
+ * 短字符串（≤15 字节）不触碰 malloc，避免每次创建/拷贝的堆分配开销，
+ * 预期 20-50% 字符串场景提升。
+ */
+#define AX_STR_SSO_MAX 15
+#define AX_STR_HEAP_FLAG (1ULL << 63)
+
+typedef struct {
+    uint64_t tag;            /* bit63=1 堆；bit63=0 内嵌，低 6 位=长度 */
+    union {
+        const uint8_t* heap; /* 堆模式：指向 NUL 结尾缓冲区 */
+        uint8_t buf[AX_STR_SSO_MAX]; /* 内嵌模式：直接存储字符 */
+    };
+} ax_str;
+
+/* ax_str 访问器（纯标准 C11 inline，跨 TU 可内联） */
+static inline int ax_str_is_heap(ax_str s) { return (s.tag & AX_STR_HEAP_FLAG) != 0; }
+static inline int ax_str_is_inline(ax_str s) { return (s.tag & AX_STR_HEAP_FLAG) == 0; }
+static inline int64_t ax_str_len(ax_str s) {
+    if (ax_str_is_heap(s)) return (int64_t)(s.tag & ~AX_STR_HEAP_FLAG);
+    return (int64_t)(s.tag & 0x3F);
+}
+static inline const uint8_t* ax_str_data(ax_str s) {
+    return ax_str_is_heap(s) ? s.heap : s.buf;
+}
+static inline ax_str ax_str_make_heap(const uint8_t* p, int64_t len) {
+    ax_str s; s.tag = AX_STR_HEAP_FLAG | (uint64_t)len; s.heap = p; return s;
+}
+static inline ax_str ax_str_make_inline(const uint8_t* p, int64_t len) {
+    ax_str s; s.tag = (uint64_t)(len & 0x3F);
+    if (len > 0) memcpy(s.buf, p, (size_t)len);
+    return s;
+}
+static inline ax_str ax_str_make_lit(const uint8_t* p, int64_t n) {
+    if (n <= 0) return ax_str_empty();
+    if (n <= AX_STR_SSO_MAX) return ax_str_make_inline(p, n);
+    return ax_str_make_heap(p, n); /* 字面量不登记 owned 表，不拥有缓冲 */
+}
 
 /* ---------------- panic/recover（P6-P2-T2）---------------
  * axlang 的 panic 恢复机制，对标 Go panic/recover。
@@ -235,7 +273,7 @@ ax_str ax_recover(void);
 _Noreturn void ax_panic_begin(const char* msg);
 _Noreturn void ax_panic_rethrow(void);
 
-#define AX_S(lit) ((ax_str){ (const uint8_t*)(lit), (int64_t)(sizeof(lit) - 1) })
+#define AX_S(lit) ax_str_make_lit((const uint8_t*)(lit), (int64_t)(sizeof(lit) - 1))
 
 ax_str  ax_str_from_bytes(const uint8_t* p, int64_t n);
 ax_str  ax_str_from_cstr(const char* s);
@@ -245,9 +283,7 @@ ax_str  ax_str_dup(ax_str s);
 ax_str  ax_env_utf8(const char* name);      /* 环境变量 → UTF-8（Windows 走宽字符） */
 void    ax_console_utf8(void);              /* main 入口调用：Windows 控制台切 UTF-8 */
 static inline ax_str ax_str_empty(void) {
-    static const uint8_t e = 0;
-    ax_str s; s.p = &e; s.len = 0;
-    return s;
+    ax_str s; s.tag = 0; return s; /* tag=0 → 内嵌，len=0 */
 }
 /* ---- 字符串释放（自有缓冲区登记表，见 axrt_str.c） ----
  * ax_str_free：释放 s 当前持有的堆缓冲区——仅当该缓冲区由运行时分配且在册；
@@ -264,23 +300,25 @@ void    ax_str_free(ax_str* s);
 void    ax_str_owned_remember(const void* p, int64_t len);
 void    ax_str_owned_forget(const void* p);
 int64_t ax_str_len_cp(ax_str s);
-static inline int64_t ax_str_byte_len(ax_str s) { return s.len; }
+static inline int64_t ax_str_byte_len(ax_str s) { return ax_str_len(s); }
 static inline int64_t ax_str_byte_at(ax_str s, int64_t i) {
-    if (i < 0 || i >= s.len) return -1;
-    return (int64_t)s.p[i];
+    if (i < 0 || i >= ax_str_len(s)) return -1;
+    return (int64_t)ax_str_data(s)[i];
 }
 ax_str  ax_str_concat(ax_str a, ax_str b);
 static inline int ax_str_eq(ax_str a, ax_str b) {
-    if (a.len != b.len) return 0;
-    if (a.len == 0) return 1;
-    return memcmp(a.p, b.p, (size_t)a.len) == 0;
+    int64_t la = ax_str_len(a), lb = ax_str_len(b);
+    if (la != lb) return 0;
+    if (la == 0) return 1;
+    return memcmp(ax_str_data(a), ax_str_data(b), (size_t)la) == 0;
 }
 static inline int ax_str_cmp(ax_str a, ax_str b) {
-    int64_t n = a.len < b.len ? a.len : b.len;
-    int r = n ? memcmp(a.p, b.p, (size_t)n) : 0;
+    int64_t la = ax_str_len(a), lb = ax_str_len(b);
+    int64_t n = la < lb ? la : lb;
+    int r = n ? memcmp(ax_str_data(a), ax_str_data(b), (size_t)n) : 0;
     if (r != 0) return r < 0 ? -1 : 1;
-    if (a.len == b.len) return 0;
-    return a.len < b.len ? -1 : 1;
+    if (la == lb) return 0;
+    return la < lb ? -1 : 1;
 }
 ax_str  ax_str_slice_cp(ax_str s, int64_t from, int64_t to);
 int     ax_str_at(ax_str s, int64_t i, ax_str* out);
@@ -334,10 +372,13 @@ int64_t ax_str_to_lower_rune(int64_t c);
 /* 忽略大小写的字符串相等比较（对标 Go strings.EqualFold，仅处理 ASCII 大小写，
  * 非 ASCII 字符按字节比较；相等返回 1，否则返回 0） */
 static inline int ax_str_equal_fold(ax_str a, ax_str b) {
-    if (a.len != b.len) return 0;
-    for (int64_t i = 0; i < a.len; i++) {
-        uint8_t ca = a.p[i] >= 'A' && a.p[i] <= 'Z' ? (uint8_t)(a.p[i] - 'A' + 'a') : a.p[i];
-        uint8_t cb = b.p[i] >= 'A' && b.p[i] <= 'Z' ? (uint8_t)(b.p[i] - 'A' + 'a') : b.p[i];
+    int64_t la = ax_str_len(a), lb = ax_str_len(b);
+    if (la != lb) return 0;
+    const uint8_t* ap = ax_str_data(a);
+    const uint8_t* bp = ax_str_data(b);
+    for (int64_t i = 0; i < la; i++) {
+        uint8_t ca = ap[i] >= 'A' && ap[i] <= 'Z' ? (uint8_t)(ap[i] - 'A' + 'a') : ap[i];
+        uint8_t cb = bp[i] >= 'A' && bp[i] <= 'Z' ? (uint8_t)(bp[i] - 'A' + 'a') : bp[i];
         if (ca != cb) return 0;
     }
     return 1;
@@ -345,14 +386,16 @@ static inline int ax_str_equal_fold(ax_str a, ax_str b) {
 
 /* 前缀/后缀判断 */
 static inline int ax_str_starts_with(ax_str s, ax_str prefix) {
-    if (prefix.len == 0) return 1;
-    if (prefix.len > s.len) return 0;
-    return memcmp(s.p, prefix.p, (size_t)prefix.len) == 0 ? 1 : 0;
+    int64_t sl = ax_str_len(s), pl = ax_str_len(prefix);
+    if (pl == 0) return 1;
+    if (pl > sl) return 0;
+    return memcmp(ax_str_data(s), ax_str_data(prefix), (size_t)pl) == 0 ? 1 : 0;
 }
 static inline int ax_str_ends_with(ax_str s, ax_str suffix) {
-    if (suffix.len == 0) return 1;
-    if (suffix.len > s.len) return 0;
-    return memcmp(s.p + s.len - suffix.len, suffix.p, (size_t)suffix.len) == 0 ? 1 : 0;
+    int64_t sl = ax_str_len(s), pl = ax_str_len(suffix);
+    if (pl == 0) return 1;
+    if (pl > sl) return 0;
+    return memcmp(ax_str_data(s) + sl - pl, ax_str_data(suffix), (size_t)pl) == 0 ? 1 : 0;
 }
 
 /* 字符属性判断（对标 C <ctype.h> isdigit/isalpha/isspace/islower/isupper/isalnum，
@@ -375,10 +418,8 @@ ax_str  ax_str_repeat(ax_str s, int64_t n);
 ax_str  ax_str_of_int(int64_t v);
 ax_str  ax_str_of_uint(uint64_t v);
 static inline ax_str ax_str_of_bool(int v) {
-    ax_str s;
-    if (v) { s.p = (const uint8_t*)"true";  s.len = 4; }
-    else   { s.p = (const uint8_t*)"false"; s.len = 5; }
-    return s;
+    if (v) return ax_str_make_lit((const uint8_t*)"true", 4);
+    return ax_str_make_lit((const uint8_t*)"false", 5);
 }
 ax_str  ax_str_of_f64(double v);
 ax_str  ax_str_of_dec(double v);
