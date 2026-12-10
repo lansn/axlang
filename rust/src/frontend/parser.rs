@@ -160,7 +160,7 @@ impl<'a> Parser<'a> {
         const KEYWORDS: &[&str] = &[
             "var", "const", "class", "type", "if", "for", "while", "match", "return", "try",
             "throw", "defer", "import", "static", "public", "protected", "new", "as",
-            "in", "else", "this", "parent", "true", "false", "null", "NULL", "constructor",
+            "in", "else", "this", "parent", "true", "false", "null", "constructor",
             "interface", "struct", "union", "enum", "extend", "implement", "override",
             "abstract", "final", "export", "macro",
             "break", "continue",
@@ -3408,7 +3408,7 @@ impl<'a> Parser<'a> {
             self.advance();
             return self.ne(t.clone(), Expr::BoolLit { value: k == "true" });
         }
-        if k == "null" || k == "NULL" {
+        if k == "null" {
             self.advance();
             return self.ne(t, Expr::NullLit);
         }
