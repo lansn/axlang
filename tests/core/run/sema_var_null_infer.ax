@@ -1,0 +1,8 @@
+// EXPECT: E4007
+import std.io
+
+int main() {
+    var x = null
+    io.writeLine(strconv.itoa(x))
+    return 0
+}
