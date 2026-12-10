@@ -419,6 +419,7 @@ impl<'a> Sema<'a> {
                 }
             }
             Stmt::Simple { .. } => self.check_simple(s),
+            Stmt::TupleAssign { lhs, rhs } => self.check_tuple_assign(s, lhs, rhs),
             Stmt::If(n) => {
                 self.check_if(s.id, &s.tok, n, None);
             }
@@ -939,6 +940,80 @@ impl<'a> Sema<'a> {
                 self.reset_narrow(&segs[0]);
             }
         }
+    }
+
+    /// 并行元组赋值语义检查：`a, b = rhs1, rhs2`
+    /// 右侧所有表达式先求值并类型检查，再按位置与左侧逐个匹配赋值。
+    fn check_tuple_assign(&mut self, s: &ast::SPtr, lhs: &[ast::EPtr], rhs: &[ast::EPtr]) {
+        if lhs.len() != rhs.len() {
+            self.err(
+                "E4027",
+                &s.tok,
+                "T-38",
+                "元组赋值左右两侧个数不符：{0} 个目标，{1} 个值",
+                &[&lhs.len(), &rhs.len()],
+            );
+            // 仍按最小个数继续检查，避免级联错误
+            let n = lhs.len().min(rhs.len());
+            for i in 0..n {
+                self.check_tuple_assign_one(s, &lhs[i], &rhs[i]);
+            }
+            return;
+        }
+        for i in 0..lhs.len() {
+            self.check_tuple_assign_one(s, &lhs[i], &rhs[i]);
+        }
+    }
+
+    /// 单个元组赋值目标-值对的类型检查
+    fn check_tuple_assign_one(&mut self, s: &ast::SPtr, lhs: &ast::EPtr, rhs: &ast::EPtr) {
+        // O-3：重新赋值可复活。对直接变量左值先放回 Live。
+        if let Expr::Path { segs, .. } = &lhs.k {
+            if let Some(v) = self.lookup_var(&segs[0]) {
+                if v.borrow().state == VarState::Moved {
+                    v.borrow_mut().state = VarState::Live;
+                }
+            }
+        }
+        // 左值必须是可写位置
+        if !self.is_place(lhs) {
+            self.err("E4001", &lhs.tok, "文稿 11.1", "赋值左侧必须是可写位置", &[]);
+        }
+        // const 不可写
+        if let Expr::Path { segs, .. } = &lhs.k {
+            if let Some(v) = self.lookup_var(&segs[0]) {
+                if v.borrow().is_const {
+                    let vn = v.borrow().name.clone();
+                    self.err("E3005", &lhs.tok, "文稿 3.3", "不能给 const `{0}` 赋值", &[&vn]);
+                }
+            }
+        }
+        // 求值右值类型
+        let t = self.check_expr(lhs, None);
+        self.check_expr(rhs, Some(&t));
+        // 类型兼容性检查 + coerce
+        self.coerce(rhs, &t, "元组赋值");
+        if self.moves(&t) {
+            self.take(rhs);
+        }
+        // 标记写入
+        if self.is_place(lhs) {
+            if let Some(place) = self.place_key(lhs) {
+                self.stmt_uses.push(StmtUse {
+                    place,
+                    kind: UseKind::Write,
+                    tok: lhs.tok.clone(),
+                });
+            }
+        }
+        // 重新赋值复活
+        if let Expr::Path { segs, .. } = &lhs.k {
+            if let Some(v) = self.lookup_var(&segs[0]) {
+                v.borrow_mut().state = VarState::Live;
+                self.reset_narrow(&segs[0]);
+            }
+        }
+        self.sl(s.id).ty = Some(t);
     }
 
     /// 范围赋值：`arr[lo..hi] = rhs` / `arr[lo..=hi] = rhs`

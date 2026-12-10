@@ -4490,7 +4490,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                             )
                         } else {
                             format!(
-                                "ax_str* {0}_raw = ax_str_split({1}, {2}, &{3}); ax_arr {0}; ax_arr_from(&{0}, {0}_raw, {1}, (int64_t)sizeof(ax_str)); ax_free({0}_raw);",
+                                "ax_str* {0}_raw = ax_str_split({1}, {2}, &{3}); ax_arr {0}; ax_arr_from(&{0}, {0}_raw, {3}, (int64_t)sizeof(ax_str)); ax_free({0}_raw);",
                                 n, tv, a[0], cnt
                             )
                         };

@@ -57,7 +57,7 @@ expect_rc_for() {
         |Robust-RT-arr-pop-empty.ax|Robust-RT-div-zero-int.ax|Robust-RT-empty-arr.ax\
         |Robust-RT-float-inf.ax|Robust-RT-int64-min-neg.ax|Robust-RT-map-missing-key.ax\
         |Robust-RT-narrow-oor.ax        |Robust-RT-shift-neg.ax|Robust-RT-shift-oor.ax\
-        |array_bounds.ax|int_overflow.ax|csv_test.ax) echo "2" ;;
+        |array_bounds.ax|int_overflow.ax) echo "2" ;;
         *) echo "0" ;;
     esac
 }
@@ -118,6 +118,7 @@ verify_run() {
     local build_mode=""
     case "$name" in
         test_shared_lib.ax) build_mode="--kind=shared" ;;
+        test_static_lib.ax) build_mode="--kind=static" ;;
     esac
 
     if [ -n "$build_mode" ]; then

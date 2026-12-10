@@ -213,6 +213,14 @@ impl<'a> Expander<'a> {
                     self.expand_expr(r, d, depth);
                 }
             }
+            Stmt::TupleAssign { lhs, rhs } => {
+                for e in lhs.iter_mut() {
+                    self.expand_expr(e, d, depth);
+                }
+                for e in rhs.iter_mut() {
+                    self.expand_expr(e, d, depth);
+                }
+            }
             Stmt::If(n) => self.expand_if_node(n, d, depth),
             Stmt::Match(m) => {
                 self.expand_expr(&mut m.scrutinee, d, depth);
@@ -636,6 +644,14 @@ impl Hyg {
                 self.expr(lhs);
                 if let Some(r) = rhs {
                     self.expr(r);
+                }
+            }
+            Stmt::TupleAssign { lhs, rhs } => {
+                for e in lhs.iter_mut() {
+                    self.expr(e);
+                }
+                for e in rhs.iter_mut() {
+                    self.expr(e);
                 }
             }
             Stmt::If(n) => self.if_node(n),
@@ -1161,6 +1177,14 @@ fn walk_stmt_children(s: &mut Stmt, f: &mut dyn FnMut(&mut EPtr)) {
             f(lhs);
             if let Some(r) = rhs {
                 f(r);
+            }
+        }
+        Stmt::TupleAssign { lhs, rhs } => {
+            for e in lhs.iter_mut() {
+                f(e);
+            }
+            for e in rhs.iter_mut() {
+                f(e);
             }
         }
         Stmt::If(n) => {

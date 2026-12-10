@@ -651,6 +651,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             Stmt::VarDecl { .. } => self.var_decl(s),
             Stmt::VarTuple { .. } => self.var_tuple(s),
             Stmt::Simple { .. } => self.simple(s),
+            Stmt::TupleAssign { .. } => self.tuple_assign(s),
             Stmt::If(_) => self.if_stmt_stmt(s),
             Stmt::Match(_) => self.match_stmt_stmt(s),
             Stmt::Switch(_) => self.switch_stmt_stmt(s),
@@ -1329,6 +1330,43 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         let info = self.bin_info(s.id, &s.tok, Some(lhs), Some(r));
         let val = self.binop_c(&opc.to_string(), cur, rv, &lty, &info, None);
         self.assign_ast(lhs, val, &lty, Some(r));
+    }
+
+    /// 并行元组赋值代码生成：`a, b = rhs1, rhs2`
+    /// 借鉴 Python 语义：右侧所有表达式先全部求值到临时变量，
+    /// 再按顺序赋给左侧，避免 `a, b = b, a` 这类交换场景中求值顺序干扰。
+    fn tuple_assign(&mut self, s: &'a ast::N<Stmt>) {
+        let (lhs, rhs) = match &s.k {
+            Stmt::TupleAssign { lhs, rhs } => (lhs, rhs),
+            _ => unreachable!(),
+        };
+        let n = lhs.len();
+        assert_eq!(n, rhs.len(), "TupleAssign lhs/rhs 长度应在 sema 阶段已校验");
+
+        // 第一步：先求值所有右侧表达式，结果存入临时变量
+        // （避免 `a, b = b, a` 中左侧赋值影响右侧尚未求值的表达式）
+        let mut tmp_vars: Vec<String> = Vec::with_capacity(n);
+        for (i, r) in rhs.iter().enumerate() {
+            let ty = self.ty_or_int(r.id);
+            let rv = self.gen(r, Some(&ty), false, false);
+            let tname = self.declare(&ty, &rv);
+            tmp_vars.push(tname);
+        }
+
+        // 第二步：按顺序将临时变量赋给左侧
+        for (i, l) in lhs.iter().enumerate() {
+            let ty = self.ty_or_int(l.id);
+            let (lv, is_ptr) = self.lvalue_expr(l);
+            let rv = &tmp_vars[i];
+            // 若左值是指针形态（class/ArenaRef/object），直接赋值即可；
+            // 否则按普通值赋值。
+            if is_ptr {
+                self.emit(format!("{} = {};", lv, rv));
+            } else {
+                // 使用 assign_ast 处理类型转换、move 语义等
+                self.assign_ast(l, rv.clone(), &ty, None);
+            }
+        }
     }
 
     /// 汇总 binop_c 需要的节点信息（dec_conv 槽 + NullLit 判断）。
@@ -2386,6 +2424,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             ast::Stmt::Simple { lhs, rhs, .. } => {
                 self.expr_has_call(lhs)
                     || rhs.as_ref().map_or(false, |e| self.expr_has_call(e))
+            }
+            ast::Stmt::TupleAssign { lhs, rhs } => {
+                lhs.iter().any(|e| self.expr_has_call(e))
+                    || rhs.iter().any(|e| self.expr_has_call(e))
             }
             ast::Stmt::If(n) => {
                 self.expr_has_call(&n.cond)

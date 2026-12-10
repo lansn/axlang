@@ -2184,6 +2184,37 @@ impl<'a> Parser<'a> {
         let lhs = self.parse_expr();
         self.allow_incdec = false;
         let lhs = lhs?;
+        // 检测多目标赋值：`a, b = rhs1, rhs2`（借鉴 Python 元组解构赋值）
+        // 当 lhs 表达式后紧跟 `,` 且后面不是 `=` 时，进入多目标解析
+        if self.at(",") {
+            let mut lhs_vec = vec![lhs];
+            while self.accept(",").is_some() {
+                self.nl();
+                let next_lhs = self.parse_expr()?;
+                lhs_vec.push(next_lhs);
+            }
+            // 期望赋值操作符 `=`
+            if !self.at("=") {
+                let tk = self.tok(0).clone();
+                self.err("E4001", Some(&tk), "文稿 3.3", "多目标赋值缺少 `=` 操作符", &[]);
+            }
+            let op = self.advance().kind.clone();
+            self.nl();
+            // 解析多个 rhs 表达式（逗号分隔），构建并行赋值
+            let mut rhs_vec = vec![self.parse_expr()?];
+            while self.accept(",").is_some() {
+                self.nl();
+                rhs_vec.push(self.parse_expr()?);
+            }
+            if lhs_vec.len() != rhs_vec.len() {
+                let tk = self.tok(0).clone();
+                self.err("E4027", Some(&tk), "T-38", "元组赋值左右两侧个数不符：{0} 个目标，{1} 个值", &[&lhs_vec.len(), &rhs_vec.len()]);
+            }
+            return Ok(Some(self.nn(
+                t,
+                Stmt::TupleAssign { lhs: lhs_vec, rhs: rhs_vec },
+            )));
+        }
         if self.at("=")
             || self.at("+=")
             || self.at("-=")

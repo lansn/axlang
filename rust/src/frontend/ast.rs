@@ -271,6 +271,12 @@ pub enum Stmt {
         rhs: Option<EPtr>,
         incdec: Option<String>,
     },
+    /// 并行元组赋值：`a, b = b, a` / `x, y = f()`（右侧先全部求值，再按位置解构给左侧）
+    /// 借鉴 Python `a, b = b, a`，编译期展开为临时变量 + 逐个赋值，C11 后端无感知。
+    TupleAssign {
+        lhs: Vec<EPtr>,
+        rhs: Vec<EPtr>,
+    },
     If(Box<IfNode>),
     Match(Box<MatchNode>),
     Switch(Box<SwitchNode>),
@@ -848,6 +854,19 @@ fn dump_stmt(s: &Stmt, tok: &Tok, ind: usize, out: &mut Vec<String>) {
             } else {
                 w(out, ind, format!("EXPR {}", ex(lhs)));
             }
+        }
+        Stmt::TupleAssign { lhs, rhs } => {
+            let lhs_str: Vec<String> = lhs.iter().map(ex).collect();
+            let rhs_str: Vec<String> = rhs.iter().map(ex).collect();
+            w(
+                out,
+                ind,
+                format!(
+                    "TUPLE_ASSIGN [{}] = [{}]",
+                    lhs_str.join(", "),
+                    rhs_str.join(", ")
+                ),
+            );
         }
         Stmt::If(n) => dump_if(n, ind, out),
         Stmt::Match(n) => dump_match(n, ind, out),
