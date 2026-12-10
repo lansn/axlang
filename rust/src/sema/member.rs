@@ -350,14 +350,44 @@ impl<'a> Sema<'a> {
             TyS::Nullable(i) => i.clone(),
             _ => unreachable!(),
         };
-        let tmp = self.mk_field_access(&e.tok, recv.clone(), &name);
-        self.sl(e.id).inner_node = Some(tmp.clone());
-        if matches!(&*inner, TyS::Named(DefId::Id(_), _)) {
-            let ft = self.check_field_access(&tmp, None);
-            return t_nullable(ft);
+        // 注意：不能绕过 mk_field_access + check_field_access 走 check_field_access，
+        // 因为 check_field_access 会把 recv 的 Nullable 类型（User?）当成普通
+        // 成员访问，在第 134 行报 E4022。这里直接查找字段，已在函数入口
+        // 校验过 recv 必须是 Nullable。
+        if let TyS::Named(DefId::Id(id), _) = &*inner {
+            let d = match self.typedefs.get(*id as usize) {
+                Some(d) => d.clone(),
+                None => {
+                    self.err("E3003", &e.tok, "N-7", "{0} 没有字段 `{1}`", &[&self.ts(&inner), &name]);
+                    return t_object();
+                }
+            };
+            let fty = self.find_field(*id, &name);
+            match fty {
+                None => {
+                    if d.kind == "class" && d.methods.contains_key(&name) {
+                        self.err("E4001", &e.tok, "N-13", "`{0}` 是方法，调用要写 `(...)`", &[&name]);
+                    } else {
+                        self.err("E3003", &e.tok, "N-7", "`{0}` 没有字段 `{1}`", &[&d.name, &name]);
+                    }
+                    t_object()
+                }
+                Some(fty) => {
+                    self.check_field_vis(d.id, &name, &e.tok);
+                    let owner = self.find_field_owner(*id, &name);
+                    let idx = self.field_index(owner, &name);
+                    let inner = self.mk_field_access(&e.tok, recv.clone(), &name);
+                    let s = self.sl(e.id);
+                    s.field_owner = Some(owner);
+                    s.field_idx = idx;
+                    s.inner_node = Some(inner);
+                    t_nullable(fty)
+                }
+            }
+        } else {
+            self.err("E3003", &e.tok, "N-7", "{0} 没有字段 `{1}`", &[&self.ts(&inner), &name]);
+            t_object()
         }
-        self.err("E3003", &e.tok, "N-7", "{0} 没有字段 `{1}`", &[&self.ts(&inner), &name]);
-        t_object()
     }
 
     pub fn check_safe_call(&mut self, e: &ast::EPtr, _expected: Option<&Ty>) -> Ty {

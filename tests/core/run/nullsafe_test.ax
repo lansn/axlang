@@ -1,0 +1,46 @@
+// tests/core/run/nullsafe_test.ax —— ?. 安全导航 + ?? 空合并验证
+// 借鉴 Groovy：var name = user?.profile?.name ?? "guest"
+// axlang 铁律：?. 左侧必须是 Nullable 类型（User? 而非 User）
+// 变量声明语法：Type? name = value（非 var name: Type? = value）
+
+import std.io
+
+class Profile {
+    public string name
+    constructor(string n) { this.name = n }
+}
+
+class User {
+    public Profile? profile
+    constructor(Profile? p) { this.profile = p }
+}
+
+int main() {
+    // user1 是 User?，持有非 null profile
+    Profile p = new Profile("alice")
+    User? user1 = new User(p)
+    string name1 = user1?.profile?.name ?? "guest"
+    io.writeLine("name1=")
+    io.writeLine(name1)
+
+    // user2 是 User?，持有 null profile
+    User? user2 = new User(null)
+    string name2 = user2?.profile?.name ?? "guest"
+    io.writeLine("name2=")
+    io.writeLine(name2)
+
+    // user3 是 null，直接短路
+    User? user3 = null
+    string name3 = user3?.profile?.name ?? "guest"
+    io.writeLine("name3=")
+    io.writeLine(name3)
+
+    // 直接 null ?? 默认值
+    string? x = null
+    string y = x ?? "default"
+    io.writeLine("y=")
+    io.writeLine(y)
+
+    io.writeLine("nullsafe_test: ok")
+    return 0
+}

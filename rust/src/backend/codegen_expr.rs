@@ -5341,12 +5341,43 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         let ety = self.ty_or_int(e.id);
         let tc = self.cg.ct(&ety);
         self.emit(format!("{} {}; memset(&{}, 0, sizeof({}));", tc, n, n, n));
-        self.emit(format!(
-            "if ({0}.has) {{ {1}.has = 1; {1}.v = {0}.v.f_{2}; }}",
-            tv,
-            n,
-            san(name)
-        ));
+        // recv 内层类型若为 class，C 层 tv.v 是指针，字段访问需用 ->；否则用 .
+        // 判断字段本身是否可空：通过 slot 的 field_owner/field_idx 查找字段类型。
+        // 若字段类型是 Nullable（如 Profile?），字段值是 axopt_opt_X 结构体，用结构体拷贝 n = ...；
+        // 若字段类型是非空（如 string），字段值是 X，需 n.has=1; n.v=...。
+        let field_is_nullable = self.cg.slot(&e.id).and_then(|slot| {
+            let owner = slot.field_owner?;
+            let idx = slot.field_idx as usize;
+            let td = self.cg.def_of(&DefId::Id(owner))?;
+            let fty = td.fields.get(idx)?.1.clone();
+            Some(matches!(&*fty, TyS::Nullable(_)))
+        }).unwrap_or(false);
+        let inner = match &*rt {
+            TyS::Nullable(i) => i.clone(),
+            _ => rt.clone(),
+        };
+        let sep = match &*inner {
+            TyS::Named(ref defid, _) => {
+                if self.cg.def_of(defid).map_or(false, |d| d.kind == "class") {
+                    "->"
+                } else {
+                    "."
+                }
+            }
+            TyS::Object => "->",
+            _ => ".",
+        };
+        if field_is_nullable {
+            self.emit(format!(
+                "if ({0}.has) {{ {1} = {2}.v{3}f_{4}; }}",
+                tv, n, tv, sep, san(name)
+            ));
+        } else {
+            self.emit(format!(
+                "if ({0}.has) {{ {1}.has = 1; {1}.v = {2}.v{3}f_{4}; }}",
+                tv, n, tv, sep, san(name)
+            ));
+        }
         n
     }
 
@@ -5597,9 +5628,15 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             }
             None => format!("{}__new", self.cg.class_name(&td)),
         };
+        // 构造函数形参类型，用于对实参做隐式转换（如 Profile -> Profile? 包装为 axopt_opt_Profile）
+        let ctor_params = ctor_fid.map(|fid| self.cg.s.funcs[fid].params.clone());
         let mut out = Vec::new();
-        for a in args {
-            let v = self.gen(&a.k.expr, None, false, false);
+        for (i, a) in args.iter().enumerate() {
+            let expect_ty = ctor_params
+                .as_ref()
+                .and_then(|ps| ps.get(i))
+                .map(|p| p.1.clone());
+            let v = self.gen(&a.k.expr, expect_ty.as_ref(), false, false);
             out.push(v);
         }
         format!("{}({})", nm, out.join(", "))
