@@ -1,0 +1,7 @@
+// EXPECT: E4027
+import std.io
+
+int main() {
+    int a, b = 1  // 2 个变量，1 个初值 → E4027
+    return 0
+}

@@ -555,10 +555,31 @@ impl<'a> Sema<'a> {
     }
 
     fn check_var_decl(&mut self, s: &ast::SPtr) {
-        let (explicit_ty, is_var, name, init, attrs) = match &s.k {
-            Stmt::VarDecl { explicit_ty, is_var, name, init, attrs } => (explicit_ty, is_var, name, init, attrs),
+        let (explicit_ty, is_var, names, inits, attrs) = match &s.k {
+            Stmt::VarDecl { explicit_ty, is_var, names, inits, attrs } => (explicit_ty, is_var, names, inits, attrs),
             _ => return,
         };
+        if names.is_empty() {
+            self.err("E3002", &s.tok, "文稿 3.3", "变量声明至少需要一个变量名", &[]);
+            return;
+        }
+        if inits.len() != names.len() {
+            self.err(
+                "E4027",
+                &s.tok,
+                "T-38",
+                "变量个数与初值个数不符：{0} 个变量，{1} 个初值",
+                &[&names.len(), &inits.len()],
+            );
+            // 尽量声明已有名字，避免级联错误
+            let fallback_ty = explicit_ty.as_ref().map(|t| self.resolve_type(t)).unwrap_or_else(t_object);
+            for nm in names {
+                let v = self.declare(nm, fallback_ty.clone(), false, &s.tok);
+                self.sl(s.id).varinfo = Some(v.clone());
+            }
+            return;
+        }
+
         // A4 @volatile（局部变量属性）：不接受参数
         if let Some(va) = attrs.iter().find(|a| a.name == "volatile") {
             if !va.args.is_empty() {
@@ -575,144 +596,133 @@ impl<'a> Sema<'a> {
                 self.err("E3060", &s.tok, "文稿 14", "`@threadLocal` 不能与 `@volatile` 叠加", &[]);
             }
         }
-        let mut ty: Option<Ty> = None;
+        // 所有变量共享同一显式类型（或都从初值推断）
+        let mut shared_ty: Option<Ty> = None;
         if let Some(t) = explicit_ty {
             // P3-C auto：`auto x = expr;` 从初始化表达式推断类型
             if matches!(&t.k, ast::Ty::Auto) {
-                // 保持 ty = None，后续从 init 推断
+                // 保持 shared_ty = None，后续从各 init 推断
             } else {
-                ty = Some(self.resolve_type(t));
+                shared_ty = Some(self.resolve_type(t));
             }
         }
-        // 禁止声明 void / never 类型的变量：C 层无法表示，会导致 gcc 失败。
-        // void 的判定是递归的：`void[]`、`Box<void>`、`(void, int)` 这些"内含 void
-        // 的值类型"同样落不进 C；`void*` 除外（基类型位置合法）。
+        // 禁止声明 void / never 类型的变量
         let mut void_bad = false;
-        if let Some(t) = &ty {
+        if let Some(t) = &shared_ty {
             if matches!(&**t, TyS::Never) {
                 self.err("E4007", &s.tok, "T-11", "变量不能声明为 {0} 类型", &[&self.ts(t)]);
-                // 恢复为 object，避免后续级联错误
-                ty = Some(t_object());
+                shared_ty = Some(t_object());
             } else if self.reject_void_value(t, &s.tok, "变量") {
-                // 保留原类型继续检查初值（空 `[]` 仍需要目标类型，否则会多报一条
-                // 「空数组需要目标类型」的级联错误），到声明处再降级为 object。
                 void_bad = true;
-            }
-        }
-        let init = match init {
-            Some(i) => i,
-            None => {
-                self.err("E3002", &s.tok, "文稿 3.3", "变量声明必须有初值", &[]);
-                let v = self.declare(name, ty.unwrap_or_else(t_object), false, &s.tok);
-                self.sl(s.id).varinfo = Some(v);
-                return;
-            }
-        };
-        let t = self.check_expr(init, ty.as_ref());
-        // 变量声明初值为 `&x`（如 `int[]* p = &arr;`）：将可释放资源 x 登记为活跃借用（跨语句持久化），
-        // 以便后续 `free(x)` / 移动 / 作用域退出时检测“借用越过 free 或作用域边界”（E7014/E7004/E7015）。
-        // 函数传参 `foo(&x)` 不走此路径，避免把正常调用污染成"x 持续被借用"。
-        if let Expr::AddrOf { operand, .. } = &init.k {
-            if let Expr::Path { segs, .. } = &operand.k {
-                if let Some(dst) = ty.as_ref() {
-                    if matches!(&**dst, TyS::Ptr(_)) {
-                        if let Some(v) = self.lookup_var(&segs[0]) {
-                            let vi = v.borrow();
-                            if self.moves(&vi.ty) {
-                                self.register_decl_borrow(&segs[0], false, &init.tok);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        if ty.is_none() {
-            ty = Some(match &*t {
-                TyS::Null => {
-                    self.err("E4007", &init.tok, "T-11", "`var` 不能从 null 推断类型", &[]);
-                    t_object()
-                }
-                TyS::Void => {
-                    self.err("E4007", &init.tok, "T-11", "`var` 不能从 void 表达式推断类型", &[]);
-                    t_object()
-                }
-                TyS::Range => {
-                    self.err("E4007", &init.tok, "T-11", "`var` 不能持有 range（range 只能用于 for 头）", &[]);
-                    t_int()
-                }
-                TyS::Never => t_object(),
-                _ => t,
-            });
-        }
-        // 始终走 coerce，以便触发 assignable 类型兼容性检查。
-        // E7003（借用不能逃逸）已移除，&x 现作为一等值传递（赋值、参数、返回）。
-        // 但若初始化表达式已是 Null/Void/Range（已在上方报 E4007），跳过 coerce 避免重复 E4001。
-        let dst = ty.clone().unwrap();
-        let init_ty = self.ty_of(init.id).unwrap_or_else(|| t_object());
-        // null 只能赋给可空类型（Nullable）、object（C 层指针）或值类型结构体
-        //（如 Mutex/RWMutex/WaitGroup/Once，codegen 会生成 ({ct}){0} 零初始化）。
-        // 赋给 int/float/string 等基本类型会生成非法 C（如 int64_t v = NULL;），
-        // 必须在 sema 阶段拦截。
-        if matches!(&*init_ty, TyS::Null) {
-            let dst_is_nullable = matches!(&*dst, TyS::Nullable(_));
-            let dst_is_object = matches!(&*dst, TyS::Object);
-            let dst_is_autodrop = matches!(&*dst, TyS::Autodrop(_));
-            let dst_is_struct = if let TyS::Named(DefId::Name(name), _) = &*dst {
-                self.types
-                    .get(&**name)
-                    .map(|&id| self.typedefs[id as usize].kind)
-                    == Some("struct")
-            } else {
-                false
-            };
-            if !dst_is_nullable && !dst_is_object && !dst_is_autodrop && !dst_is_struct {
-                self.err("E4001", &init.tok, "T-5", "null 只能赋给可空类型、object 或结构体类型，得到 {0}", &[&self.ts(&dst)]);
-            }
-        } else if matches!(&*init_ty, TyS::Void) {
-            // 显式类型的变量也不能用 void 表达式初始化：`int x = asm("nop")`、
-            // `int x = f()`（f 返回 void）都没有值可赋。旧实现把 Void 从 coerce
-            // 里排除掉又不报错，静默生成 `int64_t v_x = ;`，只能在 gcc 阶段暴露。
-            self.err(
-                "E4001",
-                &init.tok,
-                "T-5",
-                "初始化表达式没有值（void 表达式不能作为变量初值），`{0}` 是 {1}",
-                &[&name, &self.ts(&dst)],
-            );
-        } else if !void_bad && !matches!(&*init_ty, TyS::Range | TyS::Never) {
-            self.coerce(init, &dst, "变量初始化");
-        }
-        let ty = ty.unwrap();
-        // 已报 void 错误：声明类型降级为 object，避免后端生成 `void v_x;`；
-        // 错误已在上面报过，这里不再重复诊断。
-        let ty = if void_bad { t_object() } else { ty };
-        // A5 局部 @threadLocal：C11 要求块作用域 `_Thread_local` 为静态存储期，
-        // 初始化器必须是常量表达式，且只支持标量常量（int/bool/float）。
-        // string/decimal/array 等的常量表示是函数调用（AX_S/ax_dec_lit），非法。
-        if is_tl {
-            let const_ok = matches!(
-                self.eval_const(init),
-                Some(crate::sema::ConstVal::Int(_))
-                    | Some(crate::sema::ConstVal::Bool(_))
-                    | Some(crate::sema::ConstVal::Float(_))
-            );
-            if !const_ok {
-                self.err("E3060", &s.tok, "文稿 14",
-                    "`@threadLocal` 局部变量的初值必须是标量编译期常量（int/bool/float 字面量或其常量表达式）", &[]);
             }
         }
         if *is_var && self.current_func.is_none() {
             self.err("E3006", &s.tok, "T-13", "`var` 只能用于局部变量", &[]);
         }
-        let v = self.declare(name, ty.clone(), false, &s.tok);
-        self.sl(s.id).varinfo = Some(v.clone());
-        if self.moves(&ty) {
-            self.take(init);
+
+        // 逐个处理每个 (name, init) 对
+        let mut declared: Vec<(String, Rc<RefCell<VarInfo>>)> = Vec::with_capacity(names.len());
+        for (i, (nm, init)) in names.iter().zip(inits.iter()).enumerate() {
+            let init_ty_opt = shared_ty.as_ref();
+            let t = self.check_expr(init, init_ty_opt);
+
+            // 变量声明初值为 `&x`：登记活跃借用
+            if let Expr::AddrOf { operand, .. } = &init.k {
+                if let Expr::Path { segs, .. } = &operand.k {
+                    if let Some(dst) = init_ty_opt {
+                        if matches!(&**dst, TyS::Ptr(_)) {
+                            if let Some(v) = self.lookup_var(&segs[0]) {
+                                let vi = v.borrow();
+                                if self.moves(&vi.ty) {
+                                    self.register_decl_borrow(&segs[0], false, &init.tok);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 推断类型（若无显式类型）
+            let inferred = if shared_ty.is_none() {
+                Some(match &*t {
+                    TyS::Null => {
+                        self.err("E4007", &init.tok, "T-11", "`var` 不能从 null 推断类型", &[]);
+                        t_object()
+                    }
+                    TyS::Void => {
+                        self.err("E4007", &init.tok, "T-11", "`var` 不能从 void 表达式推断类型", &[]);
+                        t_object()
+                    }
+                    TyS::Range => {
+                        self.err("E4007", &init.tok, "T-11", "`var` 不能持有 range（range 只能用于 for 头）", &[]);
+                        t_int()
+                    }
+                    TyS::Never => t_object(),
+                    _ => t,
+                })
+            } else {
+                None
+            };
+            let dst = shared_ty.clone().or(inferred).unwrap();
+            let init_ty = self.ty_of(init.id).unwrap_or_else(|| t_object());
+
+            // null / void / coerce 检查
+            if matches!(&*init_ty, TyS::Null) {
+                let dst_is_nullable = matches!(&*dst, TyS::Nullable(_));
+                let dst_is_object = matches!(&*dst, TyS::Object);
+                let dst_is_autodrop = matches!(&*dst, TyS::Autodrop(_));
+                let dst_is_struct = if let TyS::Named(DefId::Name(dn), _) = &*dst {
+                    self.types
+                        .get(&**dn)
+                        .map(|&id| self.typedefs[id as usize].kind)
+                        == Some("struct")
+                } else {
+                    false
+                };
+                if !dst_is_nullable && !dst_is_object && !dst_is_autodrop && !dst_is_struct {
+                    self.err("E4001", &init.tok, "T-5", "null 只能赋给可空类型、object 或结构体类型，得到 {0}", &[&self.ts(&dst)]);
+                }
+            } else if matches!(&*init_ty, TyS::Void) {
+                self.err(
+                    "E4001",
+                    &init.tok,
+                    "T-5",
+                    "初始化表达式没有值（void 表达式不能作为变量初值），`{0}` 是 {1}",
+                    &[nm, &self.ts(&dst)],
+                );
+            } else if !void_bad && !matches!(&*init_ty, TyS::Range | TyS::Never) {
+                self.coerce(init, &dst, "变量初始化");
+            }
+
+            let final_ty = if void_bad { t_object() } else { dst.clone() };
+
+            // @threadLocal 常量检查
+            if is_tl {
+                let const_ok = matches!(
+                    self.eval_const(init),
+                    Some(crate::sema::ConstVal::Int(_))
+                        | Some(crate::sema::ConstVal::Bool(_))
+                        | Some(crate::sema::ConstVal::Float(_))
+                );
+                if !const_ok {
+                    self.err("E3060", &s.tok, "文稿 14",
+                        "`@threadLocal` 局部变量的初值必须是标量编译期常量（int/bool/float 字面量或其常量表达式）", &[]);
+                }
+            }
+
+            let v = self.declare(nm, final_ty.clone(), false, &s.tok);
+            declared.push((nm.clone(), v.clone()));
+            self.sl(s.id).varinfo = Some(v.clone());
+            if self.moves(&final_ty) {
+                self.take(init);
+            }
+            if let Some(r) = self.slot(&init.id).and_then(|sl| sl.arena_region) {
+                v.borrow_mut().arena_region = Some(r);
+            }
         }
-        // O-18：Arena / ArenaRef 变量绑定来源 region
-        //（`new Arena()` → Arena 变量；`ar.Alloc(x)` → ArenaRef 变量）
-        if let Some(r) = self.slot(&init.id).and_then(|sl| sl.arena_region) {
-            v.borrow_mut().arena_region = Some(r);
+        // 将最后一个变量的 varinfo 挂在语句 id 上（供 codegen 查找类型）
+        if let Some((_, last_v)) = declared.last() {
+            self.sl(s.id).varinfo = Some(last_v.clone());
         }
     }
 

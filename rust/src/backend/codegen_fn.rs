@@ -3,7 +3,7 @@
 //! return 前先按内→外跑 finally 链；只写 finally 也生成 rethrow 段，不吞错误）。
 //! 语义槽统一读 `Sema::slots`（键 = 节点 id）。
 
-use crate::frontend::ast::{self, Expr, Stmt};
+use crate::frontend::ast::{self, Attr, Expr, Stmt};
 use crate::backend::{cstr, san, AX_FAIL};
 use crate::frontend::lexer::Tok;
 use crate::sema::{Res, VarInfo};
@@ -685,225 +685,157 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
     }
 
     fn var_decl(&mut self, s: &'a ast::N<Stmt>) {
-        // 局部 `const` 与 `var` 同一条生成路径：const 在 sema 已 declare 成
-        // 只读变量，使用处按 `v_<name>` 引用，这里不生成声明就会 undeclared
-        let (name, init): (&String, Option<&'a ast::EPtr>) = match &s.k {
-            Stmt::VarDecl { name, init, .. } => (name, init.as_ref()),
-            Stmt::Const { name, init, .. } => (name, Some(init)),
+        // 局部 `const` 与 `var` 同一条生成路径
+        let (names, inits, attrs, is_const): (Vec<&String>, Vec<Option<&'a ast::EPtr>>, &Vec<Attr>, bool) = match &s.k {
+            Stmt::VarDecl { names, inits, attrs, .. } => {
+                let name_refs: Vec<&String> = names.iter().collect();
+                let init_refs: Vec<Option<&'a ast::EPtr>> = inits.iter().map(|i| Some(i)).collect();
+                (name_refs, init_refs, attrs, false)
+            }
+            Stmt::Const { name, init, .. } => {
+                (vec![name], vec![Some(init)], &Vec::new(), true)
+            }
             _ => unreachable!(),
         };
-        let varinfo = self.slot(s.id).and_then(|sl| sl.varinfo.clone());
-        let ty: Ty = match varinfo {
-            Some(v) => v.borrow().ty.clone(),
-            None => match init {
-                Some(i) => self.ty_or_int(i.id),
-                None => t_int(),
-            },
-        };
-        // A4 局部变量 @volatile：从语句属性读取，volatile 是 C11 关键字无需宏守卫。
-        let (vol, tl) = match &s.k {
-            Stmt::VarDecl { attrs, .. } => (
-                crate::backend::var_volatile_qual(attrs),
-                crate::backend::var_thread_local_prefix(attrs),
-            ),
-            _ => ("", ""),
-        };
-        let lv = self.lv(name);
-        let ct = self.cg.ct(&ty);
-        if !tl.is_empty() {
-            // A5 局部 threadLocal：C11 块作用域 `_Thread_local` 必须带 static，
-            // 且静态存储期初始化器须为常量表达式。sema 已校验初值必须常量，
-            // 这里用 folding 后的常量发成 C 字面量（INT64_C(0) 等），
-            // 语义=每线程首次执行到声明时初始化一次、各线程独立副本。
-            let const_init = init
-                .as_ref()
-                .and_then(|i| self.slot(i.id))
-                .and_then(|sl| sl.folded.clone())
-                .map(|v| self.cg.const_c(&v, &ty))
-                .unwrap_or_else(|| self.gen_to(init.as_ref().unwrap(), &ty));
-            self.emit(format!("static {}{}{} {} = {};", tl, vol, ct, lv, const_init));
-        } else {
-            let expr = self.gen_to(init.as_ref().unwrap(), &ty);
-            // copy 语义落实：string/数组声明初值为活变量的视图（路径/索引/字段）时
-            // 深拷贝，目标独占缓冲——作用域 drop 互不影响。字面量（AX_S 静态
-            // 存储，free 空操作）与调用/拼接产生的堆临时（所有权随值转移）直取。
-            let expr = if !self.is_move(init.as_ref().unwrap().id)
-                && Self::str_view_src(init.as_ref().unwrap())
-            {
-                match &*ty {
-                    TyS::Str => format!("ax_str_dup({})", expr),
-                    TyS::Array(..) if Self::array_drop_safe(&ty) => {
-                        match self.cg.dup_helper(&ty) {
-                            Some(h) => format!("{}(&({}))", h, expr),
-                            None => expr,
-                        }
-                    }
-                    _ => expr,
-                }
-            } else {
-                expr
-            };
-            self.emit(format!("{}{} {} = {};", vol, ct, lv, expr));
-            // 若初值是编译器生成的临时变量（tN，如 hoist 为 ax_box_new 等创建的），
-            // 声明后将其置 NULL，避免块退出时临时量的 DropHelper 与目标变量的
-            // DropHelper 双重释放同一堆块（switch_type.ax 的 object 变量双释放根因）。
-            // 注意：检查 gen_to() 的返回值 expr（C 表达式字符串），而非 AST 初值，
-            // 因为 tN 临时量由代码生成阶段引入，AST 中可能是 StrLit/IntLit 等。
-            // 仅当 expr != lv 时才置零：expr == lv 说明 tN 是本次声明的目标本身（如
-            // `t8 = ax_str_of_int(...)`），此时不可置零，否则会清零刚生成的值。
-            // 仅对 C 层指针类型（ct 以 '*' 结尾，如 ax_box*、ax_file*）生成 "tN = NULL;"，
-            // 避免对 ax_str/ax_map/ax_arr 等结构体类型发出非法的 "tN = NULL;"。
-            if expr.starts_with('t') && expr.len() > 1 && expr[1..].chars().all(|c| c.is_ascii_digit()) && expr != lv && ct.ends_with('*') {
-                self.emit(format!("{} = NULL;", expr));
-            }
-            // 字段读取赋值给新变量：若目标可释放且初值是字段访问，零化源字段
-            // 转移所有权，避免目标变量与原字段双重释放同一堆块
-            //（generic_mono_test.ax Node<int>? t = n1.next → v_t 与 v_n1->f_next 共享指针）。
-            if let Some(i) = init {
-                if matches!(&i.k, Expr::FieldAccess { .. }) {
-                    let i_ty = self.ty_or_int(i.id);
-                    let is_ref_inner = match &*i_ty {
-                        TyS::Nullable(inner) => matches!(&**inner, TyS::Named(DefId::Id(_), _) | TyS::Object),
-                        TyS::Named(DefId::Id(_), _) | TyS::Object => true,
-                        _ => false,
-                    };
-                    if is_ref_inner {
-                        let ct_inner = self.cg.ct(&i_ty);
-                        self.emit(format!("{} = ({}){{0}};", expr, ct_inner));
-                    }
-                }
-            }
-            // 别名空指针化：若本次 var_decl 的初值是调用，call() 期间 hoisted
-            // 的引用类型实参临时量可能与 lv 别名（函数返回了某个实参）。
-            // 空指针化别名的临时量，避免其 defer 与 lv 自身的 DropHelper
-            // 重复释放同一堆块（double free）。
-            if !self.hoisted_call_args.is_empty() {
-                let temps: Vec<String> = self.hoisted_call_args.clone();
-                self.hoisted_call_args.clear();
-                for temp in temps {
-                    self.emit(format!("if ({} == {}) {{ {} = NULL; }}", temp, lv, temp));
-                }
-            }
+        if names.is_empty() {
+            return;
         }
-        // Arena 生命周期由用户通过 arena_create()/arena_free() 显式管理，
-        // 不自动 drop（否则与显式 arena_free 双重释放；且 arena_alloc 返回的
-        // 内存指针也被类型为 Arena，不应单独 free）。
-        // 内存泄漏治理：局部 string（Phase 1）/数组（Phase 2）离开作用域自动释放。
-        // 走 defer 清理栈：块正常出口、break/continue（emit_defers）都会触发；
-        // return 后的 drop 是死代码不执行（所有权随返回值转移）。
-        // moved 变量已被 emit_zero 置零，free 退化为空操作。
-        // threadLocal（static 存储，跨调用存活）不参与作用域释放。
-        //
-        // 若初值是参数路径（非 move），本地变量仅为对调用方数据的别名，
-        // 不拥有底层缓冲，不得 drop（否则会与调用方的 drop 双重释放）。
-        // 形参不经过 var_decl，但从形参初值的局部副本会走这里，需豁免。
-        let init_is_param_view = init.map_or(false, |i| {
-            matches!(
-                self.res_of(i.id),
-                Some(crate::sema::Res::Local(v)) if v.borrow().is_param
-            )
-        });
-        // B4 Phase 3：arena(ar) { ... } 块内，arena 统一拥有所有容器/字符串内存，
-        // 由 arena_free() 一次性回收。此处不再注册任何 DropHelper/StrFree，
-        // 避免 ax_drop_N / ax_map_free 对 arena 内存的二次释放（double free）。
-        if tl.is_empty() && self.current_arena.is_none() {
-            match &*ty {
-                TyS::Str => {
-                    if !init_is_param_view {
-                        self.defers
-                            .last_mut()
-                            .unwrap()
-                            .push(DeferAction::StrFree(lv.clone()));
+        // 逐个处理每个 (name, init) 对
+        for (i, name) in names.iter().enumerate() {
+            let init = inits[i];
+            // 类型来源优先级：sema 语义槽（对该语句注册的 varinfo，精确）>
+            // 符号表查找（fallback，codegen 时局部变量可能已退栈）>
+            // 从初值推断（last resort）
+            let varinfo = self.slot(s.id).and_then(|sl| sl.varinfo.clone());
+            let ty: Ty = match varinfo {
+                Some(v) => v.borrow().ty.clone(),
+                None => match self.cg.s.lookup_var(name) {
+                    Some(v) => v.borrow().ty.clone(),
+                    None => match init {
+                        Some(i) => self.ty_or_int(i.id),
+                        None => t_int(),
+                    },
+                },
+            };
+            // A4 局部变量 @volatile：从语句属性读取，volatile 是 C11 关键字无需宏守卫。
+            let (vol, tl) = match &s.k {
+                Stmt::VarDecl { attrs, .. } => (
+                    crate::backend::var_volatile_qual(attrs),
+                    crate::backend::var_thread_local_prefix(attrs),
+                ),
+                _ => ("", ""),
+            };
+            let lv = self.lv(name);
+            let ct = self.cg.ct(&ty);
+            if !tl.is_empty() {
+                // A5 局部 threadLocal：C11 块作用域 `_Thread_local` 必须带 static，
+                // 且静态存储期初始化器须为常量表达式。sema 已校验初值必须常量，
+                // 这里用 folding 后的常量发成 C 字面量（INT64_C(0) 等），
+                // 语义=每线程首次执行到声明时初始化一次、各线程独立副本。
+                let const_init = init
+                    .as_ref()
+                    .and_then(|i| self.slot(i.id))
+                    .and_then(|sl| sl.folded.clone())
+                    .map(|v| self.cg.const_c(&v, &ty))
+                    .unwrap_or_else(|| self.gen_to(init.as_ref().unwrap(), &ty));
+                self.emit(format!("static {}{}{} {} = {};", tl, vol, ct, lv, const_init));
+            } else {
+                let expr = self.gen_to(init.as_ref().unwrap(), &ty);
+                // copy 语义落实：string/数组声明初值为活变量的视图（路径/索引/字段）时
+                // 深拷贝，目标独占缓冲——作用域 drop 互不影响。字面量（AX_S 静态
+                // 存储，free 空操作）与调用/拼接产生的堆临时（所有权随值转移）直取。
+                let expr = if !self.is_move(init.as_ref().unwrap().id)
+                    && Self::str_view_src(init.as_ref().unwrap())
+                {
+                    match &*ty {
+                        TyS::Str => format!("ax_str_dup({})", expr),
+                        TyS::Array(..) if Self::array_drop_safe(&ty) => {
+                            match self.cg.dup_helper(&ty) {
+                                Some(h) => format!("{}(&({}))", h, expr),
+                                None => expr,
+                            }
+                        }
+                        _ => expr,
                     }
+                } else {
+                    expr
+                };
+                self.emit(format!("{}{} {} = {};", vol, ct, lv, expr));
+                // 若初值是编译器生成的临时变量（tN，如 hoist 为 ax_box_new 等创建的），
+                // 声明后将其置 NULL，避免块退出时临时量的 DropHelper 与目标变量的
+                // DropHelper 双重释放同一堆块（switch_type.ax 的 object 变量双释放根因）。
+                // 注意：检查 gen_to() 的返回值 expr（C 表达式字符串），而非 AST 初值，
+                // 因为 tN 临时量由代码生成阶段引入，AST 中可能是 StrLit/IntLit 等。
+                // 仅当 expr != lv 时才置零：expr == lv 说明 tN 是本次声明的目标本身（如
+                // `t8 = ax_str_of_int(...)`），此时不可置零，否则会清零刚生成的值。
+                // 仅对 C 层指针类型（ct 以 '*' 结尾，如 ax_box*、ax_file*）生成 "tN = NULL;"，
+                // 避免对 ax_str/ax_map/ax_arr 等结构体类型发出非法的 "tN = NULL;"。
+                if expr.starts_with('t') && expr.len() > 1 && expr[1..].chars().all(|c| c.is_ascii_digit()) && expr != lv && ct.ends_with('*') {
+                    self.emit(format!("{} = NULL;", expr));
                 }
-                TyS::Nullable(_) => {
-                    if !init_is_param_view {
-                        if let Some(h) = self.cg.drop_helper(&ty) {
-                            self.defers
-                                .last_mut()
-                                .unwrap()
-                                .push(DeferAction::DropHelper(h, lv.clone()));
+                // 字段读取赋值给新变量：若目标可释放且初值是字段访问，零化源字段
+                // 转移所有权，避免目标变量与原字段双重释放同一堆块
+                //（generic_mono_test.ax Node<int>? t = n1.next → v_t 与 v_n1->f_next 共享指针）。
+                if let Some(i) = init {
+                    if matches!(&i.k, Expr::FieldAccess { .. }) {
+                        let i_ty = self.ty_or_int(i.id);
+                        let is_ref_inner = match &*i_ty {
+                            TyS::Nullable(inner) => matches!(&**inner, TyS::Named(DefId::Id(_), _) | TyS::Object),
+                            TyS::Named(DefId::Id(_), _) | TyS::Object => true,
+                            _ => false,
+                        };
+                        if is_ref_inner {
+                            let ct_inner = self.cg.ct(&i_ty);
+                            self.emit(format!("{} = ({}){{0}};", expr, ct_inner));
                         }
                     }
                 }
-                TyS::Array(..) if Self::array_drop_safe(&ty) => {
-                    if !init_is_param_view {
-                        if let Some(h) = self.cg.drop_helper(&ty) {
+                // 别名空指针化：若本次 var_decl 的初值是调用，call() 期间 hoisted
+                // 的引用类型实参临时量可能与 lv 别名（函数返回了某个实参）。
+                // 空指针化别名的临时量，避免其 defer 与 lv 自身的 DropHelper
+                // 重复释放同一堆块（double free）。
+                if !self.hoisted_call_args.is_empty() {
+                    let temps: Vec<String> = self.hoisted_call_args.clone();
+                    self.hoisted_call_args.clear();
+                    for temp in temps {
+                        self.emit(format!("if ({} == {}) {{ {} = NULL; }}", temp, lv, temp));
+                    }
+                }
+            }
+            // Arena 生命周期由用户通过 arena_create()/arena_free() 显式管理，
+            // 不自动 drop（否则与显式 arena_free 双重释放；且 arena_alloc 返回的
+            // 内存指针也被类型为 Arena，不应单独 free）。
+            // 内存泄漏治理：局部 string（Phase 1）/数组（Phase 2）离开作用域自动释放。
+            // 走 defer 清理栈：块正常出口、break/continue（emit_defers）都会触发；
+            // return 后的 drop 是死代码不执行（所有权随返回值转移）。
+            // moved 变量已被 emit_zero 置零，free 退化为空操作。
+            // threadLocal（static 存储，跨调用存活）不参与作用域释放。
+            //
+            // 若初值是参数路径（非 move），本地变量仅为对调用方数据的别名，
+            // 不拥有底层缓冲，不得 drop（否则会与调用方的 drop 双重释放）。
+            // 形参不经过 var_decl，但从形参初值的局部副本会走这里，需豁免。
+            let init_is_param_view = init.map_or(false, |i| {
+                matches!(
+                    self.res_of(i.id),
+                    Some(crate::sema::Res::Local(v)) if v.borrow().is_param
+                )
+            });
+            // B4 Phase 3：arena(ar) { ... } 块内，arena 统一拥有所有容器/字符串内存，
+            // 由 arena_free() 一次性回收。此处不再注册任何 DropHelper/StrFree，
+            // 避免 ax_drop_N / ax_map_free 对 arena 内存的二次释放（double free）。
+            if tl.is_empty() && self.current_arena.is_none() {
+                match &*ty {
+                    TyS::Str => {
+                        if !init_is_param_view {
                             self.defers
                                 .last_mut()
                                 .unwrap()
-                                .push(DeferAction::DropHelper(h, lv.clone()));
+                                .push(DeferAction::StrFree(lv.clone()));
                         }
                     }
-                }
-                // Phase 3：局部 map 离开作用域整体释放（键/值副本 + entries/idx）。
-                // 形参不经过 var_decl，天然豁免——形参 map 归调用方所有；
-                // move 进来的源变量已被 emit_zero 置零，drop 容空安全。
-                TyS::Map(..) => {
-                    if let Some(h) = self.cg.drop_helper(&ty) {
-                        self.defers
-                            .last_mut()
-                            .unwrap()
-                            .push(DeferAction::DropHelper(h, lv.clone()));
-                    }
-                }
-                // Stage 3：局部 result<T> 离开作用域整体释放。tag==AX_OK 时释放
-                // 内层值（若内层可释放）；tag==AX_FAIL 时释放错误消息字符串。
-                // Void/Never 内层的 Result 被 typedef 为 void，drop_helper 返回 None，安全无操作。
-                TyS::Result(..) => {
-                    if let Some(h) = self.cg.drop_helper(&ty) {
-                        self.defers
-                            .last_mut()
-                            .unwrap()
-                            .push(DeferAction::DropHelper(h, lv.clone()));
-                    }
-                }
-                // `autodrop T*`：离开作用域自动 ax_free 所持堆指针，置 NULL，重复 drop 空操作。
-                // autodrop 是显式标记的指针修饰符，只有用户主动标记的才会自动释放。
-                TyS::Autodrop(_) => {
-                    if !init_is_param_view {
-                        if let Some(h) = self.cg.drop_helper(&ty) {
-                            self.defers
-                                .last_mut()
-                                .unwrap()
-                                .push(DeferAction::DropHelper(h, lv.clone()));
-                        }
-                    }
-                }
-                // 其余可释放类型：为 Object、Error、Slice 及 class/interface 实例、
-                // 以及 Handle/queue/thread/File 等内建句柄挂 drop（Phase 3 内存治理）。
-                // Str/Array/Map/Result 已在上方单独处理；math_big 等大整数/基本类型不在此处 drop，
-                // 避免其释放开销过大导致追踪模式超时。
-                _ => {
-                    let is_class_iface = match &*ty {
-                        TyS::Named(DefId::Id(id), _) => self
-                            .cg
-                            .s
-                            .typedefs
-                            .get(*id as usize)
-                            .map_or(false, |d| d.kind == "class" || d.kind == "interface"),
-                        _ => false,
-                    };
-                    let is_builtin_handle = matches!(&*ty, TyS::Named(DefId::Name("Handle"), _));
-                    if matches!(&*ty, TyS::Object | TyS::Error | TyS::Slice(_))
-                        || is_class_iface
-                        || is_builtin_handle
-                    {
-                        if let Some(h) = self.cg.drop_helper(&ty) {
-                            // Object 装箱去双重释放：gen() 第 313-321 行在 want=Object 时
-                            // 会为装箱结果（如 `object obj = 42` 的 ax_box_new 临时量 t5）
-                            // 创建局部变量并登记 DropHelper。var_decl 再生成 `v_obj = t5`
-                            // 浅拷贝，若再为 v_obj 登记 drop，块退出时两个 ax_drop_2 会
-                            // 双重释放同一 ax_box（c_field_test.ax RC=-1073740940 根因）。
-                            // 判据：初值表达式类型若已是 Object，gen 不会额外装箱，
-                            // 需由 var_decl 登记；否则 gen 已登记，此处跳过。
-                            let init_is_object = init
-                                .as_ref()
-                                .and_then(|i| self.ty_opt(i.id))
-                                .map_or(false, |t| matches!(&*t, TyS::Object));
-                            if matches!(&*ty, TyS::Object) && !init_is_object {
-                                // gen 已为装箱临时量登记 drop，跳过，避免 double free
-                            } else {
+                    TyS::Nullable(_) => {
+                        if !init_is_param_view {
+                            if let Some(h) = self.cg.drop_helper(&ty) {
                                 self.defers
                                     .last_mut()
                                     .unwrap()
@@ -911,18 +843,105 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                             }
                         }
                     }
+                    TyS::Array(..) if Self::array_drop_safe(&ty) => {
+                        if !init_is_param_view {
+                            if let Some(h) = self.cg.drop_helper(&ty) {
+                                self.defers
+                                    .last_mut()
+                                    .unwrap()
+                                    .push(DeferAction::DropHelper(h, lv.clone()));
+                            }
+                        }
+                    }
+                    // Phase 3：局部 map 离开作用域整体释放（键/值副本 + entries/idx）。
+                    // 形参不经过 var_decl，天然豁免——形参 map 归调用方所有；
+                    // move 进来的源变量已被 emit_zero 置零，drop 容空安全。
+                    TyS::Map(..) => {
+                        if let Some(h) = self.cg.drop_helper(&ty) {
+                            self.defers
+                                .last_mut()
+                                .unwrap()
+                                .push(DeferAction::DropHelper(h, lv.clone()));
+                        }
+                    }
+                    // Stage 3：局部 result<T> 离开作用域整体释放。tag==AX_OK 时释放
+                    // 内层值（若内层可释放）；tag==AX_FAIL 时释放错误消息字符串。
+                    // Void/Never 内层的 Result 被 typedef 为 void，drop_helper 返回 None，安全无操作。
+                    TyS::Result(..) => {
+                        if let Some(h) = self.cg.drop_helper(&ty) {
+                            self.defers
+                                .last_mut()
+                                .unwrap()
+                                .push(DeferAction::DropHelper(h, lv.clone()));
+                        }
+                    }
+                    // `autodrop T*`：离开作用域自动 ax_free 所持堆指针，置 NULL，重复 drop 空操作。
+                    // autodrop 是显式标记的指针修饰符，只有用户主动标记的才会自动释放。
+                    TyS::Autodrop(_) => {
+                        if !init_is_param_view {
+                            if let Some(h) = self.cg.drop_helper(&ty) {
+                                self.defers
+                                    .last_mut()
+                                    .unwrap()
+                                    .push(DeferAction::DropHelper(h, lv.clone()));
+                            }
+                        }
+                    }
+                    // 其余可释放类型：为 Object、Error、Slice 及 class/interface 实例、
+                    // 以及 Handle/queue/thread/File 等内建句柄挂 drop（Phase 3 内存治理）。
+                    // Str/Array/Map/Result 已在上方单独处理；math_big 等大整数/基本类型不在此处 drop，
+                    // 避免其释放开销过大导致追踪模式超时。
+                    _ => {
+                        let is_class_iface = match &*ty {
+                            TyS::Named(DefId::Id(id), _) => self
+                                .cg
+                                .s
+                                .typedefs
+                                .get(*id as usize)
+                                .map_or(false, |d| d.kind == "class" || d.kind == "interface"),
+                            _ => false,
+                        };
+                        let is_builtin_handle = matches!(&*ty, TyS::Named(DefId::Name("Handle"), _));
+                        if matches!(&*ty, TyS::Object | TyS::Error | TyS::Slice(_))
+                            || is_class_iface
+                            || is_builtin_handle
+                        {
+                            if let Some(h) = self.cg.drop_helper(&ty) {
+                                // Object 装箱去双重释放：gen() 第 313-321 行在 want=Object 时
+                                // 会为装箱结果（如 `object obj = 42` 的 ax_box_new 临时量 t5）
+                                // 创建局部变量并登记 DropHelper。var_decl 再生成 `v_obj = t5`
+                                // 浅拷贝，若再为 v_obj 登记 drop，块退出时两个 ax_drop_2 会
+                                // 双重释放同一 ax_box（c_field_test.ax RC=-1073740940 根因）。
+                                // 判据：初值表达式类型若已是 Object，gen 不会额外装箱，
+                                // 需由 var_decl 登记；否则 gen 已登记，此处跳过。
+                                let init_is_object = init
+                                    .as_ref()
+                                    .and_then(|i| self.ty_opt(i.id))
+                                    .map_or(false, |t| matches!(&*t, TyS::Object));
+                                if matches!(&*ty, TyS::Object) && !init_is_object {
+                                    // gen 已为装箱临时量登记 drop，跳过，避免 double free
+                                } else {
+                                    self.defers
+                                        .last_mut()
+                                        .unwrap()
+                                        .push(DeferAction::DropHelper(h, lv.clone()));
+                                }
+                            }
+                        }
+                    }
                 }
             }
-        }
-        if let Some(i) = init {
-            if self.is_move(i.id) && matches!(&i.k, Expr::Path { .. }) {
-                self.emit_zero(i, &ty);
-            } else if matches!(&i.k, Expr::Path { .. }) {
-                // 变量声明初值为另一个变量的 Path（如 `object o = t3`），
-                // 两者别指同一堆对象。对可释放引用类型（Object/class/interface/句柄）
-                // 无条件置零源变量，转移所有权，避免作用域退出时双重释放
-                // （switch_type.ax / generic_mono_test.ax 同类根因）。
-                self.emit_zero(i, &ty);
+            // 初值为 Path 时，对可释放引用类型置零源变量，转移所有权
+            if let Some(i) = init {
+                if self.is_move(i.id) && matches!(&i.k, Expr::Path { .. }) {
+                    self.emit_zero(i, &ty);
+                } else if matches!(&i.k, Expr::Path { .. }) {
+                    // 变量声明初值为另一个变量的 Path（如 `object o = t3`），
+                    // 两者别指同一堆对象。对可释放引用类型（Object/class/interface/句柄）
+                    // 无条件置零源变量，转移所有权，避免作用域退出时双重释放
+                    // （switch_type.ax / generic_mono_test.ax 同类根因）。
+                    self.emit_zero(i, &ty);
+                }
             }
         }
     }
@@ -2416,8 +2435,8 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
     fn stmt_has_call(&self, s: &'a ast::N<ast::Stmt>) -> bool {
         match &s.k {
             ast::Stmt::Block(b) => self.block_has_call(b),
-            ast::Stmt::VarDecl { init, .. } => {
-                init.as_ref().map_or(false, |e| self.expr_has_call(e))
+            ast::Stmt::VarDecl { inits, .. } => {
+                inits.iter().any(|e| self.expr_has_call(e))
             }
             ast::Stmt::VarTuple { init, .. } => self.expr_has_call(init),
             ast::Stmt::Const { init, .. } => self.expr_has_call(init),

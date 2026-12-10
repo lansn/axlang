@@ -1,0 +1,39 @@
+// tests/core/run/multi_var_decl_test.ax —— 多变量声明（int a,b=1,2 和 var a,b=1,2）
+// 验证点：
+//   1. 显式类型多变量声明：int a,b=1,2
+//   2. var 类型推断多变量声明：var c,d=3,4
+//   3. 混合：int e=5, f=6（单初值，单变量退化）
+//   4. 不同类型的多变量：int g=10, h=20
+
+import std.io
+import std.strconv
+
+int main() {
+    // 显式类型多变量声明：int a,b=1,2
+    int a, b = 1, 2
+    io.writeLine("int a,b=1,2 → a=")
+    io.writeLine(strconv.itoa(a))
+    io.writeLine("int a,b=1,2 → b=")
+    io.writeLine(strconv.itoa(b))
+
+    // var 类型推断多变量声明：var c,d=3,4
+    var c, d = 3, 4
+    io.writeLine("var c,d=3,4 → c=")
+    io.writeLine(strconv.itoa(c))
+    io.writeLine("var c,d=3,4 → d=")
+    io.writeLine(strconv.itoa(d))
+
+    // 单变量退化：int e=5
+    int e = 5
+    io.writeLine("int e=5 → e=")
+    io.writeLine(strconv.itoa(e))
+
+    // 不同初值的多变量：int g=10, h=20
+    int g, h = 10, 20
+    io.writeLine("int g,h=10,20 → g=")
+    io.writeLine(strconv.itoa(g))
+    io.writeLine("int g,h=10,20 → h=")
+    io.writeLine(strconv.itoa(h))
+
+    return 0
+}

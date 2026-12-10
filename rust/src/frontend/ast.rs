@@ -47,14 +47,14 @@ pub enum Item {
         /// 顶层属性（如 #[cfg(freestanding)] 条件编译）
         attrs: Vec<Attr>,
     },
-    /// 模块级全局变量声明：`[public] [var] [ty] name [= init]`
+    /// 模块级全局变量声明：`[public] [var] [ty] name[, name2...] [= init[, init2...]]`
     /// 无初始化表达式时依赖 C 静态存储期零初始化。
     /// attrs：顶层属性（如 @mmio(addr) 内存映射 IO 寄存器声明，P1-4）。
     VarDecl {
         vis: Option<String>,
         ty: Option<TPtr>,
-        name: String,
-        init: Option<EPtr>,
+        names: Vec<String>,
+        inits: Vec<EPtr>,
         attrs: Vec<Attr>,
     },
     FuncDecl {
@@ -248,8 +248,8 @@ pub enum Stmt {
     VarDecl {
         explicit_ty: Option<TPtr>,
         is_var: bool,
-        name: String,
-        init: Option<EPtr>,
+        names: Vec<String>,
+        inits: Vec<EPtr>,
         /// A4 语句级变量属性（如 @volatile）；顶层/局部共用。
         attrs: Vec<Attr>,
     },
@@ -606,14 +606,14 @@ fn dump_item(it: &Item, tok: &Tok, ind: usize, out: &mut Vec<String>) {
                 ex(init)
             ),
         ),
-        Item::VarDecl { name, ty, init, .. } => w(
+        Item::VarDecl { names, ty, inits, .. } => w(
             out,
             ind,
             format!(
-                "VAR {} ty={} init={}",
-                name,
+                "VAR {} ty={} inits=[{}]",
+                names.join(","),
                 ty.as_ref().map_or("<infer>".to_string(), |t| ex_ty(t)),
-                init.as_ref().map_or(String::new(), ex)
+                inits.iter().map(|e| ex(e)).collect::<Vec<_>>().join(",")
             ),
         ),
         Item::FuncDecl {
@@ -807,19 +807,19 @@ fn dump_stmt(s: &Stmt, tok: &Tok, ind: usize, out: &mut Vec<String>) {
         }
         Stmt::VarDecl {
             explicit_ty,
-            name,
-            init,
+            names,
+            inits,
             ..
         } => w(
             out,
             ind,
             format!(
-                "VAR {} ty={} init={}",
-                name,
+                "VAR {} ty={} inits=[{}]",
+                names.join(","),
                 explicit_ty
                     .as_ref()
                     .map_or("<infer>".to_string(), |t| ex_ty(t)),
-                init.as_ref().map_or(String::new(), ex)
+                inits.iter().map(|e| ex(e)).collect::<Vec<_>>().join(",")
             ),
         ),
         Stmt::VarTuple { names, init } => w(

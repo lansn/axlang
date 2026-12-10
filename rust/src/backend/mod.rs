@@ -1830,9 +1830,12 @@ void Reset_Handler(void) {
             .decl_order
             .iter()
             .zip(s.decl_mod.iter())
-            .filter_map(|(item, modc)| match &item.k {
-                ast::Item::VarDecl { name, attrs, .. } => Some((name, modc.as_ref(), Some(attrs))),
-                _ => None,
+            .flat_map(|(item, modc)| match &item.k {
+                ast::Item::VarDecl { names, attrs, .. } => names
+                    .iter()
+                    .map(|name| (name, modc.as_ref(), Some(attrs)))
+                    .collect(),
+                _ => Vec::new(),
             })
             .collect();
         let mut names: Vec<&String> = s.globals.keys().collect();
@@ -1896,10 +1899,14 @@ void Reset_Handler(void) {
                 .decl_order
                 .iter()
                 .find_map(|item| match &item.k {
-                    ast::Item::VarDecl { name: nm, init, .. }
-                        if nm.as_str() == name.as_str() =>
-                    {
-                        init.as_ref().map(|e| self.global_init_c(&e.k)).flatten()
+                    ast::Item::VarDecl { names, inits, .. } => {
+                        names.iter().zip(inits.iter()).find_map(|(nm, init)| {
+                            if nm.as_str() == name.as_str() {
+                                self.global_init_c(&init.k)
+                            } else {
+                                None
+                            }
+                        })
                     }
                     _ => None,
                 });
@@ -3210,11 +3217,12 @@ void Reset_Handler(void) {
             .decl_order
             .iter()
             .zip(s.decl_mod.iter())
-            .filter_map(|(item, modc)| match &item.k {
-                ast::Item::VarDecl { name, attrs, .. } => {
-                    Some((name.clone(), modc.as_ref(), Some(attrs)))
-                }
-                _ => None,
+            .flat_map(|(item, modc)| match &item.k {
+                ast::Item::VarDecl { names, attrs, .. } => names
+                    .iter()
+                    .map(|name| (name.clone(), modc.as_ref(), Some(attrs)))
+                    .collect(),
+                _ => Vec::new(),
             })
             .collect();
         let mut names: Vec<&String> = s.globals.keys().collect();

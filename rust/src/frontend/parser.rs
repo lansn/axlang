@@ -540,12 +540,13 @@ impl<'a> Parser<'a> {
             };
             // 模块级变量声明：小写名→E3024（模块级不能声明变量）；
             // 大写名→E3030（模块内符号默认私有，需显式 public 导出）
-            if let Stmt::VarDecl { name, .. } = &st.k {
-                let first = name.chars().next();
+            if let Stmt::VarDecl { names, .. } = &st.k {
+                let first = names.first().and_then(|n| n.chars().next());
                 if first.map_or(false, |c| c.is_ascii_uppercase()) {
+                    let first_name = names.first().map(|s| s.as_str()).unwrap_or("");
                     self.err("E3030", Some(&st.tok), "文稿 9.1",
                         "模块 `{0}` 没有公开符号 `{1}`（文件内符号默认私有，导出需写 `public`）",
-                        &[name, &""]);
+                        &[&first_name, &""]);
                     self.sync();
                     return Ok(vec![]);
                 }
@@ -845,13 +846,14 @@ impl<'a> Parser<'a> {
         }
         let init = if self.accept("=").is_some() {
             self.nl();
-            Some(self.parse_expr()?)
+            vec![self.parse_expr()?]
         } else {
-            None
+            vec![]
         };
+        let nm = name.text().to_string();
         Ok(self.nn(
             t,
-            Item::VarDecl { vis, ty, name: name.text().to_string(), init, attrs },
+            Item::VarDecl { vis, ty, names: vec![nm], inits: init, attrs },
         ))
     }
 
@@ -893,13 +895,14 @@ impl<'a> Parser<'a> {
         }
         let init = if self.accept("=").is_some() {
             self.nl();
-            Some(self.parse_expr()?)
+            vec![self.parse_expr()?]
         } else {
-            None
+            vec![]
         };
+        let nm = name.text().to_string();
         Ok(self.nn(
             t,
-            Item::VarDecl { vis: None, ty, name: name.text().to_string(), init, attrs: Vec::new() },
+            Item::VarDecl { vis: None, ty, names: vec![nm], inits: init, attrs: Vec::new() },
         ))
     }
 
@@ -2105,20 +2108,40 @@ impl<'a> Parser<'a> {
                 let init = self.parse_expr()?;
                 return Ok(Some(self.nn(t, Stmt::VarTuple { names, init })));
             }
-            let name = self.expect_ident("变量名")?;
+            // 支持 `var a,b=1,2`：多个变量名（逗号分隔）+ 多个初值（逗号分隔）
+            let mut names = vec![self.expect_ident("变量名")?.text().to_string()];
+            while self.accept(",").is_some() {
+                self.nl();
+                names.push(self.expect_ident("变量名")?.text().to_string());
+            }
             if !self.at("=") {
-                self.err("E3002", Some(&name), "文稿 3.3", "变量声明必须有初值", &[]);
+                let tk = self.tok(0).clone();
+                self.err("E3002", Some(&tk), "文稿 3.3", "变量声明必须有初值", &[]);
             }
             self.expect("=", None)?;
             self.nl();
-            let init = self.parse_expr()?;
+            let mut inits = vec![self.parse_expr()?];
+            while self.accept(",").is_some() {
+                self.nl();
+                inits.push(self.parse_expr()?);
+            }
+            if names.len() != inits.len() {
+                let tk = self.tok(0).clone();
+                self.err(
+                    "E4027",
+                    Some(&tk),
+                    "T-38",
+                    "变量个数与初值个数不符：{0} 个变量，{1} 个初值",
+                    &[&names.len(), &inits.len()],
+                );
+            }
             return Ok(Some(self.nn(
-                name.clone(),
+                t,
                 Stmt::VarDecl {
                     explicit_ty: None,
                     is_var: true,
-                    name: name.text().to_string(),
-                    init: Some(init),
+                    names,
+                    inits,
                     attrs: stmt_attrs,
                 },
             )));
@@ -2139,35 +2162,72 @@ impl<'a> Parser<'a> {
         match self.parse_type() {
             Ok(ty) => {
                 if self.at("IDENT") {
-                    let name = self.advance();
-                    if self.at("=") {
-                        // 已提交为声明：此后任何解析错误都必须向上传播
-                        self.advance();
+                    // 支持 `int a,b=1,2`：多个变量名（逗号分隔）+ 多个初值（逗号分隔）
+                    let mut names: Vec<String> = Vec::new();
+                    loop {
+                        names.push(self.expect_ident("变量名")?.text().to_string());
+                        if !self.accept(",").is_some() {
+                            break;
+                        }
                         self.nl();
-                        let init = self.parse_expr()?;
-                        return Ok(Some(self.nn(
-                            name.clone(),
-                            Stmt::VarDecl {
-                                explicit_ty: Some(ty),
-                                is_var: false,
-                                name: name.text().to_string(),
-                                init: Some(init),
-                                attrs: stmt_attrs,
-                            },
-                        )));
+                        if !self.at("IDENT") {
+                            // `int a, ` 后面不是变量名：回滚，走表达式路径
+                            self.reset(m);
+                            break;
+                        }
                     }
-                    if self.at("NL") || self.at(";") || self.at("}") || self.at("EOF") {
-                        self.err("E3002", Some(&name), "文稿 3.3", "变量声明必须有初值", &[]);
+                    if names.is_empty() {
+                        self.reset(m);
+                    } else if self.at("=") {
+                        // 已提交为多变量声明：此后任何解析错误都必须向上传播
+                        self.advance(); // 吃掉 '='
+                        self.nl();
+                        let mut inits: Vec<EPtr> = Vec::new();
+                        loop {
+                            inits.push(self.parse_expr()?);
+                            if !self.accept(",").is_some() {
+                                break;
+                            }
+                            self.nl();
+                        }
+                        if names.len() != inits.len() {
+                            let tk = self.tok(0).clone();
+                            self.err(
+                                "E4027",
+                                Some(&tk),
+                                "T-38",
+                                "变量个数与初值个数不符：{0} 个变量，{1} 个初值",
+                                &[&names.len(), &inits.len()],
+                            );
+                        }
                         return Ok(Some(self.nn(
-                            name.clone(),
+                            t,
                             Stmt::VarDecl {
                                 explicit_ty: Some(ty),
                                 is_var: false,
-                                name: name.text().to_string(),
-                                init: None,
+                                names,
+                                inits,
                                 attrs: stmt_attrs,
                             },
                         )));
+                    } else {
+                        // 没有 `=`：单个变量名，走旧路径（可能无初值错误）
+                        let name = names.into_iter().next().unwrap();
+                        if self.at("NL") || self.at(";") || self.at("}") || self.at("EOF") {
+                            self.err("E3002", Some(&t), "文稿 3.3", "变量声明必须有初值", &[]);
+                            return Ok(Some(self.nn(
+                                t.clone(),
+                                Stmt::VarDecl {
+                                    explicit_ty: Some(ty),
+                                    is_var: false,
+                                    names: vec![name],
+                                    inits: vec![],
+                                    attrs: stmt_attrs,
+                                },
+                            )));
+                        }
+                        // 有后续 token 但不是 `=`：回滚，走表达式路径
+                        self.reset(m);
                     }
                 }
                 self.reset(m);

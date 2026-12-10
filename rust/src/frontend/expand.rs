@@ -73,7 +73,11 @@ impl<'a> Expander<'a> {
             match &mut it.k {
                 Item::FuncDecl { body, .. } => self.expand_block(body, d, 0),
                 Item::ConstDecl { init, .. } => self.expand_expr(init, d, 0),
-                Item::VarDecl { init: Some(e), .. } => self.expand_expr(e, d, 0),
+                Item::VarDecl { inits, .. } => {
+                    for e in inits.iter_mut() {
+                        self.expand_expr(e, d, 0);
+                    }
+                }
                 Item::ClassDecl { members, .. } => {
                     for mem in members.iter_mut() {
                         match &mut mem.k {
@@ -192,11 +196,11 @@ impl<'a> Expander<'a> {
     fn expand_stmt(&mut self, s: &mut SPtr, d: &mut Diags, depth: u32) {
         match &mut s.k {
             Stmt::Block(b) => self.expand_block(b, d, depth),
-            Stmt::VarDecl { explicit_ty, init, .. } => {
+            Stmt::VarDecl { explicit_ty, inits, .. } => {
                 if let Some(t) = explicit_ty {
                     walk_ty(t, &mut |x| self.expand_expr(x, d, depth));
                 }
-                if let Some(e) = init {
+                for e in inits.iter_mut() {
                     self.expand_expr(e, d, depth);
                 }
             }
@@ -618,14 +622,16 @@ impl Hyg {
                 self.block(b);
                 self.pop();
             }
-            Stmt::VarDecl { explicit_ty, name, init, .. } => {
+            Stmt::VarDecl { explicit_ty, names, inits, .. } => {
                 if let Some(t) = explicit_ty {
                     self.ty(t);
                 }
-                if let Some(e) = init {
+                for e in inits.iter_mut() {
                     self.expr(e); // 初始化表达式先于声明生效
                 }
-                *name = self.declare(name);
+                for n in names.iter_mut() {
+                    *n = self.declare(n);
+                }
             }
             Stmt::VarTuple { names, init } => {
                 self.expr(init);
@@ -1158,11 +1164,11 @@ fn walk_block_children(b: &mut Block, f: &mut dyn FnMut(&mut EPtr)) {
 fn walk_stmt_children(s: &mut Stmt, f: &mut dyn FnMut(&mut EPtr)) {
     match s {
         Stmt::Block(b) => walk_block_children(b, f),
-        Stmt::VarDecl { explicit_ty, init, .. } => {
+        Stmt::VarDecl { explicit_ty, inits, .. } => {
             if let Some(t) = explicit_ty {
                 walk_ty(t, f);
             }
-            if let Some(e) = init {
+            for e in inits.iter_mut() {
                 f(e);
             }
         }

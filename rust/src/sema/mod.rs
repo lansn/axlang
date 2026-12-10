@@ -1699,7 +1699,7 @@ impl<'a> Sema<'a> {
                         self.decl_order.push(item);
                         self.decl_mod.push(prefix.clone());
                     }
-                    Item::VarDecl { vis: _, ty, name, init, attrs } => {
+                    Item::VarDecl { vis: _, ty, names, inits, attrs } => {
                         self.decl_order.push(item);
                         self.decl_mod.push(prefix.clone());
                         // 解析类型（无显式类型时推断为 object，后续由 check_expr 细化）
@@ -1734,7 +1734,7 @@ impl<'a> Sema<'a> {
                                     "`@mmio` 需要 1 个整数地址实参（如 @mmio(0x40020000)）",
                                     &[]);
                             }
-                            if init.is_some() {
+                            if !inits.is_empty() {
                                 self.err("E3057", &item.tok, "P1-4",
                                     "`@mmio` 变量不能有初始化表达式（寄存器映射到固定地址，无静态存储）",
                                     &[]);
@@ -1768,36 +1768,38 @@ impl<'a> Sema<'a> {
                                     "`@threadLocal` 不能与 `@mmio` 叠加", &[]);
                             }
                         }
-                        // 若有初始化表达式，做类型检查（可能细化 resolved_ty）
-                        let final_ty = if let Some(init_expr) = init {
-                            let checked = self.check_expr(init_expr, Some(&resolved_ty));
-                            if resolved_ty == t_object() && !matches!(&*checked, TyS::Object | TyS::Null) {
-                                checked
+                        // 逐个注册每个全局变量
+                        for (i, name) in names.iter().enumerate() {
+                            let init_expr = inits.get(i);
+                            let final_ty = if let Some(init_expr) = init_expr {
+                                let checked = self.check_expr(init_expr, Some(&resolved_ty));
+                                if resolved_ty == t_object() && !matches!(&*checked, TyS::Object | TyS::Null) {
+                                    checked
+                                } else {
+                                    resolved_ty.clone()
+                                }
                             } else {
-                                resolved_ty
+                                resolved_ty.clone()
+                            };
+                            if self.globals.contains_key(name) {
+                                self.err("E3001", &item.tok, "N-3", "全局变量 `{0}` 重复声明", &[name]);
+                            } else {
+                                let v = Rc::new(RefCell::new(VarInfo {
+                                    name: name.clone(),
+                                    ty: final_ty.clone(),
+                                    is_const: false,
+                                    state: VarState::Live,
+                                    decl_line: item.tok.line,
+                                    is_param: false,
+                                    is_used: false,
+                                    borrow: None,
+                                    idx: 0,
+                                    arena_region: None,
+                                }));
+                                self.globals.insert(name.clone(), v.clone());
+                                self.sl(item.id).varinfo = Some(v);
+                                self.sl(item.id).res = Some(Res::Global(name.clone()));
                             }
-                        } else {
-                            resolved_ty
-                        };
-                        // 注册全局变量（不可重名，遮蔽检查由 declare_name 负责）
-                        if self.globals.contains_key(name) {
-                            self.err("E3001", &item.tok, "N-3", "全局变量 `{0}` 重复声明", &[&name]);
-                        } else {
-                            let v = Rc::new(RefCell::new(VarInfo {
-                                name: name.clone(),
-                                ty: final_ty.clone(),
-                                is_const: false,
-                                state: VarState::Live,
-                                decl_line: item.tok.line,
-                                is_param: false,
-                                is_used: false,
-                                borrow: None,
-                                idx: 0,
-                                arena_region: None,
-                            }));
-                            self.globals.insert(name.clone(), v.clone());
-                            self.sl(item.id).varinfo = Some(v);
-                            self.sl(item.id).res = Some(Res::Global(name.clone()));
                         }
                     }
                     Item::ExternBlock { funcs, .. } => {
