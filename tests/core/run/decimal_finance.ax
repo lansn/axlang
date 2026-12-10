@@ -1,0 +1,41 @@
+// tests/core/run/decimal_finance.ax —— decimal 财务计算（广度）
+// 验证点：
+//   1. decimal 字面量 d 后缀
+//   2. decimal 加减乘除
+//   3. decimal 比较
+//   4. decimal 与 int 显式转换
+//   5. 货币精度保留两位小数（以分为单位输出）
+import std.io
+import std.strconv
+
+int main() {
+    decimal price = 19.99d
+    decimal qty = 3d
+    decimal total = price * qty
+    io.writeLine("total_cents=")
+    io.writeLine(strconv.itoa(int(total * 100d)))
+
+    decimal tax = total * 0.13d
+    io.writeLine("tax_cents=")
+    io.writeLine(strconv.itoa(int(tax * 100d)))
+
+    decimal grand = total + tax
+    io.writeLine("grand_cents=")
+    io.writeLine(strconv.itoa(int(grand * 100d)))
+
+    bool gt = grand > 20.00d
+    io.writeLine("grand>20=")
+    io.writeLine(strconv.formatBool(gt))
+
+    // decimal 与 int 显式转换（以分为单位）
+    int cents = int(grand * 100d)
+    io.writeLine("cents=")
+    io.writeLine(strconv.itoa(cents))
+
+    // decimal 除法
+    decimal half = grand / 2d
+    io.writeLine("half_cents=")
+    io.writeLine(strconv.itoa(int(half * 100d)))
+
+    return 0
+}

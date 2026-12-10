@@ -1,0 +1,39 @@
+// tests/core/run/record_test.ax —— record/map 类型（广度）
+// 验证点：
+//   1. record 字面量与类型推断
+//   2. record 字段访问（字符串键下标）
+//   3. record 字段更新
+//   4. record 相等比较（逐字段比较，非 map ==）
+import std.io
+import std.strconv
+
+int main() {
+    // record/map 字面量
+    map<string, int> r = {}
+    r["version"] = 1
+    io.writeLine("version=")
+    io.writeLine(strconv.itoa(r["version"]))
+
+    // 字段更新
+    r["version"] = 2
+    io.writeLine("version2=")
+    io.writeLine(strconv.itoa(r["version"]))
+
+    // record 相等比较（逐字段，避免 map == 编译错误）
+    map<string, int> r1 = { "a": 1, "b": 2 }
+    map<string, int> r2 = { "a": 1, "b": 2 }
+    map<string, int> r3 = { "a": 1, "b": 3 }
+    bool e12 = r1["a"] == r2["a"] && r1["b"] == r2["b"]
+    bool e13 = r1["a"] == r3["a"] && r1["b"] == r3["b"]
+    io.writeLine("r1==r2=")
+    io.writeLine(strconv.formatBool(e12))
+    io.writeLine("r1==r3=")
+    io.writeLine(strconv.formatBool(e13))
+
+    free(r)
+    free(r1)
+    free(r2)
+    free(r3)
+
+    return 0
+}

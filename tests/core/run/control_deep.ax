@@ -1,0 +1,87 @@
+// tests/core/run/control_deep.ax —— 控制流深度（广度）
+// 验证点：
+//   1. switch 表达式（枚举/整型）
+//   2. for 循环（数组、range）
+//   3. while 循环
+//   4. defer 语句
+//   5. try/catch 异常处理
+import std.io
+import std.strconv
+
+enum Color {
+    Red,
+    Green,
+    Blue
+}
+
+int switch_color(Color c) {
+    switch c {
+        case Color.Red: {
+            return 1
+        }
+        case Color.Green: {
+            return 2
+        }
+        case Color.Blue: {
+            return 3
+        }
+    }
+    return 0
+}
+
+int main() {
+    // switch
+    io.writeLine("switch Red=")
+    io.writeLine(strconv.itoa(switch_color(Color.Red)))
+    io.writeLine("switch Green=")
+    io.writeLine(strconv.itoa(switch_color(Color.Green)))
+    io.writeLine("switch Blue=")
+    io.writeLine(strconv.itoa(switch_color(Color.Blue)))
+
+    // for 循环（range）
+    int sum = 0
+    for i in 1..5 {
+        sum = sum + i
+    }
+    io.writeLine("sum 1..4=")
+    io.writeLine(strconv.itoa(sum))
+
+    // for 循环（数组）
+    int[] arr = [10, 20, 30];
+    int arrSum = 0
+    for v in arr {
+        arrSum = arrSum + v
+    }
+    io.writeLine("arr sum=")
+    io.writeLine(strconv.itoa(arrSum))
+    defer free(arr)
+
+    // while 循环
+    int w = 0
+    while w < 3 {
+        w = w + 1
+    }
+    io.writeLine("while end=")
+    io.writeLine(strconv.itoa(w))
+
+    // defer（在作用域结束时执行）
+    {
+        defer io.writeLine("deferred run")
+        io.writeLine("before scope exit")
+    }
+    io.writeLine("after scope exit")
+
+    // try/catch
+    try {
+        int b = 0
+        if b == 0 {
+            throw error.Invalid("bad")
+        }
+    } catch (error e) {
+        io.writeLine("caught=")
+        io.writeLine("error")
+    }
+    io.writeLine("try done")
+
+    return 0
+}

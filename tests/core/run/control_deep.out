@@ -1,0 +1,18 @@
+switch Red=
+1
+switch Green=
+2
+switch Blue=
+3
+sum 1..4=
+10
+arr sum=
+60
+while end=
+3
+before scope exit
+deferred run
+after scope exit
+caught=
+error
+try done

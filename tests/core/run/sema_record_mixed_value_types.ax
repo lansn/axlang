@@ -1,0 +1,9 @@
+// tests/core/run/sema_record_mixed_value_types.ax —— record/map 值类型不一致（负用例）
+// EXPECT: E4001
+import std.io
+
+int main() {
+    map<string, int> r = { "name": "axlang", "version": 1 }
+    r;  // 引用避免 W1005
+    return 0
+}

@@ -1,0 +1,46 @@
+// tests/core/run/string_deep.ax —— 字符串深度（广度）
+// 验证点：
+//   1. 字符串插值 {var}
+//   2. 字符串长度 std.string.len
+//   3. 字符串 at(i) 安全访问（按字节）
+//   4. 字符串拼接 {a}{b}
+//   5. 字符串比较与 contains
+import std.io
+import std.string
+import std.strconv
+
+int main() {
+    string name = "axlang"
+    int ver = 1
+
+    // 插值
+    io.writeLine("ver {ver} is {name}")
+    io.writeLine("hello {name}!")
+
+    // 长度
+    int len = std.string.len(name)
+    io.writeLine("len=")
+    io.writeLine(strconv.itoa(len))
+
+    // at(i) 安全访问（返回字节码点，越界返回 -1）
+    int ch = std.string.at(name, 0)
+    io.writeLine("at0=")
+    io.writeLine(strconv.itoa(ch))
+
+    // 拼接
+    string joined = name + " " + "v" + strconv.itoa(ver)
+    io.writeLine("joined=")
+    io.writeLine(joined)
+
+    // 比较
+    int c = std.string.compare(name, "axlang")
+    io.writeLine("compare=")
+    io.writeLine(strconv.itoa(c))
+
+    // contains
+    int has = std.string.contains("axlang is great", "lang")
+    io.writeLine("contains=")
+    io.writeLine(strconv.itoa(has))
+
+    return 0
+}
