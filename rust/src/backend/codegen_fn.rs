@@ -85,6 +85,9 @@ pub struct FnGen<'s, 'a, 'c> {
     /// P6-P2-T2：panic 恢复点标签，在 body() 中设置，block() 中用于在 defer
     /// 前插入标签，以便 else 分支 goto 过去执行 defer。
     pub panic_defer_label: Option<String>,
+    /// P1 叶子函数优化：true 时函数不发 setjmp/ax_panic_push，return_stmt
+    /// 也就不应发 ax_panic_pop，否则 panic 栈被损坏。
+    pub no_setjmp: bool,
     /// B4 Phase 3：当前 arena 上下文。Some(arena 变量 C 名) 表示正在 arena 块内，
     /// 代码生成器据此在容器构造时使用 arena 分配。
     pub current_arena: Option<String>,
@@ -120,6 +123,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             hoisted_call_args: Vec::new(),
             panic_defer_label: None,
             current_arena: None,
+            no_setjmp: false,
         }
     }
 
@@ -443,6 +447,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         let has_inline = self.f.fn_attrs.as_ref().map_or(false, |a| a.inline);
         let is_leaf = !has_inline && self.is_leaf_function();
         let no_setjmp = has_inline || is_leaf;
+        self.no_setjmp = no_setjmp;
 
         if no_setjmp {
             // 无 setjmp 路径：直接生成函数体，panic 由调用方恢复点捕获。
@@ -2092,20 +2097,28 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         self.emit_defers(None);
             if let Some(tmp) = saved {
             if self.f.is_ref_return {
-                self.emit("ax_panic_pop();".to_string());
+                if !self.no_setjmp {
+                    self.emit("ax_panic_pop();".to_string());
+                }
                 self.emit(format!("return {};", tmp));
             } else if self.is_main && ret != t_int() {
-                self.emit("ax_panic_pop();".to_string());
+                if !self.no_setjmp {
+                    self.emit("ax_panic_pop();".to_string());
+                }
                 self.emit(format!("return (int64_t)({});", tmp));
             } else if matches!(&*ret, TyS::Void) {
                 self.emit(format!("(void)({});", tmp));
-                self.emit("ax_panic_pop();".to_string());
+                if !self.no_setjmp {
+                    self.emit("ax_panic_pop();".to_string());
+                }
                 self.emit("return;".to_string());
             } else if self.f.is_async {
                 // P6-P2-T1 async 函数：将返回值包装为 Future<T> 堆句柄
                 // C: { ax_future_<m>* __fut = malloc(sizeof(ax_future_<m>));
                 //      __fut->state = -1; __fut->done = 1; __fut->result = tmp;
                 //      return __fut; }
+                // P3：若在 arena(ar){} 块内，Future 句柄在 arena 内 bump 分配，
+                // 由 arena_free 一次性回收，避免每次 async 返回触碰 malloc/free。
                 let fut_ptr_ty = self.cg.ct(&ret); // ax_future_<m>*
                 // 去掉末尾的 * 得到 struct 名：ax_future_<m>
                 let fut_struct_name = fut_ptr_ty.strip_suffix('*').unwrap_or(&fut_ptr_ty);
@@ -2115,14 +2128,22 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 };
                 let result_ct = self.cg.ct(&inner_ty);
                 let n = format!("__fut_{}", self.tmpn());
-                self.emit(format!("{} {} = ({})malloc(sizeof({}));", fut_ptr_ty, n, fut_ptr_ty, fut_struct_name));
+                if let Some(ar) = &self.current_arena {
+                    self.emit(format!("{} {} = ({})ax_arena_alloc({}, sizeof({}));", fut_ptr_ty, n, fut_ptr_ty, ar, fut_struct_name));
+                } else {
+                    self.emit(format!("{} {} = ({})malloc(sizeof({}));", fut_ptr_ty, n, fut_ptr_ty, fut_struct_name));
+                }
                 self.emit(format!("{}->state = -1;", n));
                 self.emit(format!("{}->done = 1;", n));
                 self.emit(format!("{}->result = {};", n, tmp));
-                self.emit("ax_panic_pop();".to_string());
+                if !self.no_setjmp {
+                    self.emit("ax_panic_pop();".to_string());
+                }
                 self.emit(format!("return {};", n));
             } else {
-                self.emit("ax_panic_pop();".to_string());
+                if !self.no_setjmp {
+                    self.emit("ax_panic_pop();".to_string());
+                }
                 self.emit(format!("return {};", tmp));
             }
             return;
@@ -2133,16 +2154,26 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 let fut_ptr_ty = self.cg.ct(&ret); // ax_future_void*
                 let fut_struct_name = fut_ptr_ty.strip_suffix('*').unwrap_or(&fut_ptr_ty);
                 let n = format!("__fut_{}", self.tmpn());
-                self.emit(format!("{} {} = ({})malloc(sizeof({}));", fut_ptr_ty, n, fut_ptr_ty, fut_struct_name));
+                if let Some(ar) = &self.current_arena {
+                    self.emit(format!("{} {} = ({})ax_arena_alloc({}, sizeof({}));", fut_ptr_ty, n, fut_ptr_ty, ar, fut_struct_name));
+                } else {
+                    self.emit(format!("{} {} = ({})malloc(sizeof({}));", fut_ptr_ty, n, fut_ptr_ty, fut_struct_name));
+                }
                 self.emit(format!("{}->state = -1;", n));
                 self.emit(format!("{}->done = 1;", n));
-                self.emit("ax_panic_pop();".to_string());
+                if !self.no_setjmp {
+                    self.emit("ax_panic_pop();".to_string());
+                }
                 self.emit(format!("return {};", n));
             } else if self.is_main {
-                self.emit("ax_panic_pop();".to_string());
+                if !self.no_setjmp {
+                    self.emit("ax_panic_pop();".to_string());
+                }
                 self.emit("return 0;".to_string());
             } else {
-                self.emit("ax_panic_pop();".to_string());
+                if !self.no_setjmp {
+                    self.emit("ax_panic_pop();".to_string());
+                }
                 self.emit("return;".to_string());
             }
             return;
@@ -2156,22 +2187,30 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             self.gen(value.as_ref().unwrap(), None, false, false)
         };
         if self.f.is_ref_return {
-            self.emit("ax_panic_pop();".to_string());
+            if !self.no_setjmp {
+                self.emit("ax_panic_pop();".to_string());
+            }
             self.emit(format!("return {};", v));
             return;
         }
         if self.is_main && ret != t_int() {
-            self.emit("ax_panic_pop();".to_string());
+            if !self.no_setjmp {
+                self.emit("ax_panic_pop();".to_string());
+            }
             self.emit(format!("return (int64_t)({});", v));
             return;
         }
         if matches!(&*ret, TyS::Void) {
             self.emit(format!("(void)({});", v));
-            self.emit("ax_panic_pop();".to_string());
+            if !self.no_setjmp {
+                self.emit("ax_panic_pop();".to_string());
+            }
             self.emit("return;".to_string());
             return;
         }
-        self.emit("ax_panic_pop();".to_string());
+        if !self.no_setjmp {
+            self.emit("ax_panic_pop();".to_string());
+        }
         self.emit(format!("return {};", v));
     }
 
