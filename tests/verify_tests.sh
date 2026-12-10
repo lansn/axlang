@@ -63,14 +63,14 @@ expect_rc_for() {
 }
 
 verify_run() {
-    local ax_file="$1" name out_file expect_rc actual rc expected test_dir extra_flags link_flags
+    local ax_file="$1" name out_file expect_rc actual rc expected test_dir extra_flags link_flags build_mode
     name=$(basename "$ax_file")
     out_file="${ax_file%.ax}.out"
-    if [ ! -f "$out_file" ]; then skip_ "$name (.out not found)"; return; fi
     expect_rc=$(expect_rc_for "$name")
     test_dir=$(dirname "$ax_file")
     extra_flags=""
     link_flags=""
+    build_mode=""
     case "$name" in
         stack_overflow_test.ax) extra_flags="--stack-check" ;;
         link_control_test.ax)
@@ -85,9 +85,22 @@ verify_run() {
             ;;
         test_shared_lib.ax)
             # 共享库测试：无 main 函数，用 axc build --kind=shared 验证编译通过
-            build_mode="shared"
+            build_mode="--kind=shared"
+            ;;
+        test_static_lib.ax)
+            # 静态库测试：无 main 函数，用 axc build --kind=static 验证编译通过
+            build_mode="--kind=static"
             ;;
     esac
+
+    # 共享库/静态库模式无 .out 基线，仅验证编译通过，跳过输出比对
+    if [ -n "$build_mode" ]; then
+        if [ ! -f "$out_file" ]; then
+            : # 库测试不需要 .out，继续
+        fi
+    elif [ ! -f "$out_file" ]; then
+        skip_ "$name (.out not found)"; return
+    fi
 
     # net_socket_test 需要 TCP 回声服务器夹具：启动 fixture，等待端口文件生成，复制到测试目录，运行后结束 fixture
     local server_pid=""
@@ -125,6 +138,11 @@ verify_run() {
 
     if [ $rc -ne $expect_rc ]; then
         fail "$name (axc run rc=$rc, 期望 $expect_rc)"
+        return
+    fi
+    # 共享库/静态库模式：编译通过即视为通过，无输出基线可比对
+    if [ -n "$build_mode" ]; then
+        ok "$name (build $build_mode ok)"
         return
     fi
     expected=$(norm "$(cat "$out_file")")
