@@ -1865,6 +1865,9 @@ impl<'a> Sema<'a> {
             if segs.len() == 1 && name == "printf" {
                 return self.call_printf(e, args);
             }
+            if segs.len() == 1 && name == "read" {
+                return self.call_read(e, args);
+            }
             if segs.len() == 1 && (name == "readFile" || name == "writeFile") {
                 return self.call_file_rw(e, args, name);
             }
@@ -3110,6 +3113,18 @@ impl<'a> Sema<'a> {
         self.sl(e.id).ckind = Some("builtin");
         self.sl(e.id).bname = Some("printf".to_string());
         t_void()
+    }
+
+    /// `read() -> string`
+    /// 内建全局函数，无需 import std.io，从 stdin 一次性读取全部内容直到 EOF。
+    fn call_read(&mut self, e: &ast::EPtr, args: &[ast::N<ast::Arg>]) -> Ty {
+        // read() -> string
+        if args.len() != 0 {
+            self.err("E4031", &e.tok, "N-20", "`read` 需要 0 个实参，得到 {0}", &[&args.len()]);
+        }
+        self.sl(e.id).ckind = Some("builtin");
+        self.sl(e.id).bname = Some("read".to_string());
+        t_string()
     }
 
     fn call_plain(
