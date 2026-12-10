@@ -1859,7 +1859,7 @@ impl<'a> Sema<'a> {
             if segs.len() == 1 && (name == "print" || name == "println") {
                 return self.call_print(e, args, name);
             }
-            if segs.len() == 1 && (name == "readLn" || name == "readInt") {
+            if segs.len() == 1 && (name == "readln" || name == "readf" || name == "readInt") {
                 return self.call_console(e, args, name);
             }
             if segs.len() == 1 && (name == "readFile" || name == "writeFile") {
@@ -3046,17 +3046,29 @@ impl<'a> Sema<'a> {
         }
     }
 
-    /// `readLn()` -> string / `readInt()` -> int
-    /// 内建控制台输入，无需 import std.io，直接调用 axrt C 原语 ax_read_line / ax_read_int。
+    /// `readln()` -> string / `readf()` -> string / `readInt()` -> int
+    /// 内建控制台输入，无需 import std.io。
+    /// - readln()：读取一整行（不含换行），EOF 返回空字符串
+    /// - readf()：读取下一个空白分隔 token（跳过前导空白），EOF 返回空字符串
+    /// - readInt()：读取并解析为 int，失败返回 0
     fn call_console(&mut self, e: &ast::EPtr, args: &[ast::N<ast::Arg>], name: &str) -> Ty {
         match name {
-            "readLn" => {
-                // readLn() -> string
+            "readln" => {
+                // readln() -> string
                 if args.len() != 0 {
-                    self.err("E4031", &e.tok, "N-20", "`readLn` 需要 0 个实参，得到 {0}", &[&args.len()]);
+                    self.err("E4031", &e.tok, "N-20", "`readln` 需要 0 个实参，得到 {0}", &[&args.len()]);
                 }
                 self.sl(e.id).ckind = Some("builtin");
-                self.sl(e.id).bname = Some("readLn".to_string());
+                self.sl(e.id).bname = Some("readln".to_string());
+                t_string()
+            }
+            "readf" => {
+                // readf() -> string
+                if args.len() != 0 {
+                    self.err("E4031", &e.tok, "N-20", "`readf` 需要 0 个实参，得到 {0}", &[&args.len()]);
+                }
+                self.sl(e.id).ckind = Some("builtin");
+                self.sl(e.id).bname = Some("readf".to_string());
                 t_string()
             }
             "readInt" => {

@@ -1,11 +1,15 @@
-// tests/run/console_input_test.ax —— 测试内建 readLn / readInt（无需 import std.io）
+// tests/run/console_input_test.ax —— 测试内建 readln / readf / readInt（无需 import std.io）
 import std.io
 import std.strconv
 
 int main() {
     io.writeLine("请输入一行文本:")
-    string s = readLn()
+    string s = readln()
     io.writeLine("你输入的文本: [" + s + "]")
+
+    io.writeLine("请输入一个单词:")
+    string w = readf()
+    io.writeLine("你输入的单词: [" + w + "]")
 
     io.writeLine("请输入一个整数:")
     int x = readInt()
