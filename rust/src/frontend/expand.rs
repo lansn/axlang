@@ -280,6 +280,10 @@ impl<'a> Expander<'a> {
             Stmt::Defer { call } => self.expand_expr(call, d, depth),
             Stmt::Unsafe { body } => self.expand_block(body, d, depth),
             Stmt::Arena { arena_var: _, body } => self.expand_block(body, d, depth),
+            Stmt::With { expr, name: _, body } => {
+                self.expand_expr(expr, d, depth);
+                self.expand_block(body, d, depth);
+            }
             Stmt::GlobalAssign { value, .. } => self.expand_expr(value, d, depth),
             Stmt::StaticAssert { cond, .. } => self.expand_expr(cond, d, depth),
             Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Return { value: None } => {}
@@ -724,6 +728,12 @@ impl Hyg {
             }
             Stmt::Arena { arena_var: _, body } => {
                 self.push();
+                self.block(body);
+                self.pop();
+            }
+            Stmt::With { expr, name: _, body } => {
+                self.push();
+                self.expr(expr);
                 self.block(body);
                 self.pop();
             }
@@ -1256,6 +1266,10 @@ fn walk_stmt_children(s: &mut Stmt, f: &mut dyn FnMut(&mut EPtr)) {
         Stmt::StaticAssert { cond, .. } => f(cond),
         Stmt::Unsafe { body } => walk_block_children(body, f),
         Stmt::Arena { arena_var: _, body } => walk_block_children(body, f),
+        Stmt::With { expr, name: _, body } => {
+            f(expr);
+            walk_block_children(body, f);
+        }
         Stmt::GlobalAssign { value, .. } => f(value),
         Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Return { value: None } => {}
     }

@@ -577,7 +577,7 @@ impl<'a> Parser<'a> {
     /// 与 `int f(...)`、`map<string, int> m = {}` 区分开——先跳类型前缀，再看后面是什么。
     fn top_is_stmt(&self) -> bool {
         const KW: &[&str] = &[
-            "if", "for", "while", "unsafe", "arena", "match", "return", "break", "continue", "defer", "throw", "try", "var", "static",
+            "if", "for", "while", "unsafe", "arena", "with", "match", "return", "break", "continue", "defer", "throw", "try", "var", "static",
         ];
         if KW.iter().any(|k| self.at(k)) {
             return true;
@@ -2029,6 +2029,21 @@ impl<'a> Parser<'a> {
             self.nl();
             let body = self.parse_block()?;
             return Ok(Some(self.nn(t, Stmt::Arena { arena_var, body })));
+        }
+        if k == "with" {
+            self.advance();
+            self.nl();
+            let expr = self.parse_expr()?;
+            if !self.at("as") {
+                return self.fail("E3064", &self.tok(0), "G-1", "with 语句需要 `as` 绑定变量，如 `with expr as name { ... }`", &[]).map(Some);
+            }
+            self.advance();
+            self.nl();
+            let name_tok = self.expect_ident("with 绑定变量名")?;
+            let name = name_tok.text().to_string();
+            self.nl();
+            let body = self.parse_block()?;
+            return Ok(Some(self.nn(t, Stmt::With { expr, name, body })));
         }
         if k == "try" {
             let s = self.parse_try_catch(&t)?;

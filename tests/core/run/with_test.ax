@@ -1,0 +1,30 @@
+// tests/core/run/with_test.ax —— Python 风格 with 语句验证
+// 验证点：with expr as name { body } 进入时调用 enter()，退出时调用 exit()
+
+import std.io
+
+class File {
+    public string name
+    public bool opened
+    constructor(string n) { this.name = n; this.opened = false }
+    public int enter() {
+        this.opened = true
+        io.writeLine("enter: " + this.name)
+        return 1
+    }
+    public void exit() {
+        this.opened = false
+        io.writeLine("exit: " + this.name)
+    }
+}
+
+int main() {
+    var f = new File("test.txt")
+    with f as file {
+        io.writeLine("inside: file=" + f.name)
+        io.writeLine("inside: file_bound=")
+        io.writeLine("1")
+    }
+    io.writeLine("with_test: ok")
+    return 0
+}

@@ -699,6 +699,74 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 self.emit("}".to_string());
                 self.current_arena = prev;
             }
+            // `with expr as name { body }`：Python 风格上下文管理器。
+            // 生成：t_ctx = expr; name = t_ctx.enter(); { body } t_ctx.exit();
+            // 对象方法经 vtable 调用：((ClassName_VT*)t_ctx->vt)->method((void*)t_ctx)
+            Stmt::With { expr, name, body } => {
+                let t_ctx = self.tmpn();
+                let lv_name = self.lv(name);
+                let ctx_val = self.gen(expr, None, false, false);
+                let ctx_ty = self.ty_or_int(expr.id);
+                let ctx_ct = self.cg.ct(&ctx_ty);
+                // 声明上下文对象临时变量（对象在 C 层是指针）
+                self.emit(format!("{} {} = {};", ctx_ct, t_ctx, ctx_val));
+                // 查找 name 变量的类型（enter() 的返回类型，由 sema 已声明）
+                // codegen 阶段作用域可能已退栈，优先从 slot 读取
+                let name_ty = self
+                    .slot(s.id)
+                    .and_then(|sl| sl.varinfo.clone())
+                    .map(|v| v.borrow().ty.clone())
+                    .or_else(|| {
+                        self.cg
+                            .s
+                            .lookup_var(name)
+                            .map(|v| v.borrow().ty.clone())
+                    })
+                    .unwrap_or_else(|| t_void());
+                let name_ct = self.cg.ct(&name_ty);
+                // 生成 enter() 虚表调用
+                if let Some(enter_call) = self.vtable_call(&ctx_ty, &t_ctx, "enter", &[]) {
+                    self.emit(format!("{} {} = {};", name_ct, lv_name, enter_call));
+                } else {
+                    self.emit(format!("{} {} = 0;", name_ct, lv_name));
+                }
+                // 进入新作用域，生成 body
+                self.emit("{".to_string());
+                self.ind += 1;
+                self.defers.push(Vec::new());
+                for sp in &body.stmts {
+                    self.stmt(sp);
+                }
+                // 离开 with 块时调用 exit() 清理
+                if let Some(exit_call) = self.vtable_call(&ctx_ty, &t_ctx, "exit", &[]) {
+                    self.emit(exit_call + ";");
+                }
+                let frame = self.defers.pop().unwrap_or_default();
+                for act in frame.iter().rev() {
+                    self.emit_defer_action(act);
+                }
+                self.ind -= 1;
+                self.emit("}".to_string());
+            }
+        }
+    }
+
+    /// 生成 class 类型对象的 vtable 方法调用：`((ClassName_VT*)ptr->vt)->method((void*)ptr, args...)`
+    /// 仅对 `TyS::Named(DefId::Id(d), _)` 的 class 类型有效；其返回 None。
+    fn vtable_call(&self, ty: &Ty, ptr: &str, method: &str, extra_args: &[&str]) -> Option<String> {
+        match &**ty {
+            TyS::Named(crate::types::DefId::Id(d), _) => {
+                let td = &self.cg.s.typedefs[*d as usize];
+                let class_name = self.cg.class_name(td);
+                let vt_ty = format!("{}_VT", class_name);
+                let mut args = vec![format!("(void*){}", ptr)];
+                args.extend(extra_args.iter().map(|s| s.to_string()));
+                Some(format!(
+                    "(({}*){}->vt)->{}({})",
+                    vt_ty, ptr, method, args.join(", ")
+                ))
+            }
+            _ => None,
         }
     }
 
@@ -2500,6 +2568,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             ast::Stmt::Break { .. } | ast::Stmt::Continue { .. } => false,
             ast::Stmt::Unsafe { body } => self.block_has_call(body),
             ast::Stmt::Arena { body, .. } => self.block_has_call(body),
+            ast::Stmt::With { expr, body, .. } => {
+                self.expr_has_call(expr) || self.block_has_call(body)
+            }
             ast::Stmt::GlobalAssign { value, .. } => self.expr_has_call(value),
             ast::Stmt::StaticAssert { cond, .. } => self.expr_has_call(cond),
         }

@@ -319,6 +319,14 @@ pub enum Stmt {
         arena_var: String,
         body: Block,
     },
+    /// `with expr as name { body }`：Python 风格上下文管理器。
+    /// 求值 expr，调用其 `enter()` 方法将结果绑定给 name，
+    /// 执行 body，无论正常结束还是异常都调用 `exit()`。
+    With {
+        expr: EPtr,
+        name: String,
+        body: Block,
+    },
     /// 模块级全局变量赋值：`global_name = expr`
     GlobalAssign { name: String, value: EPtr },
     /// B2 块级编译期断言（与 Item::StaticAssert 同构；sema 走 check_static_assert）
@@ -945,6 +953,11 @@ fn dump_stmt(s: &Stmt, tok: &Tok, ind: usize, out: &mut Vec<String>) {
         }
         Stmt::Arena { arena_var, body } => {
             w(out, ind, format!("ARENA {} {{", arena_var));
+            dump_block(body, ind + 1, out);
+            w(out, ind, "}".to_string());
+        }
+        Stmt::With { expr, name, body } => {
+            w(out, ind, format!("WITH {} AS {} {{", ex(expr), name));
             dump_block(body, ind + 1, out);
             w(out, ind, "}".to_string());
         }

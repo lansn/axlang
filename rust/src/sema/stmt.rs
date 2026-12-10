@@ -481,6 +481,49 @@ impl<'a> Sema<'a> {
                 self.check_block(body, true);
                 self.current_arena = prev;
             }
+            Stmt::With { expr, name, body } => {
+                // `with expr as name { body }`：Python 风格上下文管理器。
+                // 1. 求值 expr，获得上下文对象；
+                // 2. 查找其 `enter()` 方法，返回值绑定给 name；
+                // 3. 检查 body（name 在 body 作用域内可见）；
+                // 4. 退出时调用 `exit()`（由 codegen 发射）。
+                let ctx_ty = self.check_expr(expr, None);
+                // 查找 enter 方法：仅支持具名类型（class）
+                let enter_ret_ty = match &*ctx_ty {
+                    crate::types::TyS::Named(crate::types::DefId::Id(d), _) => {
+                        self.find_method(*d, "enter")
+                            .map(|fid| self.funcs[fid].ret.clone())
+                    }
+                    _ => None,
+                };
+                match enter_ret_ty {
+                    Some(ret_ty) => {
+                        // 在 body 作用域中声明 name 变量
+                        let mut name_tok = super::dummy_tok();
+                        name_tok.line = s.tok.line;
+                        name_tok.col = 1;
+                        let vi = self.declare(name, ret_ty.clone(), false, &name_tok);
+                        vi.borrow_mut().state = VarState::Live;
+                        vi.borrow_mut().is_used = true;
+                        // 将 name 变量的类型注册到 slot，供 codegen 读取（lookup_var 在 codegen 阶段作用域已退栈）
+                        self.sl(s.id).varinfo = Some(vi.clone());
+                        let prev_arena = self.current_arena.clone();
+                        self.push_scope();
+                        self.check_block(body, true);
+                        self.pop_scope();
+                        self.current_arena = prev_arena;
+                    }
+                    None => {
+                        self.err(
+                            "E7017",
+                            &s.tok,
+                            "B4-P3",
+                            "`with` 表达式的类型 `{0}` 没有 `enter()` 方法，无法用作上下文管理器",
+                            &[&self.ts(&ctx_ty)],
+                        );
+                    }
+                }
+            }
             Stmt::Return { .. } => self.check_return(s),
             Stmt::Throw { .. } => self.check_throw(s),
             Stmt::TryCatch(_) => self.check_try_catch(s),
