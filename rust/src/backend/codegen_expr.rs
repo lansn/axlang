@@ -3293,40 +3293,18 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 )
             }
             ("io", "write") => {
-                // string 实参若是堆临时，写完即释放（否则每次写漏一份）
-                let temp_str = args
-                    .first()
-                    .map(|x| {
-                        matches!(&*self.ty_or_int(x.k.expr.id), TyS::Str)
-                            && self.str_temp_owned(&x.k.expr)
-                    })
-                    .unwrap_or(false);
-                if temp_str {
-                    let t = self.declare(&t_string(), &a[0]);
-                    self.emit(format!("ax_write_stdout({});", t));
-                    self.emit(format!("ax_str_free(&{});", t));
-                } else {
-                    self.emit(format!("ax_write_stdout({});", a[0]));
-                }
+                // string 实参若是堆临时，已在上方参数预处理中 hoist 成临时变量
+                // 并注册 scope-exit ax_str_free，此处直接输出即可，避免重复
+                // hoist 导致的浅拷贝双重释放（如 io.writeLine(strconv.itoa(...))）。
+                self.emit(format!("ax_write_stdout({});", a[0]));
                 "0".to_string()
             }
             ("io", "writeLine") => {
-                let temp_str = args
-                    .first()
-                    .map(|x| {
-                        matches!(&*self.ty_or_int(x.k.expr.id), TyS::Str)
-                            && self.str_temp_owned(&x.k.expr)
-                    })
-                    .unwrap_or(false);
-                if temp_str {
-                    let t = self.declare(&t_string(), &a[0]);
-                    self.emit(format!("ax_write_stdout({});", t));
-                    self.emit("ax_write_stdout(AX_S(\"\\n\"));".to_string());
-                    self.emit(format!("ax_str_free(&{});", t));
-                } else {
-                    self.emit(format!("ax_write_stdout({});", a[0]));
-                    self.emit("ax_write_stdout(AX_S(\"\\n\"));".to_string());
-                }
+                // string 实参若是堆临时，已在上方参数预处理中 hoist 成临时变量
+                // 并注册 scope-exit ax_str_free，此处直接输出即可，避免重复
+                // hoist 导致的浅拷贝双重释放（如 io.writeLine(strconv.itoa(...))）。
+                self.emit(format!("ax_write_stdout({});", a[0]));
+                self.emit("ax_write_stdout(AX_S(\"\\n\"));".to_string());
                 "0".to_string()
             }
             ("math", "equals") => {
