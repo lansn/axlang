@@ -1862,6 +1862,9 @@ impl<'a> Sema<'a> {
             if segs.len() == 1 && (name == "readln" || name == "readf" || name == "readInt") {
                 return self.call_console(e, args, name);
             }
+            if segs.len() == 1 && name == "printf" {
+                return self.call_printf(e, args);
+            }
             if segs.len() == 1 && (name == "readFile" || name == "writeFile") {
                 return self.call_file_rw(e, args, name);
             }
@@ -3082,6 +3085,31 @@ impl<'a> Sema<'a> {
             }
             _ => t_void(),
         }
+    }
+
+    /// `printf(format: string, s: string) -> void`
+    /// 内建全局函数，无需 import std.log，直接调用 axrt C 原语 ax_log_printf。
+    /// 格式串中的 %s 占位符由 ax_log_printf 在 C 层替换为第二个参数。
+    /// 支持 1 个实参（纯格式串输出）或 2 个实参（格式串 + 参数值）。
+    fn call_printf(&mut self, e: &ast::EPtr, args: &[ast::N<ast::Arg>]) -> Ty {
+        // printf(format: string[, s: string]) -> void
+        if args.len() < 1 || args.len() > 2 {
+            self.err("E4031", &e.tok, "N-20", "`printf` 需要 1 或 2 个实参，得到 {0}", &[&args.len()]);
+        } else {
+            let t0 = self.check_expr(&args[0].k.expr, None);
+            if !matches!(&*t0, TyS::Str) {
+                self.coerce(&args[0].k.expr, &t_string(), "printf 格式串实参");
+            }
+            if args.len() == 2 {
+                let t1 = self.check_expr(&args[1].k.expr, None);
+                if !matches!(&*t1, TyS::Str) {
+                    self.coerce(&args[1].k.expr, &t_string(), "printf 内容实参");
+                }
+            }
+        }
+        self.sl(e.id).ckind = Some("builtin");
+        self.sl(e.id).bname = Some("printf".to_string());
+        t_void()
     }
 
     fn call_plain(

@@ -1,0 +1,7 @@
+// tests/run/printf_test.ax —— 测试内建 printf（无需 import std.log）
+int main() {
+    printf("hello, axlang\n")
+    printf("count: %s\n", "42")
+    printf("ok\n")
+    return 0
+}

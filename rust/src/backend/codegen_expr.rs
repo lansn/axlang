@@ -2091,6 +2091,21 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 let content_val = self.gen(&args[1].k.expr, None, false, false);
                 return format!("ax_file_write_all({}, {})", path_val, content_val);
             }
+            if bname == "printf" {
+                // printf(format: string[, s: string]) -> void —— 输出到 stdout，支持 %s 替换
+                let format_val = self.gen(&args[0].k.expr, None, false, false);
+                if args.len() == 2 {
+                    let content_val = self.gen(&args[1].k.expr, None, false, false);
+                    let f = self.tmpn();
+                    let s = self.tmpn();
+                    self.emit(format!("ax_str {} = {};", f, format_val));
+                    self.emit(format!("ax_str {} = {};", s, content_val));
+                    self.emit(format!("{{ for (int64_t __i = 0; __i < {}.len; __i++) {{ if ({}.p[__i] == '%' && __i + 1 < {}.len && {}.p[__i + 1] == 's') {{ ax_write_stdout({}); __i++; }} else {{ fputc({}.p[__i], stdout); }} }} fflush(stdout); }}", f, f, f, f, s, f));
+                } else {
+                    self.emit(format!("ax_write_stdout({});", format_val));
+                }
+                return "0".to_string();
+            }
             if bname == "readln" {
                 // readLn() -> string —— 内联实现：从 stdin 读一行（不含换行），EOF 返回空字符串
                 // 生成：ax_str __t = AX_S(""); { char __buf[256]; int __i=0,__ch; while((__ch=fgetc(stdin))!=EOF&&__ch!='\\n'){if(__i<255)__buf[__i++]=(char)__ch;} if(!(__ch==EOF&&__i==0)){__buf[__i]='\\0';__t=ax_str_from_bytes((const uint8_t*)__buf,(int64_t)__i);} }
