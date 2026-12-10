@@ -906,6 +906,22 @@ ax_arena* ax_arena_arr_alloc(ax_arena* ar, int64_t n, int64_t esz);   /* 分配 
 void*     ax_arena_map_entries_alloc(ax_arena* ar, int64_t cap);      /* 分配 map entries 缓冲区 */
 void*     ax_arena_map_idx_alloc(ax_arena* ar, int64_t cap);          /* 分配 map 开放寻址 idx 缓冲区 */
 void      ax_arena_map_put_arena(ax_arena* ar, void* m, const void* k, const void* v);
+
+/* arena 版本的数组 push：扩容在 arena 内 bump 分配，旧缓冲区不 free（随 arena_free 一并回收）。
+ * 适合 arena(ar){} 块内的动态数组扩容，避免每次扩容触碰 malloc/free。 */
+static inline void ax_arr_push_arena(ax_arena* ar, ax_arr* a, const void* v, int64_t esz) {
+    if (a->len >= a->cap) {
+        int64_t cap = a->cap ? a->cap * 2 : 4;
+        void* nd = ax_arena_alloc(ar, cap * esz);
+        if (a->len > 0) memcpy(nd, a->data, (size_t)(a->len * esz));
+        /* 不 ax_free(a->data)：arena 内的旧块由 arena_free 统一回收 */
+        a->data = nd;
+        a->cap = cap;
+    }
+    memcpy((uint8_t*)a->data + a->len * esz, v, (size_t)esz);
+    a->len++;
+}
+
 /* ---------------- 并发（线程 + 阻塞队列）----------------
  * axlang 并发模型：显式线程 + 线程安全阻塞队列，线程间不共享可变对象，
  * 仅通过 queue 传递消息。避免 async/await 状态机和手动锁。

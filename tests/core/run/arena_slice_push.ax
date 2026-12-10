@@ -1,0 +1,29 @@
+// P2：arena 块内动态数组 push 走 arena 分配（不触碰 malloc/free）
+// 验证：arena 块内连续 push 触发多次扩容（4->8->16->32->64->128），
+//       arena_free 一次性释放，exit code 0。
+import std.alloc;
+import std.io;
+import std.strconv;
+
+int main() {
+    Arena ar = alloc.arena_create();
+
+    arena(ar) {
+        int[] arr = [];
+        int i = 0;
+        while i < 100 {
+            arr.push(i);
+            i = i + 1;
+        }
+        io.writeLine("slice_push_in_arena: len=" + strconv.itoa(arr.len));
+        // 验证最后几个元素
+        int n = arr.len;
+        io.writeLine("slice_push_in_arena: last=" + strconv.itoa(arr[n - 1]));
+        io.writeLine("slice_push_in_arena: first=" + strconv.itoa(arr[0]));
+    }
+
+    alloc.arena_free(ar);
+
+    io.writeLine("arena_free: ok");
+    return 0
+}

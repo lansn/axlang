@@ -4537,10 +4537,12 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                             .unwrap_or_else(|| a[0].clone());
                         let v = self.declare(&et, &a0);
                         let etc = self.cg.ct(&et);
-                        self.emit(format!(
-                            "ax_arr_push(&{}, &{}, (int64_t)sizeof({}));",
-                            tv, v, etc
-                        ));
+                        let push_stmt = if let Some(ar) = &self.current_arena {
+                            format!("ax_arr_push_arena({}, &{}, &{}, (int64_t)sizeof({}));", ar, tv, v, etc)
+                        } else {
+                            format!("ax_arr_push(&{}, &{}, (int64_t)sizeof({}));", tv, v, etc)
+                        };
+                        self.emit(push_stmt);
                         "0".to_string()
                     }
                     "pop" => {
@@ -5095,10 +5097,18 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         let i = self.tmpn();
         self.emit(format!("int64_t {} = ax_str_len_cp({});", i, tv));
         self.emit(format!("ax_arr {}; ax_arr_init(&{});", n, n));
-        self.emit(format!(
-            "for (int64_t k_ = 0; k_ < {0}; k_++) {{ ax_str c_; if (ax_str_at({1}, k_, &c_) == 0) ax_arr_push(&{2}, &c_, (int64_t)sizeof(ax_str)); }}",
-            i, tv, n
-        ));
+        let chars_push = if let Some(ar) = &self.current_arena {
+            format!(
+                "for (int64_t k_ = 0; k_ < {0}; k_++) {{ ax_str c_; if (ax_str_at({1}, k_, &c_) == 0) ax_arr_push_arena({3}, &{2}, &c_, (int64_t)sizeof(ax_str)); }}",
+                i, tv, n, ar
+            )
+        } else {
+            format!(
+                "for (int64_t k_ = 0; k_ < {0}; k_++) {{ ax_str c_; if (ax_str_at({1}, k_, &c_) == 0) ax_arr_push(&{2}, &c_, (int64_t)sizeof(ax_str)); }}",
+                i, tv, n
+            )
+        };
+        self.emit(chars_push);
         n
     }
 
