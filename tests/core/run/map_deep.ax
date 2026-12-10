@@ -1,0 +1,62 @@
+// tests/core/run/map_deep.ax —— map 深度测试
+// 验证点：
+//   1. map 字面量初始化
+//   2. 嵌套 map（map 值为 map）
+//   3. map 字段更新与读取
+//   4. map 成员存在性检查（!= 0）
+//   5. map 作为函数返回值
+// 注意：map 作为参数会被移动，避免在传递后复用
+import std.io
+import std.strconv
+
+// map 作为返回值
+map<string, int> make_counts() {
+    map<string, int> m = {}
+    m["x"] = 10
+    m["y"] = 20
+    m["z"] = 30
+    return m
+}
+
+int main() {
+    // ---------- 1. map 字面量 ----------
+    map<string, int> m = { "a": 1, "b": 2, "c": 3 }
+    io.writeLine("m_a=")
+    io.writeLine(strconv.itoa(m["a"]))   // 1
+    io.writeLine("m_b=")
+    io.writeLine(strconv.itoa(m["b"]))   // 2
+    io.writeLine("m_c=")
+    io.writeLine(strconv.itoa(m["c"]))   // 3
+
+    // ---------- 2. 嵌套 map（inner 被移入 nested 后不再 free） ----------
+    map<string, map<string, int>> nested = {}
+    map<string, int> inner = {}
+    inner["a"] = 1
+    inner["b"] = 2
+    nested["group1"] = inner
+    io.writeLine("nested_a=")
+    io.writeLine(strconv.itoa(nested["group1"]["a"]))   // 1
+    io.writeLine("nested_b=")
+    io.writeLine(strconv.itoa(nested["group1"]["b"]))   // 2
+
+    // ---------- 3. map 字段更新 ----------
+    m["a"] = 100
+    io.writeLine("updated_a=")
+    io.writeLine(strconv.itoa(m["a"]))   // 100
+
+    // ---------- 4. 存在性检查（只访问已存在的 key） ----------
+    io.writeLine("has_a=")
+    io.writeLine(strconv.formatBool(m["a"] != 0))   // true
+
+    // ---------- 5. map 作为返回值 ----------
+    map<string, int> counts = make_counts()
+    io.writeLine("counts_x=")
+    io.writeLine(strconv.itoa(counts["x"]))   // 10
+    io.writeLine("counts_z=")
+    io.writeLine(strconv.itoa(counts["z"]))   // 30
+
+    free(m)
+    free(nested)
+    free(counts)
+    return 0
+}

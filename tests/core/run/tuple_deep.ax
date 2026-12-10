@@ -1,0 +1,74 @@
+// tests/core/run/tuple_deep.ax —— 元组深度测试
+// 验证点：
+//   1. 嵌套元组（多层解构）
+//   2. 元组数组
+//   3. 元组作为结构体字段
+//   4. 元组比较（== / !=）
+//   5. 元组作为函数返回值与参数
+import std.io
+import std.strconv
+
+struct Pair {
+    (int, int) coords
+}
+
+// 元组作为参数
+int sum_triple((int, int, int) t) {
+    var (a, b, c) = t
+    return a + b + c
+}
+
+// 元组作为返回值
+(int, int, string) make_record(int id, string name) {
+    return (id, id * 2, name)
+}
+
+int main() {
+    // ---------- 1. 嵌套元组 ----------
+    var n = ((1, 2), (3, 4))
+    var (p1, p2) = n
+    var (a, b) = p1
+    var (c, d) = p2
+    io.writeLine("nested=")
+    io.writeLine(strconv.itoa(a))   // 1
+    io.writeLine(strconv.itoa(b))   // 2
+    io.writeLine(strconv.itoa(c))   // 3
+    io.writeLine(strconv.itoa(d))   // 4
+
+    // ---------- 2. 元组数组 ----------
+    (int, int)[] pairs = [(1, 10), (2, 20), (3, 30)];
+    io.writeLine("pairs0=")
+    io.writeLine(strconv.itoa(pairs[0].0))
+    io.writeLine(strconv.itoa(pairs[0].1))
+    io.writeLine("pairs2=")
+    io.writeLine(strconv.itoa(pairs[2].0))
+    io.writeLine(strconv.itoa(pairs[2].1))
+
+    // ---------- 3. 元组作为结构体字段 ----------
+    Pair pr = Pair((100, 200))
+    io.writeLine("struct_tuple=")
+    io.writeLine(strconv.itoa(pr.coords.0))   // 100
+    io.writeLine(strconv.itoa(pr.coords.1))   // 200
+
+    // ---------- 4. 元组比较 ----------
+    var t1 = (1, 2)
+    var t2 = (1, 2)
+    var t3 = (1, 3)
+    io.writeLine("tuple_eq=")
+    io.writeLine(strconv.formatBool(t1 == t2))   // true
+    io.writeLine(strconv.formatBool(t1 != t3))   // true
+    io.writeLine(strconv.formatBool(t1 == t3))   // false
+
+    // ---------- 5. 元组作为参数/返回值 ----------
+    io.writeLine("sum_triple=")
+    io.writeLine(strconv.itoa(sum_triple((10, 20, 30))))   // 60
+
+    var (id, doubled, name) = make_record(7, "ax")
+    io.writeLine("record=")
+    io.writeLine(strconv.itoa(id))      // 7
+    io.writeLine(strconv.itoa(doubled)) // 14
+    io.writeLine(name)                   // ax
+
+    free(pairs)
+    return 0
+}

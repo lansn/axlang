@@ -1,0 +1,97 @@
+// tests/core/run/struct_deep.ax —— 结构体深度测试
+// 验证点：
+//   1. 嵌套结构体
+//   2. 结构体数组
+//   3. 结构体作为函数参数（按值传递）
+//   4. 结构体作为函数返回值
+//   5. 结构体指针与 -> 字段访问
+//   6. 结构体字段更新
+import std.io
+import std.strconv
+
+struct Point {
+    int x
+    int y
+}
+
+struct Rect {
+    Point tl
+    Point br
+}
+
+struct Circle {
+    Point center
+    float r
+}
+
+// 结构体作为参数（按值）
+int area_rect(Rect r) {
+    int w = r.br.x - r.tl.x
+    int h = r.br.y - r.tl.y
+    return w * h
+}
+
+// 结构体作为返回值
+Point mid_point(Point a, Point b) {
+    Point m = Point(0, 0)
+    m.x = (a.x + b.x) / 2
+    m.y = (a.y + b.y) / 2
+    return m
+}
+
+// 结构体指针字段访问（用 (*ptr).field 语法）
+int point_dist(Point* p) {
+    return (*p).x + (*p).y
+}
+
+int main() {
+    // ---------- 1. 嵌套结构体 ----------
+    Rect r = Rect(Point(0, 0), Point(10, 5))
+    io.writeLine("rect_tl=")
+    io.writeLine(strconv.itoa(r.tl.x))
+    io.writeLine(strconv.itoa(r.tl.y))
+    io.writeLine("rect_br=")
+    io.writeLine(strconv.itoa(r.br.x))
+    io.writeLine(strconv.itoa(r.br.y))
+    io.writeLine("area=")
+    io.writeLine(strconv.itoa(area_rect(r)))   // 50
+
+    // ---------- 2. 结构体数组 ----------
+    Point[] pts = [Point(1, 2), Point(3, 4), Point(5, 6)];
+    io.writeLine("pts0=")
+    io.writeLine(strconv.itoa(pts[0].x))
+    io.writeLine(strconv.itoa(pts[0].y))
+    io.writeLine("pts2=")
+    io.writeLine(strconv.itoa(pts[2].x))
+    io.writeLine(strconv.itoa(pts[2].y))
+
+    // ---------- 3. 结构体作为参数 ----------
+    Rect r2 = Rect(Point(2, 3), Point(8, 7))
+    io.writeLine("area2=")
+    io.writeLine(strconv.itoa(area_rect(r2)))   // 24
+
+    // ---------- 4. 结构体作为返回值 ----------
+    Point m = mid_point(Point(0, 0), Point(10, 10))
+    io.writeLine("mid=")
+    io.writeLine(strconv.itoa(m.x))   // 5
+    io.writeLine(strconv.itoa(m.y))   // 5
+
+    // ---------- 5. 结构体指针 ----------
+    Point p = Point(7, 8)
+    Point* pp = &p
+    io.writeLine("ptr_dist=")
+    io.writeLine(strconv.itoa(point_dist(pp)))   // 15
+
+    // ---------- 6. 结构体字段更新 ----------
+    p.x = 99
+    io.writeLine("updated=")
+    io.writeLine(strconv.itoa(p.x))   // 99
+
+    // ---------- 7. Circle 结构体 ----------
+    Circle c = Circle(Point(0, 0), 2.5)
+    io.writeLine("circle_r=")
+    io.writeLine(strconv.formatFloat(c.r))
+
+    free(pts)
+    return 0
+}

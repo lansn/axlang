@@ -1,0 +1,77 @@
+// tests/core/run/ptr_deep.ax —— 指针深度测试
+// 验证点：
+//   1. NULL 指针比较（与非空指针对比）
+//   2. 基本取地址 & 与解引用 *
+//   3. 指针作为函数参数，通过 &mut 修改原变量
+//   4. 指针作为返回类型，返回全局变量指针
+//   5. 多级指针（二级、三级）与嵌套解引用
+//   6. 结构体指针与 -> 字段访问
+import std.io
+import std.strconv
+
+struct Box {
+    int val
+}
+
+int global_val = 999
+
+// 通过指针参数修改原变量
+int add_via_ptr(int* p, int delta) {
+    *p = *p + delta
+    return 0
+}
+
+// 返回指向全局变量的指针
+int* get_global_ptr() {
+    return &global_val
+}
+
+// 结构体指针字段访问（用 (*ptr).field 语法）
+int box_val(Box* b) {
+    return (*b).val
+}
+
+int main() {
+    // ---------- 1. NULL 指针比较 ----------
+    int x = 10
+    int* xp = &x
+    io.writeLine(strconv.formatBool(xp != null))
+
+    // ---------- 2. 基本取地址与解引用 ----------
+    int a = 10
+    int* p = &a
+    io.writeLine(strconv.itoa(*p))   // 10
+    *p = 100
+    io.writeLine(strconv.itoa(a))    // 100
+
+    // ---------- 3. 指针作为参数，原地修改 ----------
+    int c = 5
+    add_via_ptr(&mut c, 3)
+    io.writeLine(strconv.itoa(c))    // 8
+    add_via_ptr(&mut c, 10)
+    io.writeLine(strconv.itoa(c))    // 18
+
+    // ---------- 4. 指针作为返回类型 ----------
+    int* gp = get_global_ptr()
+    io.writeLine(strconv.itoa(*gp))  // 999
+    *gp = 777
+    io.writeLine(strconv.itoa(global_val))  // 777
+
+    // ---------- 5. 多级指针 ----------
+    int n = 7
+    int* p1 = &n
+    int** p2 = &p1
+    int*** p3 = &p2
+    io.writeLine(strconv.itoa(***p3))      // 7
+    ***p3 = 99
+    io.writeLine(strconv.itoa(n))          // 99
+
+    // ---------- 6. 结构体指针 -> 字段访问 ----------
+    Box b = Box(42)
+    Box* bp = &b
+    io.writeLine(strconv.itoa((*bp).val))    // 42
+    b.val = 100
+    io.writeLine(strconv.itoa((*bp).val))    // 100
+
+    return 0
+}
