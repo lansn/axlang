@@ -1,0 +1,29 @@
+// tests/run/autodrop_heap.ax —— autodrop 指针自动释放测试
+// 验证点：
+//   1. autodrop int* = null 离开作用域自动释放，退化为空操作，不崩溃
+//   2. 多个 autodrop 指针在嵌套作用域中独立生命周期
+//   3. 零泄漏：AXC_TRACK_MEM=1 下无未释放分配（null 指针不分配，free 也无操作）
+//
+// 注意：axrt 的 ax_alloc 返回 void*，axlang 无法在 extern 声明中表达 void*，
+// 故本测试使用 null 指针验证 drop 机制；堆分配场景请参考 autodrop_test.ax 的
+// 栈指针用法，或在 C 层手动验证 ax_free 路径。
+import std.io
+
+int main() {
+    // ---------- 1. 单个 autodrop null 指针 ----------
+    {
+        autodrop int* p = null
+    } // p 为 null，自动释放退化为空操作，不崩溃
+
+    // ---------- 2. 嵌套作用域中多个 autodrop 指针 ----------
+    {
+        autodrop int* a = null
+        autodrop int* b = null
+        {
+            autodrop int* c = null
+        } // c 离开作用域自动释放
+    } // a、b 离开作用域自动释放
+
+    io.writeLine("done")
+    return 0
+}

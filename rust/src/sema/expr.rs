@@ -364,6 +364,14 @@ impl<'a> Sema<'a> {
                 let t = self.check_expr(operand, None);
                 match &*t {
                     TyS::Ptr(inner) => inner.clone(),
+                    // `autodrop T*` 在 C 层与 `T*` 同表示，解引用应同样返回 T
+                    TyS::Autodrop(inner) => match &**inner {
+                        TyS::Ptr(pt) => pt.clone(),
+                        _ => {
+                            self.err("E7012", &e.tok, "O-9", "解引用操作数必须是指针类型，得到 {0}", &[&self.ts(&t)]);
+                            t_int()
+                        }
+                    },
                     _ => {
                         self.err("E7012", &e.tok, "O-9", "解引用操作数必须是指针类型，得到 {0}", &[&self.ts(&t)]);
                         t_int()

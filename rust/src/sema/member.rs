@@ -2955,6 +2955,7 @@ fn ast_align_of(ast_ty: &ast::TPtr) -> Option<ConstVal> {
         ast::Ty::Func { .. } | ast::Ty::Tuple { .. } => None,
         /// P6-P2-T1：Future 对齐需布局信息，暂不支持
         ast::Ty::Future { .. } => None,
+        ast::Ty::Autodrop { inner } => ast_align_of(inner),
     }
 }
 
@@ -2992,6 +2993,7 @@ fn ty_size_of(t: &Ty) -> Option<ConstVal> {
         }
         TyS::Ptr(_) => Some(ConstVal::Int(8)), // 指针大小为 8（64 位平台）
         TyS::Nullable(inner) | TyS::Result(inner) => ty_size_of(inner),
+        TyS::Autodrop(inner) => ty_size_of(inner),
         TyS::Enum(_) => Some(ConstVal::Int(4)), // 枚举判别值为 int32
         TyS::Record(_) => None,                 // 记录类型需布局信息
         TyS::Named { .. }

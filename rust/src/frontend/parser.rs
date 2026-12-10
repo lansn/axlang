@@ -1747,6 +1747,12 @@ impl<'a> Parser<'a> {
             let t = self.advance();
             return self.ne(t, Ty::Auto);
         }
+        // `autodrop T*`：带作用域自动释放的指针修饰符。离开作用域自动 ax_free。
+        if self.at("autodrop") || (self.at("IDENT") && self.tok(0).text() == "autodrop") {
+            let t = self.advance(); // 消耗 "autodrop"
+            let inner = self.parse_type()?; // 解析完整内层类型（含 * 等后缀）
+            return self.ne(t, Ty::Autodrop { inner });
+        }
         // P4-C 切片类型：`slice<T>`，如 `slice<int>`、`slice<string>`
         if self.at("IDENT") && self.tok(0).text() == "slice" && self.tok(1).is("<") {
             let t = self.advance(); // 消耗 "slice"

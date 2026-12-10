@@ -74,7 +74,10 @@ impl<'a> Sema<'a> {
                         if vi.is_param || vi.is_const || vi.name.starts_with('_') {
                             continue;
                         }
-                        if self.moves(&vi.ty) && vi.state == VarState::Live {
+                        // autodrop 指针由后端在作用域退出时自动 ax_free，不触发 E7013。
+                        if self.moves(&vi.ty) && vi.state == VarState::Live
+                            && !matches!(&*vi.ty, TyS::Autodrop(_))
+                        {
                             undropped.push((vi.name.clone(), vi.decl_line, vi.ty.clone()));
                         }
                     }
@@ -652,6 +655,7 @@ impl<'a> Sema<'a> {
         if matches!(&*init_ty, TyS::Null) {
             let dst_is_nullable = matches!(&*dst, TyS::Nullable(_));
             let dst_is_object = matches!(&*dst, TyS::Object);
+            let dst_is_autodrop = matches!(&*dst, TyS::Autodrop(_));
             let dst_is_struct = if let TyS::Named(DefId::Name(name), _) = &*dst {
                 self.types
                     .get(&**name)
@@ -660,7 +664,7 @@ impl<'a> Sema<'a> {
             } else {
                 false
             };
-            if !dst_is_nullable && !dst_is_object && !dst_is_struct {
+            if !dst_is_nullable && !dst_is_object && !dst_is_autodrop && !dst_is_struct {
                 self.err("E4001", &init.tok, "T-5", "null 只能赋给可空类型、object 或结构体类型，得到 {0}", &[&self.ts(&dst)]);
             }
         } else if matches!(&*init_ty, TyS::Void) {
@@ -1965,7 +1969,7 @@ impl<'a> Sema<'a> {
         // Phase 3 内存治理：map 与数组同为引用型容器——赋值/传参/返回一律 move，
         // 杜绝 struct 浅拷贝共享 entries/idx 堆块带来的双重释放。需要副本的用户
         // 显式调 maps.clone（ax_map_clone 深拷贝）。
-        matches!(&**t, TyS::Object | TyS::Map(..))
+        matches!(&**t, TyS::Object | TyS::Map(..) | TyS::Autodrop(_))
             || self.is_ref(t)
     }
 

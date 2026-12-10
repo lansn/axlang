@@ -547,6 +547,9 @@ pub enum Ty {
     /// P6-P2-T1：`Future<T>` 异步句柄类型，表示一个将产生 T 类型结果的异步计算。
     /// C 层按 `typedef struct { int state; int done; T result; } ax_future_<T>;` 表示。
     Future { inner: TPtr },
+    /// `autodrop T*`：带作用域自动释放的指针。离开作用域时由编译器自动生成
+    /// `ax_free(*ptr)`，用户无需手动 `free`。仅对显式标记的指针生效。
+    Autodrop { inner: TPtr },
     Tuple { elems: Vec<TPtr> },
 }
 
@@ -1075,6 +1078,7 @@ pub fn ex_ty(t: &TPtr) -> String {
         Ty::Vector { elem, lanes } => format!("vector<{}, {}>", ex_ty(elem), lanes),
         /// P6-P2-T1 `Future<T>`
         Ty::Future { inner } => format!("future<{}>", ex_ty(inner)),
+        Ty::Autodrop { inner } => format!("autodrop<{}>", ex_ty(inner)),
         Ty::Tuple { elems } => format!(
             "({})",
             elems.iter().map(ex_ty).collect::<Vec<_>>().join(",")

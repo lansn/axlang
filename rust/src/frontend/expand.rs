@@ -906,6 +906,7 @@ fn walk_ty(t: &mut crate::frontend::ast::N<Ty>, f: &mut dyn FnMut(&mut EPtr)) {
         }
         /// P6-P2-T1：递归进入 Future 元素类型
         Ty::Future { inner } => walk_ty(inner, f),
+        Ty::Autodrop { inner } => walk_ty(inner, f),
     }
 }
 

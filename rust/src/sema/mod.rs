@@ -2670,6 +2670,10 @@ impl<'a> Sema<'a> {
                 let inner = self.resolve_type_g(inner, env);
                 t_ptr(inner)
             }
+            ast::Ty::Autodrop { inner } => {
+                let inner = self.resolve_type_g(inner, env);
+                t_autodrop(inner)
+            }
             ast::Ty::Slice { elem } => {
                 let elem = self.resolve_type_g(elem, env);
                 t_slice(elem)
@@ -3785,7 +3789,10 @@ let ty = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, p.k.varargs);
                         if vi.is_param || vi.is_const || vi.name.starts_with('_') {
                             continue;
                         }
-                        if self.moves(&vi.ty) && vi.state == VarState::Live {
+                        // autodrop 指针由后端在作用域退出时自动 ax_free，不触发 E7013。
+                        if self.moves(&vi.ty) && vi.state == VarState::Live
+                            && !matches!(&*vi.ty, TyS::Autodrop(_))
+                        {
                             undropped.push((vi.name.clone(), vi.decl_line, vi.ty.clone()));
                         }
                     }

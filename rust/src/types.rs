@@ -63,6 +63,8 @@ pub enum TyS {
     BuiltinT(String),
     /// `super` / 父类引用占位
     ParentT,
+    /// `autodrop T*`：带作用域自动释放的指针。离开作用域由 backend 自动 ax_free。
+    Autodrop(Ty),
 }
 
 pub type Ty = Rc<TyS>;
@@ -141,6 +143,11 @@ pub fn t_future(inner: Ty) -> Ty {
 /// 指针类型 `T*` 工厂函数。
 pub fn t_ptr(inner: Ty) -> Ty {
     Rc::new(TyS::Ptr(inner))
+}
+
+/// `autodrop T*` 工厂函数。
+pub fn t_autodrop(inner: Ty) -> Ty {
+    Rc::new(TyS::Autodrop(inner))
 }
 
 /// P4-C 切片类型 `Slice<T>` 工厂函数。
@@ -388,6 +395,7 @@ pub fn canonical(t: &Ty, namer: Option<Namer>) -> String {
                 }
                 TyS::Param(n) => format!("T_{}", n),
                 TyS::ArenaRef(inner) => format!("aref_{}", canonical(inner, namer)),
+                TyS::Autodrop(inner) => format!("adrop_{}", canonical(inner, namer)),
                 _ => format!("{:?}", k),
             }
         }
@@ -475,6 +483,7 @@ pub fn ty_str(t: &Ty, namer: Option<Namer>) -> String {
                 },
                 TyS::Param(n) => n.clone(),
                 TyS::ArenaRef(inner) => format!("ArenaRef<{}>", ty_str(inner, namer)),
+                TyS::Autodrop(inner) => format!("autodrop<{}>", ty_str(inner, namer)),
                 _ => format!("{:?}", k),
             }
         }
@@ -528,6 +537,10 @@ pub fn assignable(src: &Ty, dst: &Ty, ctx: &dyn AssignCtx, allow_unbox: bool) ->
         }
     }
     if matches!(&**src, TyS::Null) {
+        // NULL 可赋给可空类型、object、或 autodrop 指针（后者由后端自动 ax_free，空操作安全）
+        if matches!(&**dst, TyS::Autodrop(_)) {
+            return AssignResult::Yes;
+        }
         return AssignResult::No("null 只能赋给可空类型");
     }
     if matches!(&**src, TyS::Nullable(_)) {
@@ -652,6 +665,36 @@ pub fn assignable(src: &Ty, dst: &Ty, ctx: &dyn AssignCtx, allow_unbox: bool) ->
         } else {
             AssignResult::No("ArenaRef 元素类型不一致")
         };
+    }
+    // autodrop T*：Autodrop(S) -> Autodrop(D) 要求元素类型完全一致；NULL 可赋给 autodrop 指针；
+    // Ptr(S) -> Autodrop(Ptr(S))：普通指针可转入 autodrop（核心用法：`autodrop int* p = ax_alloc(8)`）。
+    // 必须置于普通指针 match 之前，否则 `(TyS::Ptr(_), _)` 会先拦截 Ptr -> Autodrop。
+    match (&**src, &**dst) {
+        (TyS::Autodrop(_), TyS::Autodrop(_)) => {
+            if src == dst {
+                return AssignResult::Yes;
+            }
+            return AssignResult::No("autodrop 指针元素类型不一致");
+        }
+        (TyS::Null, TyS::Autodrop(_)) => return AssignResult::Yes,
+        (TyS::Ptr(src_inner), TyS::Autodrop(dst_inner)) => {
+            // Ptr(T) -> Autodrop(Ptr(T))：普通指针可转入 autodrop，元素类型须一致。
+            // 这是 autodrop 的核心用法：`autodrop int* p = ax_alloc(8)`。
+            match &**dst_inner {
+                TyS::Ptr(dst_ptr_inner) if src_inner == dst_ptr_inner => {
+                    return AssignResult::Yes;
+                }
+                _ => {}
+            }
+            return AssignResult::No("autodrop 指针元素类型不一致");
+        }
+        (TyS::Autodrop(_), _) => {
+            return AssignResult::No("autodrop 指针只能赋给相同元素类型的 autodrop 指针")
+        }
+        (_, TyS::Autodrop(_)) => {
+            return AssignResult::No("只能将 NULL、autodrop 指针或普通同类型指针赋给 autodrop 指针类型")
+        }
+        _ => {}
     }
     // 指针类型：Ptr(S) -> Ptr(D) 要求元素类型完全一致；NULL 可赋给任意指针
     match (&**src, &**dst) {

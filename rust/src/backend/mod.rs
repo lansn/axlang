@@ -390,7 +390,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
     /// ax_file_close_ref，释放后置 NULL，重复 drop 退化为空操作。
     pub fn drop_supported(&self, ty: &Ty) -> bool {
         match &**ty {
-            TyS::Str | TyS::Nullable(_) | TyS::Array(..) | TyS::Slice(_) | TyS::Map(..) | TyS::Object | TyS::Error | TyS::Result(_) => true,
+            TyS::Str | TyS::Nullable(_) | TyS::Array(..) | TyS::Slice(_) | TyS::Map(..) | TyS::Object | TyS::Error | TyS::Result(_) | TyS::Autodrop(_) => true,
             TyS::Named(DefId::Name(n), _) => match *n {
                 "queue" | "thread" | "File" | "Handle" => true,
                 _ => false,
@@ -541,6 +541,8 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                 s
             }
             TyS::Object => "  if (*v) { ax_box_free(*v); *v = NULL; }\n".to_string(),
+            // autodrop T*：离开作用域自动 ax_free 所持堆指针，置 NULL，重复 drop 空操作。
+            TyS::Autodrop(_) => "  if (*v) { ax_free(*v); *v = NULL; }\n".to_string(),
             // 内建句柄类型（queue/thread/File）：C 层均为指针，drop 时调用
             // 对应的运行时释放函数并置 NULL，重复 drop 退化为空操作。
             TyS::Named(DefId::Name(n), _) => match *n {
@@ -782,6 +784,8 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             // ArenaRef<T> 的 C 类型就是 T 的指针形态：class 实例本来就是
             // 指针（Node*），区域收养的正是这个指针；不再额外加 *。
             TyS::ArenaRef(inner) => self.ct(inner),
+            // autodrop T* 的 C 类型就是 T* 本身（autodrop 是修饰符，不改变指针表示）。
+            TyS::Autodrop(inner) => self.ct(inner),
             TyS::Enum(_) => "uint32_t".to_string(),
             TyS::Param(_) => "int64_t".to_string(),
             TyS::Meta(_) | TyS::ModuleT(_) => "int64_t".to_string(),
@@ -915,6 +919,10 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                     "typedef struct {{ int state; int done; {} result; }} {};",
                     it, name
                 ));
+            }
+            // autodrop 仅为指针修饰符，C 层复用内层类型，无需额外 typedef；仅确保内层类型被发射
+            TyS::Autodrop(inner) => {
+                self.need(inner);
             }
             TyS::Map(k2, v2) => {
                 self.need(k2);

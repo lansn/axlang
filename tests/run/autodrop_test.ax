@@ -1,0 +1,35 @@
+// tests/run/autodrop_test.ax —— autodrop 指针修饰符运行时测试
+// 验证点：
+//   1. autodrop int* = null 离开作用域自动释放，退化为空操作，不崩溃
+//   2. autodrop 指针在嵌套作用域中独立生命周期
+//   3. 普通 int* 不带 autodrop 不受影响（可正常使用，由用户负责释放）
+import std.io
+import std.strconv
+
+int main() {
+    // ---------- 1. autodrop int* = null ----------
+    {
+        autodrop int* p = null
+    } // p 为 null，自动释放退化为空操作，不崩溃
+
+    // ---------- 2. 嵌套作用域中多个 autodrop 指针 ----------
+    {
+        autodrop int* a = null
+        autodrop int* b = null
+        {
+            autodrop int* c = null
+        } // c 离开作用域自动释放
+    } // a、b 离开作用域自动释放
+
+    // ---------- 3. 普通 int* 不受 autodrop 影响 ----------
+    {
+        int x = 7
+        int* p = &x
+        io.writeLine(strconv.itoa(*p))   // 7
+        *p = 21
+        io.writeLine(strconv.itoa(x))    // 21
+    } // p 是普通指针，指向栈变量，无需释放
+
+    io.writeLine("done")
+    return 0
+}
