@@ -2091,6 +2091,21 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 let content_val = self.gen(&args[1].k.expr, None, false, false);
                 return format!("ax_file_write_all({}, {})", path_val, content_val);
             }
+            if bname == "readLn" {
+                // readLn() -> string —— 内联实现：从 stdin 读一行（不含换行），EOF 返回空字符串
+                // 生成：ax_str __t = AX_S(""); { char __buf[256]; int __i=0,__ch; while((__ch=fgetc(stdin))!=EOF&&__ch!='\\n'){if(__i<255)__buf[__i++]=(char)__ch;} if(!(__ch==EOF&&__i==0)){__buf[__i]='\\0';__t=ax_str_from_bytes((const uint8_t*)__buf,(int64_t)__i);} }
+                let t = self.tmpn();
+                self.emit(format!("ax_str {} = AX_S(\"\");", t));
+                self.emit(format!("{{ char __buf[256]; int __i=0,__ch; while((__ch=fgetc(stdin))!=EOF&&__ch!='\\n'){{if(__i<255)__buf[__i++]=(char)__ch;}} if(!(__ch==EOF&&__i==0)){{__buf[__i]='\\0';{} = ax_str_from_bytes((const uint8_t*)__buf,(int64_t)__i);} }}", t));
+                return t;
+            }
+            if bname == "readInt" {
+                // readInt() -> int —— 内联实现：从 stdin 读一行并解析为 int，失败返回 0
+                let t = self.tmpn();
+                self.emit(format!("int {} = 0;", t));
+                self.emit(format!("{{ char __buf[256]; int __i=0,__ch; while((__ch=fgetc(stdin))!=EOF&&__ch!='\\n'){{if(__i<255)__buf[__i++]=(char)__ch;}} if(!(__ch==EOF&&__i==0)){{__buf[__i]='\\0'; int __s=1; const char* __p=__buf; if(*__p=='-'){{__s=-1;__p++;}} int __v=0; while(*__p>='0'&&*__p<='9'){{__v=__v*10+(*__p-'0');__p++;}} {} = __v*__s;} }}", t));
+                return t;
+            }
             return "0".to_string();
         }
         if ck == "module" {

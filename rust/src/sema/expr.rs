@@ -1859,6 +1859,9 @@ impl<'a> Sema<'a> {
             if segs.len() == 1 && (name == "print" || name == "println") {
                 return self.call_print(e, args, name);
             }
+            if segs.len() == 1 && (name == "readLn" || name == "readInt") {
+                return self.call_console(e, args, name);
+            }
             if segs.len() == 1 && (name == "readFile" || name == "writeFile") {
                 return self.call_file_rw(e, args, name);
             }
@@ -3037,6 +3040,32 @@ impl<'a> Sema<'a> {
                 }
                 self.sl(e.id).ckind = Some("builtin");
                 self.sl(e.id).bname = Some("writeFile".to_string());
+                t_int()
+            }
+            _ => t_void(),
+        }
+    }
+
+    /// `readLn()` -> string / `readInt()` -> int
+    /// 内建控制台输入，无需 import std.io，直接调用 axrt C 原语 ax_read_line / ax_read_int。
+    fn call_console(&mut self, e: &ast::EPtr, args: &[ast::N<ast::Arg>], name: &str) -> Ty {
+        match name {
+            "readLn" => {
+                // readLn() -> string
+                if args.len() != 0 {
+                    self.err("E4031", &e.tok, "N-20", "`readLn` 需要 0 个实参，得到 {0}", &[&args.len()]);
+                }
+                self.sl(e.id).ckind = Some("builtin");
+                self.sl(e.id).bname = Some("readLn".to_string());
+                t_string()
+            }
+            "readInt" => {
+                // readInt() -> int
+                if args.len() != 0 {
+                    self.err("E4031", &e.tok, "N-20", "`readInt` 需要 0 个实参，得到 {0}", &[&args.len()]);
+                }
+                self.sl(e.id).ckind = Some("builtin");
+                self.sl(e.id).bname = Some("readInt".to_string());
                 t_int()
             }
             _ => t_void(),
