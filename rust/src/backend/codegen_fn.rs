@@ -188,7 +188,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         format!("t{}", self.cg.tmp_n)
     }
 
-    pub fn declare(&mut self, ty: &Ty, expr: &str) -> String {
+    pub fn declare_deferred(&mut self, ty: &Ty, expr: &str) -> (String, String) {
         let n = self.tmpn();
         let ct = self.cg.ct(ty);
         // result<T> 在 C 层为结构体（ax_res_*），不能用整数 0 初始化，改为 {0}。
@@ -197,7 +197,13 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         } else {
             expr.to_string()
         };
-        self.emit(format!("{} {} = {};", ct, n, init));
+        let decl = format!("{} {} = {};", ct, &n, init);
+        (n, decl)
+    }
+
+    pub fn declare(&mut self, ty: &Ty, expr: &str) -> String {
+        let (n, decl) = self.declare_deferred(ty, expr);
+        self.emit(decl);
         n
     }
 
@@ -849,6 +855,18 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                             .last_mut()
                             .unwrap()
                             .push(DeferAction::DropHelper(h, lv.clone()));
+                    }
+                }
+                // `autodrop T*`：离开作用域自动 ax_free 所持堆指针，置 NULL，重复 drop 空操作。
+                // autodrop 是显式标记的指针修饰符，只有用户主动标记的才会自动释放。
+                TyS::Autodrop(_) => {
+                    if !init_is_param_view {
+                        if let Some(h) = self.cg.drop_helper(&ty) {
+                            self.defers
+                                .last_mut()
+                                .unwrap()
+                                .push(DeferAction::DropHelper(h, lv.clone()));
+                        }
                     }
                 }
                 // 其余可释放类型：为 Object、Error、Slice 及 class/interface 实例、

@@ -2130,6 +2130,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             // C 库函数（如 puts）已在标准头文件中声明，同样无需重复声明。
             let mut out = Vec::new();
             self.hoisted_call_args.clear();
+            // P3 函数重载优化：收集所有参数临时变量声明，统一在函数调用前 emit，
+            // 避免声明与参数值生成交织，使生成的 C 代码更紧凑。
+            let mut temp_decls: Vec<String> = Vec::new();
             for (i, arg) in args.iter().enumerate() {
                 // 可变参数位置（含 varargs 形参本身及超出实参）：不做类型期望，直接传递
                 let expect_ty = if f_varargs && i >= fixed_param_count {
@@ -2178,7 +2181,8 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                                 out.push(val);
                                 continue;
                             }
-                            let temp = self.declare(&ty, &val);
+                            let (temp, decl) = self.declare_deferred(&ty, &val);
+                            temp_decls.push(decl);
                             if matches!(&*ty, TyS::Array(_, None)) {
                                 if let Some(h) = self.cg.drop_helper(&ty) {
                                     self.defers
@@ -2229,7 +2233,8 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         if matches!(&*ty, TyS::Array(_, None)) {
                             if let Some(h) = self.cg.drop_helper(&ty) {
                                 if !matches!(&arg.k.expr.k, Expr::Path { .. }) {
-                                    let temp = self.declare(&ty, &val);
+                                    let (temp, decl) = self.declare_deferred(&ty, &val);
+                                    temp_decls.push(decl);
                                     self.defers
                                         .last_mut()
                                         .unwrap()
@@ -2245,7 +2250,8 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         if matches!(&*ty, TyS::Str)
                             && self.str_temp_owned(&arg.k.expr)
                         {
-                            let t = self.declare(&t_string(), &val);
+                            let (t, decl) = self.declare_deferred(&t_string(), &val);
+                            temp_decls.push(decl);
                             self.defers
                                 .last_mut()
                                 .unwrap()
@@ -2260,7 +2266,8 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                             && !matches!(&*ty, TyS::Str | TyS::Array(..) | TyS::Object)
                             && self.drop_temp_owned(&arg.k.expr)
                         {
-                            let temp = self.declare(&ty, &val);
+                            let (temp, decl) = self.declare_deferred(&ty, &val);
+                            temp_decls.push(decl);
                             if let Some(h) = self.cg.drop_helper(&ty) {
                                 self.defers
                                     .last_mut()
@@ -2294,15 +2301,16 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                                 if let Some(h) = self.cg.drop_helper(ty) {
                                     // Path 变量直接传递，避免浅拷贝双重释放
                                     if !matches!(&arg.k.expr.k, Expr::Path { .. }) {
-                                        let temp = self.declare(ty, &v);
-                                        self.defers
-                                            .last_mut()
-                                            .unwrap()
-                                            .push(DeferAction::DropHelper(h, temp.clone()));
-                                        temp
-                                    } else {
-                                        v
-                                    }
+                                            let (temp, decl) = self.declare_deferred(ty, &v);
+                                            temp_decls.push(decl);
+                                            self.defers
+                                                .last_mut()
+                                                .unwrap()
+                                                .push(DeferAction::DropHelper(h, temp.clone()));
+                                            temp
+                                        } else {
+                                            v
+                                        }
                                 } else {
                                     v
                                 }
@@ -2317,7 +2325,8 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         if matches!(&arg_ty, Some(ty) if matches!(&**ty, TyS::Str))
                             && self.str_temp_owned(&arg.k.expr)
                         {
-                            let t = self.declare(&t_string(), &result);
+                            let (t, decl) = self.declare_deferred(&t_string(), &result);
+                            temp_decls.push(decl);
                             self.defers
                                 .last_mut()
                                 .unwrap()
@@ -2330,26 +2339,32 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         // 物化成局部变量并登记 scope-exit DropHelper。若该临时量
                         // 与返回值别名，var_decl 会在声明后空指针化，避免 double free。
                         if let Some(ty) = &arg_ty {
-                            if self.cg.drop_supported(ty)
-                                && self.cg.is_ref_type(ty)
-                                && !matches!(&**ty, TyS::Str | TyS::Array(..) | TyS::Object)
-                                && self.drop_temp_owned(&arg.k.expr)
-                            {
-                                let temp = self.declare(ty, &v);
-                                if let Some(h) = self.cg.drop_helper(ty) {
-                                    self.defers
-                                        .last_mut()
-                                        .unwrap()
-                                        .push(DeferAction::DropHelper(h, temp.clone()));
-                                    self.hoisted_call_args.push(temp.clone());
+                                if self.cg.drop_supported(ty)
+                                    && self.cg.is_ref_type(ty)
+                                    && !matches!(&**ty, TyS::Str | TyS::Array(..) | TyS::Object)
+                                    && self.drop_temp_owned(&arg.k.expr)
+                                {
+                                    let (temp, decl) = self.declare_deferred(ty, &v);
+                                    temp_decls.push(decl);
+                                    if let Some(h) = self.cg.drop_helper(ty) {
+                                        self.defers
+                                            .last_mut()
+                                            .unwrap()
+                                            .push(DeferAction::DropHelper(h, temp.clone()));
+                                        self.hoisted_call_args.push(temp.clone());
+                                    }
+                                    v = temp;
                                 }
-                                v = temp;
-                            }
                         }
                         v
                     }
                 };
                 out.push(v);
+            }
+            // P3 函数重载优化：一次性 emit 所有参数临时变量声明，再生成函数调用，
+            // 使声明集中在调用语句之前，C 代码更紧凑。
+            for decl in &temp_decls {
+                self.emit(decl.clone());
             }
             let mut call = format!("{}({})", nm, out.join(", "));
             if f.is_ref_return {
@@ -6105,5 +6120,6 @@ fn ast_ty_to_c(ast_ty: &ast::TPtr) -> String {
         ast::Ty::Tuple { .. } => "void*".to_string(),
         /// P6-P2-T1：`Future<T}` 在 C 层为句柄指针，此处兜底为 void*
         ast::Ty::Future { .. } => "void*".to_string(),
+        ast::Ty::Autodrop { inner } => ast_ty_to_c(inner),
     }
 }
