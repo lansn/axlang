@@ -4,7 +4,7 @@ import std.io
 int main() {
     try {
         throw error.Invalid("value must be positive")
-    } catch (error e) {
+    } catch error e {
         io.writeLine("caught error")
     }
     return 0

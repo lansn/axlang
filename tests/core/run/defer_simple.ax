@@ -28,7 +28,7 @@ int main() {
     g_flag = 0
     try {
         risky_simple()
-    } catch (error e) {
+    } catch error e {
     }
     io.writeLine("throw_g_flag=" + strconv.itoa(g_flag))
 

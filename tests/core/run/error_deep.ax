@@ -28,16 +28,16 @@ int main() {
         int r = divide(10, 2)
         io.writeLine("div10_2=")
         io.writeLine(strconv.itoa(r))   // 5
-    } catch (error e) {
+    } catch error e {
         io.writeLine("caught error")
     }
 
     // ---------- 2. 捕获 Invalid 类型错误 ----------
     try {
         divide(10, 0)
-    } catch (error.Invalid e) {
+    } catch error.Invalid e {
         io.writeLine("caught invalid")
-    } catch (error e) {
+    } catch error e {
         io.writeLine("caught other")
     }
 
@@ -45,27 +45,27 @@ int main() {
     try {
         try {
             sqrt_int(-5)
-        } catch (error.Invalid e) {
+        } catch error.Invalid e {
             io.writeLine("inner caught invalid")
             throw error.Invalid("re-thrown")
         }
-    } catch (error.Invalid e) {
+    } catch error.Invalid e {
         io.writeLine("outer caught invalid")
     }
 
     // ---------- 4. 多个 catch 块 ----------
     try {
         divide(5, 0)
-    } catch (error.Invalid e) {
+    } catch error.Invalid e {
         io.writeLine("caught invalid div0")
-    } catch (error e) {
+    } catch error e {
         io.writeLine("caught other error")
     }
 
     // ---------- 5. try/catch 后继续执行 ----------
     try {
         divide(5, 0)
-    } catch (error e) {
+    } catch error e {
         io.writeLine("caught div by zero again")
     }
     io.writeLine("after catch ok")

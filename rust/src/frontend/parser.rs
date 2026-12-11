@@ -2992,8 +2992,7 @@ impl<'a> Parser<'a> {
             if self.at("catch") {
                 self.advance();
                 self.nl();
-                self.expect("(", None)?;
-                self.nl();
+                // catch 语法简化：catch error e { } / catch error.Invalid e { }（无需括号）
                 let e = self.tok(0).clone();
                 if !(self.at("IDENT") && e.text() == "error") {
                     return self.fail("E2001", &e, "文稿 10.2", "`catch` 的捕获类型必须是 `error` 或 `error.变体`", &[]);
@@ -3012,8 +3011,6 @@ impl<'a> Parser<'a> {
                 }
                 let name_tok = self.expect_ident("catch 变量名")?;
                 let name = name_tok.text().to_string();
-                self.nl();
-                self.expect(")", None)?;
                 self.nl();
                 let b = self.parse_block()?;
                 catches.push(crate::frontend::ast::CatchArm {

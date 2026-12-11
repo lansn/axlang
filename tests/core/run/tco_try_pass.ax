@@ -13,7 +13,7 @@ int fact_try(int n, int acc) {
             return acc
         }
         return fact_try(n - 1, n * acc)
-    } catch (error e) {
+    } catch error e {
         return 0
     }
 }

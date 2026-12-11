@@ -26,7 +26,7 @@ int main() {
     g_flag = 0
     try {
         ok_success()
-    } catch (error e) {
+    } catch error e {
     }
     io.writeLine("ok_path_g_flag=" + strconv.itoa(g_flag))
 
@@ -34,7 +34,7 @@ int main() {
     g_flag = 0
     try {
         fail_ok()
-    } catch (error e) {
+    } catch error e {
     }
     io.writeLine("fail_path_g_flag=" + strconv.itoa(g_flag))
 

@@ -15,9 +15,9 @@ int main() {
         int r = divide(10, b)
         io.writeLine("result=")
         io.writeLine(strconv.itoa(r))
-    } catch (error.Invalid e) {
+    } catch error.Invalid e {
         io.writeLine("invalid argument")
-    } catch (error e) {
+    } catch error e {
         io.writeLine("other error")
     }
     return 0

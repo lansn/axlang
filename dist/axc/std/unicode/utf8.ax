@@ -73,7 +73,7 @@ public string encodeRune(int rune) {
     try {
         string s = string.fromCodepoint(rune)
         return s
-    } catch (error e) {
+    } catch error e {
         return ""
     }
 }

@@ -14,7 +14,7 @@ int main() {
         int r = safeDiv(10, 2)
         io.writeLine("result=")
         io.writeLine(strconv.itoa(r))
-    } catch (error e) {
+    } catch error e {
         io.writeLine("error occurred")
     }
     return 0

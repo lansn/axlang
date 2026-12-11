@@ -46,7 +46,7 @@ result<int> path_catch() {
     defer scope(fail) set_fail()
     try {
         throw error.Invalid("inner")
-    } catch (error e) {
+    } catch error e {
     }
     return ok(3)
 }
@@ -64,7 +64,7 @@ int main() {
     g_fail = false
     try {
         var r2 = path_fail()
-    } catch (error e) {
+    } catch error e {
     }
     io.writeLine("path_fail_ok=" + (g_ok ? "1" : "0"))
     io.writeLine("path_fail_fail=" + (g_fail ? "1" : "0"))
@@ -74,7 +74,7 @@ int main() {
     g_fail = false
     try {
         var r3 = nested_blocks()
-    } catch (error e) {
+    } catch error e {
     }
     io.writeLine("nested_ok=" + (g_ok ? "1" : "0"))
     io.writeLine("nested_fail=" + (g_fail ? "1" : "0"))
