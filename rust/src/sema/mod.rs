@@ -1564,6 +1564,45 @@ impl<'a> Sema<'a> {
         false
     }
 
+    /// 递归展开 `static if`：评估编译期条件，只保留选中分支的 items 到 out，
+    /// 未选分支完全丢弃。嵌套的 `static if` 会被继续递归展开。
+    fn flatten_static_if(&mut self, items: &[&'a ast::N<Item>], out: &mut Vec<&'a ast::N<Item>>) {
+        for it in items {
+            match &it.k {
+                ast::Item::StaticIf { cond, then_items, else_items } => {
+                    let take_true = match self.eval_const(cond) {
+                        Some(crate::sema::ConstVal::Bool(b)) => b,
+                        Some(_) => {
+                            self.err(
+                                "E4002",
+                                &it.tok,
+                                "文稿 5.1",
+                                "`static if` 条件必须是编译期常量布尔值",
+                                &[],
+                            );
+                            false
+                        }
+                        None => {
+                            self.err(
+                                "E3061",
+                                &it.tok,
+                                "文稿 5.1",
+                                "`static if` 条件必须是编译期常量表达式",
+                                &[],
+                            );
+                            false
+                        }
+                    };
+                    let selected = if take_true { then_items } else { else_items };
+                    // 将选中分支的 items 按引用收集，继续递归展开（处理嵌套 static if）
+                    let selected_refs: Vec<&'a ast::N<Item>> = selected.iter().collect();
+                    self.flatten_static_if(&selected_refs, out);
+                }
+                _ => out.push(it),
+            }
+        }
+    }
+
     fn collect(&mut self) {
         // 模块处理顺序：extras（拓扑序，被导入者在前）→ 入口文件。
         // extras 的顶层符号以 `canon__name` 注册进共享表并记入导出表；
@@ -1582,7 +1621,12 @@ impl<'a> Sema<'a> {
             if let Some(p) = prefix.clone() {
                 self.mod_paths.insert(p, fpath);
             }
-            for item in &m.items {
+            // 预处理：展开 static if（D 语言风格编译期条件编译），只保留选中分支的 items，
+            // 未选分支完全跳过（不注册符号、不进入 decl_order，backend 也不会生成代码）。
+            let item_refs: Vec<&'a ast::N<Item>> = m.items.iter().collect();
+            let mut flat_items: Vec<&'a ast::N<Item>> = Vec::new();
+            self.flatten_static_if(&item_refs, &mut flat_items);
+            for item in flat_items {
                 // 条件编译：#[cfg(...)] 条件不匹配则跳过该声明（不注册、不进入 decl_order，
                 // 因此 backend 也不会为其生成 C 代码）。
                 if let Some(cond) = self.cfg_attr(item) {
@@ -1814,6 +1858,7 @@ impl<'a> Sema<'a> {
                     // 宏声明：调用点已在 parse_module 后的宏展开阶段替换为
                     // 展开后的表达式，sema 不感知宏（P1 宏系统）
                     Item::MacroDecl { .. } => {}
+                    Item::StaticIf { .. } => {} // 已在 flatten_static_if 中展开，此处不应遇到
                 }
             }
         }
@@ -2804,6 +2849,7 @@ impl<'a> Sema<'a> {
                 }
                 Item::ConstDecl { .. } => self.resolve_const_decl(item),
                 Item::StaticAssert { .. } => {}
+                Item::StaticIf { .. } => {} // 已在 collect 的 flatten_static_if 中展开，此处无需处理
                 Item::VarDecl { .. } => {}
                 Item::Import { .. } => {}
                 Item::ExternBlock { funcs, .. } => {

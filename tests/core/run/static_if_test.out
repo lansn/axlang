@@ -1,0 +1,6 @@
+[a]
+static_if_test start
+outer=true,inner=false
+literal false else branch
+compound true&&true
+static_if_test: ok

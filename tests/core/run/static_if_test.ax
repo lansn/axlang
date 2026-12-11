@@ -1,0 +1,59 @@
+// tests/core/run/static_if_test.ax —— static if 编译期条件编译（D 语言风格）
+// 语法：static if <编译期常量布尔表达式> { items } else { items }
+// 条件不得加括号；未选分支的 items 完全跳过（不注册符号、不报错、不生成代码）；支持嵌套。
+
+import std.io
+
+// 场景 1：条件为 true，选中 then 分支
+static if true {
+    void log_a(string msg) { io.writeLine("[a]")
+        io.writeLine(msg)
+    }
+} else {
+    void log_a(string msg) { }
+}
+
+// 场景 2：条件为 false，选中 else 分支；then 分支中的未定义符号不报错
+static if false {
+    void log_b(string msg) { io.writeLine("[b]")
+        io.writeLine(msg)
+    }
+    void never_called() { io.writeLine(undefined_sym_in_unselected_branch) }
+} else {
+    void log_b(string msg) { }
+}
+
+// 场景 3：嵌套 static if（外层 true，内层 false → 选内层 else）
+static if true {
+    static if false {
+        void nest() { io.writeLine("both true") }
+    } else {
+        void nest() { io.writeLine("outer=true,inner=false") }
+    }
+} else {
+    void nest() { io.writeLine("outer=false") }
+}
+
+// 场景 4：字面量 false 的 else 分支
+static if false {
+    void lit() { io.writeLine("literal true branch") }
+} else {
+    void lit() { io.writeLine("literal false else branch") }
+}
+
+// 场景 5：复合布尔表达式 true && true
+static if true && true {
+    void compound() { io.writeLine("compound true&&true") }
+} else {
+    void compound() { io.writeLine("compound else") }
+}
+
+int main() {
+    log_a("static_if_test start")
+    log_b("false branch should not print")
+    nest()
+    lit()
+    compound()
+    io.writeLine("static_if_test: ok")
+    return 0
+}

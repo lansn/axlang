@@ -456,6 +456,11 @@ impl<'a> Parser<'a> {
         if self.at("import") {
             return Ok(vec![self.parse_import()?]);
         }
+        // D 语言风格 `static if` 编译期条件编译：
+        // `static if (cond) { items } else { items }`，cond 必须是编译期常量布尔。
+        if self.at("static") && self.tok(1).is("if") {
+            return self.parse_static_if(attrs);
+        }
         let mut vis: Option<String> = None;
         let mut is_abstract = false;
         let mut is_final = false;
@@ -2406,6 +2411,76 @@ impl<'a> Parser<'a> {
         }
         let _ = t;
         Ok(IfNode { cond, then_, els })
+    }
+
+    // ---------------- D 语言风格 static if ----------------
+
+    /// `static if (cond) { items } else { items }`：编译期条件编译。
+    /// cond 必须是编译期常量布尔表达式；分支体内是模块级项（Item 列表）。
+    fn parse_static_if(&mut self, attrs: Vec<Attr>) -> PResult<Vec<N<Item>>> {
+        let t = self.advance(); // consume 'static'
+        let _ = attrs; // static if 不携带顶层属性
+        self.expect("if", None)?;
+        self.nl();
+        // static if 条件不得加括号，与常规 if 保持一致
+        if self.at("(") {
+            let tk = self.tok(0).clone();
+            self.err("E2016", Some(&tk), "文稿 5.1", "static if 条件不得加括号，请写成 `static if 条件 {{ ... }}`", &[]);
+            self.advance(); // consume '('
+            while !self.at("{") && !self.at("NL") && !self.at("EOF") {
+                self.advance();
+            }
+            if self.at(")") {
+                self.advance(); // consume ')'
+            }
+        }
+        let cond = self.parse_expr()?;
+        self.nl();
+        let then_items = self.parse_static_if_branch("static if 的 then 分支体")?;
+        let mut else_items: Vec<N<Item>> = Vec::new();
+        let save = self.p;
+        self.nl();
+        if self.at("else") {
+            self.advance();
+            self.nl();
+            if self.at("if") {
+                // static if ... else static if ... 链式
+                let inner = self.parse_static_if(Vec::new())?;
+                else_items = inner;
+            } else {
+                else_items = self.parse_static_if_branch("static if 的 else 分支体")?;
+            }
+        } else {
+            self.p = save;
+        }
+        let _ = t;
+        Ok(vec![self.nn(t, Item::StaticIf { cond, then_items, else_items })])
+    }
+
+    /// 解析 `static if` 分支体 `{ ... }`，内部是模块级项（Item 列表）。
+    fn parse_static_if_branch(&mut self, what: &str) -> PResult<Vec<N<Item>>> {
+        let t = self.expect("{", None)?;
+        let mut items: Vec<N<Item>> = Vec::new();
+        loop {
+            self.nl();
+            if self.at("}") || self.at("EOF") {
+                break;
+            }
+            match self.parse_top_item() {
+                Ok(mut its) => items.append(&mut its),
+                Err(e) => {
+                    self.report(&e);
+                    self.sync();
+                }
+            }
+            if self.errors >= MAX_PARSE_ERRORS {
+                break;
+            }
+        }
+        self.expect("}", None)?;
+        let _ = t;
+        let _ = what;
+        Ok(items)
     }
 
     fn parse_while(&mut self) -> PResult<N<Stmt>> {

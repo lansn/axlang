@@ -153,6 +153,15 @@ pub enum Item {
         params: Vec<String>,
         body: MacroBody,
     },
+    /// D 语言风格 `static if` 编译期条件编译。
+    /// `static if (cond) { items } else { items }`，cond 必须是编译期常量布尔表达式。
+    /// sema 只检查选中分支的 items，未选分支完全跳过（不注册符号、不报错、不生成代码）。
+    /// backend 只发射选中分支的 C 代码。
+    StaticIf {
+        cond: EPtr,
+        then_items: Vec<N<Item>>,
+        else_items: Vec<N<Item>>,
+    },
 }
 
 /// 宏体形态（P1 宏系统 v2）：表达式宏 or 语句块宏。
@@ -746,6 +755,19 @@ fn dump_item(it: &Item, tok: &Tok, ind: usize, out: &mut Vec<String>) {
                 MacroBody::Block(b) => {
                     w(out, ind, format!("MACRO {}({}) stmt-body", name, params.join(", ")));
                     dump_block(b, ind + 1, out);
+                }
+            }
+        }
+        Item::StaticIf { cond, then_items, else_items } => {
+            w(out, ind, format!("STATIC_IF {}", ex(cond)));
+            w(out, ind + 1, "THEN:".to_string());
+            for it in then_items {
+                dump_item(&it.k, &it.tok, ind + 2, out);
+            }
+            if !else_items.is_empty() {
+                w(out, ind + 1, "ELSE:".to_string());
+                for it in else_items {
+                    dump_item(&it.k, &it.tok, ind + 2, out);
                 }
             }
         }
