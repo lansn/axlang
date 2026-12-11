@@ -16,7 +16,7 @@ pub const KEYWORDS: &[&str] = &[
     "implement", "override", "parent", "this", "enum", "type",
     "if", "else", "for", "while", "in", "match", "switch", "case", "default", "return",
     "try", "catch", "finally", "throw", "defer", "import", "public", "protected", "private",
-    "static", "new", "as", "break", "continue", "constructor",
+    "scope", "static", "new", "as", "break", "continue", "constructor",
     "extern", "unsafe", "macro", "arena", "with",
     "asm", "volatile", "alignof", "offsetof", "sizeof",
     "abstract",

@@ -1,0 +1,35 @@
+// tests/core/run/defer_scope_exit.ax
+// 验证 defer scope(exit) 在作用域正常退出和抛错路径都执行（与传统 defer 一致）
+import std.io
+import std.strconv
+
+int g_flag = 0
+
+void mark() {
+    g_flag = 1
+}
+
+// scope(exit) 在抛错时也应执行
+result<int> risky_exit() {
+    defer scope(exit) mark()
+    throw error.Invalid("fail")
+}
+
+int main() {
+    // ---------- 正常路径 ----------
+    g_flag = 0
+    {
+        defer scope(exit) mark()
+    }
+    io.writeLine("normal_g_flag=" + strconv.itoa(g_flag))
+
+    // ---------- 抛错路径 ----------
+    g_flag = 0
+    try {
+        risky_exit()
+    } catch (error e) {
+    }
+    io.writeLine("throw_g_flag=" + strconv.itoa(g_flag))
+
+    return 0
+}

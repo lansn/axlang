@@ -251,6 +251,23 @@ pub struct Block {
     pub stmts: Vec<SPtr>,
 }
 
+/// `defer` 的 scope 修饰符：D 语言风格 scope(exit/success/failure)。
+/// - Exit：作用域退出时总是执行（与传统 defer 一致）
+/// - Success：仅在成功路径（未抛错）执行
+/// - Failure：仅在失败路径（抛错）执行
+#[derive(Clone, Debug, PartialEq)]
+pub enum ScopeKind {
+    Exit,
+    Success,
+    Failure,
+}
+
+impl Default for ScopeKind {
+    fn default() -> Self {
+        ScopeKind::Exit
+    }
+}
+
 #[derive(Clone, Debug)]
 pub enum Stmt {
     Block(Block),
@@ -309,7 +326,12 @@ pub enum Stmt {
     ///
     /// 块内 `throw` 与失败展开都跳到本块的 catch 链，而不是返回调用方。
     TryCatch(Box<TryCatchNode>),
+    /// `defer <call>`：作用域退出时总是执行（等同于 scope(exit)）。
+    /// `defer scope(success) <call>`：仅在成功路径（未抛错）执行。
+    /// `defer scope(failure) <call>`：仅在失败路径（抛错）执行。
+    /// 借鉴 D 语言 scope(exit/success/failure)。
     Defer {
+        scope: ScopeKind,
         call: EPtr,
     },
     Break {
@@ -968,7 +990,14 @@ fn dump_stmt(s: &Stmt, tok: &Tok, ind: usize, out: &mut Vec<String>) {
                 dump_block(f, ind + 1, out);
             }
         }
-        Stmt::Defer { call } => w(out, ind, format!("DEFER {}", ex(call))),
+        Stmt::Defer { scope, call } => {
+            let scope_str = match scope {
+                ScopeKind::Exit => "EXIT",
+                ScopeKind::Success => "SUCCESS",
+                ScopeKind::Failure => "FAILURE",
+            };
+            w(out, ind, format!("DEFER {} {}", scope_str, ex(call)))
+        }
         Stmt::Break { label } => w(
             out,
             ind,

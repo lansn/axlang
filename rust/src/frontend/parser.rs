@@ -2148,8 +2148,47 @@ impl<'a> Parser<'a> {
         if k == "defer" {
             self.advance();
             self.nl();
+            // 解析可选的 scope(...) 修饰符：defer scope(failure/success/exit) <call>
+            // 不写 scope 时默认为 scope(exit)，与传统 defer 行为一致
+            let scope = if self.at("scope") {
+                self.advance(); // consume 'scope'
+                self.expect("(", None)?;
+                self.nl();
+                let scope_kind = if self.at("IDENT") {
+                    let word = self.tok(0).text().to_string();
+                    match word.as_str() {
+                        "fail" => {
+                            self.advance();
+                            ScopeKind::Failure
+                        }
+                        "ok" => {
+                            self.advance();
+                            ScopeKind::Success
+                        }
+                        "exit" => {
+                            self.advance();
+                            ScopeKind::Exit
+                        }
+                        _ => {
+                            let tk = self.tok(0).clone();
+                            self.err("E2016", Some(&tk), "文稿 5.4", "defer scope 后须是 exit/ok/fail", &[]);
+                            ScopeKind::Exit
+                        }
+                    }
+                } else {
+                    let tk = self.tok(0).clone();
+                    self.err("E2016", Some(&tk), "文稿 5.4", "defer scope 后须是 exit/ok/fail", &[]);
+                    ScopeKind::Exit
+                };
+                self.nl();
+                self.expect(")", None)?;
+                self.nl();
+                scope_kind
+            } else {
+                ScopeKind::Exit
+            };
             let call = self.parse_expr()?;
-            return Ok(Some(self.nn(t, Stmt::Defer { call })));
+            return Ok(Some(self.nn(t, Stmt::Defer { scope, call })));
         }
         if k == "break" {
             self.advance();

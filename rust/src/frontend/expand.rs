@@ -277,7 +277,7 @@ impl<'a> Expander<'a> {
                     self.expand_block(f, d, depth);
                 }
             }
-            Stmt::Defer { call } => self.expand_expr(call, d, depth),
+            Stmt::Defer { scope: _, call } => self.expand_expr(call, d, depth),
             Stmt::Unsafe { body } => self.expand_block(body, d, depth),
             Stmt::Arena { arena_var: _, body } => self.expand_block(body, d, depth),
             Stmt::With { expr, name: _, body } => {
@@ -726,7 +726,7 @@ impl Hyg {
             Stmt::TryCatch(n) => {
                 self.try_catch(n);
             }
-            Stmt::Defer { call } => self.expr(call),
+            Stmt::Defer { scope: _, call } => self.expr(call),
             Stmt::Unsafe { body } => {
                 self.push();
                 self.block(body);
@@ -1274,7 +1274,7 @@ fn walk_stmt_children(s: &mut Stmt, f: &mut dyn FnMut(&mut EPtr)) {
                 walk_block_children(fb, f);
             }
         }
-        Stmt::Defer { call } => f(call),
+        Stmt::Defer { scope: _, call } => f(call),
         Stmt::StaticAssert { cond, .. } => f(cond),
         Stmt::StaticIf { cond, then_stmts, else_stmts } => {
             f(cond);

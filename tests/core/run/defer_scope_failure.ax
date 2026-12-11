@@ -1,0 +1,42 @@
+// tests/core/run/defer_scope_failure.ax
+// 验证 defer scope(fail) 仅在抛错路径执行；正常返回时不执行
+import std.io
+import std.strconv
+
+int g_flag = 0
+
+void mark() {
+    g_flag = 1
+}
+
+// 正常返回：scope(fail) 不应执行
+result<int> ok_failure() {
+    defer scope(fail) mark()
+    return ok(42)
+}
+
+// 抛错：scope(fail) 应执行
+result<int> fail_failure() {
+    defer scope(fail) mark()
+    throw error.Invalid("fail")
+}
+
+int main() {
+    // ---------- 成功路径 ----------
+    g_flag = 0
+    try {
+        ok_failure()
+    } catch (error e) {
+    }
+    io.writeLine("ok_path_g_flag=" + strconv.itoa(g_flag))
+
+    // ---------- 失败路径 ----------
+    g_flag = 0
+    try {
+        fail_failure()
+    } catch (error e) {
+    }
+    io.writeLine("fail_path_g_flag=" + strconv.itoa(g_flag))
+
+    return 0
+}

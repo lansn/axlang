@@ -38,7 +38,8 @@ pub struct TryCtx<'a> {
 /// 区域变量离开作用域时 `ax_arena_free` 一次性释放区域内全部对象）。
 #[derive(Clone)]
 pub enum DeferAction<'a> {
-    Call(&'a ast::EPtr),
+    /// 用户 `defer scope(...) <call>`：scope 决定在成功/失败/退出时是否执行
+    Call { call: &'a ast::EPtr, scope: ast::ScopeKind },
     /// 局部 string 变量离开作用域自动释放（内存泄漏治理 Phase 1）
     StrFree(String),
     /// 局部数组变量离开作用域自动释放（Phase 2：drop_helper 名 + C 左值）
@@ -363,6 +364,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
     pub fn body(&mut self, _want_ret: bool) -> String {
         self.lines = vec![self.signature()];
         self.ind = 1;
+        // 若函数中有 scope(success/failure) defer、throw 或 try/catch，需在入口声明 ax_scope_ok 标志
+        if self.f.body.map_or(false, |b| Self::needs_ax_scope_ok(b)) {
+            self.emit("bool ax_scope_ok = true;".to_string());
+        }
         // P2-2 栈溢出检测：--stack-check 时每个用户函数 prologue 插桩。
         // 探针为 volatile 局部变量（取其地址近似当前栈位置，volatile 防 -O2 消除）；
         // main/线程首个插桩函数在 C 层懒初始化栈基准，其余函数超限即 trap。
@@ -661,8 +666,11 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             Stmt::Return { .. } => self.return_stmt(s),
             Stmt::Throw { .. } => self.throw_stmt(s),
             Stmt::TryCatch(_) => self.try_catch_stmt(s),
-            Stmt::Defer { call } => {
-                self.defers.last_mut().unwrap().push(DeferAction::Call(call));
+            Stmt::Defer { scope, call } => {
+                self.defers.last_mut().unwrap().push(DeferAction::Call {
+                    call,
+                    scope: scope.clone(),
+                });
             }
             Stmt::Break { .. } => self.break_stmt(s, true),
             Stmt::Continue { .. } => self.break_stmt(s, false),
@@ -2519,6 +2527,99 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         !self.block_has_call(body)
     }
 
+    /// 检查函数体中是否需要声明 ax_scope_ok 标志。
+    /// 需要声明的情况：含 scope(success/failure) defer、含 throw、或含 try/catch。
+    pub fn needs_ax_scope_ok(block: &'a ast::Block) -> bool {
+        Self::block_needs_ax_scope_ok(block)
+    }
+
+    fn block_needs_ax_scope_ok(block: &'a ast::Block) -> bool {
+        for sp in &block.stmts {
+            if Self::stmt_needs_ax_scope_ok(sp) {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn stmt_needs_ax_scope_ok(s: &'a ast::N<ast::Stmt>) -> bool {
+        match &s.k {
+            ast::Stmt::Block(b) => Self::block_needs_ax_scope_ok(b),
+            ast::Stmt::Defer { scope, .. } => {
+                matches!(scope, ast::ScopeKind::Success | ast::ScopeKind::Failure)
+            }
+            ast::Stmt::Throw { .. } => true,
+            ast::Stmt::TryCatch { .. } => true,
+            ast::Stmt::If(n) => {
+                Self::block_needs_ax_scope_ok(&n.then_)
+                    || n.els.as_ref().map_or(false, |e| Self::if_tail_needs_ax_scope_ok(e))
+            }
+            ast::Stmt::For { body, .. } => Self::block_needs_ax_scope_ok(body),
+            ast::Stmt::While { body, .. } => Self::block_needs_ax_scope_ok(body),
+            ast::Stmt::Unsafe { body } => Self::block_needs_ax_scope_ok(body),
+            ast::Stmt::Arena { body, .. } => Self::block_needs_ax_scope_ok(body),
+            ast::Stmt::With { body, .. } => Self::block_needs_ax_scope_ok(body),
+            _ => false,
+        }
+    }
+
+    fn if_tail_needs_ax_scope_ok(tail: &'a ast::IfTail) -> bool {
+        match tail {
+            ast::IfTail::Block(b) => Self::block_needs_ax_scope_ok(b),
+            ast::IfTail::If(inner) => {
+                Self::block_needs_ax_scope_ok(&inner.k.then_)
+                    || inner.k.els.as_ref().map_or(false, |e| Self::if_tail_needs_ax_scope_ok(e))
+            }
+        }
+    }
+
+    fn block_has_scope_defer(block: &'a ast::Block) -> bool {
+        for sp in &block.stmts {
+            if Self::stmt_has_scope_defer(sp) {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn stmt_has_scope_defer(s: &'a ast::N<ast::Stmt>) -> bool {
+        match &s.k {
+            ast::Stmt::Block(b) => Self::block_has_scope_defer(b),
+            ast::Stmt::Defer { scope, .. } => {
+                matches!(scope, ast::ScopeKind::Success | ast::ScopeKind::Failure)
+            }
+            ast::Stmt::If(n) => {
+                Self::block_has_scope_defer(&n.then_)
+                    || n.els.as_ref().map_or(false, |e| Self::if_tail_has_scope_defer(e))
+            }
+            ast::Stmt::TryCatch(n) => {
+                Self::block_has_scope_defer(&n.body)
+                    || n.catches.iter().any(|c| Self::block_has_scope_defer(&c.body))
+                    || n.finally.as_ref().map_or(false, |f| Self::block_has_scope_defer(f))
+            }
+            ast::Stmt::StaticIf { then_stmts, else_stmts, .. } => {
+                then_stmts.iter().any(|sp| Self::stmt_has_scope_defer(sp))
+                    || else_stmts.iter().any(|sp| Self::stmt_has_scope_defer(sp))
+            }
+            ast::Stmt::For { body, .. } => Self::block_has_scope_defer(body),
+            ast::Stmt::While { body, .. } => Self::block_has_scope_defer(body),
+            ast::Stmt::Unsafe { body } => Self::block_has_scope_defer(body),
+            ast::Stmt::Arena { body, .. } => Self::block_has_scope_defer(body),
+            ast::Stmt::With { body, .. } => Self::block_has_scope_defer(body),
+            _ => false,
+        }
+    }
+
+    fn if_tail_has_scope_defer(tail: &'a ast::IfTail) -> bool {
+        match tail {
+            ast::IfTail::Block(b) => Self::block_has_scope_defer(b),
+            ast::IfTail::If(inner) => {
+                Self::block_has_scope_defer(&inner.k.then_)
+                    || inner.k.els.as_ref().map_or(false, |e| Self::if_tail_has_scope_defer(e))
+            }
+        }
+    }
+
     fn block_has_call(&self, block: &'a ast::Block) -> bool {
         for sp in &block.stmts {
             if self.stmt_has_call(sp) {
@@ -2574,7 +2675,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     || n.catches.iter().any(|c| self.block_has_call(&c.body))
                     || n.finally.as_ref().map_or(false, |f| self.block_has_call(f))
             }
-            ast::Stmt::Defer { call } => self.expr_has_call(call),
+            ast::Stmt::Defer { scope: _, call } => self.expr_has_call(call),
             ast::Stmt::Break { .. } | ast::Stmt::Continue { .. } => false,
             ast::Stmt::Unsafe { body } => self.block_has_call(body),
             ast::Stmt::Arena { body, .. } => self.block_has_call(body),
@@ -2716,6 +2817,8 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         let msg_c = self.gen(msg, Some(&t_string()), false, false);
         self.emit("{".to_string());
         self.ind += 1;
+        // 抛错：标记当前路径为失败，使 scope(failure) defer 生效、scope(success) defer 跳过
+        self.emit("ax_scope_ok = false;".to_string());
         self.emit(format!("ax_err e_ = ax_err_new({}, {});", code, msg_c));
         if let Some((err_var, target, depth)) = self
             .try_stack
@@ -2805,6 +2908,8 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             });
             self.block(Some(&c.body), None, None);
             self.try_stack.pop();
+            // catch 已捕获错误：标记恢复成功，使后续 scope(success) defer 生效
+            self.emit("ax_scope_ok = true;".to_string());
             self.emit(format!("goto {};", fin_label));
             self.ind -= 1;
             self.emit("}".to_string());
@@ -2893,7 +2998,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
 
     pub(super) fn emit_defer_action(&mut self, a: &DeferAction<'a>) {
         match a {
-            DeferAction::Call(c) => self.emit_defer_call(c),
+            DeferAction::Call { call, scope } => self.emit_defer_call_with_scope(call, scope),
             DeferAction::StrFree(v) => {
                 self.emit(format!("ax_str_free(&{});", v));
             }
@@ -2909,11 +3014,24 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         }
     }
 
-    fn emit_defer_call(&mut self, call: &'a ast::EPtr) {
+    fn emit_defer_call_with_scope(&mut self, call: &'a ast::EPtr, scope: &ast::ScopeKind) {
         let v = self.gen(call, None, false, true);
-        if !v.is_empty() && v != "0" {
-            // defer 调用是语句位置的副作用，必须 emit 出去（与 simple() 一致）
-            self.emit(format!("(void)({});", v));
+        if v.is_empty() || v == "0" {
+            return;
+        }
+        match scope {
+            ast::ScopeKind::Exit => {
+                // 传统 defer：作用域退出时总是执行
+                self.emit(format!("(void)({});", v));
+            }
+            ast::ScopeKind::Success => {
+                // 仅在成功路径（未抛错）执行
+                self.emit(format!("if (ax_scope_ok) {{ (void)({}); }}", v));
+            }
+            ast::ScopeKind::Failure => {
+                // 仅在失败路径（抛错）执行
+                self.emit(format!("if (!ax_scope_ok) {{ (void)({}); }}", v));
+            }
         }
     }
 

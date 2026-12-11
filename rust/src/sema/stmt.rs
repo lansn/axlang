@@ -1825,7 +1825,7 @@ impl<'a> Sema<'a> {
 
     fn check_defer(&mut self, s: &ast::SPtr) {
         let call = match &s.k {
-            Stmt::Defer { call } => call,
+            Stmt::Defer { scope: _, call } => call,
             _ => return,
         };
         if !matches!(&call.k, Expr::Call { .. } | Expr::MethodCall { .. } | Expr::SafeCall { .. }) {
