@@ -1,0 +1,90 @@
+// tests/core/run/defer_scope_recursive.ax
+// 验证 ax_scope_ok 在嵌套块、抛错、catch 恢复中的递归传播
+// 预期：
+//   path_ok:    scope(ok) 执行，scope(fail) 不执行  → ok=1, fail=0
+//   path_fail:  scope(ok) 不执行，scope(fail) 执行  → ok=0, fail=1
+//   nested:     内层抛错，内层 scope(fail) 执行，外层 scope(ok) 不执行 → ok=0, fail=1
+//   path_catch: catch 后 ax_scope_ok 恢复为 true，后续 scope(ok) 执行 → ok=1, fail=0
+import std.io
+import std.strconv
+
+bool g_ok = false
+bool g_fail = false
+
+void set_ok() { g_ok = true }
+void set_fail() { g_fail = true }
+
+// 正常返回：scope(ok) 应执行，scope(fail) 不应执行
+result<int> path_ok() {
+    defer scope(ok) set_ok()
+    defer scope(fail) set_fail()
+    return ok(1)
+}
+
+// 抛错：scope(ok) 不应执行，scope(fail) 应执行
+result<int> path_fail() {
+    defer scope(ok) set_ok()
+    defer scope(fail) set_fail()
+    throw error.Invalid("fail")
+}
+
+// 嵌套块：内层抛错，内层 scope(fail) 执行，外层 scope(ok) 不应执行
+result<int> nested_blocks() {
+    {
+        defer scope(ok) set_ok()
+        {
+            defer scope(fail) set_fail()
+            throw error.Invalid("deep fail")
+        }
+    }
+    return ok(2)
+}
+
+// catch 后 ax_scope_ok 恢复为 true，后续的 scope(ok) 应执行
+result<int> path_catch() {
+    defer scope(ok) set_ok()
+    defer scope(fail) set_fail()
+    try {
+        throw error.Invalid("inner")
+    } catch (error e) {
+    }
+    return ok(3)
+}
+
+int main() {
+    // ---------- 路径1：正常返回 ----------
+    g_ok = false
+    g_fail = false
+    var r1 = path_ok()
+    io.writeLine("path_ok_ok=" + (g_ok ? "1" : "0"))
+    io.writeLine("path_ok_fail=" + (g_fail ? "1" : "0"))
+
+    // ---------- 路径2：抛错 ----------
+    g_ok = false
+    g_fail = false
+    try {
+        var r2 = path_fail()
+    } catch (error e) {
+    }
+    io.writeLine("path_fail_ok=" + (g_ok ? "1" : "0"))
+    io.writeLine("path_fail_fail=" + (g_fail ? "1" : "0"))
+
+    // ---------- 路径3：嵌套块抛错 ----------
+    g_ok = false
+    g_fail = false
+    try {
+        var r3 = nested_blocks()
+    } catch (error e) {
+    }
+    io.writeLine("nested_ok=" + (g_ok ? "1" : "0"))
+    io.writeLine("nested_fail=" + (g_fail ? "1" : "0"))
+
+    // ---------- 路径4：catch 恢复 ----------
+    g_ok = false
+    g_fail = false
+    var r4 = path_catch()
+    io.writeLine("path_catch_ok=" + (g_ok ? "1" : "0"))
+    io.writeLine("path_catch_fail=" + (g_fail ? "1" : "0"))
+
+    return 0
+}
