@@ -2252,6 +2252,7 @@ impl<'a> Parser<'a> {
                 return Ok(Some(self.nn(t, Stmt::VarTuple { names, init })));
             }
             // 支持 `var a,b=1,2`：多个变量名（逗号分隔）+ 多个初值（逗号分隔）
+            // `var` 是类型推断关键字，必须有初值（否则无法推断，E3002）。
             let mut names = vec![self.expect_ident("变量名")?.text().to_string()];
             while self.accept(",").is_some() {
                 self.nl();
@@ -2354,16 +2355,15 @@ impl<'a> Parser<'a> {
                             },
                         )));
                     } else {
-                        // 没有 `=`：单个变量名，走旧路径（可能无初值错误）
-                        let name = names.into_iter().next().unwrap();
+                        // 没有 `=`：方案 B 允许无初值，inits 为空，零初始化
+                        // 仅当后继是语句终止符时才作为变量声明，否则回滚走表达式路径
                         if self.at("NL") || self.at(";") || self.at("}") || self.at("EOF") {
-                            self.err("E3002", Some(&t), "文稿 3.3", "变量声明必须有初值", &[]);
                             return Ok(Some(self.nn(
                                 t.clone(),
                                 Stmt::VarDecl {
                                     explicit_ty: Some(ty),
                                     is_var: false,
-                                    names: vec![name],
+                                    names,
                                     inits: vec![],
                                     attrs: stmt_attrs,
                                 },

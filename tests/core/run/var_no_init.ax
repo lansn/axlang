@@ -1,0 +1,84 @@
+// tests/core/run/var_no_init.ax —— 方案 B：局部变量无初值零初始化测试
+// 验证点：
+//   1. int x; 零值为 0
+//   2. string s; 零值为空字符串 ""
+//   3. decimal d; 零值为 0.00
+//   4. int x2; 显式类型，无初值，零值为 0
+//   5. string s2; 显式类型，无初值，零值为空字符串
+//   6. int[] arr; 零值数组（len=0），可 push 并访问
+//   7. map<string, int> m; 零值 map（len=0），可 set/get
+//   8. int a, b, c; 多变量无初值，全部为 0
+//   9. 作用域退出自动释放（string/array/map 不 crash）
+// 预期输出：见 var_no_init.out
+import std.io
+import std.strconv
+import std.string
+
+int main() {
+    // ---------- 1. int 零值 ----------
+    int x
+    io.writeLine("int_zero=")
+    io.writeLine(strconv.itoa(x))   // 期望 0
+
+    // ---------- 2. string 零值 ----------
+    string s
+    io.writeLine("string_zero=")
+    io.writeLine(s)                 // 期望（空行）
+    io.writeLine("string_len=")
+    io.writeLine(strconv.itoa(std.string.len(s)))  // 期望 0
+
+    // ---------- 3. decimal 零值 ----------
+    decimal d
+    println("decimal_zero=", d)     // 期望 0.00
+
+    // ---------- 4. int 显式类型无初值 ----------
+    int x2
+    io.writeLine("int_x2_zero=")
+    io.writeLine(strconv.itoa(x2))  // 期望 0
+
+    // ---------- 5. string 显式类型无初值 ----------
+    string s2
+    io.writeLine("string_s2_zero=")
+    io.writeLine(s2)                // 期望（空行）
+
+    // ---------- 6. int[] 数组零值 ----------
+    int[] arr
+    io.writeLine("arr_len=")
+    io.writeLine(strconv.itoa(arr.len()))   // 期望 0
+    arr.push(10)
+    arr.push(20)
+    io.writeLine("arr_len_after_push=")
+    io.writeLine(strconv.itoa(arr.len()))   // 期望 2
+    io.writeLine("arr_0=")
+    io.writeLine(strconv.itoa(arr[0]))      // 期望 10
+    free(arr)
+
+    // ---------- 7. map 零值 ----------
+    map<string, int> m
+    m["a"] = 1
+    m["b"] = 2
+    io.writeLine("map_a=")
+    io.writeLine(strconv.itoa(m["a"]))      // 期望 1
+    io.writeLine("map_b=")
+    io.writeLine(strconv.itoa(m["b"]))      // 期望 2
+    free(m)
+
+    // ---------- 8. 多变量无初值 ----------
+    int a, b, c
+    io.writeLine("multi_a=")
+    io.writeLine(strconv.itoa(a))  // 期望 0
+    io.writeLine("multi_b=")
+    io.writeLine(strconv.itoa(b))  // 期望 0
+    io.writeLine("multi_c=")
+    io.writeLine(strconv.itoa(c))  // 期望 0
+
+    // ---------- 9. 作用域内 string 自动释放 ----------
+    {
+        string tmp = "hello"
+        io.writeLine("tmp=")
+        io.writeLine(tmp)           // 期望 hello
+    } // tmp 离开作用域自动 free，不 crash
+
+    io.writeLine("var_no_init_ok")
+    return 0
+}

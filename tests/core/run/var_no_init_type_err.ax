@@ -1,0 +1,10 @@
+// tests/core/run/var_no_init_type_err.ax —— 方案 B：var 无初值应报 E3002
+// var 是类型推断关键字，必须有初值，否则无法推断类型
+// EXPECT: E3002
+import std.io
+
+int main() {
+    var x  // 无类型、无初值，应报 E3002
+    io.writeLine("should_not_reach")
+    return 0
+}

@@ -632,7 +632,7 @@ impl<'a> Sema<'a> {
             self.err("E3002", &s.tok, "文稿 3.3", "变量声明至少需要一个变量名", &[]);
             return;
         }
-        if inits.len() != names.len() {
+        if !inits.is_empty() && inits.len() != names.len() {
             self.err(
                 "E4027",
                 &s.tok,
@@ -689,10 +689,27 @@ impl<'a> Sema<'a> {
             self.err("E3006", &s.tok, "T-13", "`var` 只能用于局部变量", &[]);
         }
 
-        // 逐个处理每个 (name, init) 对
+        // 逐个处理每个 name（方案 B：允许无初值，按零初始化处理）
         let mut declared: Vec<(String, Rc<RefCell<VarInfo>>)> = Vec::with_capacity(names.len());
-        for (i, (nm, init)) in names.iter().zip(inits.iter()).enumerate() {
+        for (i, nm) in names.iter().enumerate() {
+            let init = inits.get(i);
             let init_ty_opt = shared_ty.as_ref();
+            // 无初值：要求有显式类型（var 无法推断），零初始化
+            let init = match init {
+                Some(e) => e,
+                None => {
+                    let dst = match shared_ty.clone() {
+                        Some(t) => t,
+                        None => {
+                            self.err("E4007", &s.tok, "T-11", "`var` 无初值时必须指定类型（如 `var int x`）", &[]);
+                            t_object()
+                        }
+                    };
+                    let v = self.declare(nm, dst.clone(), false, &s.tok);
+                    self.sl(s.id).varinfo = Some(v.clone());
+                    continue;
+                }
+            };
             let t = self.check_expr(init, init_ty_opt);
 
             // 变量声明初值为 `&x`：登记活跃借用
