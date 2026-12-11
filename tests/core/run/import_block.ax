@@ -1,0 +1,28 @@
+// tests/core/run/import_block.ax —— import {} 块形式多包导入（借鉴 Go 多包导入）
+// 块内每行一个模块路径，分号可选；每个路径生成独立的 Item::Import
+
+import {
+    std.io
+    std.strconv
+    std.string
+}
+
+int main() {
+    int c = std.string.compare("abc", "abd")
+    io.writeLine("string.compare(abc,abd)=")
+    io.writeLine(strconv.itoa(c))
+
+    int c2 = std.string.compare("abc", "abc")
+    io.writeLine("string.compare(abc,abc)=")
+    io.writeLine(strconv.itoa(c2))
+
+    int parsed = strconv.parseInt("255", 10)
+    io.writeLine("parseInt(255)=")
+    io.writeLine(strconv.itoa(parsed))
+
+    string hex = strconv.formatInt(255, 16)
+    io.writeLine("formatInt(255,16)=")
+    io.writeLine(hex)
+
+    return 0
+}

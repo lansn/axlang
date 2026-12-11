@@ -454,6 +454,10 @@ impl<'a> Parser<'a> {
             return Ok(vec![self.nn(t, Item::StaticAssert { cond, msg })]);
         }
         if self.at("import") {
+            // import {} 块形式：一次导入多个包（借鉴 Go 多包导入，axlang 用花括号块）
+            if self.tok(1).is("{") {
+                return self.parse_import_block();
+            }
             return Ok(vec![self.parse_import()?]);
         }
         // D 语言风格 `static if` 编译期条件编译：
@@ -743,6 +747,47 @@ impl<'a> Parser<'a> {
             self.nl();
         }
         Ok(self.nn(t, Item::Import { path, alias, names, c_header, c_bind }))
+    }
+
+    /// `import { std.io; std.string; std.file }`：块形式多包导入（借鉴 Go 多包导入）。
+    /// 块内每行一个模块路径，分号可选；每个路径生成独立的 Item::Import。
+    /// 不支持 as 别名、选择性导入 {names}、C.header/C.bind（如需请用单行 import）。
+    fn parse_import_block(&mut self) -> PResult<Vec<N<Item>>> {
+        let t = self.expect("import", None)?;
+        self.expect("{", None)?;
+        self.nl();
+        let mut items: Vec<N<Item>> = Vec::new();
+        while !self.at("}") && !self.at("EOF") {
+            self.nl();
+            if self.at("}") || self.at("EOF") {
+                break;
+            }
+            // 解析单个模块路径：std.io / std.string 等多级标识符
+            let mut path = vec![self.expect_ident("模块名")?.text().to_string()];
+            while self.at(".") && self.tok(1).is("IDENT") {
+                self.advance(); // 吃掉 "."
+                let seg = self.tok(0).clone();
+                let name = seg.text();
+                path.push(name.to_string());
+                self.advance();
+            }
+            // 可选分号
+            if self.at(";") {
+                self.advance();
+            } else {
+                self.nl();
+            }
+            items.push(self.nn(t.clone(), Item::Import {
+                path,
+                alias: None,
+                names: None,
+                c_header: None,
+                c_bind: None,
+            }));
+            self.nl();
+        }
+        self.expect("}", None)?;
+        Ok(items)
     }
 
     fn parse_const(&mut self, vis: Option<String>, attrs: Vec<Attr>) -> PResult<N<Item>> {
