@@ -1,5 +1,5 @@
 // tests/core/run/import_block.ax —— import {} 块形式多包导入（借鉴 Go 多包导入）
-// 块内每行一个模块路径，分号可选；每个路径生成独立的 Item::Import
+// 简化语法：块内每行一个模块路径，换行时分号可省略；同一行多个路径必须用 ; 分隔
 
 import {
     std.io

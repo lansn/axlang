@@ -1,0 +1,12 @@
+// tests/core/run/import_block_semicolon.ax —— import {} 同一行分号 + 换行省略分号混合
+// 简化语法：同一行多个路径必须用 ; 分隔；换行时分号可省略
+import {
+    std.io; std.strconv
+    std.string
+}
+
+int main() {
+    int c = std.string.compare("abc", "abd")
+    io.writeLine("import_block_semicolon_ok")
+    return 0
+}

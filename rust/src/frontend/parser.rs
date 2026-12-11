@@ -750,7 +750,8 @@ impl<'a> Parser<'a> {
     }
 
     /// `import { std.io; std.string; std.file }`：块形式多包导入（借鉴 Go 多包导入）。
-    /// 块内每行一个模块路径，分号可选；每个路径生成独立的 Item::Import。
+    /// 块内每行一个模块路径；换行时分号可省略，同一行多个路径必须用 `;` 分隔；
+    /// 每个路径生成独立的 Item::Import。
     /// 不支持 as 别名、选择性导入 {names}、C.header/C.bind（如需请用单行 import）。
     fn parse_import_block(&mut self) -> PResult<Vec<N<Item>>> {
         let t = self.expect("import", None)?;
