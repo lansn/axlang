@@ -343,6 +343,16 @@ pub enum Stmt {
         cond: EPtr,
         msg: Option<String>,
     },
+    /// D 语言风格 `static if` 编译期条件编译（语句级）。
+    /// `static if <编译期常量布尔表达式> { stmts } else { stmts }`，可用于函数体内、
+    /// 类/struct 方法体内等任意语句作用域。cond 必须是编译期常量布尔表达式。
+    /// sema 只检查选中分支的语句，未选分支完全跳过（不注册符号、不报错、不生成代码）。
+    /// backend 只发射选中分支的 C 代码。
+    StaticIf {
+        cond: EPtr,
+        then_stmts: Vec<SPtr>,
+        else_stmts: Vec<SPtr>,
+    },
 }
 
 /// IfNode 语句与表达式两用（if 作表达式是语言特性）。
@@ -997,6 +1007,16 @@ fn dump_stmt(s: &Stmt, tok: &Tok, ind: usize, out: &mut Vec<String>) {
                 msg.as_deref().unwrap_or("<none>")
             ),
         ),
+        Stmt::StaticIf { cond, then_stmts, else_stmts, .. } => {
+            w(out, ind, format!("STATIC_IF cond={}", ex(cond)));
+            for sp in then_stmts.iter() {
+                dump_stmt(&sp.k, &sp.tok, ind + 1, out);
+            }
+            w(out, ind, "ELSE".to_string());
+            for sp in else_stmts.iter() {
+                dump_stmt(&sp.k, &sp.tok, ind + 1, out);
+            }
+        }
     }
     let _ = tok;
 }

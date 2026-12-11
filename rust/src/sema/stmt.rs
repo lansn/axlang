@@ -316,6 +316,12 @@ impl<'a> Sema<'a> {
                     None => false,
                 }
             }
+            Stmt::StaticIf { then_stmts, else_stmts, .. } => {
+                // static if 两个分支均可能被选中，只有两边都离开循环才算
+                let then_ok = then_stmts.iter().all(|sp| self.stmt_leaves_loop(sp));
+                let else_ok = else_stmts.iter().all(|sp| self.stmt_leaves_loop(sp));
+                then_ok && else_ok
+            }
             _ => false,
         }
     }
@@ -349,6 +355,12 @@ impl<'a> Sema<'a> {
             Stmt::Return { .. } | Stmt::Throw { .. } => true,
             Stmt::Block(b) => self.block_leaves_func(b),
             Stmt::If(n) => self.ifnode_leaves_func(n),
+            Stmt::StaticIf { then_stmts, else_stmts, .. } => {
+                // static if 两个分支均可能被选中，只有两边都离开函数才算
+                let then_ok = then_stmts.iter().all(|sp| self.stmt_leaves_func(sp));
+                let else_ok = else_stmts.iter().all(|sp| self.stmt_leaves_func(sp));
+                then_ok && else_ok
+            }
             Stmt::TryCatch(n) => {
                 if let Some(f) = &n.finally {
                     if self.block_leaves_func(f) {
@@ -554,6 +566,9 @@ impl<'a> Sema<'a> {
             Stmt::GlobalAssign { name, value } => self.check_global_assign(s, name, value),
             Stmt::StaticAssert { cond, msg } => {
                 self.check_static_assert(cond, msg.as_deref(), &s.tok);
+            }
+            Stmt::StaticIf { cond, then_stmts, else_stmts } => {
+                self.check_static_if_stmt(s.id, &s.tok, cond, then_stmts, else_stmts);
             }
         }
         self.scan_stmt_uses();

@@ -3447,14 +3447,37 @@ let ty = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, p.k.varargs);
         }
     }
 
+    /// 语句级 `static if` 语义检查：评估编译期条件，只检查选中分支的语句，
+    /// 未选分支完全跳过（不注册符号、不报错、不生成代码）。
+    fn check_static_if_stmt(&mut self, _id: u32, tok: &Tok, cond: &ast::EPtr, then_stmts: &[ast::SPtr], else_stmts: &[ast::SPtr]) {
+        let take_true = match self.eval_const(cond) {
+            Some(ConstVal::Bool(b)) => b,
+            Some(_) => {
+                self.err("E4002", tok, "文稿 5.1", "`static if` 条件必须是编译期常量布尔值", &[]);
+                false
+            }
+            None => {
+                self.err("E3061", tok, "文稿 5.1", "`static if` 条件必须是编译期常量表达式", &[]);
+                false
+            }
+        };
+        let selected = if take_true { then_stmts } else { else_stmts };
+        // 只检查选中分支的语句，未选分支完全跳过
+        if !selected.is_empty() {
+            let block = ast::Block { tok: tok.clone(), stmts: selected.to_vec() };
+            self.check_block(&block, true);
+        }
+    }
+
     fn resolve_const_decl(&mut self, item: &'a ast::N<Item>) {
         let (name, ty) = match &item.k {
             Item::ConstDecl { name, ty, .. } => (name, ty),
             _ => return,
         };
         let reg = self.reg_name(name);
+        // 若 pre_eval_consts 已预注册（供 static if 条件引用 const），此处静默跳过，
+        // 避免重复声明报 E3004。
         if self.consts.contains_key(&reg) {
-            self.err("E3004", &item.tok, "N-4", "常量 `{0}` 重复声明", &[&name]);
             return;
         }
         let t = match ty {
@@ -3473,8 +3496,8 @@ let ty = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, p.k.varargs);
             ty: RefCell::new(t),
             value: RefCell::new(None),
         });
-        self.consts.insert(reg, cell);
-        if let Some(canon) = self.export_canon() {
+        self.consts.insert(reg.clone(), cell);
+                if let Some(canon) = self.export_canon() {
             self.mod_syms
                 .entry(canon.clone())
                 .or_default()
@@ -3493,12 +3516,84 @@ let ty = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, p.k.varargs);
         matches!(&item.k, Item::ConstDecl { vis, .. } if vis.as_deref() == Some("public"))
     }
 
+    /// 预注册模块级 const 并求值，供 `static if` 条件中的 const 引用使用。
+    ///
+    /// 在 `collect()` / `flatten_static_if()` 之前执行，确保：
+    /// 1. const 名已注册到 `self.consts`（名字可查）；
+    /// 2. const 值已求值并存入 `cell.value`（`eval_const` 可取到值）。
+    ///
+    /// 处理所有模块（extras + 入口文件）的顶层 `Item::ConstDecl`，按源码顺序求值，
+    /// 这样后续定义的 const 可引用前面已定义的 const。
+    fn pre_eval_consts(&mut self) {
+        // 收集所有模块的顶层 items（extras 被导入者在前，入口文件在后，保持拓扑序）
+        let mut all_items: Vec<&'a ast::N<Item>> = Vec::new();
+        for m in &self.extras {
+            all_items.extend(m.module.items.iter());
+        }
+        all_items.extend(self.mod_.items.iter());
+
+        for item in all_items {
+            if let Item::ConstDecl { name, ty, init, .. } = &item.k {
+                let reg = self.reg_name(name);
+                // 注册到 self.consts（若已存在则报重复声明 E3004）
+                if !self.consts.contains_key(&reg) {
+                    let t = match ty {
+                        Some(t) => {
+                            let (rt, rejected) = self.resolve_value_type(t, &t.tok, "常量");
+                            if rejected {
+                                t_int()
+                            } else {
+                                rt
+                            }
+                        }
+                        None => t_int(),
+                    };
+                    let cell = Rc::new(ConstCell {
+                        ty: RefCell::new(t),
+                        value: RefCell::new(None),
+                    });
+                    self.consts.insert(reg.clone(), cell);
+                } else {
+                    self.err("E3004", &item.tok, "N-4", "const `{0}` 重复声明", &[&name]);
+                }
+                // 求值并存值
+                let cell = self.consts.get(&reg).unwrap().clone();
+                let declared = if ty.is_some() {
+                    Some(cell.ty.borrow().clone())
+                } else {
+                    None
+                };
+                let t2 = self.check_expr(init, declared.as_ref());
+                if declared.is_none() {
+                    if matches!(&*t2, TyS::Null | TyS::Void | TyS::Range | TyS::Never) {
+                        self.err("E4007", &init.tok, "T-12", "无法从初始化器推断 const 类型", &[]);
+                        *cell.ty.borrow_mut() = t_int();
+                    } else {
+                        *cell.ty.borrow_mut() = t2;
+                    }
+                } else {
+                    let dst = declared.clone().unwrap();
+                    self.coerce(init, &dst, "const 初始化");
+                }
+                let v = self.eval_const(init);
+                if v.is_none() {
+                    self.err("E3003", &init.tok, "S-2", "const 初始化器必须是常量表达式", &[]);
+                }
+                *cell.value.borrow_mut() = v;
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- 入口
 
     pub fn run(&mut self) {
+        // 第 0 步：预注册模块级 const 并求值，供后续 static if 条件中的 const 引用使用。
+        // 此时尚未进入 collect/flatten_static_if，const 已有名字注册与值，
+        // 静态 if 条件可通过 eval_const 引用已定义的 const/enum 变量。
+        self.pre_eval_consts();
         self.collect();
         self.resolve_decls();
-        // 常量
+        // 常量（跳过 pre_eval_consts 已求值的 const，避免重复处理）
         let items: Vec<&'a ast::N<Item>> = self.decl_order.clone();
         let mods = self.decl_mod.clone();
         for (item, modc) in items.iter().zip(mods.iter()) {
@@ -3507,8 +3602,12 @@ let ty = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, p.k.varargs);
                 let reg = self.reg_name(name);
                 let cell = match self.consts.get(&reg) {
                     Some(c) => c.clone(),
-                    None => continue, // 重复声明：前一次声明占用了 key，跳过
+                    None => continue,
                 };
+                // 若 pre_eval_consts 已经求值，则跳过（避免重复 check_expr/coerce/eval_const）
+                if cell.value.borrow().is_some() {
+                    continue;
+                }
                 let declared = if ty.is_some() {
                     Some(cell.ty.borrow().clone())
                 } else {

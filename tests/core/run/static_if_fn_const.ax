@@ -1,0 +1,20 @@
+// tests/core/run/static_if_fn_const.ax —— 函数体内 static if 条件引用 const 变量
+// 结合改进 1（const 时序）和改进 2（函数体作用域）
+
+import std.io
+
+const bool show_detail = true
+
+void process() {
+    static if show_detail {
+        io.writeLine("detail: on")
+    } else {
+        io.writeLine("detail: off")
+    }
+}
+
+int main() {
+    process()
+    io.writeLine("static_if_fn_const: ok")
+    return 0
+}

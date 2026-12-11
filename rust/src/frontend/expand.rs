@@ -286,6 +286,12 @@ impl<'a> Expander<'a> {
             }
             Stmt::GlobalAssign { value, .. } => self.expand_expr(value, d, depth),
             Stmt::StaticAssert { cond, .. } => self.expand_expr(cond, d, depth),
+            Stmt::StaticIf { cond, then_stmts, else_stmts, .. } => {
+                self.expand_expr(cond, d, depth);
+                for sp in then_stmts.iter_mut().chain(else_stmts.iter_mut()) {
+                    self.expand_stmt(sp, d, depth);
+                }
+            }
             Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Return { value: None } => {}
         }
     }
@@ -739,6 +745,12 @@ impl Hyg {
             }
             Stmt::GlobalAssign { value, .. } => self.expr(value),
             Stmt::StaticAssert { cond, .. } => self.expr(cond),
+            Stmt::StaticIf { cond, then_stmts, else_stmts, .. } => {
+                self.expr(cond);
+                for sp in then_stmts.iter_mut().chain(else_stmts.iter_mut()) {
+                    self.stmt(sp);
+                }
+            }
             Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Return { value: None } => {}
         }
     }
@@ -1264,6 +1276,15 @@ fn walk_stmt_children(s: &mut Stmt, f: &mut dyn FnMut(&mut EPtr)) {
         }
         Stmt::Defer { call } => f(call),
         Stmt::StaticAssert { cond, .. } => f(cond),
+        Stmt::StaticIf { cond, then_stmts, else_stmts } => {
+            f(cond);
+            for stmt in then_stmts.iter_mut() {
+                walk_stmt_children(&mut stmt.k, f);
+            }
+            for stmt in else_stmts.iter_mut() {
+                walk_stmt_children(&mut stmt.k, f);
+            }
+        }
         Stmt::Unsafe { body } => walk_block_children(body, f),
         Stmt::Arena { arena_var: _, body } => walk_block_children(body, f),
         Stmt::With { expr, name: _, body } => {

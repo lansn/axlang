@@ -68,6 +68,32 @@ impl<'a> Sema<'a> {
                         base_expr_id = Some(base_id);
                     }
                 }
+                Stmt::StaticIf { then_stmts, else_stmts, .. } => {
+                    // static if 是编译期条件编译，两个分支均可能被选中（保守处理）
+                    for sp2 in then_stmts.iter().chain(else_stmts.iter()) {
+                        match &sp2.k {
+                            Stmt::If(n) => {
+                                if let Some(base_id) = self.extract_base_return_id(&n.then_) {
+                                    base_cond_id = Some(n.cond.id);
+                                    base_expr_id = Some(base_id);
+                                }
+                            }
+                            Stmt::Return { value } => {
+                                if let Some(expr) = value {
+                                    if let Some((os_id, op, ril, arg_ids)) =
+                                        self.extract_recursive_binop(expr, f)
+                                    {
+                                        other_side_id = Some(os_id);
+                                        binop_op = Some(op);
+                                        rec_is_left = Some(ril);
+                                        rec_arg_ids = Some(arg_ids);
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
                 Stmt::Return { value } => {
                     if let Some(expr) = value {
                         // 检查是否为 `X op rec_call(args)` 或 `rec_call(args) op X`
@@ -212,6 +238,17 @@ impl<'a> Sema<'a> {
                 }
                 None
             }
+            Stmt::StaticIf { cond, then_stmts, else_stmts } => {
+                if cond.id == id {
+                    return Some(&**cond);
+                }
+                for sp in then_stmts.iter().chain(else_stmts.iter()) {
+                    if let Some(e) = Self::find_expr_in_stmt(&sp.k, id) {
+                        return Some(e);
+                    }
+                }
+                None
+            }
             Stmt::Block(b) => Self::find_expr_in_block(b, id),
             Stmt::While { cond, body, .. } => {
                 if cond.id == id {
@@ -309,6 +346,14 @@ impl<'a> Sema<'a> {
                         }
                     }
                 }
+                Stmt::StaticIf { then_stmts, else_stmts, .. } => {
+                    for sp in then_stmts.iter().chain(else_stmts.iter()) {
+                        let blk = ast::Block { tok: sp.tok.clone(), stmts: vec![sp.clone()] };
+                        if self.has_defer_or_try(&blk) {
+                            return true;
+                        }
+                    }
+                }
                 Stmt::Block(b) => {
                     if self.has_defer_or_try(b) {
                         return true;
@@ -381,6 +426,27 @@ impl<'a> Sema<'a> {
                     if let Some(base_id) = self.extract_base_return_id(&n.then_) {
                         base_cond_id = Some(n.cond.id);
                         base_expr_id = Some(base_id);
+                    }
+                }
+                Stmt::StaticIf { then_stmts, else_stmts, .. } => {
+                    // static if 是编译期条件编译，两个分支均可能被选中（保守处理）
+                    for sp2 in then_stmts.iter().chain(else_stmts.iter()) {
+                        match &sp2.k {
+                            Stmt::If(n) => {
+                                if let Some(base_id) = self.extract_base_return_id(&n.then_) {
+                                    base_cond_id = Some(n.cond.id);
+                                    base_expr_id = Some(base_id);
+                                }
+                            }
+                            Stmt::Return { value } => {
+                                if let Some(expr) = value {
+                                    if let Some(sites) = self.extract_multi_rec_sites(expr, f) {
+                                        rec_sites = Some(sites);
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
                     }
                 }
                 Stmt::Return { value } => {
@@ -793,6 +859,12 @@ impl<'a> Sema<'a> {
                     self.collect_callee_fids_from_block(b, fids);
                 }
             }
+            ast::Stmt::StaticIf { then_stmts, else_stmts, .. } => {
+                // static if 是编译期条件编译，两个分支均可能被选中（保守收集）
+                for sp2 in then_stmts.iter().chain(else_stmts.iter()) {
+                    self.collect_callee_fids_from_stmt(&sp2.k, fids);
+                }
+            }
             ast::Stmt::Block(b) => self.collect_callee_fids_from_block(b, fids),
             ast::Stmt::While { cond, body, .. } => {
                 self.collect_callee_fids_from_expr(cond, fids);
@@ -906,6 +978,15 @@ impl<'a> Sema<'a> {
             if let ast::Stmt::If(n) = &sp.k {
                 if let Some(base_id) = self.extract_base_return_id(&n.then_) {
                     return Some((n.cond.id, base_id));
+                }
+            }
+            if let ast::Stmt::StaticIf { then_stmts, else_stmts, .. } = &sp.k {
+                for sp2 in then_stmts.iter().chain(else_stmts.iter()) {
+                    if let ast::Stmt::If(n) = &sp2.k {
+                        if let Some(base_id) = self.extract_base_return_id(&n.then_) {
+                            return Some((n.cond.id, base_id));
+                        }
+                    }
                 }
             }
         }
@@ -1069,6 +1150,13 @@ impl<'a> Sema<'a> {
                     self.collect_mut_rec_sites_from_block(&n.then_, fid, func_idx_in_env, sites);
                     if let Some(ast::IfTail::Block(b)) = &n.els {
                         self.collect_mut_rec_sites_from_block(b, fid, func_idx_in_env, sites);
+                    }
+                }
+                ast::Stmt::StaticIf { then_stmts, else_stmts, .. } => {
+                    // static if 是编译期条件编译，两个分支均可能被选中（保守收集）
+                    for sp2 in then_stmts.iter().chain(else_stmts.iter()) {
+                        let blk = ast::Block { tok: sp2.tok.clone(), stmts: vec![sp2.clone()] };
+                        self.collect_mut_rec_sites_from_block(&blk, fid, func_idx_in_env, sites);
                     }
                 }
                 ast::Stmt::Block(b) => {

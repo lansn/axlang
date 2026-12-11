@@ -2002,6 +2002,15 @@ impl<'a> Parser<'a> {
             let n = self.parse_match()?;
             return Ok(Some(self.nn(t, Stmt::Match(Box::new(n)))));
         }
+        if k == "static" {
+            // D 语言风格 `static if` 编译期条件编译（语句级）。
+            // `static if <cond> { stmts } else { stmts }`，可用于函数体内等任意语句作用域。
+            let next = self.tok(1).clone();
+            if next.is("if") {
+                return self.parse_static_if_stmt();
+            }
+            // `static` 单独出现且后面不是 `if`：交由后续逻辑处理（如报错）
+        }
         if k == "switch" {
             let n = self.parse_switch()?;
             return Ok(Some(self.nn(t, Stmt::Switch(Box::new(n)))));
@@ -2481,6 +2490,54 @@ impl<'a> Parser<'a> {
         let _ = t;
         let _ = what;
         Ok(items)
+    }
+
+    /// 解析语句级 `static if`：`static if <cond> { stmts } else { stmts }`。
+    /// 条件不得加括号；分支体为语句块（可包含普通语句）。
+    fn parse_static_if_stmt(&mut self) -> PResult<Option<N<Stmt>>> {
+        let t_static = self.advance(); // consume 'static'
+        self.expect("if", None)?;
+        self.nl();
+        // static if 条件不得加括号
+        if self.at("(") {
+            let tk = self.tok(0).clone();
+            self.err("E2016", Some(&tk), "文稿 5.1", "static if 条件不得加括号，请写成 `static if 条件 {{ ... }}`", &[]);
+            self.advance(); // consume '('
+            while !self.at("{") && !self.at("NL") && !self.at("EOF") {
+                self.advance();
+            }
+            if self.at(")") {
+                self.advance(); // consume ')'
+            }
+        }
+        let cond = self.parse_expr()?;
+        self.nl();
+        let then_block = self.parse_block()?; // { stmts }
+        let mut else_stmts: Vec<SPtr> = Vec::new();
+        let save = self.p;
+        self.nl();
+        if self.at("else") {
+            self.advance();
+            self.nl();
+            if self.at("if") {
+                // static if ... else static if ... 链式
+                if let Some(inner) = self.parse_static_if_stmt()? {
+                    // 将内层 static if 作为 else 分支的单条语句
+                    else_stmts = vec![Box::new(inner)];
+                }
+            } else {
+                let else_block = self.parse_block()?;
+                else_stmts = else_block.stmts;
+            }
+        } else {
+            self.p = save;
+        }
+        let _ = t_static;
+        Ok(Some(self.nn(t_static, Stmt::StaticIf {
+            cond,
+            then_stmts: then_block.stmts,
+            else_stmts,
+        })))
     }
 
     fn parse_while(&mut self) -> PResult<N<Stmt>> {

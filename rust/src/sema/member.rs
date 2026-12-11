@@ -2811,10 +2811,17 @@ impl<'a> Sema<'a> {
                         return Some(ConstVal::Int(*n));
                     }
                 }
-                match self.res_of(e.id) {
-                    Some(Res::Const(c)) => c.value.borrow().clone(),
-                    _ => None,
+                // 优先用 res_of（sema 已通过 check_expr 解析）
+                if let Some(Res::Const(c)) = self.res_of(e.id) {
+                    return c.value.borrow().clone();
                 }
+                // 回退：按名字查 self.consts（供 static if 预评估使用，此时 res_of 尚未设置）
+                if segs.len() == 1 {
+                    if let Some(cell) = self.consts.get(segs[0].as_str()) {
+                        return cell.value.borrow().clone();
+                    }
+                }
+                None
             }
             Expr::FieldAccess { .. } => {
                 // Rounding / enum_variant 记录在 res/enum_variant 槽

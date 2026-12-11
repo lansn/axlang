@@ -673,6 +673,16 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             }
             // B2 编译期断言：sema 已求值校验，C 层不发射任何代码
             Stmt::StaticAssert { .. } => {}
+            // D 语言风格 `static if` 编译期条件编译（语句级）：
+            // sema 已评估条件并只检查选中分支，这里只需生成选中分支的 C 代码，
+            // 未选分支完全不发射。
+            Stmt::StaticIf { cond, then_stmts, else_stmts } => {
+                let take_true = self.s().eval_const(cond).map_or(false, |v| matches!(v, crate::sema::ConstVal::Bool(true)));
+                let selected = if take_true { then_stmts } else { else_stmts };
+                for sp in selected {
+                    self.stmt(sp);
+                }
+            }
             // B4 Phase 3：arena(ar) { ... } 块。将 current_arena 设为 arena 变量的 C 名，
             // 代码生成块体（块内 map/slice 字面量将走 arena 分配路径），随后恢复。
             // 块退出时自动 ax_arena_free，实现一次性回收，无需 hand-write free。
@@ -2573,6 +2583,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             }
             ast::Stmt::GlobalAssign { value, .. } => self.expr_has_call(value),
             ast::Stmt::StaticAssert { cond, .. } => self.expr_has_call(cond),
+            ast::Stmt::StaticIf { then_stmts, else_stmts, .. } => {
+                then_stmts.iter().any(|sp| self.stmt_has_call(sp))
+                    || else_stmts.iter().any(|sp| self.stmt_has_call(sp))
+            }
         }
     }
 

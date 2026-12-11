@@ -1,0 +1,21 @@
+// tests/core/run/static_if_fn_body.ax —— 函数体内 static if
+// 语法：static if <编译期常量布尔表达式> { stmts } else { stmts }
+// 分支体包含普通语句（如 io.writeLine）
+
+import std.io
+
+void print_flag(bool flag) {
+    if flag {
+        static if true {
+            io.writeLine("static if in body: true branch")
+        } else {
+            io.writeLine("static if in body: else branch")
+        }
+    }
+}
+
+int main() {
+    print_flag(true)
+    io.writeLine("static_if_fn_body: ok")
+    return 0
+}
