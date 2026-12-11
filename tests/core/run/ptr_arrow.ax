@@ -1,0 +1,41 @@
+// tests/core/run/ptr_arrow.ax —— -> 指针成员访问语法糖测试
+// 验证点：
+//   1. ptr->field 等价于 (*ptr).field（结构体字段读取）
+//   2. 多个字段均可通过 -> 访问
+//   3. 通过 -> 读取的值与直接访问结构体字段一致（共享内存）
+// 预期输出：见 ptr_arrow.out
+import std.io
+import std.strconv
+
+struct Pair {
+    int a
+    int b
+}
+
+int main() {
+    Pair p = Pair(10, 20)
+    Pair* pp = &p
+
+    // ---------- 1. -> 读取字段 ----------
+    io.writeLine("arrow_a=")
+    io.writeLine(strconv.itoa(pp->a))   // 期望 10
+    io.writeLine("arrow_b=")
+    io.writeLine(strconv.itoa(pp->b))   // 期望 20
+
+    // ---------- 2. -> 与 (*ptr).field 等价 ----------
+    io.writeLine("deref_a=")
+    io.writeLine(strconv.itoa((*pp).a))  // 期望 10
+    io.writeLine("deref_b=")
+    io.writeLine(strconv.itoa((*pp).b))  // 期望 20
+
+    // ---------- 3. 通过 -> 读取反映直接修改 ----------
+    p.a = 100
+    io.writeLine("after_direct_write_a=")
+    io.writeLine(strconv.itoa(pp->a))   // 期望 100
+
+    p.b = 200
+    io.writeLine("after_direct_write_b=")
+    io.writeLine(strconv.itoa(pp->b))   // 期望 200
+
+    return 0
+}

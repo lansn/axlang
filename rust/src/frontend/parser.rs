@@ -3474,6 +3474,19 @@ impl<'a> Parser<'a> {
         let top = std::mem::replace(&mut self.allow_incdec, false);
         let mut e = self.parse_primary()?;
         loop {
+            // a->b 等价于 (*a).b，指针成员访问语法糖（借鉴 C/C++）
+            if self.at("->") {
+                self.advance(); // consume '->'
+                let name = self.expect_ident("成员名")?.text().to_string();
+                let tok = e.tok.clone();
+                // a->b 等价于 (*a).b，先构造内层解引用，再包为字段访问
+                let deref = self.ne(tok.clone(), Expr::Deref { operand: e })?;
+                e = self.ne(tok, Expr::FieldAccess {
+                    recv: deref,
+                    name,
+                })?;
+                continue;
+            }
             if self.at(".") {
                 let next = &self.tok(1);
                 // 成员名可为标识符，也可为关键字（如 errors.new() 中的 new）；
