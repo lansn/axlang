@@ -1,0 +1,20 @@
+// tests/core/run/const_infer.ax —— 常量声明类型推断（借鉴 Python name = value）
+// 语法：const <name> = <init>  无需显式类型，编译期从初始化器推断
+// 推断规则：bool / int / string / float 等，由 init 表达式的类型决定
+import std.io
+import std.strconv
+
+const debug = true
+const max = 100
+const name = "hello"
+
+int main() {
+    io.writeLine("debug=")
+    io.writeLine(strconv.itoa(if debug { 1 } else { 0 }))
+    io.writeLine("max=")
+    io.writeLine(strconv.itoa(max))
+    io.writeLine("name=")
+    io.writeLine(name)
+    io.writeLine("const_infer_ok")
+    return 0
+}

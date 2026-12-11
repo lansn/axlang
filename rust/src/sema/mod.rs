@@ -3490,6 +3490,9 @@ let ty = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, p.k.varargs);
                     rt
                 }
             }
+            // 无显式类型（如 `const debug = true`）：实际类型已在 pre_eval_consts
+            // 中从 init 表达式推断（bool/int/string 等）。此处仅作兜底默认 int，
+            // 实际类型会在 pre_eval_consts 或第二遍遍历中被推断覆盖。
             None => t_int(),
         };
         let cell = Rc::new(ConstCell {
