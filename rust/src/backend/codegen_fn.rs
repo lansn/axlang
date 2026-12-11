@@ -1136,6 +1136,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         let ct = self.cg.ct(&ty);
         self.emit(format!("{} {} = {};", ct, n, t));
         for (i, name) in names.iter().enumerate() {
+            // `_` 占位符不绑定变量，不生成 C 代码
+            if name == "_" {
+                continue;
+            }
             let et: Ty = match &*ty {
                 TyS::Tuple(elems) => elems[i].clone(),
                 _ => t_int(),

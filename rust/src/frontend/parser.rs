@@ -171,7 +171,19 @@ impl<'a> Parser<'a> {
         self.fail("E2001", &t, "G-1", "期望{0}，得到 `{1}`", &[&what, &display_tok(&t)])
     }
 
-    /// G-2：语句终结符 = NEWLINE | ; | 前瞻到 } | EOF。
+    /// 期望标识符或 `_` 占位符（用于元组解构忽略字段），返回变量名字符串。
+    /// `_` 占位符返回 `"_"`。
+    fn expect_ident_or_underscore_name(&mut self, what: &str) -> PResult<String> {
+        let t = self.tok(0).clone();
+        if t.is("IDENT") {
+            return Ok(self.advance().text().to_string());
+        }
+        if t.is("_") {
+            self.advance();
+            return Ok("_".to_string());
+        }
+        self.fail("E2001", &t, "G-1", "期望{0}，得到 `{1}`", &[&what, &display_tok(&t)])
+    }
     fn expect_term(&mut self) {
         let mut consumed = false;
         if self.at(";") {
@@ -2229,9 +2241,9 @@ impl<'a> Parser<'a> {
             self.advance();
             if self.at("(") {
                 self.advance();
-                let mut names = vec![self.expect_ident("变量名")?.text().to_string()];
+                let mut names = vec![self.expect_ident_or_underscore_name("变量名")?];
                 while self.accept(",").is_some() {
-                    names.push(self.expect_ident("变量名")?.text().to_string());
+                    names.push(self.expect_ident_or_underscore_name("变量名")?);
                 }
                 self.expect(")", None)?;
                 self.expect("=", None)?;

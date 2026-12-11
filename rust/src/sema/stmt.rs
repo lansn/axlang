@@ -417,19 +417,26 @@ impl<'a> Sema<'a> {
                             // 无法为缺失元素提供默认值，保持 E4027 报错。
                             self.err("E4027", &s.tok, "T-38", "元组元素个数不符：{0} 个变量，{1} 个元素", &[&names.len(), &elems.len()]);
                             for n in names {
-                                self.declare(n, t_object(), false, &s.tok);
+                                if n != "_" {
+                                    self.declare(n, t_object(), false, &s.tok);
+                                }
                             }
                         } else {
-                            // 变量数 <= 元素数：逐个绑定，多余元素忽略
+                            // 变量数 <= 元素数：逐个绑定，多余元素忽略；
+                            // `_` 占位符不绑定变量。
                             for (n, et) in names.iter().zip(elems.iter()) {
-                                self.declare(n, et.clone(), false, &s.tok);
+                                if n != "_" {
+                                    self.declare(n, et.clone(), false, &s.tok);
+                                }
                             }
                         }
                     }
                     _ => {
                         self.err("E4027", &init.tok, "T-38", "解构右侧必须是元组", &[]);
                         for n in names {
-                            self.declare(n, t_object(), false, &s.tok);
+                            if n != "_" {
+                                self.declare(n, t_object(), false, &s.tok);
+                            }
                         }
                     }
                 }
