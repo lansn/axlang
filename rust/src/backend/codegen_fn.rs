@@ -2749,6 +2749,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             }),
             ast::Expr::TupleLit { elems } => elems.iter().any(|e| self.expr_has_call(e)),
             ast::Expr::ArrayLit { elems } => elems.iter().any(|e| self.expr_has_call(e)),
+            ast::Expr::ArrayComp { elem, iter, cond, .. } => {
+                self.expr_has_call(elem) || self.expr_has_call(iter) || cond.iter().any(|c| self.expr_has_call(c))
+            }
             ast::Expr::BraceLit { pairs } => pairs.iter().any(|(_, v)| self.expr_has_call(v)),
             ast::Expr::FieldAccess { recv, .. }
             | ast::Expr::SafeAccess { recv, .. }

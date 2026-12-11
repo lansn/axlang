@@ -1,0 +1,40 @@
+// tests/core/run/list_comp.ax
+// 验证 Python 风格列表推导式 [expr for var in range [if cond]]
+import std.io
+import std.strconv
+
+int main() {
+    // ---------- 基础：[i * i for i in 0..5] ----------
+    var squares = [i * i for i in 0..5];
+    io.writeLine("squares=");
+    io.writeLine(strconv.itoa(squares[0]));   // 0
+    io.writeLine(strconv.itoa(squares[1]));   // 1
+    io.writeLine(strconv.itoa(squares[2]));   // 4
+    io.writeLine(strconv.itoa(squares[3]));   // 9
+    io.writeLine(strconv.itoa(squares[4]));   // 16
+
+    // ---------- 带过滤条件：[i * i for i in 0..10 if i % 2 == 0] ----------
+    var evens = [i * i for i in 0..10 if i % 2 == 0];
+    io.writeLine("evens_len=");
+    io.writeLine(strconv.itoa(evens.len()));  // 5 (0,2,4,6,8)
+    io.writeLine(strconv.itoa(evens[0]));     // 0
+    io.writeLine(strconv.itoa(evens[1]));     // 4
+    io.writeLine(strconv.itoa(evens[2]));     // 16
+    io.writeLine(strconv.itoa(evens[3]));     // 36
+    io.writeLine(strconv.itoa(evens[4]));     // 64
+
+    // ---------- 包含上界：[i for i in 0..=3] ----------
+    var inc = [i for i in 0..=3];
+    io.writeLine("inc=");
+    io.writeLine(strconv.itoa(inc[0]));  // 0
+    io.writeLine(strconv.itoa(inc[1]));  // 1
+    io.writeLine(strconv.itoa(inc[2]));  // 2
+    io.writeLine(strconv.itoa(inc[3]));  // 3
+
+    // ---------- 推导式变量不泄露到外部 ----------
+    var leaked = [i for i in 0..3];
+    // i 这里不应可用，若可用会编译失败（E3003 undefined identifier）
+
+    io.writeLine("list_comp_ok");
+    return 0
+}

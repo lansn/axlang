@@ -419,6 +419,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 format!("({}){{{}}}", tyc, vals.join(", "))
             }
             Expr::ArrayLit { .. } => self.array_lit(e, want),
+            Expr::ArrayComp { elem, var, iter, cond } => self.array_comp(e, elem, var, iter, cond),
             Expr::BraceLit { .. } => self.brace_lit(e),
             Expr::Unary { .. } | Expr::AddrOf { .. } | Expr::Deref { .. } => self.unary(e),
             Expr::GlobalRef { name } => {
@@ -1171,6 +1172,97 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 etc
             )
         }
+    }
+
+    /// Python 列表推导式 `[expr for var in range [if cond]]` 的 C 代码生成。
+    /// 生成：
+    ///   ax_arr tN = {0, 0, NULL};
+    ///   { int64_t lo_t = <lo>; int64_t hi_t = <hi>;
+    ///     int64_t var = lo_t;
+    ///     for (; var < hi_t; var++) {
+    ///       [if (<cond>) {]
+    ///         <elem_ty> v = <elem>;
+    ///         ax_arr_push(&tN, &v, sizeof(<elem_ty>));
+    ///       [} ]
+    ///     }
+    ///   }
+    fn array_comp(
+        &mut self,
+        _e: &'a ast::EPtr,
+        elem: &'a ast::EPtr,
+        var: &str,
+        iter: &'a ast::EPtr,
+        cond: &'a Option<ast::EPtr>,
+    ) -> String {
+        // _e 是整个 ArrayComp 表达式，其类型为 t_array(elem_ty, None)，
+        // 需从中提取元素类型作为数组元素的 C 类型。
+        let array_ty = self.ty_or_int(_e.id);
+        let elem_ty = match &*array_ty {
+            TyS::Array(elem, ..) => elem.clone(),
+            _ => array_ty,
+        };
+        let etc = self.cg.ct(&elem_ty);
+        let arr_var = self.tmpn();
+
+        // 声明空动态数组
+        self.emit(format!("ax_arr {} = {{0, 0, NULL}};", arr_var));
+
+        // 解析 iter 的 Range
+        let (lo, hi, inclusive) = match &iter.k {
+            ast::Expr::Range { lo, hi, inclusive } => (lo, hi, inclusive),
+            _ => unreachable!("ArrayComp iter 必须是 Range"),
+        };
+
+        // 生成 lo/hi 临时变量
+        let lo_c = self.gen(lo, Some(&t_int()), false, false);
+        let hi_c = self.gen(hi, Some(&t_int()), false, false);
+        let liv = self.declare(&t_int(), &lo_c);
+        let hiv = self.declare(&t_int(), &hi_c);
+
+        // 进入循环作用域块
+        self.emit("{".to_string());
+        self.ind += 1;
+
+        // 循环变量初始化：C 层名用 lv(var)（v_x），与 var_c()/path() 解析 Path { var } 时返回的名一致，
+        // 否则 gen(elem) 内的 Path 操作数会引用未声明的 v_ 前缀临时变量。
+        let c_var = self.lv(var);
+        self.emit(format!("int64_t {} = {};", c_var, liv));
+
+        // for 循环头
+        let op = if *inclusive { "<=" } else { "<" };
+        self.emit(format!("for (; {} {} {}; {}++) {{", c_var, op, hiv, c_var));
+        self.ind += 1;
+
+        // 可选过滤条件
+        if let Some(c) = cond {
+            let c_c = self.gen(c, Some(&t_bool()), false, false);
+            self.emit(format!("if ({}) {{", c_c));
+            self.ind += 1;
+        }
+
+        // 生成 elem 表达式并 push 到数组
+        let v = self.gen(elem, Some(&elem_ty), false, false);
+        let v_decl = self.declare(&elem_ty, &v);
+        self.emit(format!(
+            "ax_arr_push(&{}, &{}, (int64_t)sizeof({}));",
+            arr_var, v_decl, etc
+        ));
+
+        // 关闭 if 块
+        if cond.is_some() {
+            self.ind -= 1;
+            self.emit("}".to_string());
+        }
+
+        // 关闭 for 循环
+        self.ind -= 1;
+        self.emit("}".to_string());
+
+        // 关闭作用域块
+        self.ind -= 1;
+        self.emit("}".to_string());
+
+        arr_var
     }
 
     fn brace_lit(&mut self, e: &'a ast::EPtr) -> String {

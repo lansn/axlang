@@ -578,6 +578,14 @@ pub enum Expr {
     SizeOf { ty: Option<TPtr>, expr: Option<EPtr> },
     /// `offsetof(T, field)`：编译期求结构体字段偏移，返回 usize（C11 `offsetof(T, field)`）
     OffsetOf { ty: TPtr, field: String },
+    /// Python 列表推导式：`[expr for var in range [if cond]]`
+    /// iter 期望为 Expr::Range，cond 可选。var 作用域限制在推导式内部。
+    ArrayComp {
+        elem: EPtr,   // 推导式产出的元素表达式
+        var: String,  // 循环变量名
+        iter: EPtr,   // 迭代源（Expr::Range）
+        cond: Option<EPtr>, // 可选过滤条件
+    },
 }
 
 // ---------------------------------------------------------------- 类型
@@ -1229,6 +1237,13 @@ pub fn ex(e: &EPtr) -> String {
         Expr::ArrayLit { elems } => format!(
             "[{}]",
             elems.iter().map(ex).collect::<Vec<_>>().join(",")
+        ),
+        Expr::ArrayComp { elem, var, iter, cond } => format!(
+            "[{} for {} in {}{}]",
+            ex(elem),
+            var,
+            ex(iter),
+            cond.as_ref().map_or_else(String::new, |c| format!(" if {}", ex(c)))
         ),
         Expr::BraceLit { pairs } => format!(
             "{{{}}}",

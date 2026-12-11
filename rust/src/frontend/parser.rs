@@ -3670,14 +3670,50 @@ impl<'a> Parser<'a> {
         if k == "[" {
             self.advance();
             self.nl();
-            let mut elems = Vec::new();
-            while !self.at("]") {
+            // 空数组字面量 `[]`
+            if self.at("]") {
+                self.expect("]", None)?;
+                return self.ne(t, Expr::ArrayLit { elems: Vec::new() });
+            }
+            // 解析第一个元素表达式，随后检查是否为列表推导式 `for` 分支
+            let first = self.parse_expr()?;
+            self.nl();
+            // Python 风格列表推导式：[expr for var in range [if cond]]
+            if self.at("for") {
+                self.advance(); // consume 'for'
                 self.nl();
-                elems.push(self.parse_expr()?);
+                let var_tok = self.expect_ident("推导式变量名")?;
+                let var = var_tok.text().to_string();
+                self.nl();
+                self.expect("in", None)?;
+                self.nl();
+                let iter = self.parse_range()?;
+                self.nl();
+                let cond = if self.at("if") {
+                    self.advance();
+                    self.nl();
+                    Some(self.parse_expr()?)
+                } else {
+                    None
+                };
+                self.nl();
+                self.expect("]", None)?;
+                return self.ne(t, Expr::ArrayComp {
+                    elem: first,
+                    var,
+                    iter,
+                    cond,
+                });
+            }
+            // 普通数组字面量：继续解析剩余元素
+            let mut elems = vec![first];
+            while !self.at("]") {
                 self.nl();
                 if self.accept(",").is_none() {
                     break;
                 }
+                self.nl();
+                elems.push(self.parse_expr()?);
                 self.nl();
             }
             self.expect("]", None)?;

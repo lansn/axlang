@@ -327,6 +327,7 @@ impl<'a> Sema<'a> {
                 elems.iter().map(|x| self.check_expr(x, None)).collect(),
             )),
             Expr::ArrayLit { .. } => self.check_array_lit(e, expected),
+            Expr::ArrayComp { .. } => self.check_array_comp(e, expected),
             Expr::BraceLit { .. } => self.check_brace_lit(e, expected),
             Expr::Unary { .. } => self.check_unary(e, expected),
             /// 取地址 `&x` / 可变引用 `&mut x`：结果类型为 `Ptr(T)`，操作数必须是 place（左值）
@@ -832,6 +833,55 @@ impl<'a> Sema<'a> {
             }
         }
         t_array(elem_ty, fixed)
+    }
+
+    /// Python 列表推导式 `[expr for var in range [if cond]]` 的语义检查。
+    /// iter 必须是 Range 类型；var 在推导式内部作用域；elem 和 cond 在 var 作用域下求值。
+    fn check_array_comp(&mut self, e: &ast::EPtr, _expected: Option<&Ty>) -> Ty {
+        let (elem, var, iter, cond) = match &e.k {
+            Expr::ArrayComp { elem, var, iter, cond } => (elem, var, iter, cond),
+            _ => unreachable!(),
+        };
+
+        // 检查迭代源（Range）：必须是 Range 表达式，两端必须是 int
+        let iter_ty = self.check_expr(iter, Some(&t_range()));
+        if !matches!(&*iter_ty, TyS::Range) {
+            self.err(
+                "E4009",
+                &iter.tok,
+                "文稿 5.2",
+                "列表推导式的迭代源必须是范围表达式 `lo..hi`",
+                &[],
+            );
+        }
+        // 从 Range 的 lo/hi 子表达式获取类型，检查是否为 int
+        if let ast::Expr::Range { lo, hi, .. } = &iter.k {
+            let lo_t = self.check_expr(lo, Some(&t_int()));
+            let hi_t = self.check_expr(hi, Some(&t_int()));
+            if !is_int(&lo_t) || !is_int(&hi_t) {
+                self.err("E4009", &e.tok, "文稿 5.2", "range 两端必须是 int", &[]);
+            }
+        }
+
+        // 在循环变量作用域下检查 elem 和 cond
+        self.push_scope();
+        self.declare(var, t_int(), false, &e.tok);
+        let elem_ty = self.check_expr(elem, None);
+        if let Some(c) = cond {
+            let ct = self.check_expr(c, Some(&t_bool()));
+            if !matches!(&*ct, TyS::Bool) {
+                self.err(
+                    "E4001",
+                    &c.tok,
+                    "T-9",
+                    "列表推导式过滤条件必须是 bool，得到 {0}",
+                    &[&self.ts(&ct)],
+                );
+            }
+        }
+        self.pop_scope();
+
+        t_array(elem_ty, None)
     }
 
     fn check_brace_lit(&mut self, e: &ast::EPtr, expected: Option<&Ty>) -> Ty {

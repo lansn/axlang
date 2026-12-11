@@ -1083,6 +1083,13 @@ fn walk_children(e: &mut Expr, f: &mut dyn FnMut(&mut EPtr)) {
                 f(x);
             }
         }
+        Expr::ArrayComp { elem, iter, cond, .. } => {
+            f(elem);
+            f(iter);
+            if let Some(c) = cond {
+                f(c);
+            }
+        }
         Expr::BraceLit { pairs } => {
             for (_, v) in pairs {
                 f(v);

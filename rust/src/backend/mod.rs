@@ -43,6 +43,7 @@ pub fn kind_name(e: &ast::Expr) -> &'static str {
         ast::Expr::Parent => "Parent",
         ast::Expr::TupleLit { .. } => "TupleLit",
         ast::Expr::ArrayLit { .. } => "ArrayLit",
+        ast::Expr::ArrayComp { .. } => "ArrayComp",
         ast::Expr::BraceLit { .. } => "BraceLit",
         ast::Expr::Call { .. } => "Call",
         ast::Expr::MethodCall { .. } => "MethodCall",
