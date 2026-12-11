@@ -1576,46 +1576,29 @@ impl<'a> Parser<'a> {
     }
 
     /// `extern "C" { int puts(string s); ... }`：外部 C 函数声明块。
+    /// `extern "C" { int puts(string s); ... }`：外部 C 函数声明块（原有块形式）。
+    /// 链式单函数语法糖（借鉴 Groovy/D）：`extern "C" int puts(string s)`（无大括号）。
+    /// 链式形式下分号可选，每个声明生成一个单函数 ExternBlock，sema 统一注册 is_extern。
     fn parse_extern_block(&mut self, _vis: Option<String>, attrs: Vec<Attr>) -> PResult<N<Item>> {
         let t = self.expect("extern", None)?;
         self.expect_string_lit("C", None)?;
         self.nl();
+
+        // 链式单函数声明：extern "C" int puts(string s)  （无大括号）
+        if !self.at("{") {
+            let func = self.parse_extern_func_single()?;
+            self.nl();
+            let _ = self.accept(";"); // 链式形式分号可选
+            self.nl();
+            return Ok(self.nn(t, Item::ExternBlock { funcs: vec![func], attrs }));
+        }
+
+        // 块形式：extern "C" { int puts(string s); ... }
         self.expect("{", None)?;
         self.nl();
         let mut funcs: Vec<N<Item>> = Vec::new();
         while !self.at("}") && !self.at("EOF") {
-            let ret = self.parse_type()?;
-            let name = self.expect_ident("函数名")?;
-            let generics = self.parse_generics()?;
-            if !generics.is_empty() {
-                self.err("E3033", Some(&name), "文稿 15.1", "`extern` 函数不支持泛型", &[]);
-            }
-            let params = self.parse_params()?;
-            self.nl();
-            if self.at("{") {
-                let tk = self.tok(0).clone();
-                self.err("E3046", Some(&tk), "文稿 15.1", "`extern` 函数不能有函数体，只能声明", &[]);
-                // 跳过函数体以便同步
-                let _ = self.parse_block();
-            }
-            funcs.push(self.nn(
-                name.clone(),
-                Item::FuncDecl {
-                    implicit: false,
-                    vis: None,
-                    ret,
-                    name: name.text().to_string(),
-                    generics,
-                    params,
-                    body: Block { tok: name.clone(), stmts: Vec::new() },
-                    attrs: Vec::new(),
-                    is_pure: false,
-                    is_nothrow: false,
-                    is_ref_return: false,
-                    is_async: false,
-                    is_export: false,
-                },
-            ));
+            funcs.push(self.parse_extern_func_single()?);
             self.nl();
             if self.accept(";").is_none() {
                 let tk = self.tok(0).clone();
@@ -1624,9 +1607,43 @@ impl<'a> Parser<'a> {
             self.nl();
         }
         self.expect("}", None)?;
+        Ok(self.nn(t, Item::ExternBlock { funcs, attrs }))
+    }
+
+    /// 解析单个 extern "C" 函数声明：`int puts(string s)`（无函数体，不处理分号）。
+    fn parse_extern_func_single(&mut self) -> PResult<N<Item>> {
+        let ret = self.parse_type()?;
+        let name = self.expect_ident("函数名")?;
+        let generics = self.parse_generics()?;
+        if !generics.is_empty() {
+            self.err("E3033", Some(&name), "文稿 15.1", "`extern` 函数不支持泛型", &[]);
+        }
+        let params = self.parse_params()?;
+        self.nl();
+        if self.at("{") {
+            let tk = self.tok(0).clone();
+            self.err("E3046", Some(&tk), "文稿 15.1", "`extern` 函数不能有函数体，只能声明", &[]);
+            // 跳过函数体以便同步
+            let _ = self.parse_block();
+        }
+        self.nl();
         Ok(self.nn(
-            t,
-            Item::ExternBlock { funcs, attrs },
+            name.clone(),
+            Item::FuncDecl {
+                implicit: false,
+                vis: None,
+                ret,
+                name: name.text().to_string(),
+                generics,
+                params,
+                body: Block { tok: name.clone(), stmts: Vec::new() },
+                attrs: Vec::new(),
+                is_pure: false,
+                is_nothrow: false,
+                is_ref_return: false,
+                is_async: false,
+                is_export: false,
+            },
         ))
     }
 
