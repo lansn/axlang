@@ -2689,11 +2689,28 @@ impl<'a> Parser<'a> {
             ));
         }
         if self.at("(") {
+            // 向后兼容：`for (k, v in iter) { ... }` 带括号写法
             self.advance();
             let v1 = self.expect_ident("循环变量")?.text().to_string();
             self.expect(",", None)?;
             let v2 = self.expect_ident("循环变量")?.text().to_string();
             self.expect(")", None)?;
+            self.expect("in", None)?;
+            self.nl();
+            let it = self.parse_expr()?;
+            self.nl();
+            let body = self.parse_block()?;
+            return Ok(self.nn(
+                t,
+                Stmt::For { label, kind: ForKind::Kv { var: v1, var2: v2, iterable: it }, body },
+            ));
+        }
+        // 新写法：`for k, v in iter { ... }` 无括号，与 if/while 不加括号风格统一（Task #895 R2）
+        if self.at("IDENT") && self.tok(1).is(",") && self.tok(2).is("IDENT") {
+            let v1 = self.expect_ident("循环变量")?.text().to_string();
+            self.expect(",", None)?;
+            self.nl();
+            let v2 = self.expect_ident("循环变量")?.text().to_string();
             self.expect("in", None)?;
             self.nl();
             let it = self.parse_expr()?;
