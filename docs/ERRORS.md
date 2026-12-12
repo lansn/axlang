@@ -83,8 +83,7 @@
 
 | `E2011` | 模块级只能是声明或 import，不能出现语句（文稿 9.1） | only declarations and imports are allowed at module level, not statements |
 
-| `E2012` | `new` 不能用于内建类型 `{0}`（G-9） | `new` cannot be used on built-in type `{0}` |
-| `E2012` | `new` 只能用于 class（struct/enum/interface 不需要 new）（G-9） | `new` is only for classes (struct/enum/interface do not need new) |
+| `E2012` | 类 `{0}` 没有构造函数，不能直接实例化（G-9） | class `{0}` has no constructor and cannot be instantiated |
 
 | `E2013` | `defer` 后必须是一次调用（文稿 5.4） | `defer` must be followed by a call |
 
@@ -150,16 +149,16 @@
 
 | `E3006` | `var` 只能用于局部变量（T-13） | `var` is only allowed for local variables |
 
-| `E3007` | 字段不能有初值（在 constructor 里赋值）（文稿 3.3） | fields cannot have initializers (assign them in the constructor) |
+| `E3007` | 字段不能有初值（在构造函数里赋值）（文稿 3.3） | fields cannot have initializers (assign them in the constructor) |
 
-| `E3008` | 类 `{0}` 有字段但没有 constructor（文稿 6.1） | class `{0}` has fields but no constructor |
+| `E3008` | 类 `{0}` 有字段但没有构造函数（文稿 6.1） | class `{0}` has fields but no constructor |
 
-| `E3009` | constructor `{0}` 没有给字段 `{1}` 赋值（文稿 6.1） | constructor `{0}` never assigns field `{1}` |
+| `E3009` | 构造函数 `{0}` 没有给字段 `{1}` 赋值（文稿 6.1） | constructor `{0}` never assigns field `{1}` |
 
 | `E3010` | 构造函数名 `{0}` 重复（文稿 6.1） | duplicate constructor name `{0}` |
 
-| `E3011` | `constructor` 不能写可见性修饰词（默认 public）（N-11） | `constructor` cannot have a visibility modifier (it is public by default) |
-| `E3011` | `constructor` 不能是 `static` 或 `override`（N-11） | `constructor` cannot be `static` or `override` |
+| `E3011` | 构造函数不能写可见性修饰词（默认 public）（N-11） | `constructor` cannot have a visibility modifier (it is public by default) |
+| `E3011` | 构造函数不能是 `static` 或 `override`（N-11） | `constructor` cannot be `static` or `override` |
 | `E3011` | interface 成员不能写可见性修饰词（N-10） | interface members cannot have visibility modifiers |
 | `E3011` | struct 成员不能写可见性修饰词（一律 public）（N-10） | struct members cannot have visibility modifiers (they are always public) |
 
@@ -167,12 +166,10 @@
 
 | `E3013` | `{0}` 不是 public，不能跨模块使用（N-8） | `{0}` is not public and cannot be used across modules |
 | `E3013` | `{0}` 不是静态方法，请用实例调用（N-13） | `{0}` is not a static method; call it on an instance |
-| `E3013` | `{0}` 是 protected，只能在本类或子类内访问（N-9） | `{0}` is protected and can only be accessed inside the class or its subclasses |
-| `E3013` | `{0}` 是 protected，只能在本类或子类内调用（N-9） | `{0}` is protected and can only be called inside the class or its subclasses |
 | `E3013` | `{0}` 是私有的（只在本类内可见）（N-9） | `{0}` is private (visible only inside its own class) |
 | `E3013` | `{0}` 是静态方法，只能用 `{1}.{2}(...)` 调用（N-13） | `{0}` is a static method; call it as `{1}.{2}(...)` |
 
-| `E3014` | `protected` 只能用于类成员，模块级声明不合法（N-12） | `protected` is only allowed on class members; it is invalid at module level |
+| `E3014` | `protected` 已废除，成员默认 public，仅私有显式写 private（N-12） | `protected` is abolished; members default to public, write `private` explicitly for private members |
 
 | `E3016` | `override` 没有对应的父类或 interface 方法（文稿 6.2） | `override` has no matching parent or interface method |
 
@@ -182,16 +179,16 @@
 | `E3018` | `{0}` 是内建类型名，不能重新声明（N-15） | `{0}` is a built-in type name and cannot be redeclared |
 | `E3018` | 变量与类型同名 `{0}`，`T(x)` 无法判定是转换还是调用（N-16） | variable and type share the name `{0}`; `T(x)` is ambiguous between a conversion and a call |
 
-| `E3019` | `implement` 后面必须是 interface（文稿 6.3） | `implement` must be followed by an interface |
-| `E3019` | interface 只能 extend interface（文稿 6.3） | an interface can only extend another interface |
+| `E3019` | interface 后面必须是 interface（文稿 6.3） | interface must be followed by an interface |
+| `E3019` | interface 只能 `:` interface（文稿 6.3） | an interface can only `:` another interface |
 | `E3019` | 方法 `{0}` 与 interface 签名不一致（文稿 6.3） | method `{0}` does not match the interface signature |
-| `E3019` | 类 `{0}` 没有实现 interface 方法 `{1}`（文稿 6.3） | class `{0}` does not implement interface method `{1}` |
+| `E3019` | 类 `{0}` 未实现 interface 方法 `{1}`（文稿 6.3） | class `{0}` does not implement interface method `{1}` |
 | `E3019` | 覆写 `{0}` 的签名与父类不一致（文稿 6.2） | the signature of the override for `{0}` differs from the parent |
 
-| `E3020` | `extend` 后面必须是 class（文稿 6.2） | `extend` must be followed by a class |
-| `E3020` | 一个类只能 `extend` 一个父类（文稿 6.2） | a class can only `extend` one parent |
+| `E3020` | `:` 后面必须是 class（文稿 6.2） | `:` must be followed by a class |
+| `E3020` | 一个类只能有一个父类（文稿 6.2） | a class can only have one parent |
 
-| `E3021` | struct 不能 `extend` 或 `implement`（文稿 6.5） | struct cannot `extend` or `implement` |
+| `E3021` | struct 不能使用 `:`（文稿 6.5） | struct cannot use `:` |
 
 | `E3022` | struct `{0}` 递归内联包含自身（T-30） | struct `{0}` recursively contains itself by value |
 
@@ -223,21 +220,21 @@
 
 | `E3031` | enum 成员不能带初值或载荷 | enum members cannot have initializers or payloads |
 
-| `E3032` | interface 不能有 constructor（文稿 6.3） | an interface cannot have a constructor |
+| `E3032` | interface 不能有构造函数（文稿 6.3） | an interface cannot have a constructor |
 
-| `E3033` | struct 不能有 constructor（struct 是纯值聚合：用 `T(字段值...)` 位置初始化或 `T()` 后逐字段赋值）（文稿 6.5） | a struct cannot have a constructor (structs are pure value aggregates: use positional init `T(field values...)` or assign fields after `T()`) |
+| `E3033` | struct 不能有构造函数（struct 是纯值聚合：用 `T(字段值...)` 位置初始化或 `T()` 后逐字段赋值）（文稿 6.5） | a struct cannot have a constructor (structs are pure value aggregates: use positional init `T(field values...)` or assign fields after `T()`) |
 | `E3033` | `extern` 函数不支持泛型，请去掉类型实参 | `extern` functions do not support generics; remove the type arguments |
 
-| `E3034` | `parent(...)` 只能在子类 constructor 内使用（G-8） | `parent(...)` can only be used inside a subclass constructor |
+| `E3034` | `parent(...)` 只能在子类构造函数内使用（G-8） | `parent(...)` can only be used inside a subclass constructor |
 | `E3034` | `parent` 只能用于有父类的类内（G-8） | `parent` can only be used inside a class that has a parent class |
 | `E3034` | `this` 只能在 class/struct 方法体内使用（G-8） | `this` can only be used inside class/struct method bodies |
 
-| `E3035` | 子类 constructor 的第一条语句必须是 `parent(...)`（文稿 6.2） | the first statement of a subclass constructor must be `parent(...)` |
+| `E3035` | 子类构造函数的第一条语句必须是 `parent(...)`（文稿 6.2） | the first statement of a subclass constructor must be `parent(...)` |
 
 | `E3036` | `static`/`override` 不能用于字段（文稿 6.1） | `static`/`override` cannot be applied to fields |
 
-| `E3037` | 嵌套类型缺少可见性修饰符：必须显式写 `public`、`private` 或 `protected` | nested type is missing a visibility modifier: write `public`, `private`, or `protected` explicitly |
-| `E3037` | 类成员缺少可见性修饰符：必须显式写 `public`、`private` 或 `protected` | class member is missing a visibility modifier: write `public`, `private`, or `protected` explicitly |
+| `E3037` | 嵌套类型缺少可见性修饰符：必须显式写 `public` 或 `private` | nested type is missing a visibility modifier: write `public` or `private` explicitly |
+| `E3037` | 类成员缺少可见性修饰符：必须显式写 `public` 或 `private` | class member is missing a visibility modifier: write `public` or `private` explicitly |
 
 | `E3038` | 静态方法体内没有 `this`（静态方法不属于任何对象）<br>  = 访问实例成员请改为实例方法，或通过参数把实例传进来（N-21） | there is no `this` inside a static method body (a static method does not belong to any object)<br>  = to access instance members, make it an instance method, or pass the instance in as a parameter |
 
@@ -255,7 +252,7 @@
 
 | `E3045` | `{0}` 有歧义：{1} 都通过具名导入引入了同名符号；请写全路径或使用 `import {2} as 别名` 加以区分（文稿 9.2） | `{0}` is ambiguous: both {1} introduce the same symbol via named imports; write the full path or use `import {2} as alias` to disambiguate |
 
-| `E3046` | 不能 `extend` final 类 `{0}`（文稿 6.2） | cannot `extend` final class `{0}` |
+| `E3046` | 不能继承 final 类 `{0}`（文稿 6.2） | cannot inherit final class `{0}` |
 
 | `E3047` | 抽象方法 `{0}` 未在子类 `{1}` 中实现（文稿 6.2） | abstract method `{0}` is not implemented in subclass `{1}` |
 
@@ -385,8 +382,8 @@
 
 | `E4016` | 比较不能连写（`a < b < c` 请写成 `a < b && b < c`）（文稿 11.1） | comparisons cannot be chained (write `a < b < c` as `a < b && b < c`) |
 
-| `E4017` | `float` 不实现 Comparable（浮点比较请用 math.Compare）（文稿 7.1） | `float` does not implement Comparable (compare floats with math.Compare) |
-| `E4017` | {0} 不实现 Comparable（文稿 7.1） | {0} does not implement Comparable |
+| `E4017` | `float` 未实现 Comparable（浮点比较请用 math.Compare）（文稿 7.1） | `float` does not implement Comparable (compare floats with math.Compare) |
+| `E4017` | {0} 未实现 Comparable（文稿 7.1） | {0} does not implement Comparable |
 
 | `E4018` | map 键类型必须是 Hashable + Comparable（不能是 {0}）（文稿 3.3） | map key types must be Hashable + Comparable ({0} is not allowed) |
 
@@ -433,7 +430,7 @@
 | `E4031` | `ok` 需要 1 个实参（文稿 10.1） | `ok` takes exactly 1 argument |
 | `E4031` | `parent(...)` 需要 {0} 个实参，得到 {1}（文稿 6.2） | `parent(...)` takes {0} arguments, found {1} |
 | `E4031` | `{0}(...)` 缺少实参（N-20） | `{0}(...)` is missing arguments |
-| `E4031` | `{0}` 的 constructor 需要 {1} 个实参，得到 {2} | the constructor of `{0}` takes {1} arguments, found {2} |
+| `E4031` | `{0}` 的构造函数需要 {1} 个实参，得到 {2} | the constructor of `{0}` takes {1} arguments, found {2} |
 | `E4031` | `{0}` 需要 {1} 个实参，得到 {2}（N-20） | `{0}` takes {1} arguments, found {2} |
 | `E4031` | `fmt.printf` 至少需要 1 个实参（格式字符串） | `fmt.printf` takes at least 1 argument (the format string) |
 | `E4031` | 重复的 `case` 值：{0}（文稿 5.4） | duplicate `case` value: {0} |
@@ -474,7 +471,7 @@
 
 | `E4041` | 定长数组过大（{0} × {1} 字节 > 8 MiB）（GAP-10） | fixed-size array too large ({0} x {1} bytes > 8 MiB) |
 
-| `E4042` | `{0}` 没有 constructor，不能 new<br>  = 它的静态方法请直接用类名调用：`{1}.xxx(...)`<br>  = 如果确实需要实例，请先为 `{2}` 添加 constructor（N-20） | `{0}` has no constructor and cannot be new'd<br>  = call its static methods directly on the class: `{1}.xxx(...)`<br>  = if an instance is really needed, add a constructor to `{2}` first |
+| `E4042` | `{0}` 没有构造函数，不能直接实例化<br>  = 它的静态方法请直接用类名调用：`{1}.xxx(...)`<br>  = 如果确实需要实例，请先为 `{2}` 添加构造函数（N-20） | `{0}` has no constructor and cannot be instantiated<br>  = call its static methods directly on the class: `{1}.xxx(...)`<br>  = if an instance is really needed, add a constructor to `{2}` first |
 
 | `E4043` | 匿名函数需要目标类型：先声明 `func(参数) 返回` 类型的变量或参数，再把匿名函数赋给它<br>  = 例：`func(int) int f = (int x) { return x; }`（文稿 4.1） | an anonymous function needs a target type: declare a variable or parameter of type `func(params) ret` first, then assign the anonymous function to it<br>  = e.g. `func(int) int f = (int x) { return x; }` |
 
@@ -557,7 +554,7 @@
 
 | `E6016` | 编译期断言失败：{0} | compile-time assert failed: {0} |
 
-| `E6017` | `@nogc` 函数 `{0}` 内不得出现 `new` 表达式（堆分配）；`@nogc` 承诺函数体内零堆分配 | `@nogc` function `{0}` must not contain `new` expressions (heap allocation) |
+| `E6017` | `@nogc` 函数 `{0}` 内不得出现构造调用（堆分配）；`@nogc` 承诺函数体内零堆分配 | `@nogc` function `{0}` must not contain constructor calls (heap allocation) |
 
 ## E7（所有权 / 借用）
 

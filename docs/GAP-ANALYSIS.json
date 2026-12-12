@@ -317,7 +317,7 @@
     "intentionalGaps": [
       "运行时 GC / 引用计数 / ARC（四条铁律：无运行时 GC）",
       "仅 `Type name;` 声明语法（四条铁律：简单语法）",
-      "trait / dyn 动态分发 / impl Trait（axlang 用 interface + implement/override，单继承）",
+      "trait / dyn 动态分发 / impl Trait（axlang 用 interface + override，单继承）",
       "完整 comptime 解释器（当前仅 static_assert 轻量版）",
       "运行时反射（reflect 为零运行时开销，typeOf/numField）",
       "运行时 async 调度器（async/await 为轻量协程 stub）",

@@ -33,7 +33,7 @@
 
 - **编译链**：Rust 实现单 exe（约 1.1 MB，零运行时依赖）→ 标准 C11 源码 → 系统 gcc 编译 → 可执行文件；不使用任何 GNU/Clang 扩展（`__int128`、`__builtin_*`、`__attribute__` 等）。
 - **四条铁律**：无运行时 GC、标准 C11、编译期所有权、仅 `Type name;` 声明语法。
-- **类型与控制流**：struct/class/interface/extend/implement/override/enum/type 别名、nullable 类型（`TyS::Nullable`）、match 模式匹配、macro v1 expr/v2 block、result<T>/try/catch/finally/throw、defer、unsafe、extern "C"、varargs、指针算术/AddrOf/Deref、offsetof/alignof/sizeof、union/bitfield/内联汇编、@interrupt/@mmio/@packed/@align、非尾递归自动转迭代（Scheme A/B/C）、cfg 条件编译/freestanding。
+- **类型与控制流**：struct/class/interface/enum/type 别名、nullable 类型（`TyS::Nullable`）、match 模式匹配、macro v1 expr/v2 block、result<T>/try/catch/finally/throw、defer、unsafe、extern "C"、varargs、指针算术/AddrOf/Deref、offsetof/alignof/sizeof、union/bitfield/内联汇编、@interrupt/@mmio/@packed/@align、非尾递归自动转迭代（Scheme A/B/C）、cfg 条件编译/freestanding。
 - **所有权与借用**：VarState(Live/Moved) + borrow，E7001~E7012；move 编译期置零源变量；E7011 禁 return &local；`drop_supported()`/`drop_helper()`/`drop_body()` 代码生成自动 drop；`DeferAction::DropHelper` scope-exit 统一触发（块正常出口/break/continue/return）。
 - **并发与系统**：线程 + Mutex/Semaphore/WaitGroup/Channel、`--stack-check`、std.signal、文件/时间/网络全套 stdlib。
 - **标准库**：`stdlib-plan.json` 统计 51 个已实现模块、335 个已实现函数（含 `std.compress.*`、`std.crypto.*`、`std.unicode.*` 子模块）；`docs/STDLIB-ACTUAL.md` 按扁平 `axc/std/*.ax` 统计 17 个顶层模块、约 151 个 public 函数（该文档已补入 `std.net.url`，但模块总数未随子模块拆分同步，以 `stdlib-plan.json` / 自动生成的 `docs/STDLIB.md` 为准，后者显示标准库模块 52、待补充 10）。内建模块 8 个（db/errors/fmt/log/maps/reflect/sort/unique），其中 `db` 为 planned 状态。
@@ -69,7 +69,7 @@
 | 泛型 | 轻量版：仅类型别名 `type Buffer<T, const N> = T[N]`，无函数级/结构体字段泛型推断，monomorphization 链路不完整，结构体字段定长数组有待修复（GAP-ANALYSIS B1 notes） | 完整（trait 约束、monomorphization） | 1.18+ 类型形参，无运行时代码膨胀控制 | comptime 类型，无传统泛型 | 完整（关联类型、where 约束） | 完整 | **缺失完整泛型**（函数泛型 `fn<T>(...)`, `struct Box<T>`、`Vec<T>` 风格容器泛型） | P0 |
 | const 泛型 | 已落地轻量版（类型别名数组长度参数化） | 部分（const generics stable 进行中） | 无 | comptime | 无（静态数组长度为语法糖） | 无 | 已覆盖主流需求，结构体字段扩展待做 | — |
 | 编译期执行 | `static_assert` 轻量版，复用 `eval_const`，无完整 comptime 解释器/自调用 | const fn + 过程宏 | 无 | comptime（强大） | 无（属性包装器等编译期能力有限） | 源生成器/反射发射 | **缺失完整 comptime**（编译期代码执行、类型作为值） | P1 |
-| trait/接口 | interface + implement/override，单继承，无 trait object / `dyn` / impl Trait | trait（核心）、trait object | interface（结构化、隐式实现） | 无（面向接口约束通过 comptime） | protocol + 协议扩展 | interface + 抽象类 | 接口能力偏弱：无默认方法、无动态分发对象、无约束泛型 | P1 |
+| trait/接口 | interface + override，单继承，无 trait object / `dyn` / impl Trait | trait（核心）、trait object | interface（结构化、隐式实现） | 无（面向接口约束通过 comptime） | protocol + 协议扩展 | interface + 抽象类 | 接口能力偏弱：无默认方法、无动态分发对象、无约束泛型 | P1 |
 | 算子重载 | 已落地（`operator<op>`，`@alias("operator+")`，后端 `ckind="oper"`） | 支持 | 不支持 | 支持（有限） | 支持 | 支持 | 已覆盖 | — |
 | match 模式匹配 | 已落地 | 完整 | 无（switch 仅） | 不支持模式匹配 | 支持 | switch 模式（C# 8+） | 已覆盖主流 | — |
 | 宏系统 | macro v1 expr / v2 block | 过程宏+声明宏 | `go generate`（外部） | 无（comptime 替代） | 无（属性包装器） | 源生成器 | 已覆盖基础需求 | — |
@@ -199,7 +199,7 @@ axlang 现有标准库（按 `stdlib-plan.json` / `STDLIB-ACTUAL.md` 核对）�
 
 - **运行时 GC / 引用计数 / ARC**：无运行时 GC 是铁律；内存由编译期所有权 + move + defer 管理。
 - **`name: Type;` / `var name: Type = ...` 声明语法**：仅支持 `Type name;`（四条铁律）。
-- **trait / `dyn` 动态分发 / impl Trait**：axlang 用 interface + implement/override（单继承），无 trait object。
+- **trait / `dyn` 动态分发 / impl Trait**：axlang 用 interface + override（单继承），无 trait object。
 - **完整 comptime 解释器**：仅 `static_assert` 轻量版，不引入 Zig 式编译期代码执行。
 - **运行时反射**：`reflect` 为零运行时开销（`typeOf`/`numField`），无运行时类型查询。
 - **运行时 async 调度器**：`async`/`await` 为轻量协程 stub（P6-P2-T1），无 tokio/goroutine 级调度。

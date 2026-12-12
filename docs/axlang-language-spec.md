@@ -222,8 +222,8 @@ defer ax_arena_free(arena)
 
 | Group | Keywords |
 |-------|----------|
-| Declaration | `var` `const` `global` `class` `struct` `interface` `override` `parent` `this` `enum` `type` |
-| Control flow | `if` `else` `for` `while` `in` `match` `switch` `case` `default` `fallthrough` `return` `try` `catch` `finally` `throw` `defer` `import` |
+| Declaration | `var` `const` `class` `struct` `interface` `override` `parent` `this` `enum` `type` |
+| Control flow | `if` `else` `for` `while` `in` `match` `switch` `case` `default` `return` `try` `catch` `finally` `throw` `defer` `import` |
 | Visibility | `public` `private` `static` `as` `break` `continue` |
 | FFI / Special | `extern` `unsafe` `abstract` `export` `final` `ref` `is` |
 | Literals | `true` `false` `null` |
@@ -483,20 +483,20 @@ extern "C" {
 
 #### 3.2.9 Global Variables and Global Arrays
 
-Module-level (file top-level) can declare global variables using the `global` keyword. Global variables are generated at the C layer as `{module_prefix}__{variable name}`, read/written using the same global name, and do not produce `v_<name>` style local variable name conflicts.
+Module-level (file top-level) declares global variables using `var` (type inference) or explicit type. The `global` keyword is abolished and no longer used. Global variables are generated at the C layer as `{module_prefix}__{variable name}`, read/written using the same global name, and do not produce `v_<name>` style local variable name conflicts.
 
 ```ax
-global int count = 0;              // scalar global variable, C layer {prefix}__count
-global int buf[5];                 // fixed-length global array, C layer {prefix}__buf[5]
-global int buf2[sizeof(int)];      // array length can use sizeof constant expression (see §5.3.1)
-global string name = "ax";         // reference-type global variable
+var count = 0;              // scalar global variable, type inferred as int, C layer {prefix}__count
+int buf[5];                 // fixed-length global array, explicit type, C layer {prefix}__buf[5]
+int buf2[sizeof(int)];      // array length can use sizeof constant expression (see §5.3.1)
+string name = "ax";         // reference-type global variable
 ```
 
-- `global` can be followed by a type prefix (e.g. `global int buf[5]`), or type can be omitted (inferred).
-- Array suffix `[expr]` can be written as fixed length `global int buf[5]`, or compile-time constant expression `global int buf[sizeof(int)]`.
-- Global array index access `buf[i]` generates `{prefix}__buf.v[i]` (consistent with fixed-length array C layer expansion).
-- Global variables cannot be declared outside module level (`var` is local-only, `E3006`).
-- Cross-module access to global variables requires the symbol marked `public`, otherwise `E3013`.
+- `var` may omit the type (inferred), or write an explicit type (e.g. `int buf[5]`)
+- Array suffix `[expr]` can be written as fixed length `int buf[5]`, or compile-time constant expression `int buf[sizeof(int)]`
+- Global array index access `buf[i]` generates `{prefix}__buf.v[i]` (consistent with fixed-length array C layer expansion)
+- Global variables cannot be declared outside module level (`var` is local-only, `E3006`)
+- Cross-module access to global variables requires the symbol marked `public`, otherwise `E3013`
 
 ### 3.3 Expressions
 

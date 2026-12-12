@@ -37,7 +37,7 @@
 | D1 | defer 默认 scope | `defer scope(exit) call` vs `defer call`   | [x] 已实施：A        |
 | I1 | import 形式      | `import { ... }` 块 vs 单条 `import`          | [x] 其他：两种都保留 | 不修改代码，记录决策即可 |
 | X1 | extern "C" 形式  | 块形式 vs 链式单函数                               | [x] 其他：两种都保留 | 不修改代码，记录决策即可 |
-| E1 | 类/interface 继承实现 | `extend` / `implement` 关键字 vs 统一 `:` 符号 | [ ] 未决 | 待用户确认后实施 |
+| E1 | 类/interface 继承实现 | `extend` / `implement` 关键字 vs 统一 `:` 符号 | [x] 已决：A | 已实施：统一 `:` 符号，sema 层按类型区分继承 vs 实现 |
 
 
 

@@ -15,7 +15,7 @@
 | `println` | println(s: string) / println(x: 可插值)——输出并换行；实参非字符串时等价于 `println("{x}")` |
 | `ok` | ok(v: T) -> result<T>——构造成功结果，配合 try/throw 使用 |
 | `fail` | fail(e: error)——构造失败结果，只允许在返回 result 的函数内 |
-| `parent` | parent(实参...)——在子类 constructor 第一条语句调用父类构造器 |
+| `parent` | parent(实参...)——在子类构造函数第一条语句调用父类构造器 |
 | `typeof` | typeof(expr: 表达式) -> string——编译期常量，返回实参静态类型显示名（int / int8 / Dog / int[] / int? / map<string, object>）；生成字符串字面量，零运行时开销 |
 | `sizeof` | sizeof(expr: 表达式) -> int——编译期大小：实参类型在 C 侧的存储字节数（int=8 / uint8=1 / string=16 / int[]=24 / class=指针 8）；对象本身的大小不在此问 |
 

@@ -222,8 +222,8 @@ defer ax_arena_free(arena)
 
 | 分组 | 关键字 |
 |------|--------|
-| 声明 | `var` `const` `global` `class` `struct` `interface` `override` `parent` `this` `enum` `type` |
-| 控制流 | `if` `else` `for` `while` `in` `match` `switch` `case` `default` `fallthrough` `return` `try` `catch` `finally` `throw` `defer` `import` |
+| 声明 | `var` `const` `class` `struct` `interface` `override` `parent` `this` `enum` `type` |
+| 控制流 | `if` `else` `for` `while` `in` `match` `switch` `case` `default` `return` `try` `catch` `finally` `throw` `defer` `import` |
 | 可见性 | `public` `private` `static` `as` `break` `continue` |
 | FFI/特殊 | `extern` `unsafe` `abstract` `export` `final` `ref` `is` |
 | 字面量 | `true` `false` `null` |
@@ -483,17 +483,17 @@ extern "C" {
 
 #### 3.2.9 全局变量与全局数组
 
-模块级（文件顶层）可用 `global` 关键字声明全局变量。全局变量在 C 层生成为 `{module_prefix}__{变量名}`，读写时使用同一全局名，不会产生 `v_<name>` 这类局部变量名冲突。
+模块级（文件顶层）用 `var`（类型推断）或显式类型声明全局变量。全局变量在 C 层生成为 `{module_prefix}__{变量名}`，读写时使用同一全局名，不会产生 `v_<name>` 这类局部变量名冲突。`global` 关键字已废除，不再使用。
 
 ```ax
-global int count = 0;              // 标量全局变量，C 层为 {prefix}__count
-global int buf[5];                 // 定长全局数组，C 层为 {prefix}__buf[5]
-global int buf2[sizeof(int)];      // 数组长度可用 sizeof 常量表达式（见 §5.3.1）
-global string name = "ax";         // 引用类型全局变量
+var count = 0;              // 标量全局变量，类型推断为 int，C 层为 {prefix}__count
+int buf[5];                 // 定长全局数组，显式类型，C 层为 {prefix}__buf[5]
+int buf2[sizeof(int)];      // 数组长度可用 sizeof 常量表达式（见 §5.3.1）
+string name = "ax";         // 引用类型全局变量
 ```
 
-- `global` 后可跟类型前缀（如 `global int buf[5]`），也可省略类型（推断）
-- 数组后缀 `[expr]` 可写为固定长度 `global int buf[5]`，或编译期常量表达式 `global int buf[sizeof(int)]`
+- `var` 后可省略类型（推断），也可写显式类型（如 `int buf[5]`）
+- 数组后缀 `[expr]` 可写为固定长度 `int buf[5]`，或编译期常量表达式 `int buf[sizeof(int)]`
 - 全局数组下标访问 `buf[i]` 生成 `{prefix}__buf.v[i]`（与定长数组 C 层展开一致）
 - 全局变量不可在模块级以外声明（`var` 仅限局部，`E3006`）
 - 跨模块访问全局变量需该符号标记 `public`，否则报 `E3013`
@@ -1230,8 +1230,8 @@ fmt.print(s)
 | E3005 | 不能给 const 赋值 | cannot assign to const |
 | E3006 | var 只能用于局部变量 | var only for locals |
 | E3007 | 字段不能有初值 | fields cannot have initializers |
-| E3008 | 类有字段但无 constructor | class has fields but no constructor |
-| E3009 | constructor 未给字段赋值 | constructor never assigns field |
+| E3008 | 类有字段但无构造函数 | class has fields but no constructor |
+| E3009 | 构造函数未给字段赋值 | constructor never assigns field |
 | E3010 | 构造函数名重复 | duplicate constructor name |
 | E3011 | 修饰符错误 | modifier order/visibility error |
 | E3013 | 可见性错误 | not public / private |
@@ -1253,7 +1253,7 @@ fmt.print(s)
 | E3031 | enum 成员不能带初值 | enum members no initializers |
 | E3032 | interface 不能有构造函数 | interface cannot have constructor |
 | E3034 | parent/this 使用位置错误 | parent/this usage error |
-| E3035 | 子类 constructor 首句必须 parent | first stmt must be parent(...) |
+| E3035 | 子类构造函数首句必须 parent | first stmt must be parent(...) |
 | E3036 | static/override 不能用于字段 | static/override not for fields |
 | E3037 | （保留） | （保留，不再使用） |
 | E3038 | 静态方法无 this | no this in static method |
