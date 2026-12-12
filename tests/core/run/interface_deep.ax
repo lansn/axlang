@@ -17,7 +17,7 @@ interface Named {
     string name();
 }
 
-class Circle implement Drawable {
+class Circle : Drawable {
     float r
     Circle(float r) {
         this.r = r
@@ -33,7 +33,7 @@ class Circle implement Drawable {
     }
 }
 
-class Square implement Drawable {
+class Square : Drawable {
     float s
     Square(float s) {
         this.s = s

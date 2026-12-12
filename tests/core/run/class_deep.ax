@@ -24,7 +24,7 @@ class ShapeBase {
     }
 }
 
-class MyRect extend ShapeBase implement Shape {
+class MyRect : ShapeBase, Shape {
     float w
     float h
     MyRect(float w, float h) {
@@ -40,7 +40,7 @@ class MyRect extend ShapeBase implement Shape {
     }
 }
 
-class Square extend MyRect {
+class Square : MyRect {
     Square(float s) {
         parent(s, s)
     }
@@ -49,7 +49,7 @@ class Square extend MyRect {
     }
 }
 
-class Circle extend ShapeBase implement Shape {
+class Circle : ShapeBase, Shape {
     float r
     Circle(float r) {
         parent("Circle")

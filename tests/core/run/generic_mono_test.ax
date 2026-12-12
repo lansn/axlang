@@ -13,7 +13,7 @@ struct Pair<T> {
 
 class Box<T> {
     T v
-    Box<T>(T pv) { this.v = pv }
+    Box(T pv) { this.v = pv }
     T get() { return this.v }
     void set(T x) { this.v = x }
     Box<T> dup() { return Box<T>(this.v) }
@@ -29,7 +29,7 @@ class Node<T> {
     }
 }
 
-class Wrap<T: Comparable> implement Comparable {
+class Wrap<T: Comparable> : Comparable {
     T v
     Wrap(T pv) { this.v = pv }
     int compare(Wrap<T> other) {
@@ -39,7 +39,7 @@ class Wrap<T: Comparable> implement Comparable {
     }
 }
 
-class NumBox extend Box<int> {
+class NumBox : Box<int> {
     NumBox(int pv) { parent(pv) }
     int plusOne() { return this.v + 1 }
 }

@@ -37,6 +37,7 @@
 | D1 | defer 默认 scope | `defer scope(exit) call` vs `defer call`   | [x] 已实施：A        |
 | I1 | import 形式      | `import { ... }` 块 vs 单条 `import`          | [x] 其他：两种都保留 | 不修改代码，记录决策即可 |
 | X1 | extern "C" 形式  | 块形式 vs 链式单函数                               | [x] 其他：两种都保留 | 不修改代码，记录决策即可 |
+| E1 | 类/interface 继承实现 | `extend` / `implement` 关键字 vs 统一 `:` 符号 | [ ] 未决 | 待用户确认后实施 |
 
 
 
@@ -346,6 +347,39 @@ extern "C" func()             // 链式单函数
 
 ---
 
+### E1 类/interface 继承实现：`extend`/`implement` 关键字 vs 统一 `:` 符号
+
+#### 现状
+
+- `parser.rs:1151-1168`：`class` 定义中 `extend Parent`（单继承）与 `implement If1, If2`（多实现）是两个独立关键字。
+- `parser.rs:1505-1513`：`interface` 定义中也支持 `extend I1, I2`（interface 继承 interface）。
+- `&` 已被按位与运算符占用（`parser.rs` `parse_bitand`），不可复用；`+`/`-` 等也是算术运算符，不适合作为类型关系符号。
+
+#### 写法对比
+
+```
+class Child extend Parent implement If1, If2   // 当前：两个关键字
+class Child : Parent, If1, If2                  // 方案 A：统一用 `:`，sema 层按类型区分
+interface I1 extend I2, I3                      // 当前
+interface I1 : I2, I3                            // 方案 A
+```
+
+#### 方案 A：统一用 `:`，由 sema 层自动区分继承 vs 实现
+
+- `class Child : Parent, If1, If2` —— `Parent` 若是类则为继承，`If1`/`If2` 若是接口则为实现；sema 层根据类型定义自动分派到 `parent` 字段或 `impls` 字段。
+- `interface I1 : I2, I3` —— 统一用 `:` 表示 interface 继承。
+- 移除 `extend`/`implement` 关键字识别，`:` 后跟逗号分隔的类型列表。
+- **优势**：一个符号搞定所有类型关系声明，与 C#/Kotlin/Swift 主流做法一致；parser 层无需关心类型种类，由 sema 层在类型检查阶段区分，无歧义。
+- **风险**：单看代码无法立即判断哪个是继承、哪个是实现，需查类型定义（轻微牺牲「见文知义」）；需同步改写所有使用 `extend`/`implement` 的测试用例和 std 库。
+
+#### 决策
+
+- [x] A：统一用 `:`，sema 层按类型区分继承 vs 实现
+- [ ] B：保留 `extend`/`implement` 关键字，不修改
+- [ ] 其他：\______________________
+
+---
+
 ## 决策记录表（由用户填写）
 
 | 序号 | 项名             | 决策                       | 备注                                                 |
@@ -359,6 +393,7 @@ extern "C" func()             // 链式单函数
 | D1 | defer 默认 scope | [x] A [ ] B [ ] 其他       | 已实施：移除 `defer scope(exit)`，只保留 `defer call` + `defer scope(ok|fail)` |
 | I1 | import 形式      | [ ] A [ ] B [x] 其他：两种都保留 | 不修改代码，记录决策即可                                       |
 | X1 | extern "C" 形式  | [ ] A [ ] B [x] 其他：两种都保留 | 不修改代码，记录决策即可                                       |
+| E1 | 类/interface 继承实现 | [x] A [ ] B [ ] 其他           | 已实施：统一 `:` 符号，sema 层按类型区分继承 vs 实现             |
 
 ---
 

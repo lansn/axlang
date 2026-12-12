@@ -1144,29 +1144,18 @@ impl<'a> Parser<'a> {
         let t = self.expect("class", None)?;
         let name = self.expect_ident("类名")?;
         let generics = self.parse_generics()?;
-        let mut parent: Option<TPtr> = None;
+        let parent: Option<TPtr> = None;
         let mut impls: Vec<TPtr> = Vec::new();
-        loop {
-            self.nl();
-            if self.at("extend") {
-                self.advance();
-                if parent.is_some() {
-                    self.err("E3020", Some(&t), "文稿 6.2", "一个类只能 `extend` 一个父类", &[]);
-                }
-                parent = Some(self.parse_type()?);
-                continue;
-            }
-            if self.at("implement") {
-                self.advance();
+        // 方案 A：`extend`/`implement` 统一为 `:`，所有超类型统一写在 `:` 后，
+        // 由 sema 层按类型（class/interface）分拣到 parent / impls。
+        self.nl();
+        if self.at(":") {
+            self.advance();
+            impls.push(self.parse_type()?);
+            while self.accept(",").is_some() {
                 self.nl();
                 impls.push(self.parse_type()?);
-                while self.accept(",").is_some() {
-                    self.nl();
-                    impls.push(self.parse_type()?);
-                }
-                continue;
             }
-            break;
         }
         self.nl();
         self.expect("{", None)?;
@@ -1357,8 +1346,8 @@ impl<'a> Parser<'a> {
         let name = self.expect_ident("struct 名")?;
         let generics = self.parse_generics()?;
         self.nl();
-        if self.at("extend") || self.at("implement") {
-            self.err("E3021", None, "文稿 6.5", "struct 不能 `extend` 或 `implement`", &[]);
+        if self.at(":") {
+            self.err("E3021", None, "文稿 6.5", "struct 不能 `:`, 只能定义字段和方法", &[]);
             self.advance();
             self.parse_type()?;
         }
@@ -1502,9 +1491,9 @@ impl<'a> Parser<'a> {
         let name = self.expect_ident("interface 名")?;
         let mut extends = Vec::new();
         self.nl();
-        if self.at("extend") {
+        // 方案 A：interface 继承也统一用 `：`
+        if self.at(":") {
             self.advance();
-            self.nl();
             extends.push(self.parse_type()?);
             while self.accept(",").is_some() {
                 self.nl();

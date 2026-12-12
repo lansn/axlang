@@ -16,7 +16,7 @@ class Animal {
     }
 }
 
-class Dog extend Animal {
+class Dog : Animal {
     Dog(string n) {
         parent(n)
     }

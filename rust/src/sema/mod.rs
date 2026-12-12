@@ -2987,48 +2987,74 @@ impl<'a> Sema<'a> {
         }
         self.cur_class = Some(d);
         if kind == "class" {
-            if let Item::ClassDecl { parent, impls, .. } = &item.k {
-                if let Some(pt_node) = parent {
-                    let pt = self.resolve_type(pt_node);
-                    let pd = match &*pt {
-                        TyS::Named(DefId::Id(id), _) => match self.typedefs.get(*id as usize) {
-                            Some(pd) if pd.kind == "class" => Some(pd.id),
-                            _ => None,
-                        },
-                        _ => None,
-                    };
-                    match pd {
-                        Some(pd) => {
-                            if self.typedefs[pd as usize].is_final {
-                                let parent_name = self.typedefs[pd as usize].name.clone();
-                                self.err(
-                                    "E3046",
-                                    &pt_node.tok,
-                                    "文稿 6.2",
-                                    "不能 `extend` final 类 `{0}`",
-                                    &[&parent_name],
-                                );
-                            } else {
-                                self.typedefs[d as usize].parent = Some(pd);
+            if let Item::ClassDecl { parent: _, impls, .. } = &item.k {
+                // 方案 A：`:` 后所有超类型统一在 impls 中，由 sema 层按 kind 分拣：
+                // class 类型 → parent（最多一个）；interface 类型 → impls。
+                let mut class_parent: Option<u32> = None;
+                for st in impls {
+                    let it = self.resolve_type(st);
+                    match &*it {
+                        TyS::Named(DefId::Id(id), _) => {
+                            match self.typedefs.get(*id as usize) {
+                                Some(td) => match td.kind {
+                                    "class" => {
+                                        if class_parent.is_some() {
+                                            self.err(
+                                                "E3020",
+                                                &st.tok,
+                                                "文稿 6.2",
+                                                "一个类只能继承一个父类",
+                                                &[],
+                                            );
+                                        } else if td.is_final {
+                                            let parent_name = td.name.clone();
+                                            self.err(
+                                                "E3046",
+                                                &st.tok,
+                                                "文稿 6.2",
+                                                "不能继承 final 类 `{0}`",
+                                                &[&parent_name],
+                                            );
+                                        } else {
+                                            class_parent = Some(*id);
+                                        }
+                                    }
+                                    "interface" => {
+                                        self.typedefs[d as usize].impls.push(*id);
+                                    }
+                                    _ => {
+                                        self.err(
+                                            "E3020",
+                                            &st.tok,
+                                            "文稿 6.2",
+                                            "`:` 后面必须是 class 或 interface",
+                                            &[],
+                                        );
+                                    }
+                                },
+                                None => {
+                                    self.err(
+                                        "E3020",
+                                        &st.tok,
+                                        "文稿 6.2",
+                                        "无法解析类型",
+                                        &[],
+                                    );
+                                }
                             }
                         }
-                        None => self.err("E3020", &pt_node.tok, "文稿 6.2", "`extend` 后面必须是 class", &[]),
+                        _ => {
+                            self.err(
+                                "E3020",
+                                &st.tok,
+                                "文稿 6.2",
+                                "无法解析类型",
+                                &[],
+                            );
+                        }
                     }
                 }
-                for impl_ in impls {
-                    let it = self.resolve_type(impl_);
-                    let idd = match &*it {
-                        TyS::Named(DefId::Id(id), _) => match self.typedefs.get(*id as usize) {
-                            Some(idd) if idd.kind == "interface" => Some(idd.id),
-                            _ => None,
-                        },
-                        _ => None,
-                    };
-                    match idd {
-                        Some(idd) => self.typedefs[d as usize].impls.push(idd),
-                        None => self.err("E3019", &impl_.tok, "文稿 6.3", "`implement` 后面必须是 interface", &[]),
-                    }
-                }
+                self.typedefs[d as usize].parent = class_parent;
             }
         }
         if kind == "interface" {

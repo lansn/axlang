@@ -35,7 +35,7 @@ interface Ord {
     int getValue();
 }
 
-class IntBox implement Ord {
+class IntBox : Ord {
     int v
     IntBox(int x) { this.v = x }
     int compareTo(Ord other) {
