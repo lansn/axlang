@@ -3158,12 +3158,27 @@ impl<'a> Parser<'a> {
 
     fn parse_equality(&mut self) -> PResult<EPtr> {
         let mut lhs = self.parse_relational()?;
-        while self.at("==") || self.at("!=") {
-            let op = self.advance().kind.clone();
-            self.nl();
-            let rhs = self.parse_relational()?;
-            let tok = lhs.tok.clone();
-            lhs = self.ne(tok, Expr::Binary { op, lhs, rhs })?;
+        while self.at("==") || self.at("!=") || self.at("is") {
+            if self.at("is") {
+                // `typeof(x) is Type`：中缀形式，右边是类型（非表达式）
+                self.advance(); // consume 'is'
+                self.nl();
+                let right_ty = self.parse_type()?;
+                let tok = lhs.tok.clone();
+                lhs = self.ne(tok, Expr::IsType {
+                    kind: "typeof_is".to_string(),
+                    ty: None,
+                    target: Some(right_ty),
+                    expr: Some(lhs),
+                    interface: None,
+                })?;
+            } else {
+                let op = self.advance().kind.clone();
+                self.nl();
+                let rhs = self.parse_relational()?;
+                let tok = lhs.tok.clone();
+                lhs = self.ne(tok, Expr::Binary { op, lhs, rhs })?;
+            }
         }
         Ok(lhs)
     }
@@ -3876,7 +3891,24 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_is_expr(&mut self, t: Tok) -> PResult<EPtr> {
-        self.advance(); // consume `is`, current is now `(`
+        self.advance(); // consume `is`
+        self.nl();
+        // `is x as Type`：前置形式，检查表达式 x 是否为指定类型
+        if !self.at("(") {
+            let expr = self.parse_expr()?;
+            self.nl();
+            self.expect("as", None)?;
+            self.nl();
+            let target = self.parse_type()?;
+            return self.ne(t, Expr::IsType {
+                kind: "is_as".to_string(),
+                ty: None,
+                target: Some(target),
+                expr: Some(expr),
+                interface: None,
+            });
+        }
+        // 原来的 `is(...)` 形式
         self.expect("(", None)?; // consume `(`
         self.nl();
         // 检查 typeof(Expr) == Type 形式：typeof 关键字在左侧

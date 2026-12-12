@@ -1,0 +1,62 @@
+// tests/core/run/typeof_is.ax —— 验证 `typeof(x) is Type` 中缀语法（编译期类型查询）
+import std.io
+import std.strconv
+
+int main() {
+    int x = 42
+    string s = "hello"
+    decimal d = 3.14d
+
+    // typeof(int_var) is int → true
+    if typeof(x) is int {
+        io.writeLine("typeof_x_is_int=true")
+    } else {
+        io.writeLine("typeof_x_is_int=false")
+    }
+
+    // typeof(int_var) is string → false
+    if typeof(x) is string {
+        io.writeLine("typeof_x_is_string=true")
+    } else {
+        io.writeLine("typeof_x_is_string=false")
+    }
+
+    // typeof(string_var) is string → true
+    if typeof(s) is string {
+        io.writeLine("typeof_s_is_string=true")
+    } else {
+        io.writeLine("typeof_s_is_string=false")
+    }
+
+    // typeof(string_var) is int → false
+    if typeof(s) is int {
+        io.writeLine("typeof_s_is_int=true")
+    } else {
+        io.writeLine("typeof_s_is_int=false")
+    }
+
+    // typeof(decimal_var) is decimal → true
+    if typeof(d) is decimal {
+        io.writeLine("typeof_d_is_decimal=true")
+    } else {
+        io.writeLine("typeof_d_is_decimal=false")
+    }
+
+    // typeof(decimal_var) is int → false
+    if typeof(d) is int {
+        io.writeLine("typeof_d_is_int=true")
+    } else {
+        io.writeLine("typeof_d_is_int=false")
+    }
+
+    // 布尔变量表达式直接使用
+    bool b1 = typeof(x) is int
+    bool b2 = typeof(x) is string
+    io.writeLine("b1=")
+    io.writeLine(strconv.formatBool(b1))  // 期望 true
+    io.writeLine("b2=")
+    io.writeLine(strconv.formatBool(b2))  // 期望 false
+
+    io.writeLine("typeof_is_ok")
+    return 0
+}

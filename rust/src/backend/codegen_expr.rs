@@ -519,7 +519,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             }
             Expr::IsType { .. } => {
                 // `is` 是编译期求值，结果已存为 const_value；直接输出布尔字面量
-                if let Some(slot) = self.cg.s.slot(&e.id) {
+                if let Some(slot) = self.cg.slot(&e.id) {
                     if let Some(cv) = slot.const_value.clone() {
                         match cv {
                             ConstVal::Bool(b) => {

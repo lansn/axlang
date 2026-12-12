@@ -1,0 +1,11 @@
+typeof_x_is_int=true
+typeof_x_is_string=false
+typeof_s_is_string=true
+typeof_s_is_int=false
+typeof_d_is_decimal=true
+typeof_d_is_int=false
+b1=
+true
+b2=
+false
+typeof_is_ok

@@ -2964,7 +2964,8 @@ impl<'a> Sema<'a> {
             "eq" => {
                 let lt = self.resolve_type(ty_node.as_ref().unwrap());
                 let rt = self.resolve_type(target_node.as_ref().unwrap());
-                ConstVal::Bool(lt == rt)
+                // Ty = Rc<TyS>，必须解引用后比较 TyS 的值，否则指针永远不相等
+                ConstVal::Bool(*lt == *rt)
             }
             "impl" => {
                 let lt = self.resolve_type(ty_node.as_ref().unwrap());
@@ -2985,9 +2986,41 @@ impl<'a> Sema<'a> {
                 ConstVal::Bool(found)
             }
             "typeof_eq" => {
+                // `is(typeof(x) == Type)`：先求值确保槽被填充，再读取 typeof 的 const_value（类型名字符串）
+                // 注意：parse_is_expr 已把 typeof(...) 包裹剥掉，expr_node 是内层表达式 x；
+                // const_value 通常为空，回退到直接用 x 的静态类型名。
+                let expr = expr_node.as_deref().unwrap();
+                let et = self.check_expr(expr_node.as_ref().unwrap(), None);
+                let const_value = self.sl(expr.id).const_value.clone();
+                let type_name = if let Some(ConstVal::Str(s)) = &const_value {
+                    s.clone()
+                } else {
+                    self.ts(&et)
+                };
+                let rt = self.resolve_type(target_node.as_ref().unwrap());
+                let rt_name = self.ts(&rt);
+                ConstVal::Bool(type_name == rt_name)
+            }
+            "typeof_is" => {
+                // `typeof(x) is Type`：expr_node 是完整的 typeof(x) 调用表达式，
+                // check_expr 会走 call_typeof 并填充 const_value（类型名字符串）。
+                let expr = expr_node.as_deref().unwrap();
+                let _et = self.check_expr(expr_node.as_ref().unwrap(), None);
+                let const_value = self.sl(expr.id).const_value.clone();
+                let type_name = if let Some(ConstVal::Str(s)) = &const_value {
+                    s.clone()
+                } else {
+                    self.ts(&_et)
+                };
+                let rt = self.resolve_type(target_node.as_ref().unwrap());
+                let rt_name = self.ts(&rt);
+                ConstVal::Bool(type_name == rt_name)
+            }
+            "is_as" => {
+                // `is x as Type`：直接比较表达式 x 的类型与目标类型（值比较）
                 let et = self.check_expr(expr_node.as_ref().unwrap(), None);
                 let rt = self.resolve_type(target_node.as_ref().unwrap());
-                ConstVal::Bool(et == rt)
+                ConstVal::Bool(*et == *rt)
             }
             _ => ConstVal::Bool(false),
         };
