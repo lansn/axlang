@@ -2,7 +2,7 @@
 import std.io
 import std.strconv
 
-public int divide(int a, int b) {
+int divide(int a, int b) {
     return a / b
 }
 

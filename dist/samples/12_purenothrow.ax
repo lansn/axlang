@@ -3,12 +3,12 @@ import std.io
 import std.strconv
 
 @pure
-public int square(int x) {
+int square(int x) {
     return x * x
 }
 
 @nothrow
-public void safeLog(string msg) {
+void safeLog(string msg) {
     io.writeLine(msg)
 }
 

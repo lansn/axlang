@@ -3,5 +3,5 @@
 // 方法实例，但虚派发按方法名落虚表槽、无法承载多实例——抽象/接口方法
 // 仍不支持泛型，类型形参须提到 interface 上）
 abstract class Base {
-    public abstract T pick<T>(T a)
+abstract T pick<T>(T a)
 }

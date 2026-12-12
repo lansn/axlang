@@ -2,7 +2,7 @@
 import std.io
 import std.strconv
 
-public result<int> safeDiv(int a, int b) {
+result<int> safeDiv(int a, int b) {
     if b == 0 {
         throw error.Invalid("divisor cannot be zero")
     }

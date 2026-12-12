@@ -2,6 +2,6 @@
 
 import std.io
 
-public void print(string msg) {
+void print(string msg) {
     io.writeLine(msg)
 }

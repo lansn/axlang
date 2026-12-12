@@ -1,7 +1,7 @@
 // samples/08_defer.ax —— defer 延迟执行
 import std.io
 
-public void cleanup() {
+void cleanup() {
     io.writeLine("deferred cleanup")
 }
 

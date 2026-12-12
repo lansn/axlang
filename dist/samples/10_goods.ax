@@ -3,15 +3,15 @@ import std.io
 import std.strconv
 
 class Product {
-    public string name
-    public int price
+string name
+int price
 
     constructor(string n, int p) {
         this.name = n
         this.price = p
     }
 
-    public string desc() {
+string desc() {
         return this.name + ": " + strconv.itoa(this.price)
     }
 }
