@@ -550,6 +550,11 @@ impl<'a> Parser<'a> {
                 self.sync();
                 return Ok(vec![]);
             }
+            // 模块级显式类型变量声明：int count = 0 / string[] flagNames = []
+            // 避免进入 parse_stmt 生成 Stmt::VarDecl 后被 E3024 拦截
+            if self.is_module_var_decl() {
+                return Ok(vec![self.parse_module_var(vis, attrs)?]);
+            }
             let st = match self.parse_stmt() {
                 Ok(Some(st)) => st,
                 Ok(None) => return Ok(vec![]),
@@ -858,62 +863,111 @@ impl<'a> Parser<'a> {
         Ok((cond, msg))
     }
 
-    /// 模块级全局变量声明：`[var] [ty] name [= init]`
-    /// - `var count = 0`：类型推断，必须有初值
-    /// - `var int count = 0`：显式类型
+    /// 模块级全局变量声明：
+    /// - `var count = 0`：类型推断，必须有初值（var 仅用于推断，不带显式类型）
     /// - `int count = 0`：无 var 关键字，显式类型
     /// - `Mutex mu`：无初始化表达式，C 静态存储期零初始化
     fn parse_module_var(&mut self, vis: Option<String>, attrs: Vec<Attr>) -> PResult<N<Item>> {
         let t = self.tok(0).clone();
         let mut ty: Option<TPtr> = None;
         if self.at("var") {
-            // 可选的 var 关键字，后可跟类型前缀：var int count = 0
-            self.advance();
-            let m = self.mark();
-            match self.parse_type() {
-                Ok(cand) => {
-                    if self.at("IDENT") {
-                        ty = Some(cand);
-                    } else {
-                        self.reset(m);
-                    }
-                }
-                Err(_) => self.reset(m),
-            }
+            // var 仅用于类型推断：var count = 0，必须有初值，不允许 var int count = 0
+            self.advance(); // 吃掉 var
+            let name = self.expect_ident("变量名")?;
+            let init = if self.accept("=").is_some() {
+                self.nl();
+                vec![self.parse_expr()?]
+            } else {
+                let tk = self.tok(0).clone();
+                self.err("E3002", Some(&tk), "文稿 3.3", "变量声明必须有初值", &[]);
+                vec![]
+            };
+            let nm = name.text().to_string();
+            Ok(self.nn(
+                t,
+                Item::VarDecl { vis, ty: None, names: vec![nm], inits: init, attrs },
+            ))
         } else {
             // 无 var 关键字：必须是类型名 ty name [= init]
             ty = Some(self.parse_type()?);
-        }
-        let name = self.expect_ident("变量名")?;
-        // 数组后缀：`int buf[5]` / `int buf[sizeof(int)]` —— [len] 属于类型，不是表达式
-        if self.at("[") {
-            let tok = self.tok(0).clone();
-            self.advance();
-            self.nl();
-            let len = if self.at("]") {
+            let name = self.expect_ident("变量名")?;
+            // 数组后缀：`int buf[5]` / `int buf[sizeof(int)]` —— [len] 属于类型，不是表达式
+            if self.at("[") {
+                let tok = self.tok(0).clone();
                 self.advance();
-                None
-            } else {
-                let e = self.parse_expr()?;
                 self.nl();
-                self.expect("]", None)?;
-                Some(e)
+                let len = if self.at("]") {
+                    self.advance();
+                    None
+                } else {
+                    let e = self.parse_expr()?;
+                    self.nl();
+                    self.expect("]", None)?;
+                    Some(e)
+                };
+                if let Some(t) = ty.take() {
+                    ty = Some(self.ne(tok, Ty::Array { elem: t, len })?);
+                }
+            }
+            let init = if self.accept("=").is_some() {
+                self.nl();
+                vec![self.parse_expr()?]
+            } else {
+                vec![]
             };
-            if let Some(t) = ty.take() {
-                ty = Some(self.ne(tok, Ty::Array { elem: t, len })?);
+            let nm = name.text().to_string();
+            Ok(self.nn(
+                t,
+                Item::VarDecl { vis, ty, names: vec![nm], inits: init, attrs },
+            ))
+        }
+    }
+
+    /// 判断当前位置是否为模块级显式类型变量声明：`int count = 0` / `string[] flagNames = []`
+    /// 用于区分“模块级变量声明（应生成 Item::VarDecl）”与“语句表达式（应生成 Stmt + E3024）”。
+    fn is_module_var_decl(&self) -> bool {
+        if !self.tok(0).is("IDENT") {
+            return false;
+        }
+        let mut k = 1usize;
+        // 跳过类型前缀（同 top_is_stmt）：int / int[] / T? / *T / map<K, V> / a.b.C
+        loop {
+            if self.tok(k).is("[") && self.tok(k + 1).is("]") {
+                k += 2;
+            } else if self.tok(k).is("?") {
+                k += 1;
+            } else if self.tok(k).is("*") {
+                k += 1;
+            } else if self.tok(k).is("<") {
+                let mut depth = 0usize;
+                loop {
+                    if self.tok(k).is("EOF") {
+                        return false;
+                    }
+                    if self.tok(k).is("<") {
+                        depth += 1;
+                    } else if self.tok(k).is(">") {
+                        depth -= 1;
+                        if depth == 0 {
+                            k += 1;
+                            break;
+                        }
+                    }
+                    k += 1;
+                }
+            } else if self.tok(k).is(".") && self.tok(k + 1).is("IDENT") {
+                k += 2;
+            } else {
+                break;
             }
         }
-        let init = if self.accept("=").is_some() {
-            self.nl();
-            vec![self.parse_expr()?]
-        } else {
-            vec![]
-        };
-        let nm = name.text().to_string();
-        Ok(self.nn(
-            t,
-            Item::VarDecl { vis, ty, names: vec![nm], inits: init, attrs },
-        ))
+        // 类型后面必须是 IDENT（变量名）
+        if !self.tok(k).is("IDENT") {
+            return false;
+        }
+        // 变量名后面必须是 = 或语句终止符
+        let third = self.tok(k + 1).kind.clone();
+        third == "=" || third == "NL" || third == ";" || third == "}" || third == "EOF"
     }
 
     fn parse_generics(&mut self) -> PResult<Vec<TypeParam>> {
