@@ -20,9 +20,9 @@ int main() {
     io.writeLine(strconv.itoa(r["version"]))
 
     // record 相等比较（逐字段，避免 map == 编译错误）
-    map<string, int> r1 = { "a": 1, "b": 2 }
-    map<string, int> r2 = { "a": 1, "b": 2 }
-    map<string, int> r3 = { "a": 1, "b": 3 }
+    map<string, int> r1 = { a: 1, b: 2 }
+    map<string, int> r2 = { a: 1, b: 2 }
+    map<string, int> r3 = { a: 1, b: 3 }
     bool e12 = r1["a"] == r2["a"] && r1["b"] == r2["b"]
     bool e13 = r1["a"] == r3["a"] && r1["b"] == r3["b"]
     io.writeLine("r1==r2=")

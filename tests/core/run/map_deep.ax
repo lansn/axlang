@@ -20,7 +20,7 @@ map<string, int> make_counts() {
 
 int main() {
     // ---------- 1. map 字面量 ----------
-    map<string, int> m = { "a": 1, "b": 2, "c": 3 }
+    map<string, int> m = { a: 1, b: 2, c: 3 }
     io.writeLine("m_a=")
     io.writeLine(strconv.itoa(m["a"]))   // 1
     io.writeLine("m_b=")

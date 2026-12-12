@@ -17,7 +17,7 @@ int main() {
     io.writeLine(strconv.itoa(m["c"]))   // 3
 
     // ---------- 2. 混合字符串键和标识符键 ----------
-    map<string, int> mixed = { "x": 10, y: 20 }
+    map<string, int> mixed = { x: 10, y: 20 }
     io.writeLine("mixed_x=")
     io.writeLine(strconv.itoa(mixed["x"]))   // 10
     io.writeLine("mixed_y=")

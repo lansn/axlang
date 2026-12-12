@@ -2181,6 +2181,8 @@ impl<'a> Parser<'a> {
                         }
                         "exit" => {
                             self.advance();
+                            let tk = self.tok(0).clone();
+                            self.err("E2016", Some(&tk), "D1-01", "`defer scope(exit)` 已废除，请省略 scope(exit)，直接写 `defer call`", &[]);
                             ScopeKind::Exit
                         }
                         _ => {
@@ -3729,73 +3731,43 @@ impl<'a> Parser<'a> {
                 self.nl();
                 let kt = self.tok(0).clone();
                 let key: String;
-                if !kt.is("STR") {
-                    // 简写字段：`{ x, y }` ≡ `{ x: x, y: y }`——当键为标识符且
-                    // 后面没有 `:` 时，视为简写字段，key 和 value 均为该标识符。
-                    if kt.is("IDENT") && !self.tok(1).is(":") {
-                        let key = kt.text().to_string();
-                        self.advance();
-                        let v = self.ne(
-                            kt.clone(),
-                            Expr::Path { segs: vec![key.clone()], args: Vec::new() },
-                        )?;
-                        pairs.push((key, v));
-                        self.nl();
-                        if self.accept(",").is_none() {
-                            break;
-                        }
-                        self.nl();
-                        continue;
-                    }
-                    // 标识符键带冒号：`{ a: 1 }` ≡ `{ "a": 1 }`，自动把标识符当作字符串键
-                    if kt.is("IDENT") && self.tok(1).is(":") {
-                        key = kt.text().to_string();
-                        self.advance(); // consume IDENT
-                        self.nl();
-                        self.expect(":", None)?;
-                        self.nl();
-                        let v = self.parse_expr()?;
-                        pairs.push((key, v));
-                        self.nl();
-                        if self.accept(",").is_none() {
-                            break;
-                        }
-                        self.nl();
-                        continue;
-                    }
-                    self.err("E4033", Some(&kt), "GAP-1", "`{...}` 的键必须是字符串字面量", &[]);
-                    key = String::new();
+                // 简写字段：`{ x, y }` ≡ `{ x: x, y: y }`——当键为标识符且
+                // 后面没有 `:` 时，视为简写字段，key 和 value 均为该标识符。
+                if kt.is("IDENT") && !self.tok(1).is(":") {
+                    let key = kt.text().to_string();
                     self.advance();
-                } else {
-                    self.advance();
-                    let segs = match &kt.val {
-                        TokVal::Str(s) => s.clone(),
-                        _ => Vec::new(),
-                    };
-                    if segs.len() == 1 {
-                        if let StrPart::Text(txt) = &segs[0] {
-                            key = txt.clone();
-                        } else {
-                            self.err("E4033", Some(&kt), "GAP-1", "`{...}` 的键必须是字符串字面量（不能含插值）", &[]);
-                            key = segs
-                                .iter()
-                                .map(|p| match p {
-                                    StrPart::Text(x) => x.clone(),
-                                    _ => String::new(),
-                                })
-                                .collect();
-                        }
-                    } else {
-                        self.err("E4033", Some(&kt), "GAP-1", "`{...}` 的键必须是字符串字面量（不能含插值）", &[]);
-                        key = segs
-                            .iter()
-                            .map(|p| match p {
-                                StrPart::Text(x) => x.clone(),
-                                _ => String::new(),
-                            })
-                            .collect();
+                    let v = self.ne(
+                        kt.clone(),
+                        Expr::Path { segs: vec![key.clone()], args: Vec::new() },
+                    )?;
+                    pairs.push((key, v));
+                    self.nl();
+                    if self.accept(",").is_none() {
+                        break;
                     }
+                    self.nl();
+                    continue;
                 }
+                // 标识符键带冒号：`{ a: 1 }`，自动把标识符当作字符串键
+                if kt.is("IDENT") && self.tok(1).is(":") {
+                    key = kt.text().to_string();
+                    self.advance(); // consume IDENT
+                    self.nl();
+                    self.expect(":", None)?;
+                    self.nl();
+                    let v = self.parse_expr()?;
+                    pairs.push((key, v));
+                    self.nl();
+                    if self.accept(",").is_none() {
+                        break;
+                    }
+                    self.nl();
+                    continue;
+                }
+                // 字符串键 `{ "a": 1 }` 已废除（L1），请改用标识符键 `{ a: 1 }`
+                self.err("E4033", Some(&kt), "L1-01", "`{...}` 的字符串键已废除，请改用标识符键 `{ a: 1 }`", &[]);
+                key = String::new();
+                self.advance();
                 self.nl();
                 self.expect(":", None)?;
                 self.nl();

@@ -3,7 +3,7 @@
 import std.io
 
 int main() {
-    map<string, int> r = { "name": "axlang", "version": 1 }
+    map<string, int> r = { name: "axlang", version: 1 }
     r;  // 引用避免 W1005
     return 0
 }
