@@ -1753,7 +1753,7 @@ impl<'a> Sema<'a> {
                 if !targs.is_empty() {
                     if let Some(d) = self.lookup_type_name(name, &callee.tok) {
                         let d = self.materialize_explicit(d, targs, &callee.tok);
-                        return self.construct(e, args, d, "constructor");
+                        return self.construct(e, args, d, &name);
                     }
                     self.err("E5004", &e.tok, "N-20", "`{0}` 不是类型", &[&name]);
                     return t_object();
@@ -4256,8 +4256,9 @@ impl<'a> Sema<'a> {
             }
             Some(p) => p,
         };
-        let has_ctor = self.typedefs[pd as usize].ctors.get("constructor").is_some();
-        let params: Vec<(String, Ty, Option<String>)> = match self.typedefs[pd as usize].ctors.get("constructor").copied() {
+        let parent_name = self.typedefs[pd as usize].name.clone();
+        let has_ctor = self.typedefs[pd as usize].ctors.get(&parent_name).is_some();
+        let params: Vec<(String, Ty, Option<String>)> = match self.typedefs[pd as usize].ctors.get(&parent_name).copied() {
             Some(c) => self.funcs[c].params.clone(),
             None => Vec::new(),
         };
@@ -4402,10 +4403,10 @@ impl<'a> Sema<'a> {
             // ClassName(args) 应优先作为构造函数调用（原 new ClassName(args)）。
             // 仅当无匹配 constructor 时，单实参形式才当作上转/下转。
             let td = &self.typedefs[d as usize];
-            if let Some(&ctor_fid) = td.ctors.get("constructor") {
+            if let Some(&ctor_fid) = td.ctors.get(&dname) {
                 let params = &self.funcs[ctor_fid].params;
                 if args.len() == params.len() {
-                    return self.construct(e, args, d, "constructor");
+                    return self.construct(e, args, d, &dname);
                 }
             }
             if args.len() == 1 {
@@ -4439,7 +4440,7 @@ impl<'a> Sema<'a> {
                 }
                 }
             }
-            return self.construct(e, args, d, "constructor");
+            return self.construct(e, args, d, &dname);
         }
         if kind == "struct" {
             if args.len() == 1 {
@@ -4486,7 +4487,8 @@ impl<'a> Sema<'a> {
             }
             // 泛型 struct：从实参按位对应字段推断类型实参（GX-04）
             let d = self.infer_struct_targs(e, d, args);
-            return self.construct(e, args, d, "constructor");
+            let dname = self.typedefs[d as usize].name.clone();
+            return self.construct(e, args, d, &dname);
         }
         if kind == "enum" {
             // P0-4：整数 → enum 转换（`Color(5)`）；值域校验交给运行时/用户
@@ -4616,11 +4618,10 @@ impl<'a> Sema<'a> {
             return t_object();
         }
         // 从 path 中提取类型名和 constructor 名：
-        //   new ClassName()          → type="ClassName", ctor="constructor"
-        //   new ClassName.from_json() → type="ClassName", ctor="from_json"
-        //   new mod.Type()           → type="Type" (module qualified), ctor="constructor"
-        //   new mod.Type.from_json()  → type="Type", ctor="from_json"
-        let mut ctor_name = "constructor".to_string();
+        //   ClassName()          → type="ClassName", ctor="ClassName"
+        //   ClassName.from_json() → type="ClassName", ctor="from_json"
+        //   mod.Type()           → type="Type" (module qualified), ctor="Type"
+        //   mod.Type.from_json()  → type="Type", ctor="from_json"
         let type_name = if path.len() == 1 {
             path[0].clone()
         } else {
@@ -4629,6 +4630,7 @@ impl<'a> Sema<'a> {
             // path[..len-1] 当类型路径。
             path.last().unwrap().clone()
         };
+        let mut ctor_name = type_name.clone();
         let mut type_path = path.clone();
 
         // 1) 模块限定：`new mod.Type(...)`（文稿 9.2）
@@ -4913,7 +4915,8 @@ impl<'a> Sema<'a> {
         //    实参推断优先于期望类型：`Box<int> b = new Box(new Box(1))` 这类
         //    写错实参的代码要报"实参与 T 不符"，而不是被期望类型悄悄带过。
         // 2) 推不出再看期望类型是否已是本模板的实例（零参构造等场景）。
-        let ctor_params: Vec<(String, Ty, Option<String>)> = match self.typedefs[d as usize].ctors.get("constructor").copied() {
+        let dname = self.typedefs[d as usize].name.clone();
+        let ctor_params: Vec<(String, Ty, Option<String>)> = match self.typedefs[d as usize].ctors.get(&dname).copied() {
             Some(c) => self.funcs[c].params.clone(),
             None => Vec::new(),
         };

@@ -19,11 +19,11 @@ import std.strconv
 import std.sync
 
 class Node {
-    public int v
-    constructor(int n) {
+    int v
+    Node(int n) {
         this.v = n
     }
-    public int value() {
+    int value() {
         return this.v
     }
 }

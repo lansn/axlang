@@ -6,13 +6,13 @@
 import std.io
 
 class Profile {
-    public string name
-    constructor(string n) { this.name = n }
+    string name
+    Profile(string n) { this.name = n }
 }
 
 class User {
-    public Profile? profile
-    constructor(Profile? p) { this.profile = p }
+    Profile? profile
+    User(Profile? p) { this.profile = p }
 }
 
 int main() {

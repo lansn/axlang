@@ -6,9 +6,9 @@ import std.io
 import std.strconv
 
 class Holder {
-    public int v
-    constructor(int x) { this.v = x }
-    public int get() { return this.v }
+    int v
+    Holder(int x) { this.v = x }
+    int get() { return this.v }
 }
 
 int main() {

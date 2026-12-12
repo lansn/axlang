@@ -23,10 +23,10 @@ public Pair2<T, U> make_pair<T, U>(T a, U b) {
 
 // ---------- 泛型类（嵌套） ----------
 class Box<T> {
-    public T v
-    constructor(T pv) { this.v = pv }
-    public T get() { return this.v }
-    public void set(T x) { this.v = x }
+    T v
+    Box(T pv) { this.v = pv }
+    T get() { return this.v }
+    void set(T x) { this.v = x }
 }
 
 // ---------- 泛型约束（Ord） ----------
@@ -36,15 +36,15 @@ interface Ord {
 }
 
 class IntBox implement Ord {
-    public int v
-    constructor(int x) { this.v = x }
-    public int compareTo(Ord other) {
+    int v
+    IntBox(int x) { this.v = x }
+    int compareTo(Ord other) {
         if this.v > other.getValue() { return 1 }
         if this.v < other.getValue() { return -1 }
         return 0
     }
-    public int getValue() { return this.v }
-    public int get() { return this.v }
+    int getValue() { return this.v }
+    int get() { return this.v }
 }
 
 // ---------- 泛型约束 maxOf ----------

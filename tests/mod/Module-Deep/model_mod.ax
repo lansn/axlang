@@ -17,11 +17,11 @@ public int point_dist(Point p) {
 }
 
 public class Counter {
-    public int n
-    constructor(int v) { this.n = v }
-    public void inc() { this.n = this.n + 1 }
-    public int get() { return this.n }
-    public static Counter makeZero() {
+    int n
+    Counter(int v) { this.n = v }
+    void inc() { this.n = this.n + 1 }
+    int get() { return this.n }
+    static Counter makeZero() {
         return Counter(0)
     }
 }

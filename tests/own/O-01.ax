@@ -1,7 +1,7 @@
 // EXPECT: E3032
-// interface 不能有 constructor
+// interface 不能有构造函数
 interface IFace {
-    constructor()
+    IFace()
 }
 
 int main() {

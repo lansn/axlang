@@ -7,20 +7,20 @@
 import std.io
 
 class Animal {
-    public string name
-    constructor(string n) {
+    string name
+    Animal(string n) {
         this.name = n
     }
-    public string speak() {
+    string speak() {
         return "Animal sound"
     }
 }
 
 class Dog extend Animal {
-    constructor(string n) {
+    Dog(string n) {
         parent(n)
     }
-    public override string speak() {
+    override string speak() {
         return this.name + " says woof"
     }
 }

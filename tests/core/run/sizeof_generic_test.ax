@@ -10,8 +10,8 @@ import std.io
 import std.strconv
 
 class Box<T> {
-    public T v
-    constructor(T pv) { this.v = pv }
+    T v
+    Box(T pv) { this.v = pv }
 }
 
 struct Pair<T> {

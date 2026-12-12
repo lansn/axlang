@@ -1,8 +1,8 @@
 // EXPECT: E4035
 // 非泛型类型写了类型实参：Point<int>(1)
 class Point {
-    public int x
-    constructor(int px) { this.x = px }
+    int x
+    Point(int px) { this.x = px }
 }
 int main() {
     Point p = Point<int>(1)

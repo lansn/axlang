@@ -6,29 +6,29 @@ import std.io
 import std.strconv
 
 class Holder {
-    public int base
-    constructor(int b) { this.base = b }
-    public T pick<T>(T a, T b) {
+    int base
+    Holder(int b) { this.base = b }
+    T pick<T>(T a, T b) {
         if this.base > 0 { return a }
         return b
     }
-    public static U identity<U>(U x) {
+    static U identity<U>(U x) {
         return x
     }
-    public static U first<U>(U x, U y) {
+    static U first<U>(U x, U y) {
         return x
     }
 }
 
 class Pair<T> {
-    public T a
-    public T b
-    constructor(T x, T y) { this.a = x; this.b = y }
-    public U pick<U>(U x, U y) {
+    T a
+    T b
+    Pair(T x, T y) { this.a = x; this.b = y }
+    U pick<U>(U x, U y) {
         if this.cmp() > 0 { return x }
         return y
     }
-    public int cmp() {
+    int cmp() {
         return 1
     }
 }

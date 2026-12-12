@@ -4,8 +4,8 @@
 // 所以必须在 materialize / 显式实参解析处拦；旧实现完全放过，
 // 实例化出 `void v` 字段后才由 gcc 报错。
 class Box<T> {
-    public T v
-    constructor(T x) {
+    T v
+    Box(T x) {
         this.v = x
     }
 }

@@ -1176,7 +1176,7 @@ impl<'a> Parser<'a> {
             if self.at("}") || self.at("EOF") {
                 break;
             }
-            match self.parse_class_member() {
+            match self.parse_class_member(name.text()) {
                 Ok(Some(m)) => members.push(m),
                 Ok(None) => {}
                 Err(e) => {
@@ -1197,10 +1197,16 @@ impl<'a> Parser<'a> {
         ))
     }
 
-    fn parse_class_member(&mut self) -> PResult<Option<N<Member>>> {
+    fn parse_class_member(&mut self, class_name: &str) -> PResult<Option<N<Member>>> {
         let mut vis: Option<String> = None;
-        if self.at("public") || self.at("protected") || self.at("private") {
+        let mut vis_explicit = false;
+        if self.at("public") || self.at("private") {
+            vis_explicit = true;
             vis = Some(self.advance().kind.clone());
+        }
+        // 方案 B：成员默认 public，仅私有显式写 private；废除 protected
+        if vis.is_none() {
+            vis = Some("public".to_string());
         }
         let mut stat = false;
         let mut is_override = false;
@@ -1221,25 +1227,20 @@ impl<'a> Parser<'a> {
                 vis = Some(self.advance().kind.clone());
             }
         }
-        if self.at("constructor") {
-            let t = self.advance();
-            if vis.is_some() {
-                self.err("E3011", Some(&t), "N-11", "`constructor` 不能写可见性修饰词（默认 public）", &[]);
+        // 方案 B：类名同名构造，无 `constructor` 关键字，无命名构造
+        // 形如：Point(int x, int y) { ... }
+        if self.tok(0).is("IDENT") && self.tok(0).text() == class_name && self.tok(1).is("(") {
+            let ctor_tok = self.advance();
+            if vis_explicit {
+                self.err("E3011", Some(&ctor_tok), "N-11", "构造函数不能写可见性修饰词（默认 public）", &[]);
             }
             if stat || is_override {
-                self.err("E3011", Some(&t), "N-11", "`constructor` 不能是 `static` 或 `override`", &[]);
+                self.err("E3011", Some(&ctor_tok), "N-11", "构造函数不能是 `static` 或 `override`", &[]);
             }
-            // 可选的命名构造：constructor Name(params)。无名时 name = "constructor"。
-            let name = if self.at(".") && self.tok(1).is("IDENT") {
-                self.advance(); // 吃掉 "."
-                self.advance().text().to_string() // 吃掉构造函数名
-            } else {
-                "constructor".to_string()
-            };
             let params = self.parse_params()?;
             self.nl();
             let body = self.parse_block()?;
-            return Ok(Some(self.nn(t, Member::Ctor { name, params, body })));
+            return Ok(Some(self.nn(ctor_tok.clone(), Member::Ctor { name: class_name.to_string(), params, body })));
         }
         if self.at("class")
             || self.at("struct")
@@ -1248,15 +1249,14 @@ impl<'a> Parser<'a> {
             || self.at("enum")
             || self.at("type")
         {
-            // 外层已读取的可见性（public/protected/private）归嵌套类型使用，
-            // 避免重复消耗导致 sub_vis 为 None。不写可见性时默认 private。
+            // 方案 B：嵌套类型可见性与成员一致，默认 public，废除 protected
             let sub_vis = match vis.take() {
                 Some(v) => Some(v),
                 None => {
-                    if self.at("public") || self.at("protected") || self.at("private") {
+                    if self.at("public") || self.at("private") {
                         Some(self.advance().kind.clone())
                     } else {
-                        Some("private".to_string())
+                        Some("public".to_string())
                     }
                 }
             };
@@ -1369,7 +1369,7 @@ impl<'a> Parser<'a> {
             if self.at("}") || self.at("EOF") {
                 break;
             }
-            match self.parse_struct_member() {
+            match self.parse_struct_member(name.text()) {
                 Ok(Some(m)) => members.push(m),
                 Ok(None) => {}
                 Err(e) => {
@@ -1385,27 +1385,21 @@ impl<'a> Parser<'a> {
         ))
     }
 
-    fn parse_struct_member(&mut self) -> PResult<Option<N<Member>>> {
+    fn parse_struct_member(&mut self, struct_name: &str) -> PResult<Option<N<Member>>> {
         if self.at("public") || self.at("protected") {
             let bad = self.advance();
             self.err("E3011", Some(&bad), "N-10", "struct 成员不能写可见性修饰词（一律 public）", &[]);
         }
-        if self.at("constructor") {
+        // 方案 B：struct 不能有构造函数（类名同名语法）
+        if self.tok(0).is("IDENT") && self.tok(0).text() == struct_name && self.tok(1).is("(") {
             let ct = self.advance();
-            // struct 是纯值聚合（位置初始化 / 逐字段赋值），constructor 体不会被
-            // 执行——历史上声明它会被静默忽略并生成带 `__tag` 的 class 式 __new
-            // 帮助函数（非法 C）。明确报错并消耗掉参数与函数体避免级联。
             self.err(
                 "E3033",
                 Some(&ct),
                 "文稿 6.5",
-                "struct 不能有 constructor（struct 是纯值聚合：用 `T(字段值...)` 位置初始化或 `T()` 后逐字段赋值）",
+                "struct 不能有构造函数（struct 是纯值聚合：用 `T(字段值...)` 位置初始化或 `T()` 后逐字段赋值）",
                 &[],
             );
-            if self.at(".") && self.tok(1).is("IDENT") {
-                self.advance(); // 吃掉 "."
-                self.advance().text().to_string(); // 吃掉构造函数名
-            }
             self.parse_params()?;
             self.nl();
             let _body = self.parse_block()?;
@@ -1525,7 +1519,7 @@ impl<'a> Parser<'a> {
             if self.at("}") || self.at("EOF") {
                 break;
             }
-            match self.parse_interface_member() {
+            match self.parse_interface_member(name.text()) {
                 Ok(Some(m)) => methods.push(m),
                 Ok(None) => {}
                 Err(e) => {
@@ -1541,14 +1535,15 @@ impl<'a> Parser<'a> {
         ))
     }
 
-    fn parse_interface_member(&mut self) -> PResult<Option<N<MethodSig>>> {
+    fn parse_interface_member(&mut self, interface_name: &str) -> PResult<Option<N<MethodSig>>> {
         if self.at("public") || self.at("protected") {
             let bad = self.advance();
             self.err("E3011", Some(&bad), "N-10", "interface 成员不能写可见性修饰词", &[]);
         }
-        if self.at("constructor") {
+        // 方案 B：interface 不能有构造函数（类名同名语法）
+        if self.tok(0).is("IDENT") && self.tok(0).text() == interface_name && self.tok(1).is("(") {
             let bad = self.advance();
-            self.err("E3032", Some(&bad), "文稿 6.3", "interface 不能有 constructor", &[]);
+            self.err("E3032", Some(&bad), "文稿 6.3", "interface 不能有构造函数", &[]);
             self.parse_params()?;
             return Ok(None);
         }

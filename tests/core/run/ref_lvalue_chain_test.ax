@@ -12,15 +12,15 @@ struct Holder {
 }
 
 class Inner {
-    public int v
-    constructor(int x) { this.v = x }
+    int v
+    Inner(int x) { this.v = x }
 }
 class HolderC {
-    public Inner inner
-    constructor(int x) { this.inner = Inner(x) }
+    Inner inner
+    HolderC(int x) { this.inner = Inner(x) }
 }
 class Bumper {
-    public static void bump2(ref int v) { v = v + 2000 }
+    static void bump2(ref int v) { v = v + 2000 }
 }
 
 int g_tag = 5

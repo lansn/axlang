@@ -3279,7 +3279,7 @@ let ty = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, p.k.varargs);
                                 params: Vec::new(),
                                 ret: t_void(),
                                 generics: Vec::new(),
-                                vis: "private".to_string(),
+                                vis: "public".to_string(),
                                 is_static: false,
                                 is_override: false,
                                 is_abstract: false,
@@ -3887,9 +3887,9 @@ let ty = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, p.k.varargs);
         self.in_async_fn = if self.funcs[f].is_async { 1 } else { 0 };
         self.in_defer = 0;
         self.loop_depth = 0;
-        // ctor：parent(...) 必须是首条语句
-        if name == "constructor" {
-            if let Some(o) = owner {
+        // ctor：parent(...) 必须是首条语句（方案 B：构造函数名即类名，通过 ctors map 识别）
+        if let Some(o) = owner {
+            if self.typedefs[o as usize].ctors.contains_key(&name) {
                 if self.typedefs[o as usize].parent.is_some() {
                     let stmts: &[ast::SPtr] = body.map(|b| &b.stmts[..]).unwrap_or(&[]);
                     let ok = match stmts.first().map(|s| &s.k) {
@@ -4087,22 +4087,9 @@ let ty = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, p.k.varargs);
             // - check_main 前先不检查，避免无 main 时 E3008 掩盖 E3025
             // - 有 main 后再补查
             if has_fields && check_ctor_vis {
-                // E3037: 类成员缺少可见性修饰符（前置于 E3008，避免级联错误）
-                // 仅当无 constructor 时才报 E3037；有 constructor 时字段可在构造函数中初始化，vis 缺失可容忍
-                let mut missing_vis = false;
-                for (_, _, vis, _) in &fields {
-                    if vis.is_none() {
-                        missing_vis = true;
-                        break;
-                    }
-                }
-                let class_name = self.typedefs[d as usize].name.clone();
+                // 方案 B：成员默认 public，不再检查 vis 缺失（E3037 已废除）
                 let no_ctor = self.typedefs[d as usize].ctors.is_empty();
-                if missing_vis && no_ctor && !self.typedefs[d as usize].is_final {
-                    self.err("E3037", &tok, "文稿 6.1",
-                        "类 `{0}` 的成员缺少可见性修饰符（public/private/protected）",
-                        &[&class_name]);
-                } else if no_ctor && !self.typedefs[d as usize].is_final {
+                if no_ctor && !self.typedefs[d as usize].is_final {
                     // E3008: 类有字段但没有 constructor（final 类不可被 extend，无需强制 constructor）
                     let disp = self.disp_tyname(d);
                     self.err("E3008", &tok, "文稿 6.1", "类 `{0}` 有字段但没有 constructor", &[&disp]);

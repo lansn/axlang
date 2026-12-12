@@ -4,15 +4,15 @@
 import std.io
 
 class File {
-    public string name
-    public bool opened
-    constructor(string n) { this.name = n; this.opened = false }
-    public int enter() {
+    string name
+    bool opened
+    File(string n) { this.name = n; this.opened = false }
+    int enter() {
         this.opened = true
         io.writeLine("enter: " + this.name)
         return 1
     }
-    public void exit() {
+    void exit() {
         this.opened = false
         io.writeLine("exit: " + this.name)
     }

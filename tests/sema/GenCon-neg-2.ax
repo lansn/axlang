@@ -1,8 +1,8 @@
 // EXPECT: E4036
 // 未实现 Comparable 接口的类传入 T: Comparable 泛型函数
 class Plain {
-    public int v
-    constructor(int p) { this.v = p }
+    int v
+    Plain(int p) { this.v = p }
 }
 T f<T: Comparable>(T a) { return a }
 int main() {

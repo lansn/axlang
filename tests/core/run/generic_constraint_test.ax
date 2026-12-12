@@ -6,8 +6,8 @@ import std.io
 import std.strconv
 
 class Point implement Comparable {
-    public int x
-    constructor(int px) { this.x = px }
+    int x
+    Point(int px) { this.x = px }
     int compare(Point other) {
         if this.x < other.x { return -1 }
         if this.x > other.x { return 1 }

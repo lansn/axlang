@@ -12,27 +12,27 @@ interface Drawable {
 }
 
 class Circle implement Drawable {
-    public float r
-    constructor(float r) {
+    float r
+    Circle(float r) {
         this.r = r
     }
-    public void draw() {
+    void draw() {
         io.writeLine("circle")
     }
-    public float area() {
+    float area() {
         return 3.14 * this.r * this.r
     }
 }
 
 class Square implement Drawable {
-    public float s
-    constructor(float s) {
+    float s
+    Square(float s) {
         this.s = s
     }
-    public void draw() {
+    void draw() {
         io.writeLine("square")
     }
-    public float area() {
+    float area() {
         return this.s * this.s
     }
 }

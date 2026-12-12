@@ -1,8 +1,8 @@
 // EXPECT: E3033
-// struct 是纯值聚合，不允许 constructor
+// struct 是纯值聚合，不允许构造函数
 struct Bad {
     int x
-    constructor(int v) { this.x = v }
+    Bad(int v) { this.x = v }
 }
 
 int main() {

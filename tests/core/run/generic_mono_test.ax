@@ -12,27 +12,27 @@ struct Pair<T> {
 }
 
 class Box<T> {
-    public T v
-    constructor(T pv) { this.v = pv }
-    public T get() { return this.v }
-    public void set(T x) { this.v = x }
-    public Box<T> dup() { return Box<T>(this.v) }
-    public static Box<T> wrap(T x) { return Box<T>(x) }
+    T v
+    Box<T>(T pv) { this.v = pv }
+    T get() { return this.v }
+    void set(T x) { this.v = x }
+    Box<T> dup() { return Box<T>(this.v) }
+    static Box<T> wrap(T x) { return Box<T>(x) }
 }
 
 class Node<T> {
-    public T v
-    public Node<T>? next
-    constructor(T pv) {
+    T v
+    Node<T>? next
+    Node(T pv) {
         this.v = pv
         this.next = null
     }
 }
 
 class Wrap<T: Comparable> implement Comparable {
-    public T v
-    constructor(T pv) { this.v = pv }
-    public int compare(Wrap<T> other) {
+    T v
+    Wrap(T pv) { this.v = pv }
+    int compare(Wrap<T> other) {
         if this.v < other.v { return -1 }
         if this.v > other.v { return 1 }
         return 0
@@ -40,8 +40,8 @@ class Wrap<T: Comparable> implement Comparable {
 }
 
 class NumBox extend Box<int> {
-    constructor(int pv) { parent(pv) }
-    public int plusOne() { return this.v + 1 }
+    NumBox(int pv) { parent(pv) }
+    int plusOne() { return this.v + 1 }
 }
 
 T recId<T>(T x, int n) {

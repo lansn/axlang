@@ -15,50 +15,50 @@ interface Shape {
 }
 
 class ShapeBase {
-    public string name
-    constructor(string n) {
+    string name
+    ShapeBase(string n) {
         this.name = n
     }
-    public string get_name() {
+    string get_name() {
         return this.name
     }
 }
 
 class MyRect extend ShapeBase implement Shape {
-    public float w
-    public float h
-    constructor(float w, float h) {
+    float w
+    float h
+    MyRect(float w, float h) {
         parent("MyRect")
         this.w = w
         this.h = h
     }
-    public float area() {
+    float area() {
         return this.w * this.h
     }
-    public void draw() {
+    void draw() {
         io.writeLine("draw rect")
     }
 }
 
 class Square extend MyRect {
-    constructor(float s) {
+    Square(float s) {
         parent(s, s)
     }
-    public override float area() {
+    override float area() {
         return this.w * this.w
     }
 }
 
 class Circle extend ShapeBase implement Shape {
-    public float r
-    constructor(float r) {
+    float r
+    Circle(float r) {
         parent("Circle")
         this.r = r
     }
-    public float area() {
+    float area() {
         return 3.14 * this.r * this.r
     }
-    public void draw() {
+    void draw() {
         io.writeLine("draw circle")
     }
 }
