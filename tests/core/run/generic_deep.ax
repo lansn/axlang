@@ -69,7 +69,7 @@ int main() {
     io.writeLine(p1.second)
 
     // 2. 泛型类
-    Box<int> b1 = new Box<int>(100)
+    Box<int> b1 = Box<int>(100)
     io.writeLine("box.get=")
     io.writeLine(strconv.itoa(b1.get()))
     b1.set(200)

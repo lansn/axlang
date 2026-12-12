@@ -16,8 +16,8 @@ class Box<T> {
     constructor(T pv) { this.v = pv }
     public T get() { return this.v }
     public void set(T x) { this.v = x }
-    public Box<T> dup() { return new Box<T>(this.v) }
-    public static Box<T> wrap(T x) { return new Box<T>(x) }
+    public Box<T> dup() { return Box<T>(this.v) }
+    public static Box<T> wrap(T x) { return Box<T>(x) }
 }
 
 class Node<T> {
@@ -60,7 +60,7 @@ int sumPair(Pair<int> p) { return p.a + p.b }
 
 int main() {
     // 1. 显式类型实参 new + 方法 + 字段写入
-    Box<int> b = new Box<int>(11)
+    Box<int> b = Box<int>(11)
     io.writeLine("new=" + strconv.itoa(b.get()))
     b.set(12)
     io.writeLine("set=" + strconv.itoa(b.get()))
@@ -76,18 +76,18 @@ int main() {
     io.writeLine("wrap=" + strconv.itoa(w.get()))
 
     // 4. 嵌套泛型实例
-    Box<Box<int>> nest = new Box<Box<int>>(new Box<int>(14))
+    Box<Box<int>> nest = Box<Box<int>>(Box<int>(14))
     io.writeLine("nest=" + strconv.itoa(nest.get().get()))
 
     // 5. 同模板多实例并存
-    Box<string> s = new Box<string>("hi")
+    Box<string> s = Box<string>("hi")
     io.writeLine("str=" + s.get())
     Box<int> d = w.dup()
     io.writeLine("dup=" + strconv.itoa(d.get()))
 
     // 6. 递归泛型类（可空自引用）
-    Node<int> n2 = new Node<int>(2)
-    Node<int> n1 = new Node<int>(1)
+    Node<int> n2 = Node<int>(2)
+    Node<int> n1 = Node<int>(1)
     n1.next = n2
     Node<int>? t = n1.next
     int nv = 0
@@ -95,8 +95,8 @@ int main() {
     io.writeLine("chain=" + strconv.itoa(nv))
 
     // 7. 泛型类实现接口 + 约束比较
-    Wrap<int> w1 = new Wrap<int>(3)
-    Wrap<int> w2 = new Wrap<int>(8)
+    Wrap<int> w1 = Wrap<int>(3)
+    Wrap<int> w2 = Wrap<int>(8)
     bool gt = w1 > w2
     io.writeLine("cmp=" + (gt ? "1" : "0"))
 
@@ -104,7 +104,7 @@ int main() {
     io.writeLine("rec=" + strconv.itoa(recId<int>(42, 3)))
 
     // 9. 实例数组（固定长度 + 切片式）
-    Box<int>[2] arr = [new Box<int>(1), new Box<int>(2)]
+    Box<int>[2] arr = [Box<int>(1), Box<int>(2)]
     io.writeLine("arr=" + strconv.itoa(arr[0].get()) + "," + strconv.itoa(arr[1].get()))
 
     // 10. 实例作参数与返回

@@ -531,10 +531,6 @@ impl<'a> Parser<'a> {
         if self.at("var") {
             return Ok(vec![self.parse_module_var(vis, attrs)?]);
         }
-        // 模块级可变全局变量声明：global [ty] name [= init]
-        if self.at("global") {
-            return Ok(vec![self.parse_global_decl()?]);
-        }
         // 显式类型但无 var 关键字：int count = 0 / Mutex mu / public int count = 0
         // int buf[5] / int buf[sizeof(int)]：数组长度表达式也属于变量声明，非函数
         if self.tok(0).is("IDENT") && self.tok(1).is("IDENT") {
@@ -917,55 +913,6 @@ impl<'a> Parser<'a> {
         Ok(self.nn(
             t,
             Item::VarDecl { vis, ty, names: vec![nm], inits: init, attrs },
-        ))
-    }
-
-    /// 模块级可变全局变量声明：`global [ty] name [= init]`
-    /// `global` 已被词法器识别为关键字，此处已消耗 `global` token。
-    fn parse_global_decl(&mut self) -> PResult<N<Item>> {
-        let t = self.advance(); // 消耗 'global'
-        let mut ty: Option<TPtr> = None;
-        // 投机解析类型前缀：`global int count = 0`
-        let m = self.mark();
-        match self.parse_type() {
-            Ok(cand) => {
-                if self.at("IDENT") {
-                    ty = Some(cand);
-                } else {
-                    self.reset(m);
-                }
-            }
-            Err(_) => self.reset(m),
-        }
-        let name = self.expect_ident("变量名")?;
-        // 数组后缀：`global int buf[5]` / `global int buf[sizeof(int)]`
-        if self.at("[") {
-            let tok = self.tok(0).clone();
-            self.advance();
-            self.nl();
-            let len = if self.at("]") {
-                self.advance();
-                None
-            } else {
-                let e = self.parse_expr()?;
-                self.nl();
-                self.expect("]", None)?;
-                Some(e)
-            };
-            if let Some(t) = ty.take() {
-                ty = Some(self.ne(tok, Ty::Array { elem: t, len })?);
-            }
-        }
-        let init = if self.accept("=").is_some() {
-            self.nl();
-            vec![self.parse_expr()?]
-        } else {
-            vec![]
-        };
-        let nm = name.text().to_string();
-        Ok(self.nn(
-            t,
-            Item::VarDecl { vis: None, ty, names: vec![nm], inits: init, attrs: Vec::new() },
         ))
     }
 
@@ -2219,18 +2166,6 @@ impl<'a> Parser<'a> {
             }
             return Ok(Some(self.nn(t, Stmt::Continue { label })));
         }
-        // 全局变量赋值：`global name = expr`
-        if k == "global" {
-            self.advance();
-            let name_tok = self.expect_ident("全局变量名")?;
-            self.expect("=", None)?;
-            self.nl();
-            let value = self.parse_expr()?;
-            return Ok(Some(self.nn(
-                t,
-                Stmt::GlobalAssign { name: name_tok.text().to_string(), value },
-            )));
-        }
         // B2 块级编译期断言：`static_assert(cond, "msg");`（轻量档，语句级）。
         if k == "IDENT" && t.text() == "static_assert" && self.tok(1).is("(") {
             self.advance();
@@ -2688,24 +2623,7 @@ impl<'a> Parser<'a> {
                 Stmt::For { label, kind: ForKind::Cond, body },
             ));
         }
-        if self.at("(") {
-            // 向后兼容：`for (k, v in iter) { ... }` 带括号写法
-            self.advance();
-            let v1 = self.expect_ident("循环变量")?.text().to_string();
-            self.expect(",", None)?;
-            let v2 = self.expect_ident("循环变量")?.text().to_string();
-            self.expect(")", None)?;
-            self.expect("in", None)?;
-            self.nl();
-            let it = self.parse_expr()?;
-            self.nl();
-            let body = self.parse_block()?;
-            return Ok(self.nn(
-                t,
-                Stmt::For { label, kind: ForKind::Kv { var: v1, var2: v2, iterable: it }, body },
-            ));
-        }
-        // 新写法：`for k, v in iter { ... }` 无括号，与 if/while 不加括号风格统一（Task #895 R2）
+        // 键值遍历：`for k, v in iter { ... }` 无括号，与 if/while 不加括号风格统一
         if self.at("IDENT") && self.tok(1).is(",") && self.tok(2).is("IDENT") {
             let v1 = self.expect_ident("循环变量")?.text().to_string();
             self.expect(",", None)?;
@@ -3158,27 +3076,12 @@ impl<'a> Parser<'a> {
 
     fn parse_equality(&mut self) -> PResult<EPtr> {
         let mut lhs = self.parse_relational()?;
-        while self.at("==") || self.at("!=") || self.at("is") {
-            if self.at("is") {
-                // `typeof(x) is Type`：中缀形式，右边是类型（非表达式）
-                self.advance(); // consume 'is'
-                self.nl();
-                let right_ty = self.parse_type()?;
-                let tok = lhs.tok.clone();
-                lhs = self.ne(tok, Expr::IsType {
-                    kind: "typeof_is".to_string(),
-                    ty: None,
-                    target: Some(right_ty),
-                    expr: Some(lhs),
-                    interface: None,
-                })?;
-            } else {
-                let op = self.advance().kind.clone();
-                self.nl();
-                let rhs = self.parse_relational()?;
-                let tok = lhs.tok.clone();
-                lhs = self.ne(tok, Expr::Binary { op, lhs, rhs })?;
-            }
+        while self.at("==") || self.at("!=") {
+            let op = self.advance().kind.clone();
+            self.nl();
+            let rhs = self.parse_relational()?;
+            let tok = lhs.tok.clone();
+            lhs = self.ne(tok, Expr::Binary { op, lhs, rhs })?;
         }
         Ok(lhs)
     }

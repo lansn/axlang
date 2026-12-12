@@ -1743,13 +1743,21 @@ impl<'a> Sema<'a> {
                 .map(|_| name.clone());
             if segs.len() == 1
                 && !args.is_empty()
-                && targs.is_empty()
                 && (is_builtin_scalar(name)
                     || treg.is_some()
                     || matches!(name.as_str(), "object" | "result" | "error" | "Rounding")
                     || name == "Row"
                     || name == "File")
             {
+                // Box<int>(100)：省略 new 的类型构造，带类型实参（<int>）
+                if !targs.is_empty() {
+                    if let Some(d) = self.lookup_type_name(name, &callee.tok) {
+                        let d = self.materialize_explicit(d, targs, &callee.tok);
+                        return self.construct(e, args, d, "constructor");
+                    }
+                    self.err("E5004", &e.tok, "N-20", "`{0}` 不是类型", &[&name]);
+                    return t_object();
+                }
                 return self.conversion(e, args, name, expected);
             }
             if segs.len() == 1 {
@@ -2996,21 +3004,6 @@ impl<'a> Sema<'a> {
                     s.clone()
                 } else {
                     self.ts(&et)
-                };
-                let rt = self.resolve_type(target_node.as_ref().unwrap());
-                let rt_name = self.ts(&rt);
-                ConstVal::Bool(type_name == rt_name)
-            }
-            "typeof_is" => {
-                // `typeof(x) is Type`：expr_node 是完整的 typeof(x) 调用表达式，
-                // check_expr 会走 call_typeof 并填充 const_value（类型名字符串）。
-                let expr = expr_node.as_deref().unwrap();
-                let _et = self.check_expr(expr_node.as_ref().unwrap(), None);
-                let const_value = self.sl(expr.id).const_value.clone();
-                let type_name = if let Some(ConstVal::Str(s)) = &const_value {
-                    s.clone()
-                } else {
-                    self.ts(&_et)
                 };
                 let rt = self.resolve_type(target_node.as_ref().unwrap());
                 let rt_name = self.ts(&rt);
@@ -4580,6 +4573,18 @@ impl<'a> Sema<'a> {
             Expr::New { path, targs, args } => (path, targs, args),
             _ => unreachable!(),
         };
+        // `new Type<T>(...)` 已废除：泛型类构造请使用 `Type<T>(...)`（省略 new 关键字）
+        if !targs.is_empty() {
+            let type_path = path.join(".");
+            self.err(
+                "E5006",
+                &e.tok,
+                "N-20",
+                "`new {0}<...>(...)` 已废除，请写成 `{0}<...>(...)`（省略 new 关键字）",
+                &[&type_path],
+            );
+            return t_object();
+        }
         // 从 path 中提取类型名和 constructor 名：
         //   new ClassName()          → type="ClassName", ctor="constructor"
         //   new ClassName.from_json() → type="ClassName", ctor="from_json"

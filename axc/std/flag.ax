@@ -19,18 +19,18 @@ int AX_FLAG_STRING = 3
 int AX_FLAG_MAX = 64
 
 // ---------- 标志注册表（平行数组） ----------
-global string[] flagNames = []
-global int[] flagKinds = []
-global int[] flagDefInts = []
-global string[] flagDefStrings = []
-global int[] flagDefBools = []
-global int[] flagValsInts = []
-global string[] flagValsStrings = []
-global int[] flagValsBools = []
-global int[] flagIsSets = []
+var string[] flagNames = []
+var int[] flagKinds = []
+var int[] flagDefInts = []
+var string[] flagDefStrings = []
+var int[] flagDefBools = []
+var int[] flagValsInts = []
+var string[] flagValsStrings = []
+var int[] flagValsBools = []
+var int[] flagIsSets = []
 
 // ---------- 位置参数 ----------
-global string[] positionalArgs = []
+var string[] positionalArgs = []
 
 // ---------- 内部辅助函数 ----------
 

@@ -56,7 +56,7 @@ int main() {
     io.writeLine("r6=" + r6)
 
     // 泛型类宿主 + 泛型方法叠加：类实参（int）∪ 方法实参（string）
-    Pair<int> p = new Pair<int>(7, 8)
+    Pair<int> p = Pair<int>(7, 8)
     string r7 = p.pick("hello", "world")
     io.writeLine("r7=" + r7)
 

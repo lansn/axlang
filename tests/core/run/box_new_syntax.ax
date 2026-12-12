@@ -1,0 +1,21 @@
+// tests/core/run/box_new_syntax.ax —— Box 实例化语法（单一写法：Box<T>(x)）
+// 验证点：
+//   1. Box<int>(100) 省略 new，带类型实参 —— 唯一推荐写法
+import std.io
+import std.strconv
+
+class Box<T> {
+    public T v
+    constructor(T pv) { this.v = pv }
+    public T get() { return this.v }
+}
+
+int main() {
+    // ---------- 1. Box<int>(100) 省略 new（唯一写法） ----------
+    Box<int> b1 = Box<int>(100)
+    io.writeLine("b1=")
+    io.writeLine(strconv.itoa(b1.get()))   // 100
+
+    free(b1)
+    return 0
+}

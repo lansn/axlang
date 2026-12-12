@@ -1,4 +1,5 @@
-// tests/core/run/typeof_is.ax —— 验证 `typeof(x) is Type` 中缀语法（编译期类型查询）
+// tests/core/run/typeof_is.ax —— 验证 `is x as Type` 前置语法（编译期类型查询）
+// 原 `typeof(x) is Type` 中缀形式已废除，统一使用 `is x as Type`
 import std.io
 import std.strconv
 
@@ -7,51 +8,51 @@ int main() {
     string s = "hello"
     decimal d = 3.14d
 
-    // typeof(int_var) is int → true
-    if typeof(x) is int {
+    // is x as int → true
+    if is x as int {
         io.writeLine("typeof_x_is_int=true")
     } else {
         io.writeLine("typeof_x_is_int=false")
     }
 
-    // typeof(int_var) is string → false
-    if typeof(x) is string {
+    // is x as string → false
+    if is x as string {
         io.writeLine("typeof_x_is_string=true")
     } else {
         io.writeLine("typeof_x_is_string=false")
     }
 
-    // typeof(string_var) is string → true
-    if typeof(s) is string {
+    // is s as string → true
+    if is s as string {
         io.writeLine("typeof_s_is_string=true")
     } else {
         io.writeLine("typeof_s_is_string=false")
     }
 
-    // typeof(string_var) is int → false
-    if typeof(s) is int {
+    // is s as int → false
+    if is s as int {
         io.writeLine("typeof_s_is_int=true")
     } else {
         io.writeLine("typeof_s_is_int=false")
     }
 
-    // typeof(decimal_var) is decimal → true
-    if typeof(d) is decimal {
+    // is d as decimal → true
+    if is d as decimal {
         io.writeLine("typeof_d_is_decimal=true")
     } else {
         io.writeLine("typeof_d_is_decimal=false")
     }
 
-    // typeof(decimal_var) is int → false
-    if typeof(d) is int {
+    // is d as int → false
+    if is d as int {
         io.writeLine("typeof_d_is_int=true")
     } else {
         io.writeLine("typeof_d_is_int=false")
     }
 
     // 布尔变量表达式直接使用
-    bool b1 = typeof(x) is int
-    bool b2 = typeof(x) is string
+    bool b1 = is x as int
+    bool b2 = is s as int
     io.writeLine("b1=")
     io.writeLine(strconv.formatBool(b1))  // 期望 true
     io.writeLine("b2=")

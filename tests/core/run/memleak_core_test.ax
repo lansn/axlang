@@ -64,7 +64,7 @@ int main() {
         free(k)
         scores["bob"] = 85
         int total = 0
-        for (kk, vv) in scores {
+        for kk, vv in scores {
             kk
             total = total + vv
         }

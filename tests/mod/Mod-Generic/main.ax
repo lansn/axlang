@@ -3,13 +3,13 @@
 //       脚本另比对输出文件（本目录 run.out）
 import std.io
 import std.strconv
-import gbox
+import gbox.{Box, maxOf}
 
 int main() {
-    gbox.Box<int> b = new gbox.Box<int>(21)
+    Box<int> b = Box<int>(21)
     io.writeLine("modbox=" + strconv.itoa(b.get()))
-    gbox.Box<int> d = b.dup()
+    Box<int> d = b.dup()
     io.writeLine("dup=" + strconv.itoa(d.get()))
-    io.writeLine("modmax=" + strconv.itoa(gbox.maxOf(4, 9)))
+    io.writeLine("modmax=" + strconv.itoa(maxOf(4, 9)))
     return 0
 }

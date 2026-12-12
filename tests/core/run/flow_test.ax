@@ -61,7 +61,7 @@ int main() {
     m["b"] = 20
     m["c"] = 30
     int map_sum = 0
-    for (k, v) in m {
+    for k, v in m {
         map_sum = map_sum + v
         io.writeLine("kv=")
         io.writeLine(k)

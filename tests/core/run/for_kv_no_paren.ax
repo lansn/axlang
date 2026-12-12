@@ -9,8 +9,8 @@ int main() {
         io.writeLine(k)
         io.writeLine(strconv.itoa(v))
     }
-    // 向后兼容：带括号写法仍可用
-    for (x, y) in m {
+    // 无括号写法（唯一写法）
+    for x, y in m {
         io.writeLine(x)
         io.writeLine(strconv.itoa(y))
     }

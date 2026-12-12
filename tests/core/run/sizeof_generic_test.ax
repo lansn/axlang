@@ -26,7 +26,7 @@ int main() {
     io.writeLine(strconv.itoa(sizeof(Pair<decimal>)))
     io.writeLine(strconv.itoa(alignof(Box<int>)))
     io.writeLine(strconv.itoa(alignof(Pair<int>)))
-    Box<int> b = new Box<int>(11)
+    Box<int> b = Box<int>(11)
     io.writeLine(strconv.itoa(sizeof(b)))
     io.writeLine(strconv.itoa(sizeof(Pair<int>)))
     int x = 5

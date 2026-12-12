@@ -1,4 +1,5 @@
 // axc/std/flag.ax —— axlang 标准库 flag 模块（纯 ax 实现，无 extern "C"，无 unsafe）
+// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
 //
 // 对标 Go flag。在 ax 层实现标志注册表和命令行参数解析逻辑，
 // 命令行参数通过 import std.os 获取（std.os.args() 返回 argv[1..]）。
@@ -18,18 +19,18 @@ int AX_FLAG_STRING = 3
 int AX_FLAG_MAX = 64
 
 // ---------- 标志注册表（平行数组） ----------
-global string[] flagNames = []
-global int[] flagKinds = []
-global int[] flagDefInts = []
-global string[] flagDefStrings = []
-global int[] flagDefBools = []
-global int[] flagValsInts = []
-global string[] flagValsStrings = []
-global int[] flagValsBools = []
-global int[] flagIsSets = []
+var string[] flagNames = []
+var int[] flagKinds = []
+var int[] flagDefInts = []
+var string[] flagDefStrings = []
+var int[] flagDefBools = []
+var int[] flagValsInts = []
+var string[] flagValsStrings = []
+var int[] flagValsBools = []
+var int[] flagIsSets = []
 
 // ---------- 位置参数 ----------
-global string[] positionalArgs = []
+var string[] positionalArgs = []
 
 // ---------- 内部辅助函数 ----------
 
