@@ -28,7 +28,7 @@
             "rust/src/driver/target.rs：TargetInfo/TargetOs + 已知目标映射表 + find_cross_gcc 发现链（AXC_CROSS_GCC → PATH <prefix>gcc → axc 同目录 gcc-<triple>/bin），--gcc-prefix/--cc 覆盖",
             "按目标分目录缓存 dist/obj/<平台>/<triple>/{rtc,lib}，hash 混入三元组；axc targets / axc doctor 列出目标与工具链状态",
             "裸机运行时子集白名单 BAREMETAL_RTC_ALLOW 22 文件 + AX_FREESTANDING 宏守卫（axrt.h / axrt_core.c / axrt_str.c / axrt_file.c）+ axrt_bm.c 裸机基础层（静态堆/mem 家族/mini printf/trap 桩）",
-            "端到端验证（Arm GNU Toolchain 14.3.rel1）：librtcompile --target=arm 73/73（rtc 22 + lib 51）；axc build --target=arm 产出 ARM ELF32/EABI5（readelf 验证 Machine: ARM）；host 回归 263/263 全绿"
+            "端到端验证（Arm GNU Toolchain 14.3.rel1）：compile-core --target=arm 73/73（rtc 22 + lib 51）；axc build --target=arm 产出 ARM ELF32/EABI5（readelf 验证 Machine: ARM）；host 回归 263/263 全绿"
           ],
           "notes": "0.0.32 前的 0.0.31 后批次落地。链接期 -lgcc 提供 __aeabi_* 除法助手；ARM/RISC-V 链接脚本 RAM 128K（容纳 64K 静态堆）；裸机目标自动 --freestanding，axc run 拒绝交叉目标。find_cross_gcc 支持发行包前缀别名（xPack riscv-none-elf- 等）与 PATH 分号分割。实机执行需 QEMU/开发板（超出 A1 范围）。裸机三目标（arm/riscv/aarch64）已真实工具链验证；龙芯 LoongArch hosted 通路（loongarch64-linux）亦打通——89/89 全量运行时 + LoongArch ELF64 产出（hosted POSIX 补课：_POSIX_C_SOURCE/_DEFAULT_SOURCE、socket 头、nanosleep；hosted 链接排除 axrt_bm.o）。裸机 loongarch64 待 newlib 前缀工具链；aarch64-linux-gnu/arm-linux hosted 待工具链。",
           "updatedAt": "2026-12-04",
@@ -115,7 +115,7 @@
             "axc/std/atomic.ax 新增 addIntOrd/loadIntOrd/storeIntOrd/compareAndSwapIntOrd 包装 + ordRelaxed/ordAcquire/ordRelease/ordAcqRel/ordSeqCst 公开常量（C11 memory_order 枚举值），旧 addInt 等签名不变",
             "codegen BUILTIN 映射加 4 个 Ord 系列入口；非法 order 运行时归一化 seq_cst，store 的 acquire/acq_rel 归一化 seq_cst，CAS 失败序按 C11 规则降级",
             "tests/run/atomic_ord_test.ax 验证 release/acquire 旗语、relaxed 8 线程计数、acq_rel CAS、非法序归一化；loongarch64-linux 交叉编译通过",
-            "顺带修复 A2 遗留潜伏 bug：标准库预编译时 extern \"C\" 原型发射与库头冲突（int→int64_t/float→double/ref→按值差异），现 compile_stdlib_mod=Some 时跳过发射，librtcompile 88/88 全绿"
+            "顺带修复 A2 遗留潜伏 bug：标准库预编译时 extern \"C\" 原型发射与库头冲突（int→int64_t/float→double/ref→按值差异），现 compile_stdlib_mod=Some 时跳过发射，compile-core 88/88 全绿"
           ],
           "notes": "最终实现优于原设想：C 层未用 __atomic_*_n GNU 内建，改用 C11 标准 atomic_*_explicit + memory_order，完全符合 C11 铁律。ordering 以 int 传参（C11 枚举值），非法值归一化而非编译报错。",
           "updatedAt": "2026-12-04",
@@ -188,7 +188,7 @@
             "axc/rtc/axrt.h + axc/rtc/core/axrt_core.c：ax_alloc_set_backend 三回调钩子（全 NULL 恢复 malloc/free，含 AX_TRACK_MEM 追踪版统一走钩子）",
             "内置 bump 静态池 ax_bump_init/alloc/reset/use(buffer,size)/use_malloc(size)/reset_global/release（纯 C11，8 字节对齐，耗尽→R100 OOM）",
             "std.alloc 模块（STDLIB_MODULES 51→52）：use/reset/release；释放路径按池区间识别跳过 free，release 后自动 drop 池上对象安全",
-            "tests/run/alloc_test.ax（map/string 拼接走池 + reset + release）；librtcompile 56 模块全绿",
+            "tests/run/alloc_test.ax（map/string 拼接走池 + reset + release）；compile-core 56 模块全绿",
             "per-container arena：arena_create/alloc/free/arr_alloc/adopt + C 层 ax_arena_create/alloc/adopt/free/arr_alloc（axrt_core.c）",
             "map 底层原语：arena_map_alloc/arena_map_idx_alloc + C 层 ax_arena_map_entries_alloc/ax_arena_map_idx_alloc（axrt_core.c）",
             "arena_map_put：ax 层占位（Phase 3 配套），C 层 ax_arena_map_put_arena 已就绪（axrt_core.c）",
@@ -347,7 +347,7 @@
           "rust/src/sema/mod.rs：STDLIB_MODULES 增加 std.crypto.tls（52→53）",
           "tasks/stdlib-plan.json：新增 std.crypto.tls 模块条目（impl=c_wrapper, progress=100）",
           "rust/src/driver/compile.rs：链接 -lssl -lcrypto，lib_obj_files 编译 crypto_tls.c",
-          "dist/axc/lib/gen/crypto_tls.c + dist/obj/win/lib/crypto_tls.o：axc libcompile 55/55 成功",
+          "dist/axc/lib/gen/crypto_tls.c + dist/obj/win/lib/crypto_tls.o：axc compile-std 55/55 成功",
           "tests/run/http_client_test.ax：http_get_status=200, https_get_status=200, bad_connect_status=-1"
         ],
         "updatedAt": "2026-12-08",
@@ -377,8 +377,8 @@
           "rust/src/sema/mod.rs：STDLIB_MODULES 增加 std.db.sqlite（53→54）",
           "tasks/stdlib-plan.json：新增 std.db.sqlite 模块条目（impl=c_wrapper, progress=100）",
           "rust/src/driver/compile.rs：探测 probe_sqlite3_available，编译 -DHAVE_SQLITE3，链接 -lsqlite3",
-          "dist/axc/lib/gen/db_sqlite.c + dist/obj/win/lib/db_sqlite.o：axc libcompile 56/56 成功",
-          "dist/obj/win/rtc/axrt_sqlite.o：axc librtcompile 39/39 成功（含 axrt_sqlite.c 真实实现）",
+          "dist/axc/lib/gen/db_sqlite.c + dist/obj/win/lib/db_sqlite.o：axc compile-std 56/56 成功",
+          "dist/obj/win/rtc/axrt_sqlite.o：axc compile-core 39/39 成功（含 axrt_sqlite.c 真实实现）",
           "tests/run/db_sqlite_test.ax：open/create/insert/query/delete/close 全流程通过，ALL TESTS PASSED"
         ],
         "updatedAt": "2026-12-08",
