@@ -47,7 +47,7 @@ defer ax_arena_free(arena)
 - **Single exe approx. 1.1 MB, zero runtime dependencies**: Start and run immediately, no runtime environment required.
 - **Standard C11 code generation**: Compiled by the system C compiler, fully utilizing backend optimizations; no GCC/Clang extensions used (`__int128`, `__builtin_*`, `__attribute__` are all banned).
 - **Function sections + link-time GC**: `-ffunction-sections -fdata-sections -Wl,--gc-sections` removes unreferenced code sections.
-- **Precompiled standard library `.o` cache**: User compilation links directly against precompiled `.o` files via `axc libcompile` / `axc librtcompile`, avoiding recompiling the standard library each time.
+- **Precompiled standard library `.o` cache**: User compilation links directly against precompiled `.o` files via `axc compile-std` / `axc compile-core`, avoiding recompiling the standard library each time.
 - **No GC thread, no reference counting**: Zero runtime pauses and zero extra overhead.
 
 ### 4. Simple Syntax, Easy to Learn (语法简单易学 — 见文知意)
@@ -96,9 +96,9 @@ Exit codes: `0` success, `1` error-level diagnostics, `2` target program crashed
 ### Library precompilation
 
 ```bash
-dist\axc.exe librtcompile    # precompile axrt runtime + stdlib into .o cache (tracked variant with --track-mem)
-dist\axc.exe rtcompile       # precompile only axrt runtime
-dist\axc.exe libcompile      # precompile only standard library
+dist\axc.exe compile-core    # precompile axrt runtime + stdlib into .o cache (tracked variant with --track-mem)
+dist\axc.exe compile-rtc     # precompile only axrt runtime
+dist\axc.exe compile-std     # precompile only standard library
 ```
 
 The `dist/` release package ships all precompiled `.o` + `.hash` caches, so users can use them directly without running precompilation first. `axc` does not auto-run precompilation at startup; if the cache is missing, it falls back to just-in-time compilation.

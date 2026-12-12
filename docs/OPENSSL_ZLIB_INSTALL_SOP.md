@@ -18,7 +18,7 @@ axc 标准库中的 `std.crypto.aes`、`std.crypto.hmac`、`std.compress.gzip`�
 
 | 原则 | 说明 |
 |------|------|
-| 编译时探测 | `axc librtcompile` 时用目标平台 gcc 编译含 `<openssl/evp.h>` / `<zlib.h>` 的测试程序，成功即探测通过 |
+| 编译时探测 | `axc compile-core` 时用目标平台 gcc 编译含 `<openssl/evp.h>` / `<zlib.h>` 的测试程序，成功即探测通过 |
 | 按平台缓存 | 运行时 `.o` 缓存按 `dist/obj/<platform>/rtc/` 隔离，不同平台互不干扰 |
 | 优雅降级 | 未安装开发库时，`#ifdef HAVE_OPENSSL` / `#ifdef HAVE_ZLIB_H` 守卫的 C 代码退化为 stub（返回空/-1），编译链接不报错 |
 | 链接时按需加库 | 仅探测成功时才在链接命令中加 `-lcrypto` / `-lz` |
@@ -168,7 +168,7 @@ ls -la D:/Portable/mingw64/lib/libz.a
 在 `D:/Project/axlang` 目录下执行：
 
 ```bash
-dist/axc.exe librtcompile
+dist/axc.exe compile-core
 ```
 
 预期输出（安装成功后）：
@@ -245,8 +245,8 @@ axc 支持多目标平台，OpenSSL/zlib 需按平台分别安装：
 交叉编译时运行：
 
 ```bash
-dist/axc.exe librtcompile --target=arm
-dist/axc.exe librtcompile --target=riscv
+dist/axc.exe compile-core --target=arm
+dist/axc.exe compile-core --target=riscv
 ```
 
 axc 会自动用对应交叉 gcc 进行探测，并把 `.o` 缓存到对应平台目录，互不干扰。
@@ -276,10 +276,10 @@ axc 会自动用对应交叉 gcc 进行探测，并把 `.o` 缓存到对应平�
 
 | 现象 | 可能原因 | 解决办法 |
 |------|---------|---------|
-| `librtcompile` 仍显示 OpenSSL 不可用 | 头文件未拷贝到 `D:/Portable/mingw64/include/openssl/` | 重新执行步骤 8 的 `cp` 命令 |
-| `librtcompile` 仍显示 zlib 不可用 | 缺少 `zconf.h` 或 `libz.a` | 确保 `zlib.h`、`zconf.h`、`libz.a` 都已拷贝 |
+| `compile-core` 仍显示 OpenSSL 不可用 | 头文件未拷贝到 `D:/Portable/mingw64/include/openssl/` | 重新执行步骤 8 的 `cp` 命令 |
+| `compile-core` 仍显示 zlib 不可用 | 缺少 `zconf.h` 或 `libz.a` | 确保 `zlib.h`、`zconf.h`、`libz.a` 都已拷贝 |
 | 链接时报找不到 `-lcrypto` | `libcrypto.a` 不在库搜索路径 | 确认文件在 `D:/Portable/mingw64/lib/`，或用 `-L` 显式指定 |
-| `crypto_test.exe` 运行崩溃 (0xC0000005) | OpenSSL 未安装，stub 返回空数组，清理时 `ax_free(NULL)` | 安装 OpenSSL 后重新 `librtcompile`，或忽略（stub 预期行为） |
+| `crypto_test.exe` 运行崩溃 (0xC0000005) | OpenSSL 未安装，stub 返回空数组，清理时 `ax_free(NULL)` | 安装 OpenSSL 后重新 `compile-core`，或忽略（stub 预期行为） |
 | 交叉平台探测失败 | 交叉工具链 sysroot 缺少头文件/库 | 在交叉工具链的 `include/` 和 `lib/` 中安装对应平台的 OpenSSL/zlib |
 
 ---
@@ -289,7 +289,7 @@ axc 会自动用对应交叉 gcc 进行探测，并把 `.o` 缓存到对应平�
 执行以下命令，全部通过即为完成：
 
 1. `dist/axc.exe doctor` → `自检通过（6 项）`
-2. `dist/axc.exe librtcompile` → 显示 OpenSSL 和 zlib 均“可用”
+2. `dist/axc.exe compile-core` → 显示 OpenSSL 和 zlib 均“可用”
 3. `dist/axc.exe build tests/run/crypto_test.ax` → 退出码 0
 4. `dist/axc.exe build tests/run/gzip_file_test.ax` → 退出码 0
 

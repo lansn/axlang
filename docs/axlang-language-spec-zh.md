@@ -56,9 +56,9 @@ axc [check|build|run|env] <file1.ax> [file2.ax] ... [选项]
 | `check` | 只做词法→语法→语义检查，报诊断，不生成 C（必须显式写出） |
 | `build` | 生成 C11 源码并调用 cc 产出可执行文件 |
 | `run`   | build 后立即执行，产物放临时目录，跑完即删（省略子命令时的默认行为） |
-| `librtcompile` | 预编译 axrt 运行时和标准库为 .o 缓存，后续 `axc run`/`axc build` 直接复用，无需重新编译库代码。发行包 `dist/` 已随版本打包全部预编译的 `.o` + `.hash` 缓存，用户直接使用即可，无需首次运行 `axc librtcompile`。axc 启动时不自动执行预编译，若缓存缺失会回退到现场编译 |
-| `rtcompile` | 仅预编译 axrt 运行时为 .o 缓存（不含标准库） |
-| `libcompile` | 仅预编译标准库为 .o 缓存（不含运行时） |
+| `compile-core` | 预编译 axrt 运行时和标准库为 .o 缓存，后续 `axc run`/`axc build` 直接复用，无需重新编译库代码。发行包 `dist/` 已随版本打包全部预编译的 `.o` + `.hash` 缓存，用户直接使用即可，无需首次运行 `axc compile-core`。axc 启动时不自动执行预编译，若缓存缺失会回退到现场编译 |
+| `compile-rtc` | 仅预编译 axrt 运行时为 .o 缓存（不含标准库） |
+| `compile-std` | 仅预编译标准库为 .o 缓存（不含运行时） |
 | `env`   | 显示或设置编译器环境（类似 `go env`），不需要 file 参数 |
 | `targets` | 列出已知交叉编译目标与各目标工具链的可用状态 |
 | `doc`   | 从 `/** */` 文档注释生成 Markdown API 文档（C3 工具链三件套之一）。`axc doc <file1.ax> [file2.ax ...] [-o out.md]`——无 `-o` 输出到 stdout，多文件 + `-o` 合并写出。只做词法/语法分析 + 源码注释扫描（零侵入，不改 lexer/parser/AST），按行号就近关联（允许隔属性行 `@xxx` 与空行）；只收录 `public` 项（函数/struct/class/interface/enum/type 别名/const 及类内 public 字段与方法），签名由 AST 重建。见 `tests/docgen/fixture.ax` |
@@ -124,7 +124,7 @@ axc [check|build|run|env] <file1.ax> [file2.ax] ... [选项]
 
 交叉工具链发现顺序：`AXC_CROSS_GCC` 环境变量 → PATH 中的 `<prefix>gcc` → axc.exe 同目录及 `gcc-<triple>/bin`、`<triple>/bin` 子目录。也可用 `--gcc-prefix=` 覆盖前缀或 `--cc=` 直接指定。
 
-交叉目标的运行时/标准库 .o 缓存按目标隔离（`dist/obj/<平台>/<triple>/`），首次使用前运行 `axc librtcompile --target=<spec>` 预编译；宿主与交叉缓存互不混用。
+交叉目标的运行时/标准库 .o 缓存按目标隔离（`dist/obj/<平台>/<triple>/`），首次使用前运行 `axc compile-core --target=<spec>` 预编译；宿主与交叉缓存互不混用。
 
 **裸机目标运行时为 AX_FREESTANDING 子集**（无线程/文件系统/网络/时间等 OS 原语），产物需在目标硬件或模拟器（qemu 等）上运行。
 

@@ -38,7 +38,7 @@
 - **并发与系统**：线程 + Mutex/Semaphore/WaitGroup/Channel、`--stack-check`、std.signal、文件/时间/网络全套 stdlib。
 - **标准库**：`stdlib-plan.json` 统计 51 个已实现模块、335 个已实现函数（含 `std.compress.*`、`std.crypto.*`、`std.unicode.*` 子模块）；`docs/STDLIB-ACTUAL.md` 按扁平 `axc/std/*.ax` 统计 17 个顶层模块、约 151 个 public 函数（该文档已补入 `std.net.url`，但模块总数未随子模块拆分同步，以 `stdlib-plan.json` / 自动生成的 `docs/STDLIB.md` 为准，后者显示标准库模块 52、待补充 10）。内建模块 8 个（db/errors/fmt/log/maps/reflect/sort/unique），其中 `db` 为 planned 状态。
 - **跨平台**：ARM/RISC-V/AArch64/LoongArch 真交叉工具链；LoongArch hosted (loongarch64-linux) 89/89 全量运行时 + ELF64；ARM/RISC-V 裸机 ELF32/EABI5；aarch64-linux/arm-linux hosted 待工具链；baremetal 自动 `--freestanding`，`axc run` 拒绝交叉目标。
-- **工具链子命令**：`check`/`build`/`run`/`doc`/`fmt`/`lsp`/`test`/`get`/`targets`/`doctor`/`librtcompile`/`libcompile`/`rtcompile`；诊断文本/JSON；`--dump=ast\|types\|c`；`AX_TRACK_MEM=1` 泄漏追踪；`tests/run_all_tests.sh` 27/27 回归通过（当前会话验证）。
+- **工具链子命令**：`check`/`build`/`run`/`doc`/`fmt`/`lsp`/`test`/`get`/`targets`/`doctor`/`compile-core`/`compile-std`/`compile-rtc`；诊断文本/JSON；`--dump=ast\|types\|c`；`AX_TRACK_MEM=1` 泄漏追踪；`tests/run_all_tests.sh` 27/27 回归通过（当前会话验证）。
 
 ---
 

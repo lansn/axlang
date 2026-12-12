@@ -47,7 +47,7 @@ defer ax_arena_free(arena)
 - **单 exe 约 1.1 MB，零运行时依赖**：启动即运行，无需运行时环境。
 - **标准 C11 代码生成**：由系统 C 编译器编译，充分利用后端优化，不使用任何 GCC/Clang 扩展（`__int128`、`__builtin_*`、`__attribute__` 均禁止）。
 - **函数级分段 + 链接时 GC**：`-ffunction-sections -fdata-sections -Wl,--gc-sections` 删除未引用代码段。
-- **标准库预编译 `.o` 缓存**：用户编译时通过 `axc libcompile` / `axc librtcompile` 直接链接预编译的 `.o` 文件，无需每次重新编译标准库。
+- **标准库预编译 `.o` 缓存**：用户编译时通过 `axc compile-std` / `axc compile-core` 直接链接预编译的 `.o` 文件，无需每次重新编译标准库。
 - **无 GC 线程、无引用计数**：运行时零暂停、零额外开销。
 
 ### 4. 语法简单易学（Simple Syntax, Easy to Learn — 见文知意）
@@ -96,9 +96,9 @@ dist\axc.exe run   samples\01_hello.ax        # build 后立即执行
 ### 标准库预编译
 
 ```bash
-dist\axc.exe librtcompile    # 预编译 axrt 运行时 + 标准库为 .o 缓存（--track-mem 为追踪变体）
-dist\axc.exe rtcompile       # 仅预编译 axrt 运行时
-dist\axc.exe libcompile      # 仅预编译标准库
+dist\axc.exe compile-core    # 预编译 axrt 运行时 + 标准库为 .o 缓存（--track-mem 为追踪变体）
+dist\axc.exe compile-rtc     # 仅预编译 axrt 运行时
+dist\axc.exe compile-std     # 仅预编译标准库
 ```
 
 `dist/` 发行包已随版本打包全部预编译的 `.o` + `.hash` 缓存，用户可直接使用，无需首次运行预编译。`axc` 启动时不自动执行预编译，若缓存缺失会回退到现场编译。

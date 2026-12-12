@@ -58,7 +58,7 @@ i386-elf-ld -T kernel/qemu/linker.ld \
 
 链接时如缺少 axrt 运行时目标文件（`.o`），需先预编译：
 ```bash
-dist\axc.exe librtcompile --target=i386
+dist\axc.exe compile-core --target=i386
 ```
 然后将 `dist/obj/i386-elf/rtc/` 下的 `.o` 文件加入链接命令。
 

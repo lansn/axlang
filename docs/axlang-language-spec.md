@@ -56,9 +56,9 @@ If no subcommand is given, it is equivalent to `axc run <file1.ax> [file2.ax] ..
 | `check` | Perform lexical → syntax → semantic checking only, report diagnostics, do not generate C (must be explicitly specified) |
 | `build` | Generate C11 source and invoke cc to produce an executable |
 | `run` | Build then execute immediately, artifact placed in a temp directory and deleted after running (default behavior when subcommand omitted) |
-| `librtcompile` | Precompile axrt runtime and standard library into .o cache; subsequent `axc run`/`axc build` directly reuse, no need to recompile library code. The `dist/` release package ships all precompiled `.o` + `.hash` caches, so users can use them directly without running `axc librtcompile` first. axc does not auto-run precompilation at startup; if the cache is missing, it falls back to just-in-time compilation |
-| `rtcompile` | Precompile only the axrt runtime into .o cache (no standard library) |
-| `libcompile` | Precompile only the standard library into .o cache (no runtime) |
+| `compile-core` | Precompile axrt runtime and standard library into .o cache; subsequent `axc run`/`axc build` directly reuse, no need to recompile library code. The `dist/` release package ships all precompiled `.o` + `.hash` caches, so users can use them directly without running `axc compile-core` first. axc does not auto-run precompilation at startup; if the cache is missing, it falls back to just-in-time compilation |
+| `compile-rtc` | Precompile only the axrt runtime into .o cache (no standard library) |
+| `compile-std` | Precompile only the standard library into .o cache (no runtime) |
 | `env` | Display or set compiler environment (similar to `go env`), no file argument needed |
 | `targets` | List known cross-compilation targets and the availability status of each target toolchain |
 | `doc` | Generate Markdown API documentation from `/** */` doc comments (one of the C3 toolchain trio). `axc doc <file1.ax> [file2.ax ...] [-o out.md]` — without `-o` outputs to stdout; multiple files + `-o` merge into one output. Performs only lexical/syntax analysis + source comment scanning (zero-intrusive, does not modify lexer/parser/AST), associates by line number proximity (allows attribute lines `@xxx` and blank lines in between); collects only `public` items (functions/structs/classes/interfaces/enums/type aliases/consts, and public fields and methods within classes), signatures reconstructed from AST. See `tests/docgen/fixture.ax` |
@@ -124,7 +124,7 @@ Known targets:
 
 Cross toolchain discovery order: `AXC_CROSS_GCC` env var → `<prefix>gcc` in PATH → axc.exe's own directory and `gcc-<triple>/bin`, `<triple>/bin` subdirectories. `--gcc-prefix=` may override the prefix, or `--cc=` may directly specify.
 
-Runtime/standard library .o caches for cross targets are isolated per target (`dist/obj/<platform>/<triple>/`); run `axc librtcompile --target=<spec>` to precompile before first use. Host and cross caches are not mixed.
+Runtime/standard library .o caches for cross targets are isolated per target (`dist/obj/<platform>/<triple>/`); run `axc compile-core --target=<spec>` to precompile before first use. Host and cross caches are not mixed.
 
 **Bare-metal targets use the AX_FREESTANDING runtime subset** (no threads/filesystem/network/time OS primitives); artifacts must run on target hardware or emulators (qemu etc.).
 
