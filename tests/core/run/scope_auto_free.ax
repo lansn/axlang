@@ -13,7 +13,7 @@ class Holder {
 
 int main() {
     // b 在 main 作用域 } 处自动 free，无需 hand-write free(b)
-    var b = new Holder(100)
+    var b = Holder(100)
     io.writeLine("b_get=")
     io.writeLine(strconv.itoa(b.get()))
     // b 在这里离开作用域，自动调用 ax_drop_Holder(&v_b)

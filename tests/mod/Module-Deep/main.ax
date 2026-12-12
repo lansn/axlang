@@ -52,7 +52,7 @@ int main() {
     io.writeLine("counter1.get=")
     io.writeLine(strconv.itoa(c1.get()))   // 2
 
-    model_mod.Counter c2 = new model_mod.Counter(10)
+    model_mod.Counter c2 = model_mod.Counter(10)
     io.writeLine("counter2.get=")
     io.writeLine(strconv.itoa(c2.get()))   // 10
     io.writeLine("counter_sum=")

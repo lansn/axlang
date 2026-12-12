@@ -33,7 +33,7 @@ Mutex mu
 
 public void worker(object ctx) {
     // 每线程独立的 arena：函数退出时 ax_arena_free 整体释放
-    var ar = new Arena()
+    var ar = Arena()
     int arenaAcc = 0
 
     int acc = 0

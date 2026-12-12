@@ -5,6 +5,6 @@ class Box<T: Comparable> {
     constructor(T val) { this.v = val }
 }
 int main() {
-    Box<float> b = new Box(1.5)
+    Box<float> b = Box(1.5)
     return 0
 }

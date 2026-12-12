@@ -19,7 +19,7 @@ class File {
 }
 
 int main() {
-    var f = new File("test.txt")
+    var f = File("test.txt")
     with f as file {
         io.writeLine("inside: file=" + f.name)
         io.writeLine("inside: file_bound=")

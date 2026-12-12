@@ -3,7 +3,7 @@
 // 仅用内建功能，避免 std 全量链接问题
 
 int main() {
-    var ar = new Arena()
+    var ar = Arena()
 
     arena(ar) {
         int[] arr = []

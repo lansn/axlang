@@ -17,7 +17,7 @@ class Inner {
 }
 class HolderC {
     public Inner inner
-    constructor(int x) { this.inner = new Inner(x) }
+    constructor(int x) { this.inner = Inner(x) }
 }
 class Bumper {
     public static void bump2(ref int v) { v = v + 2000 }
@@ -40,7 +40,7 @@ int main() {
     P[2] fs = [P(), P()]
     bump(&mut fs[1].x)        // 固定数组元素字段
 
-    HolderC o = new HolderC(1)
+    HolderC o = HolderC(1)
     bump(o.inner.v)      // class 链字段
     Bumper.bump2(o.inner.v)  // 静态方法 ref 形参
 

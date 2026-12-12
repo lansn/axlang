@@ -33,7 +33,7 @@ int main() {
     free(m)
     println("map freed")
 
-    Node n = new Node(7)
+    Node n = Node(7)
     println(n.value)
     free(n)
     println("class freed")

@@ -78,7 +78,7 @@ int main() {
     free(b1)
 
     // 3. 泛型约束 maxOf（ia/ib 传入时所有权转移，maxOf 返回其中一个，由 im 持有）
-    IntBox im = maxOf<IntBox>(new IntBox(10), new IntBox(20))
+    IntBox im = maxOf<IntBox>(IntBox(10), IntBox(20))
     io.writeLine("maxOf IntBox=")
     io.writeLine(strconv.itoa(im.get()))
     free(im)

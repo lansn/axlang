@@ -22,7 +22,7 @@ public class Counter {
     public void inc() { this.n = this.n + 1 }
     public int get() { return this.n }
     public static Counter makeZero() {
-        return new Counter(0)
+        return Counter(0)
     }
 }
 

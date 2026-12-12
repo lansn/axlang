@@ -1905,6 +1905,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             .slot(&e.id)
             .and_then(|s| s.ckind)
             .unwrap_or("");
+        if ck == "arena" {
+            // O-20：`Arena()` 创建区域分配器（原 new Arena()）
+            return "ax_arena_create()".to_string();
+        }
         if ck == "ctor" {
             // ctor_def 槽在 Rust 侧由 e.ty 反推（Named(Id(d))/Enum(d)）
             let ty = self.ty_or_int(e.id);

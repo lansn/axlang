@@ -1935,6 +1935,22 @@ impl<'a> Sema<'a> {
             if segs.len() == 1 && name == "thread" {
                 return self.call_thread(e, args);
             }
+            // 内建类型 Arena：`Arena()` 创建区域分配器（原 new Arena()，现省略 new）
+            if segs.len() == 1 && name == "Arena" {
+                for a in args {
+                    self.check_expr(&a.k.expr, None);
+                }
+                // O-20：`new Arena()` 创建区域，region 绑定当前作用域——
+                // 区域内 ArenaRef 的所有使用点都不得逃出这个块（O-18）
+                let region = self.next_region;
+                self.next_region += 1;
+                if let Some(sc) = self.scope.clone() {
+                    self.arena_regions.insert(region, sc);
+                }
+                self.sl(e.id).ckind = Some("arena");
+                self.sl(e.id).arena_region = Some(region);
+                return t_named(DefId::Name("Arena"), Vec::new());
+            }
             match self.res_of(callee.id) {
                 // 模块限定 / 具名导入得到的泛型函数（`mod.f<T>(...)`）：
                 // 单段路径已在上面走 call_func，多段路径在这里补上单态化
@@ -4303,13 +4319,18 @@ impl<'a> Sema<'a> {
                 self.err("E5001", &e.tok, "C-8", "不能用 `string(x)` 转字符串；请写 `x.toString()`，码点用 `string.FromCodepoint`", &[]);
                 t_string()
             }
-            "Row" | "File" => self.conversion_named(e, args, None, expected),
+            "Row" | "File" => {
+                if let Some(d) = self.lookup_type_name(name, &e.tok) {
+                    return self.conversion_named(e, args, Some(d), expected);
+                }
+                self.conversion_named(e, args, None, expected)
+            }
             "Rounding" => {
                 self.err("E4019", &e.tok, "C-17", "Rounding 是 enum，不能从数值转换", &[]);
                 t_named(DefId::Name("Rounding"), Vec::new())
             }
             _ => {
-                if let Some(&d) = self.types.get(name) {
+                if let Some(d) = self.lookup_type_name(name, &e.tok) {
                     return self.conversion_named(e, args, Some(d), expected);
                 }
                 self.err("E5004", &e.tok, "N-20", "`{0}` 不是类型", &[&name]);
@@ -4378,6 +4399,15 @@ impl<'a> Sema<'a> {
             (td.kind, td.name.clone())
         };
         if kind == "class" {
+            // ClassName(args) 应优先作为构造函数调用（原 new ClassName(args)）。
+            // 仅当无匹配 constructor 时，单实参形式才当作上转/下转。
+            let td = &self.typedefs[d as usize];
+            if let Some(&ctor_fid) = td.ctors.get("constructor") {
+                let params = &self.funcs[ctor_fid].params;
+                if args.len() == params.len() {
+                    return self.construct(e, args, d, "constructor");
+                }
+            }
             if args.len() == 1 {
                 let at = self.check_expr(&args[0].k.expr, None);
                 if let TyS::Named(DefId::Id(src), _) = &*at {

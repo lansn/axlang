@@ -112,7 +112,7 @@ int main() {
     io.writeLine("pass=" + strconv.itoa(sumPair(mp)))
 
     // 11. 继承具体实例
-    NumBox nb = new NumBox(10)
+    NumBox nb = NumBox(10)
     io.writeLine("child=" + strconv.itoa(nb.get()) + "," + strconv.itoa(nb.plusOne()))
 
     // 离开 main 作用域前释放所有可释放资源（E7013）

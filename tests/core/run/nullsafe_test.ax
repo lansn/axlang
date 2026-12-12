@@ -17,14 +17,14 @@ class User {
 
 int main() {
     // user1 是 User?，持有非 null profile
-    Profile p = new Profile("alice")
-    User? user1 = new User(p)
+    Profile p = Profile("alice")
+    User? user1 = User(p)
     string name1 = user1?.profile?.name ?? "guest"
     io.writeLine("name1=")
     io.writeLine(name1)
 
     // user2 是 User?，持有 null profile
-    User? user2 = new User(null)
+    User? user2 = User(null)
     string name2 = user2?.profile?.name ?? "guest"
     io.writeLine("name2=")
     io.writeLine(name2)

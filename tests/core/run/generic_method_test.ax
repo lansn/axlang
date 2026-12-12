@@ -35,7 +35,7 @@ class Pair<T> {
 
 int main() {
     // 非泛型类宿主：显式类型实参
-    Holder h = new Holder(1)
+    Holder h = Holder(1)
     int r1 = h.pick<int>(100, 200)
     io.writeLine("r1=" + strconv.itoa(r1))
 

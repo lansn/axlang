@@ -6,6 +6,6 @@ class Plain {
 }
 T f<T: Comparable>(T a) { return a }
 int main() {
-    Plain p = f<Plain>(new Plain(1))
+    Plain p = f<Plain>(Plain(1))
     return 0
 }

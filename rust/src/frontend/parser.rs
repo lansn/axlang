@@ -3662,19 +3662,9 @@ impl<'a> Parser<'a> {
             return self.build_str(t);
         }
         if k == "new" {
-            self.advance();
-            let mut path = vec![self.expect_ident("类型名")?.text().to_string()];
-            while self.at(".") && self.tok(1).is("IDENT") {
-                self.advance();
-                path.push(self.advance().text().to_string());
-            }
-            // 显式类型实参：`new Box<int>(1)`（P1 泛型特化）
-            let mut targs: Vec<TPtr> = Vec::new();
-            if self.at("<") {
-                targs = self.parse_type_args()?;
-            }
-            let args = self.parse_call_args()?;
-            return self.ne(t, Expr::New { path, targs, args });
+            // `new` 关键字已废除，类型构造统一用 `T(args)` 写法，如 `Node(7)`、`Box<int>(100)`
+            let tk = self.advance();
+            return self.fail("E5006", &tk, "N-20", "`new` 关键字已废除，请省略 new，直接写成 `{0}(args)`", &[&tk.text()]);
         }
         if k == "(" {
             return self.parse_paren_or_anon();
@@ -3884,29 +3874,6 @@ impl<'a> Parser<'a> {
         // 原来的 `is(...)` 形式
         self.expect("(", None)?; // consume `(`
         self.nl();
-        // 检查 typeof(Expr) == Type 形式：typeof 关键字在左侧
-        if self.at("IDENT") && self.tok(0).text() == "typeof" {
-            self.advance();
-            self.nl();
-            self.expect("(", None)?;
-            self.nl();
-            let expr = self.parse_expr()?;
-            self.nl();
-            self.expect(")", None)?;
-            self.nl();
-            self.expect("==", None)?;
-            self.nl();
-            let right_ty = self.parse_type()?;
-            self.nl();
-            self.expect(")", None)?;
-            return self.ne(t, Expr::IsType {
-                kind: "typeof_eq".to_string(),
-                ty: None,
-                target: Some(right_ty),
-                expr: Some(expr),
-                interface: None,
-            });
-        }
         let left_ty = self.parse_type()?;
         self.nl();
         if self.at("==") {
