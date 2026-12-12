@@ -498,8 +498,9 @@ impl<'a> Parser<'a> {
             vis = Some("public".to_string());
         } else if self.at("protected") {
             let t = self.advance();
-            self.err("E3014", Some(&t), "N-12", "`protected` 只能用于类成员，模块级声明不合法", &[]);
-            vis = Some("protected".to_string());
+            self.err("E3014", Some(&t), "N-12", "`protected` 已废除，成员默认 public，仅私有显式写 private", &[]);
+            // 不再将 protected 作为可见性，返回避免级联解析 int x = 5
+            return Ok(vec![]);
         }
         if self.at("const") {
             return Ok(vec![self.parse_const(vis, attrs.clone())?]);
@@ -1211,7 +1212,7 @@ impl<'a> Parser<'a> {
             } else {
                 is_abstract = true;
             }
-            if self.at("public") || self.at("protected") || self.at("private") {
+            if self.at("public") || self.at("private") {
                 self.err("E3012", None, "文稿 6.1", "修饰符顺序错误：可见性应写在 `static`/`override`/`abstract` 之前", &[]);
                 vis = Some(self.advance().kind.clone());
             }
@@ -1375,7 +1376,7 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_struct_member(&mut self, struct_name: &str) -> PResult<Option<N<Member>>> {
-        if self.at("public") || self.at("protected") {
+        if self.at("public") {
             let bad = self.advance();
             self.err("E3011", Some(&bad), "N-10", "struct 成员不能写可见性修饰词（一律 public）", &[]);
         }
@@ -1525,7 +1526,7 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_interface_member(&mut self, interface_name: &str) -> PResult<Option<N<MethodSig>>> {
-        if self.at("public") || self.at("protected") {
+        if self.at("public") {
             let bad = self.advance();
             self.err("E3011", Some(&bad), "N-10", "interface 成员不能写可见性修饰词", &[]);
         }
