@@ -3800,6 +3800,22 @@ impl<'a> Parser<'a> {
                         self.nl();
                         continue;
                     }
+                    // 标识符键带冒号：`{ a: 1 }` ≡ `{ "a": 1 }`，自动把标识符当作字符串键
+                    if kt.is("IDENT") && self.tok(1).is(":") {
+                        key = kt.text().to_string();
+                        self.advance(); // consume IDENT
+                        self.nl();
+                        self.expect(":", None)?;
+                        self.nl();
+                        let v = self.parse_expr()?;
+                        pairs.push((key, v));
+                        self.nl();
+                        if self.accept(",").is_none() {
+                            break;
+                        }
+                        self.nl();
+                        continue;
+                    }
                     self.err("E4033", Some(&kt), "GAP-1", "`{...}` 的键必须是字符串字面量", &[]);
                     key = String::new();
                     self.advance();
