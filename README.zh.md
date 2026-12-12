@@ -3,7 +3,7 @@
 **Git 远端**: https://github.com/lansn/axlang.git  
 **Git 远端（Gitee）**: https://gitee.com/lansn/axlang.git  
 
-**版本**: 0.0.31  
+**版本**: 0.0.32  
 
 axlang 是一种静态类型、编译型、面向对象的系统级编程语言。编译器 `axc` 用 Rust 实现，生成标准 C11 代码，最终由系统 C 编译器进行代码生成。编译器、标准库和文档都在同一个仓库中开发。
 
@@ -60,7 +60,7 @@ defer ax_arena_free(arena)
 
 ---
 
-## 关键特性落地进度（v0.0.31）
+## 关键特性落地进度（v0.0.32）
 
 | 领域 | 状态 | 详情 |
 |------|------|------|
@@ -77,6 +77,7 @@ defer ax_arena_free(arena)
 | OpenSSL + zlib | ✅ | `axrt_aes.c` / `axrt_hmac.c`（OpenSSL EVP/HMAC，`#ifdef HAVE_OPENSSL`）；`axrt_gzip.c` / `axrt_zlib.c` / `axrt_flate.c`（zlib，`#ifdef HAVE_ZLIB_H`）；编译时探测 `probe_openssl_available()` / `probe_zlib_available()` |
 | 全局编译超时 | ✅ | 300 秒后强制退出，退出码 3，作为 `resolve_type_g` / 宏展开 / 解析器死循环的最后兜底 |
 | 宏深度限制 | ✅ | `MAX_MACRO_DEPTH = 64`，超限报 `E2018` |
+| 类语法简化 | ✅ | 成员默认 `public`，仅私有显式写 `private`；废除 `protected`；构造函数用类名同名 `Name(params)`，废除 `constructor` 关键字和命名构造 `constructor.Name`；继承/实现统一用 `:`（`class Dog : Animal`、`class MyRect : ShapeBase, Shape`）；`struct` 不能写 `:` |
 
 ---
 

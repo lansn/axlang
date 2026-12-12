@@ -3,7 +3,7 @@
 **Git 远端**：https://github.com/lansn/axlang.git  
 **Git 远端（Gitee）**：https://gitee.com/lansn/axlang.git  
 
-**版本**：0.0.31  
+**版本**：0.0.32  
 **编译器**：axc（Rust 实现，生成 C11 代码，再由系统 C编译器 编译）  
 **真相源**：`rust/src/` 编译器源码（相对 axc 安装目录）  
 **适用**：以编译器源码为准，与之前的设计文稿和实现规格书同步更新
@@ -218,13 +218,13 @@ defer ax_arena_free(arena)
 - 行注释：`//` 到行尾。
 - 块注释：`/* ... */`，支持嵌套。块注释内的换行仍产生 `NEWLINE`。
 
-### 2.3 关键字（共 48 个）
+### 2.3 关键字（共 44 个）
 
 | 分组 | 关键字 |
 |------|--------|
-| 声明 | `var` `const` `global` `class` `struct` `interface` `extend` `implement` `override` `parent` `this` `enum` `type` |
+| 声明 | `var` `const` `global` `class` `struct` `interface` `override` `parent` `this` `enum` `type` |
 | 控制流 | `if` `else` `for` `while` `in` `match` `switch` `case` `default` `fallthrough` `return` `try` `catch` `finally` `throw` `defer` `import` |
-| 可见性 | `public` `protected` `private` `static` `new` `as` `break` `continue` `constructor` |
+| 可见性 | `public` `private` `static` `as` `break` `continue` |
 | FFI/特殊 | `extern` `unsafe` `abstract` `export` `final` `ref` `is` |
 | 字面量 | `true` `false` `null` |
 
@@ -412,64 +412,60 @@ struct Point {
 ```
 
 - 结构体成员一律 public，不能写可见性修饰词（`E3011`）。
-- 结构体不能 `extend` 或 `implement`（`E3021`）。
-- 结构体不能声明 `constructor`（`E3033`）：struct 是纯值聚合，没有出生逻辑——用 `T(字段值...)` 按声明顺序位置初始化，或 `T()` 零值初始化后逐字段赋值。
+- 结构体不能使用 `:`（`E3021`）：struct 是纯值聚合，不能继承或实现。
+- 结构体不能声明构造函数（`E3033`）：struct 是纯值聚合，没有出生逻辑——用 `T(字段值...)` 按声明顺序位置初始化，或 `T()` 零值初始化后逐字段赋值。
 - 结构体字段不能含 class 引用（包括容器元素）（`E3023`）。
 - 结构体递归内联包含自身报 `E3022`。
 
 #### 3.2.6 类
 
 ```ax
-class Person extend Entity implement Drawable {
+class Person : Entity, Drawable {
     string name;
     int age;
 
-    constructor(string name, int age) {
+    Person(string name, int age) {
         this.name = name;
         this.age = age;
     }
 
-    public method greet() {
+    method greet() {
         return "Hello, " + this.name;
     }
 }
 ```
 
-- 类支持单继承 `extend`（`E3020`：一个类只能 extend 一个父类）。
-- 类支持多 interface `implement`（`E3019`：implement 后必须是 interface）。
-- 有字段但没有 constructor 的类报 `E3008`。
-- constructor 必须给所有字段赋值（`E3009`）。
-- constructor 名重复报 `E3010`。
-- constructor 不能写可见性修饰词（默认 public，`E3011`）。
-- constructor 不能是 `static` 或 `override`（`E3011`）。
-- 子类 constructor 第一条语句必须是 `parent(...)`（`E3035`）。
-- `parent(...)` 只能在子类 constructor 内使用（`E3034`）。
+- 类头：`class [abstract] [final] Name [generics] : Parent, If1, If2 { members }`，`:` 后跟逗号分隔的类型列表；sema 层按类型区分继承（`class` → `parent`，最多一个，`E3020`）与实现（`interface` → `impls`）。
+- `final` 类不能被继承（`E3046`）。
+- 成员默认为 **`public`**，无需写可见性修饰符。仅私有成员显式写 `private`；`protected` 已废除。
+- 构造函数使用**与类同名** `Name(params)` 声明，默认 `public`，不可写可见性修饰词（`E3011`），不能是 `static` 或 `override`（`E3011`）。
+- 有字段但没有构造函数的类报 `E3008`。
+- 构造函数必须给所有字段赋值（`E3009`）。
+- 构造函数名重复报 `E3010`。
+- 子类构造函数第一条语句必须是 `parent(...)`（`E3035`）。
+- `parent(...)` 只能在子类构造函数内使用（`E3034`）。
 - `this` 只能在 class/struct 方法体内使用（`E3034`）。
 - 静态方法体内没有 `this`（`E3038`）。
-- 类成员缺少可见性修饰符报 `E3037`（必须显式写 `public`/`private`/`protected`）。
-- 成员名**强烈建议 camelCase**，编译器不做强制性检查。
-- `final` 类不能被 `extend`（`E3046`）。
+- `override` 是覆写父类或 interface 方法时必须标记（`E3017`）；`override` 签名必须与父类一致（`E3019`）；`override` 没有对应的父类或 interface 方法报 `E3016`。
 - 抽象方法必须在子类中实现（`E3047`）。
 - 非抽象类不能声明抽象方法（`E3048`）。
 - 抽象方法不能是 `static`（`E3049`）。
-- 方法覆写必须写 `override`（`E3017`）。
-- `override` 签名必须与父类一致（`E3019`）。
-- `override` 没有对应的父类或 interface 方法报 `E3016`。
+- 成员名**强烈建议 camelCase**，编译器不做强制性检查。
 
 #### 3.2.7 接口
 
 ```ax
-interface Drawable {
+interface Drawable : Resizable {
     void draw();
     float area();
 }
 ```
 
-- 接口只能 extend interface（`E3019`）。
+- 接口只能 `:` interface（`E3019`）。
 - 方法与 interface 签名不一致报 `E3019`。
 - 类必须实现所有 interface 方法（`E3019`）。
 - 接口成员不能写可见性修饰词（`E3011`）。
-- 接口不能有 constructor（`E3032`）。
+- 接口不能有构造函数（`E3032`）。
 - 接口支持默认方法体（`MethodSig.default_body`）。
 
 #### 3.2.8 外部函数（FFI）
@@ -530,7 +526,6 @@ global string name = "ax";         // 引用类型全局变量
 | 空合并 | `a ?? b` | 左侧非 null 则取左，否则取右 |
 | 区间 | `0..10` `0..=10` | 区间表达式 |
 | try | `try expr` | result<T> 隐式展开 |
-| new | `new ClassName(args)` | 类实例化 |
 | if 表达式 | `if c { a } else { b }` | if 作表达式，必须有 else |
 | match 表达式 | `match v { ... => ... }` | match 作表达式 |
 | 匿名函数 | `(int x) { return x; }` | 需要目标类型（`E4043`） |
@@ -925,11 +920,9 @@ func(void, int) f      // E4007：函数类型的参数位置
 
 ### 5.1 作用域与可见性
 
-- 可见性修饰词：`public`、`protected`、`private`。
-- 类成员缺少可见性修饰符报 `E3037`（必须显式写）。
-- `protected` 只能用于类成员，模块级声明不合法（`E3014`）。
+- 可见性修饰词：`public`、`private`。（`protected` 已废除。）
+- 类成员缺少可见性修饰符默认为 **`public`** —— 无需写修饰符，仅私有成员显式写 `private`。
 - `private` 只在本类内可见（`E3013`）。
-- `protected` 只能在本类或子类内访问（`E3013`）。
 - 跨模块使用非 public 符号报 `E3013`。
 - 文件内符号默认私有，导出需写 `public`（`E3030`）。
 - 接口成员不能写可见性修饰词（`E3011`）。
@@ -938,7 +931,7 @@ func(void, int) f      // E4007：函数类型的参数位置
 ### 5.2 命名规则（camelCase，建议不强制）
 
 - 成员名（方法、字段、枚举成员等）**强烈建议 camelCase**，编译器不做强制性检查，不再报 `E3043`。
-- 不在检查范围：`constructor` 关键字、类型名、模块级函数、局部变量、参数、常量。
+- 不在检查范围：类型名、模块级函数、局部变量、参数、常量。
 - 模块函数调用（如 `utils.add(2, 3)`）不受成员名命名规则影响，仅需匹配 `module_sig` 注册的标准库成员名（如 `io.readLine`、`math.abs`）。
 
 ### 5.3 常量折叠
@@ -1226,7 +1219,7 @@ fmt.print(s)
 | E2009 | try 绑定最紧 | . or [ cannot follow try |
 | E2010 | 只能单独成语句 | can only stand alone |
 | E2011 | 模块级只能是声明或 import | only declarations/imports at module level |
-| E2012 | new 不能用于内建类型 | new cannot be used on built-in type |
+| E2012 | 类实例化无构造函数 | class instantiation without constructor |
 | E2013 | defer 后必须是调用 | defer must be followed by call |
 | E2014 | 无名为 xxx 的循环标签 | no loop label named xxx |
 | E2018 | 宏展开递归超过深度上限（64 层） | macro expansion depth exceeded (`MAX_MACRO_DEPTH=64`，递归宏会报此错而不导致 axc 卡死) |
@@ -1241,13 +1234,13 @@ fmt.print(s)
 | E3009 | constructor 未给字段赋值 | constructor never assigns field |
 | E3010 | 构造函数名重复 | duplicate constructor name |
 | E3011 | 修饰符错误 | modifier order/visibility error |
-| E3013 | 可见性错误 | not public / protected / private |
+| E3013 | 可见性错误 | not public / private |
 | E3016 | override 无对应父方法 | override has no matching parent |
 | E3017 | 覆写未写 override | override not marked |
 | E3018 | 重名冲突 | name conflict |
-| E3019 | implement/override 签名错误 | interface signature mismatch |
-| E3020 | extend 后必须是 class | extend must follow class |
-| E3021 | struct 不能 extend/implement | struct cannot extend/implement |
+| E3019 | interface 签名不匹配 | interface signature mismatch |
+| E3020 | 一个类只能有一个父类 | a class can only inherit one parent class |
+| E3021 | struct 不能使用 `:` | struct cannot use `:` |
 | E3022 | struct 递归内联 | struct recursively contains itself |
 | E3023 | struct 字段含 class 引用 | struct field cannot contain class ref |
 | E3024 | 模块级不能声明变量 | variables not at module level |
@@ -1258,11 +1251,11 @@ fmt.print(s)
 | E3029 | 未知属性 | unknown attribute |
 | E3030 | 模块无公开成员 | module has no public member |
 | E3031 | enum 成员不能带初值 | enum members no initializers |
-| E3032 | interface 不能有 constructor | interface no constructor |
+| E3032 | interface 不能有构造函数 | interface cannot have constructor |
 | E3034 | parent/this 使用位置错误 | parent/this usage error |
 | E3035 | 子类 constructor 首句必须 parent | first stmt must be parent(...) |
 | E3036 | static/override 不能用于字段 | static/override not for fields |
-| E3037 | 缺少可见性修饰符 | missing visibility modifier |
+| E3037 | （保留） | （保留，不再使用） |
 | E3038 | 静态方法无 this | no this in static method |
 | E3039 | 模块名与内建重名 | module name conflicts with built-in |
 | E3040 | 导入名称冲突 | import name conflict |
@@ -1271,7 +1264,7 @@ fmt.print(s)
 | E3043 | ~~成员名非 camelCase~~ **已废止**：编译器不再对用户定义的成员名做 camelCase 强制性检查 | ~~member names must be camelCase~~ |
 | E3044 | enum 成员名重复 | duplicate enum member |
 | E3045 | 具名导入歧义 | ambiguous named import |
-| E3046 | 不能 extend final 类 | cannot extend final class |
+| E3046 | 不能继承 final 类 | cannot inherit final class |
 | E3047 | 抽象方法未实现 | abstract method not implemented |
 | E3048 | 非抽象类不能声明抽象方法 | non-abstract class no abstract method |
 | E3049 | 抽象方法不能是 static | abstract method cannot be static |
@@ -1313,7 +1306,7 @@ fmt.print(s)
 | E4038 | 泛型实例化递归超过 64 层 | generic recursion too deep |
 | E4039 | Self 只能用在类体内 | Self only inside class/struct/interface |
 | E4041 | 定长数组过大 | fixed array too large |
-| E4042 | 无 constructor 不能 new | no constructor cannot new |
+| E4042 | 无构造函数 | no constructor |
 | E4043 | 匿名函数需要目标类型 | anonymous function needs target type |
 | E4044 | 不支持的格式占位符 | unsupported format placeholder |
 | E5001 | bool 与其他类型无转换 | no conversion between bool and others |
@@ -1455,7 +1448,7 @@ int main() {
 - ax 使用 arena 分配器进行内存管理。
 - `arena.Alloc` 只接收引用类型（class 实例）。
 - `ArenaRef<T>` 表示 arena 托管的引用，不能逃出 arena 作用域。
-- 类实例在堆上分配（`ax_calloc`），通过 `new` 构造。
+- 类实例在堆上分配（`ax_calloc`），通过 `ClassName(args)` 构造。
 - 结构体按值传递。
 - 字符串 `ax_str` 在 C 层按值传递结构体。
 
@@ -1549,25 +1542,25 @@ if opt != null {
 ```ax
 class Animal {
     string name;
-    constructor(string name) {
+    Animal(string name) {
         this.name = name;
     }
-    public method speak() {
+    method speak() {
         return "???";
     }
 }
 
-class Dog extend Animal {
-    constructor(string name) {
+class Dog : Animal {
+    Dog(string name) {
         parent(name);
     }
-    public override method speak() {
+    override method speak() {
         return "Woof!";
     }
 }
 
 int main() {
-    var d = new Dog("Buddy");
+    var d = Dog("Buddy");
     println(d.speak());
     return 0;
 }

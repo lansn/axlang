@@ -3,7 +3,7 @@
 **Git Remote**: https://github.com/lansn/axlang.git  
 **Git Remote (Gitee)**: https://gitee.com/lansn/axlang.git  
 
-**Version**: 0.0.31  
+**Version**: 0.0.32  
 **Compiler**: axc (Rust implementation, generates C11 code, then compiled by system C compiler)  
 **Source of Truth**: `rust/src/` compiler source code (relative to the axc installation directory)  
 **Applicability**: The compiler source code takes precedence; kept in sync with previous design drafts and implementation specifications.
@@ -218,13 +218,13 @@ defer ax_arena_free(arena)
 - Line comment: `//` to end of line.
 - Block comment: `/* ... */`, supports nesting. Newlines inside block comments still produce `NEWLINE`.
 
-### 2.3 Keywords (48 total)
+### 2.3 Keywords (44 total)
 
 | Group | Keywords |
 |-------|----------|
-| Declaration | `var` `const` `global` `class` `struct` `interface` `extend` `implement` `override` `parent` `this` `enum` `type` |
+| Declaration | `var` `const` `global` `class` `struct` `interface` `override` `parent` `this` `enum` `type` |
 | Control flow | `if` `else` `for` `while` `in` `match` `switch` `case` `default` `fallthrough` `return` `try` `catch` `finally` `throw` `defer` `import` |
-| Visibility | `public` `protected` `private` `static` `new` `as` `break` `continue` `constructor` |
+| Visibility | `public` `private` `static` `as` `break` `continue` |
 | FFI / Special | `extern` `unsafe` `abstract` `export` `final` `ref` `is` |
 | Literals | `true` `false` `null` |
 
@@ -412,60 +412,56 @@ struct Point {
 ```
 
 - Struct members are all public, visibility modifiers cannot be written (`E3011`).
-- Structs cannot `extend` or `implement` (`E3021`).
-- Structs cannot declare `constructor` (`E3033`): structs are pure value aggregates, no birth logic — initialize with `T(field values...)` in declaration order, or `T()` zero-value initialization then assign field by field.
+- Structs cannot use `:` (`E3021`): structs are pure value aggregates, cannot inherit or implement.
+- Structs cannot declare constructors (`E3033`): structs are pure value aggregates, no birth logic — initialize with `T(field values...)` in declaration order, or `T()` zero-value initialization then assign field by field.
 - Struct fields cannot contain class references (including container elements) (`E3023`).
 - Struct recursive inline self-containment reports `E3022`.
 
 #### 3.2.6 Class
 
 ```ax
-class Person extend Entity implement Drawable {
+class Person : Entity, Drawable {
     string name;
     int age;
 
-    constructor(string name, int age) {
+    Person(string name, int age) {
         this.name = name;
         this.age = age;
     }
 
-    public method greet() {
+    method greet() {
         return "Hello, " + this.name;
     }
 }
 ```
 
-- Classes support single inheritance `extend` (`E3020`: a class can only extend one parent class).
-- Classes support multiple interfaces `implement` (`E3019`: `implement` must be followed by an interface).
+- Class header: `class [abstract] [final] Name [generics] : Parent, If1, If2 { members }` — `:` after the class name introduces a comma-separated type list; `sema` distinguishes inheritance (`class` → `parent`, at most one, `E3020`) from interface implementation (`interface` → `impls`).
+- `final` classes cannot be inherited (`E3046`).
+- Members default to **`public`**, no visibility modifier needed. Only private members are explicitly written `private`; `protected` is abolished.
+- Constructor is declared with the **same name as the class** `Name(params)`, default `public`, cannot write visibility modifiers (`E3011`), cannot be `static` or `override` (`E3011`).
 - Classes with fields but no constructor report `E3008`.
 - Constructor must assign all fields (`E3009`).
 - Duplicate constructor names report `E3010`.
-- Constructor cannot have visibility modifiers (default public, `E3011`).
-- Constructor cannot be `static` or `override` (`E3011`).
 - Subclass constructor's first statement must be `parent(...)` (`E3035`).
 - `parent(...)` can only be used inside subclass constructors (`E3034`).
 - `this` can only be used inside class/struct method bodies (`E3034`).
 - Static method bodies have no `this` (`E3038`).
-- Class members missing visibility modifier report `E3037` (must explicitly write `public`/`private`/`protected`).
-- Member names **strongly recommended camelCase**, compiler does not enforce this check.
-- `final` classes cannot be `extend`ed (`E3046`).
+- `override` is required when overriding a parent/interface method (`E3017`); `override` signature must match parent class (`E3019`); `override` without corresponding parent or interface method reports `E3016`.
 - Abstract methods must be implemented in subclasses (`E3047`).
 - Non-abstract classes cannot declare abstract methods (`E3048`).
 - Abstract methods cannot be `static` (`E3049`).
-- Method overrides must write `override` (`E3017`).
-- `override` signature must match parent class (`E3019`).
-- `override` without corresponding parent or interface method reports `E3016`.
+- Member names **strongly recommended camelCase**, compiler does not enforce this check.
 
 #### 3.2.7 Interface
 
 ```ax
-interface Drawable {
+interface Drawable : Resizable {
     void draw();
     float area();
 }
 ```
 
-- Interfaces can only extend interfaces (`E3019`).
+- Interfaces can only `:` interfaces (`E3019`).
 - Method signatures inconsistent with interface report `E3019`.
 - Classes must implement all interface methods (`E3019`).
 - Interface members cannot have visibility modifiers (`E3011`).
@@ -530,7 +526,6 @@ global string name = "ax";         // reference-type global variable
 | Null coalescing | `a ?? b` | Take left if non-null, otherwise take right |
 | Range | `0..10` `0..=10` | Range expression |
 | try | `try expr` | `result<T>` implicit expansion |
-| new | `new ClassName(args)` | Class instantiation |
 | if expression | `if c { a } else { b }` | if as expression, must have else |
 | match expression | `match v { ... => ... }` | match as expression |
 | Anonymous function | `(int x) { return x; }` | Requires target type (`E4043`) |
@@ -926,11 +921,9 @@ Single entry point for whole-project type judgment: `types.rs` `assignable(src, 
 
 ### 5.1 Scope and Visibility
 
-- Visibility modifiers: `public`, `protected`, `private`.
-- Class members missing visibility modifier report `E3037` (must be explicitly written).
-- `protected` can only be used for class members, module-level declarations are illegal (`E3014`).
+- Visibility modifiers: `public`, `private`. (`protected` is abolished.)
+- Class members missing visibility modifier default to **`public`** — no modifier needed; only write `private` for private members.
 - `private` only visible within the class itself (`E3013`).
-- `protected` only accessible within this class or subclasses (`E3013`).
 - Cross-module use of non-public symbols reports `E3013`.
 - Symbols within a file default private, export requires `public` (`E3030`).
 - Interface members cannot have visibility modifiers (`E3011`).
@@ -939,7 +932,7 @@ Single entry point for whole-project type judgment: `types.rs` `assignable(src, 
 ### 5.2 Naming Conventions (camelCase, advisory not enforced)
 
 - Member names (methods, fields, enum members, etc.) are **strongly recommended camelCase**, compiler does not enforce this check, no longer reports `E3043`.
-- Not in check scope: `constructor` keyword, type names, module-level functions, local variables, parameters, constants.
+- Not in check scope: type names, module-level functions, local variables, parameters, constants.
 - Module function calls (e.g. `utils.add(2, 3)`) are not affected by member naming rules, only need to match standard library member names registered in `module_sig` (e.g. `io.readLine`, `math.abs`).
 
 ### 5.3 Constant Folding
@@ -1231,7 +1224,7 @@ String interpolation (§2.7) can also be used for simple formatting, e.g. `fmt.p
 | E2009 | . or [ cannot follow try | . or [ cannot follow try |
 | E2010 | Can only stand alone | can only stand alone |
 | E2011 | Only declarations / imports at module level | only declarations/imports at module level |
-| E2012 | new cannot be used on built-in type | new cannot be used on built-in type |
+| E2012 | Class instantiation without constructor | class instantiation without constructor |
 | E2013 | defer must be followed by call | defer must be followed by call |
 | E2014 | No loop label named xxx | no loop label named xxx |
 | E2018 | Macro expansion recursion exceeds depth limit (64 layers) | macro expansion depth exceeded (`MAX_MACRO_DEPTH=64`, recursive macros report this error instead of axc hanging) |
@@ -1246,13 +1239,13 @@ String interpolation (§2.7) can also be used for simple formatting, e.g. `fmt.p
 | E3009 | Constructor never assigns field | constructor never assigns field |
 | E3010 | Duplicate constructor name | duplicate constructor name |
 | E3011 | Modifier error | modifier order/visibility error |
-| E3013 | Visibility error | not public / protected / private |
+| E3013 | Visibility error | not public / private |
 | E3016 | override has no matching parent | override has no matching parent |
 | E3017 | override not marked | override not marked |
 | E3018 | Name conflict | name conflict |
-| E3019 | implement / override signature mismatch | interface signature mismatch |
-| E3020 | extend must follow class | extend must follow class |
-| E3021 | struct cannot extend / implement | struct cannot extend / implement |
+| E3019 | interface signature mismatch | interface signature mismatch |
+| E3020 | a class can only inherit one parent class | a class can only inherit one parent class |
+| E3021 | struct cannot use `:` | struct cannot use `:` |
 | E3022 | struct recursively contains itself | struct recursively contains itself |
 | E3023 | struct field cannot contain class ref | struct field cannot contain class ref |
 | E3024 | Variables not at module level | variables not at module level |
@@ -1263,11 +1256,11 @@ String interpolation (§2.7) can also be used for simple formatting, e.g. `fmt.p
 | E3029 | Unknown attribute | unknown attribute |
 | E3030 | Module has no public member | module has no public member |
 | E3031 | Enum members no initializers | enum members no initializers |
-| E3032 | Interface no constructor | interface no constructor |
+| E3032 | Interface no constructor | interface cannot have constructor |
 | E3034 | parent / this usage error | parent / this usage error |
 | E3035 | First stmt must be parent(...) | first stmt must be parent(...) |
 | E3036 | static / override not for fields | static / override not for fields |
-| E3037 | Missing visibility modifier | missing visibility modifier |
+| E3037 | (reserved) | (reserved, no longer used) |
 | E3038 | No this in static method | no this in static method |
 | E3039 | Module name conflicts with built-in | module name conflicts with built-in |
 | E3040 | Import name conflict | import name conflict |
@@ -1276,7 +1269,7 @@ String interpolation (§2.7) can also be used for simple formatting, e.g. `fmt.p
 | E3043 | ~~Member names must be camelCase~~ **Abolished**: compiler no longer enforces camelCase checks on user-defined member names | ~~member names must be camelCase~~ |
 | E3044 | Duplicate enum member | duplicate enum member |
 | E3045 | Ambiguous named import | ambiguous named import |
-| E3046 | Cannot extend final class | cannot extend final class |
+| E3046 | Cannot inherit final class | cannot inherit final class |
 | E3047 | Abstract method not implemented | abstract method not implemented |
 | E3048 | Non-abstract class no abstract method | non-abstract class no abstract method |
 | E3049 | Abstract method cannot be static | abstract method cannot be static |
@@ -1318,7 +1311,7 @@ String interpolation (§2.7) can also be used for simple formatting, e.g. `fmt.p
 | E4038 | Generic recursion too deep | generic recursion too deep |
 | E4039 | Self only inside class / struct / interface | Self only inside class / struct / interface |
 | E4041 | Fixed array too large | fixed array too large |
-| E4042 | No constructor cannot new | no constructor cannot new |
+| E4042 | No constructor | no constructor |
 | E4043 | Anonymous function needs target type | anonymous function needs target type |
 | E4044 | Unsupported format placeholder | unsupported format placeholder |
 | E5001 | No conversion between bool and others | no conversion between bool and others |
@@ -1460,7 +1453,7 @@ int main() {
 - ax uses arena allocator for memory management.
 - `arena.Alloc` only accepts reference types (class instances).
 - `ArenaRef<T>` represents arena-managed reference, cannot escape arena scope.
-- Class instances allocated on heap (`ax_calloc`), constructed via `new`.
+- Class instances allocated on heap (`ax_calloc`), constructed via `ClassName(args)`.
 - Structs passed by value.
 - Strings `ax_str` passed by value as structs at C layer.
 
@@ -1554,25 +1547,25 @@ if opt != null {
 ```ax
 class Animal {
     string name;
-    constructor(string name) {
+    Animal(string name) {
         this.name = name;
     }
-    public method speak() {
+    method speak() {
         return "???";
     }
 }
 
-class Dog extend Animal {
-    constructor(string name) {
+class Dog : Animal {
+    Dog(string name) {
         parent(name);
     }
-    public override method speak() {
+    override method speak() {
         return "Woof!";
     }
 }
 
 int main() {
-    var d = new Dog("Buddy");
+    var d = Dog("Buddy");
     println(d.speak());
     return 0;
 }

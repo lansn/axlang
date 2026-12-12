@@ -3,7 +3,7 @@
 **Git Remote**: https://github.com/lansn/axlang.git  
 **Git Remote (Gitee)**: https://gitee.com/lansn/axlang.git  
 
-**Version**: 0.0.31  
+**Version**: 0.0.32  
 
 axlang is a statically-typed, compiled, object-oriented systems programming language. The compiler `axc` is implemented in Rust, generates standard C11 code, and relies on the system C compiler for final codegen. All compiler, standard library, and documentation are developed under the same repository.
 
@@ -60,7 +60,7 @@ defer ax_arena_free(arena)
 
 ---
 
-## Key Features Implemented (v0.0.31)
+## Key Features Implemented (v0.0.32)
 
 | Area | Status | Details |
 |------|--------|---------|
@@ -77,6 +77,7 @@ defer ax_arena_free(arena)
 | OpenSSL + zlib | ✅ | `axrt_aes.c` / `axrt_hmac.c` (OpenSSL EVP/HMAC, `#ifdef HAVE_OPENSSL`); `axrt_gzip.c` / `axrt_zlib.c` / `axrt_flate.c` (zlib, `#ifdef HAVE_ZLIB_H`); compile-time probing `probe_openssl_available()` / `probe_zlib_available()` |
 | Compile timeout | ✅ | Global compile timeout 300s, exit code 3, as last resort for `resolve_type_g` / macro expansion / parser infinite loops |
 | Macro depth limit | ✅ | `MAX_MACRO_DEPTH = 64`, reports `E2018` on overflow |
+| Class syntax simplification | ✅ | Members default `public`, only `private` written explicitly; `protected` abolished; constructor declared as class-name `Name(params)`, `constructor` keyword and named constructor `constructor.Name` abolished; inheritance/implementation unified under `:` (`class Dog : Animal`, `class MyRect : ShapeBase, Shape`); `struct` cannot use `:` |
 
 ---
 
