@@ -1,4 +1,5 @@
 // axc/std/crypto/sha512.ax —— axlang 标准库 sha512 模块（ax 语法源码）
+// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
 // 对标 Go crypto/sha512（FIPS 180-4）。ax 层仅包装 axrt C 原语，
 // 通过 extern "C" 声明 + unsafe 块调用，不引入 ax 编译器内建能力。
 //
@@ -22,7 +23,7 @@ extern "C" {
  * 输入参数：data (int[]) - 待哈希的字节数据（每个元素 0-255）
  * 输出参数：int[] - 64 字节的 SHA512 摘要
  */
-public int[] sum(int[] data) {
+int[] sum(int[] data) {
     unsafe {
         return ax_sha512_sum(data)
     }
@@ -34,7 +35,7 @@ public int[] sum(int[] data) {
  * 输入参数：s (string) - 待哈希的字符串
  * 输出参数：int[] - 64 字节的 SHA512 摘要
  */
-public int[] sumString(string s) {
+int[] sumString(string s) {
     unsafe {
         return ax_sha512_sum_string(s)
     }
@@ -46,7 +47,7 @@ public int[] sumString(string s) {
  * 输入参数：path (string) - 文件路径
  * 输出参数：int[] - 64 字节的 SHA512 摘要
  */
-public int[] sumFile(string path) {
+int[] sumFile(string path) {
     unsafe {
         return ax_sha512_sum_file(path)
     }

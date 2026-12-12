@@ -57,7 +57,7 @@ extern "C" {
  * 输出参数：int - -1 表示 a<b，0 表示 a=b，1 表示 a>b
  * 修订日期：2026-11-27
  */
-public int compare(string a, string b) {
+int compare(string a, string b) {
     unsafe {
         return ax_str_cmp(a, b)
     }
@@ -70,7 +70,7 @@ public int compare(string a, string b) {
  * 输出参数：int - 1 表示包含，0 表示不包含
  * 修订日期：2026-11-27
  */
-public int contains(string s, string sub) {
+int contains(string s, string sub) {
     unsafe {
         return ax_str_contains(s, sub)
     }
@@ -83,7 +83,7 @@ public int contains(string s, string sub) {
  * 输出参数：int - 首次出现的索引，未找到返回 -1
  * 修订日期：2026-11-27
  */
-public int indexOf(string s, string sub) {
+int indexOf(string s, string sub) {
     unsafe {
         return ax_str_index_of(s, sub)
     }
@@ -96,7 +96,7 @@ public int indexOf(string s, string sub) {
  * 输出参数：int - 最后出现的索引，未找到返回 -1
  * 修订日期：2026-11-27
  */
-public int lastIndexOf(string s, string sub) {
+int lastIndexOf(string s, string sub) {
     unsafe {
         return ax_str_last_index_of(s, sub)
     }
@@ -109,7 +109,7 @@ public int lastIndexOf(string s, string sub) {
  * 输出参数：int - 出现次数
  * 修订日期：2026-11-27
  */
-public int count(string s, string substr) {
+int count(string s, string substr) {
     unsafe {
         return ax_str_count(s, substr)
     }
@@ -122,7 +122,7 @@ public int count(string s, string substr) {
  * 输出参数：string - 去除空白后的字符串
  * 修订日期：2026-11-27
  */
-public string trim(string s) {
+string trim(string s) {
     unsafe {
         return ax_str_trim(s)
     }
@@ -135,7 +135,7 @@ public string trim(string s) {
  * 输出参数：string - 大写后的字符串
  * 修订日期：2026-11-27
  */
-public string toUpper(string s) {
+string toUpper(string s) {
     unsafe {
         return ax_str_to_upper(s)
     }
@@ -148,7 +148,7 @@ public string toUpper(string s) {
  * 输出参数：string - 小写后的字符串
  * 修订日期：2026-11-27
  */
-public string toLower(string s) {
+string toLower(string s) {
     unsafe {
         return ax_str_to_lower(s)
     }
@@ -161,7 +161,7 @@ public string toLower(string s) {
  * 输出参数：string - 重复后的字符串
  * 修订日期：2026-11-27
  */
-public string repeat(string s, int n) {
+string repeat(string s, int n) {
     unsafe {
         return ax_str_repeat(s, n)
     }
@@ -174,7 +174,7 @@ public string repeat(string s, int n) {
  * 输出参数：string - 替换后的字符串
  * 修订日期：2026-11-27
  */
-public string replace(string s, string old, string replacement) {
+string replace(string s, string old, string replacement) {
     unsafe {
         return ax_str_replace(s, old, replacement)
     }
@@ -187,7 +187,7 @@ public string replace(string s, string old, string replacement) {
  * 输出参数：int - 1 表示是，0 表示否
  * 修订日期：2026-11-27
  */
-public int startsWith(string s, string prefix) {
+int startsWith(string s, string prefix) {
     unsafe {
         return ax_str_starts_with(s, prefix)
     }
@@ -200,7 +200,7 @@ public int startsWith(string s, string prefix) {
  * 输出参数：int - 1 表示是，0 表示否
  * 修订日期：2026-11-27
  */
-public int endsWith(string s, string suffix) {
+int endsWith(string s, string suffix) {
     unsafe {
         return ax_str_ends_with(s, suffix)
     }
@@ -213,7 +213,7 @@ public int endsWith(string s, string suffix) {
  * 输出参数：int - 1 表示全为数字，0 表示不是
  * 修订日期：2026-11-27
  */
-public int isDigit(string s) {
+int isDigit(string s) {
     unsafe {
         return ax_str_is_digit(s)
     }
@@ -226,7 +226,7 @@ public int isDigit(string s) {
  * 输出参数：int - 1 表示全为字母，0 表示不是
  * 修订日期：2026-11-27
  */
-public int isAlpha(string s) {
+int isAlpha(string s) {
     unsafe {
         return ax_str_is_alpha(s)
     }
@@ -239,7 +239,7 @@ public int isAlpha(string s) {
  * 输出参数：int - 1 表示全为空白，0 表示不是
  * 修订日期：2026-11-27
  */
-public int isSpace(string s) {
+int isSpace(string s) {
     unsafe {
         return ax_str_is_space(s)
     }
@@ -252,7 +252,7 @@ public int isSpace(string s) {
  * 输出参数：int - 1 表示全为小写字母，0 表示不是
  * 修订日期：2026-11-27
  */
-public int isLower(string s) {
+int isLower(string s) {
     unsafe {
         return ax_str_is_lower(s)
     }
@@ -265,7 +265,7 @@ public int isLower(string s) {
  * 输出参数：int - 1 表示全为大写字母，0 表示不是
  * 修订日期：2026-11-27
  */
-public int isUpper(string s) {
+int isUpper(string s) {
     unsafe {
         return ax_str_is_upper(s)
     }
@@ -278,7 +278,7 @@ public int isUpper(string s) {
  * 输出参数：int - 1 表示全为字母或数字，0 表示不是
  * 修订日期：2026-11-27
  */
-public int isAlnum(string s) {
+int isAlnum(string s) {
     unsafe {
         return ax_str_is_alnum(s)
     }
@@ -291,7 +291,7 @@ public int isAlnum(string s) {
  * 输出参数：int - 1 表示包含，0 表示不包含
  * 修订日期：2026-11-30
  */
-public int containsRune(string s, int cp) {
+int containsRune(string s, int cp) {
     unsafe {
         return ax_str_contains_rune(s, cp)
     }
@@ -304,7 +304,7 @@ public int containsRune(string s, int cp) {
  * 输出参数：int - 1 表示包含任意字符，0 表示不包含
  * 修订日期：2026-11-30
  */
-public int containsAny(string s, string chars) {
+int containsAny(string s, string chars) {
     unsafe {
         return ax_str_contains_any(s, chars)
     }
@@ -317,7 +317,7 @@ public int containsAny(string s, string chars) {
  * 输出参数：int - 首次出现的索引，未找到返回 -1
  * 修订日期：2026-11-30
  */
-public int indexAny(string s, string chars) {
+int indexAny(string s, string chars) {
     unsafe {
         return ax_str_index_any(s, chars)
     }
@@ -330,7 +330,7 @@ public int indexAny(string s, string chars) {
  * 输出参数：int - 最后出现的索引，未找到返回 -1
  * 修订日期：2026-11-30
  */
-public int lastIndexAny(string s, string chars) {
+int lastIndexAny(string s, string chars) {
     unsafe {
         return ax_str_last_index_any(s, chars)
     }
@@ -343,7 +343,7 @@ public int lastIndexAny(string s, string chars) {
  * 输出参数：string - 标题大写后的字符串
  * 修订日期：2026-11-30
  */
-public string title(string s) {
+string title(string s) {
     unsafe {
         return ax_str_title(s)
     }
@@ -356,7 +356,7 @@ public string title(string s) {
  * 输出参数：int - 1 表示相等，0 表示不相等
  * 修订日期：2026-11-30
  */
-public int equalFold(string a, string b) {
+int equalFold(string a, string b) {
     unsafe {
         return ax_str_equal_fold(a, b)
     }
@@ -369,7 +369,7 @@ public int equalFold(string a, string b) {
  * 输出参数：int - 转换后的字符码点
  * 修订日期：2026-11-30
  */
-public int toUpperRune(int c) {
+int toUpperRune(int c) {
     unsafe {
         return ax_str_to_upper_rune(c)
     }
@@ -382,7 +382,7 @@ public int toUpperRune(int c) {
  * 输出参数：int - 转换后的字符码点
  * 修订日期：2026-11-30
  */
-public int toLowerRune(int c) {
+int toLowerRune(int c) {
     unsafe {
         return ax_str_to_lower_rune(c)
     }

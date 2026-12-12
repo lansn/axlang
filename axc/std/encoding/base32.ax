@@ -21,7 +21,7 @@ const string base32Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
  * 输入参数：input (int[]) - 待编码的字节数组（每个元素 0-255）
  * 输出参数：string - Base32 编码后的字符串（长度为 8 的倍数，不足补 '='）
  */
-public string encode(int[] input) {
+string encode(int[] input) {
     string result = ""
     int buffer = 0
     int bitsInBuffer = 0
@@ -57,7 +57,7 @@ public string encode(int[] input) {
  * 输入参数：input (string) - Base32 编码的字符串
  * 输出参数：int[] - 解码后的字节数组，解码失败返回空数组
  */
-public int[] decode(string input) {
+int[] decode(string input) {
     int[] result = []
     int buffer = 0
     int bitsInBuffer = 0

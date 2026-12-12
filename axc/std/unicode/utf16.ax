@@ -18,7 +18,7 @@ import std.unicode.utf8
  * 输入参数：s (string) - 待编码的字符串
  * 输出参数：int[] - UTF-16 码单元数组
  */
-public int[] encode(string s) {
+int[] encode(string s) {
     int[] result = []
     int i = 0
     while i < s.len() {
@@ -44,7 +44,7 @@ public int[] encode(string s) {
  * 输入参数：s (int[]) - UTF-16 码单元数组
  * 输出参数：string - 解码后的字符串
  */
-public string decode(int[] s) {
+string decode(int[] s) {
     string result = ""
     int i = 0
     while i < s.len() {
@@ -73,7 +73,7 @@ public string decode(int[] s) {
  * 输入参数：s (string) - 待计算的字符串
  * 输出参数：int - UTF-16 码单元数量
  */
-public int runeCount(string s) {
+int runeCount(string s) {
     int count = 0
     int i = 0
     while i < s.len() {

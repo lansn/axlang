@@ -1,4 +1,5 @@
 // axc/std/crypto/hmac/hmac.ax —— axlang 标准库 crypto.hmac 子模块（ax 语法源码）
+// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
 // 对标 Go crypto/hmac（FIPS 198-1，基于哈希的消息认证码）。
 // ax 层仅定义接口，C 层依赖 OpenSSL 或类似密码库实现 HMAC。
 //
@@ -30,7 +31,7 @@ const int HMAC_SHA512 = 3
  * 输出参数：int[] - HMAC 计算器句柄，创建失败返回空数组
  * 修订日期：2026-12-01
  */
-public int[] newMac(int[] key, int hash_type) {
+int[] newMac(int[] key, int hash_type) {
     unsafe {
         return ax_hmac_new(key, hash_type)
     }
@@ -43,7 +44,7 @@ public int[] newMac(int[] key, int hash_type) {
  * 输出参数：int[] - HMAC 摘要字节数组
  * 修订日期：2026-12-01
  */
-public int[] sum(int[] mac, int[] data) {
+int[] sum(int[] mac, int[] data) {
     unsafe {
         return ax_hmac_sum(mac, data)
     }
@@ -57,7 +58,7 @@ public int[] sum(int[] mac, int[] data) {
  * 输出参数：int[] - HMAC 摘要字节数组
  * 修订日期：2026-12-01
  */
-public int[] sumString(int[] key, int hash_type, string data) {
+int[] sumString(int[] key, int hash_type, string data) {
     unsafe {
         return ax_hmac_sum_string(key, hash_type, data)
     }
@@ -70,7 +71,7 @@ public int[] sumString(int[] key, int hash_type, string data) {
  * 输出参数：int[] - HMAC 摘要字节数组
  * 修订日期：2026-12-01
  */
-public int[] sumFile(int[] key, int hash_type, string path) {
+int[] sumFile(int[] key, int hash_type, string path) {
     unsafe {
         return ax_hmac_sum_file(key, hash_type, path)
     }

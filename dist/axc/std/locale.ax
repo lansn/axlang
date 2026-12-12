@@ -1,4 +1,5 @@
 // axc/std/locale.ax —— axlang 标准库 locale 模块（ax 语法源码）
+// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
 // 对标 C <locale.h>：setlocale / localeconv，本地化与国际化支持。
 // ax 层仅包装 axrt C 原语，通过 extern "C" 声明 + unsafe 块调用，
 // 不引入 ax 编译器内建能力。
@@ -23,7 +24,7 @@ extern "C" {
  * 输出参数：string - 成功返回当前本地化名称，失败返回空字符串
  * 修订日期：2026-12-03
  */
-public string setlocale(int category, string locale) {
+string setlocale(int category, string locale) {
     unsafe {
         return ax_std_locale_setlocale(category, locale)
     }
@@ -37,7 +38,7 @@ public string setlocale(int category, string locale) {
  *         "decimal_point=.;thousands_sep=,;grouping=3;int_curr_symbol=USD;..."
  * 修订日期：2026-12-03
  */
-public string localeconv() {
+string localeconv() {
     unsafe {
         return ax_std_locale_localeconv()
     }

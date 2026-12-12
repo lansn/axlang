@@ -74,7 +74,7 @@ extern "C" {
  * 输出参数：float - x 的绝对值
  * 修订日期：2026-11-27
  */
-public float abs(float x) {
+float abs(float x) {
     unsafe {
         return fabs(x)
     }
@@ -87,7 +87,7 @@ public float abs(float x) {
  * 输出参数：float - 较大值
  * 修订日期：2026-11-27
  */
-public float max(float a, float b) {
+float max(float a, float b) {
     unsafe {
         return fmax(a, b)
     }
@@ -100,7 +100,7 @@ public float max(float a, float b) {
  * 输出参数：float - 较小值
  * 修订日期：2026-11-27
  */
-public float min(float a, float b) {
+float min(float a, float b) {
     unsafe {
         return fmin(a, b)
     }
@@ -113,7 +113,7 @@ public float min(float a, float b) {
  * 输出参数：float - x 的平方根
  * 修订日期：2026-11-27
  */
-public float sqrt(float x) {
+float sqrt(float x) {
     unsafe {
         return c_sqrt(x)
     }
@@ -126,7 +126,7 @@ public float sqrt(float x) {
  * 输出参数：float - a 的 b 次幂
  * 修订日期：2026-11-27
  */
-public float pow(float a, float b) {
+float pow(float a, float b) {
     unsafe {
         return c_pow(a, b)
     }
@@ -139,7 +139,7 @@ public float pow(float a, float b) {
  * 输出参数：float - e 的 x 次幂
  * 修订日期：2026-11-27
  */
-public float exp(float x) {
+float exp(float x) {
     unsafe {
         return c_exp(x)
     }
@@ -152,7 +152,7 @@ public float exp(float x) {
  * 输出参数：float - x 的自然对数
  * 修订日期：2026-11-27
  */
-public float log(float x) {
+float log(float x) {
     unsafe {
         return c_log(x)
     }
@@ -165,7 +165,7 @@ public float log(float x) {
  * 输出参数：float - 正弦值
  * 修订日期：2026-11-27
  */
-public float sin(float x) {
+float sin(float x) {
     unsafe {
         return c_sin(x)
     }
@@ -178,7 +178,7 @@ public float sin(float x) {
  * 输出参数：float - 余弦值
  * 修订日期：2026-11-27
  */
-public float cos(float x) {
+float cos(float x) {
     unsafe {
         return c_cos(x)
     }
@@ -191,7 +191,7 @@ public float cos(float x) {
  * 输出参数：float - 正切值
  * 修订日期：2026-11-27
  */
-public float tan(float x) {
+float tan(float x) {
     unsafe {
         return c_tan(x)
     }
@@ -204,7 +204,7 @@ public float tan(float x) {
  * 输出参数：float - 向上取整后的值
  * 修订日期：2026-11-27
  */
-public float ceil(float x) {
+float ceil(float x) {
     unsafe {
         return c_ceil(x)
     }
@@ -217,7 +217,7 @@ public float ceil(float x) {
  * 输出参数：float - 向下取整后的值
  * 修订日期：2026-11-27
  */
-public float floor(float x) {
+float floor(float x) {
     unsafe {
         return c_floor(x)
     }
@@ -230,7 +230,7 @@ public float floor(float x) {
  * 输出参数：float - 四舍五入后的值
  * 修订日期：2026-11-27
  */
-public float round(float x) {
+float round(float x) {
     unsafe {
         return c_round(x)
     }
@@ -243,7 +243,7 @@ public float round(float x) {
  * 输出参数：int - 符号值（1/-1/0）
  * 修订日期：2026-11-27
  */
-public int sign(float x) {
+int sign(float x) {
     unsafe {
         return ax_math_sign(x)
     }
@@ -256,7 +256,7 @@ public int sign(float x) {
  * 输出参数：float - 余数
  * 修订日期：2026-11-27
  */
-public float mod(float x, float y) {
+float mod(float x, float y) {
     unsafe {
         return ax_math_mod(x, y)
     }
@@ -269,7 +269,7 @@ public float mod(float x, float y) {
  * 输出参数：int - 1 表示相等，0 表示不相等
  * 修订日期：2026-11-27
  */
-public int equals(float a, float b, float eps) {
+int equals(float a, float b, float eps) {
     unsafe {
         return (ax_math_sign(fabs(a - b) - eps) <= 0) ? 1 : 0
     }
@@ -282,7 +282,7 @@ public int equals(float a, float b, float eps) {
  * 输出参数：int - -1 表示 a<b，0 表示 a=b，1 表示 a>b
  * 修订日期：2026-11-27
  */
-public int compare(float a, float b) {
+int compare(float a, float b) {
     unsafe {
         return ax_math_sign(a - b)
     }
@@ -295,7 +295,7 @@ public int compare(float a, float b) {
  * 输出参数：float - 2 的 x 次幂
  * 修订日期：2026-11-27
  */
-public float exp2(float x) {
+float exp2(float x) {
     unsafe {
         return c_exp2(x)
     }
@@ -308,7 +308,7 @@ public float exp2(float x) {
  * 输出参数：float - x 的以 10 为底的对数
  * 修订日期：2026-11-27
  */
-public float log10(float x) {
+float log10(float x) {
     unsafe {
         return c_log10(x)
     }
@@ -321,7 +321,7 @@ public float log10(float x) {
  * 输出参数：float - x 的以 2 为底的对数
  * 修订日期：2026-11-27
  */
-public float log2(float x) {
+float log2(float x) {
     unsafe {
         return c_log2(x)
     }
@@ -334,7 +334,7 @@ public float log2(float x) {
  * 输出参数：float - ln(1 + x) 的值
  * 修订日期：2026-11-27
  */
-public float log1p(float x) {
+float log1p(float x) {
     unsafe {
         return c_log1p(x)
     }
@@ -347,7 +347,7 @@ public float log1p(float x) {
  * 输出参数：int - 1 表示是 NaN，0 表示不是
  * 修订日期：2026-11-27
  */
-public int isNaN(float x) {
+int isNaN(float x) {
     unsafe {
         return ax_math_isnan(x)
     }
@@ -360,7 +360,7 @@ public int isNaN(float x) {
  * 输出参数：int - 1 表示是无穷大，0 表示不是
  * 修订日期：2026-11-27
  */
-public int isInf(float x, int sign) {
+int isInf(float x, int sign) {
     unsafe {
         return ax_math_isinf(x, sign)
     }
@@ -373,7 +373,7 @@ public int isInf(float x, int sign) {
  * 输出参数：int - 1 表示符号位为负，0 表示不是
  * 修订日期：2026-11-27
  */
-public int signbit(float x) {
+int signbit(float x) {
     unsafe {
         return ax_math_signbit(x)
     }
@@ -386,7 +386,7 @@ public int signbit(float x) {
  * 输出参数：float - 带 y 符号的 |x|
  * 修订日期：2026-11-27
  */
-public float copysign(float x, float y) {
+float copysign(float x, float y) {
     unsafe {
         return ax_math_copysign(x, y)
     }
@@ -399,7 +399,7 @@ public float copysign(float x, float y) {
  * 输出参数：float - max(x - y, 0) 的值
  * 修订日期：2026-11-27
  */
-public float dim(float x, float y) {
+float dim(float x, float y) {
     unsafe {
         return ax_math_dim(x, y)
     }
@@ -412,7 +412,7 @@ public float dim(float x, float y) {
  * 输出参数：float - x × 2^exp 的值
  * 修订日期：2026-11-27
  */
-public float ldexp(float x, int exp) {
+float ldexp(float x, int exp) {
     unsafe {
         return ax_math_ldexp(x, exp)
     }
@@ -425,7 +425,7 @@ public float ldexp(float x, int exp) {
  * 输出参数：float - 双曲正弦值
  * 修订日期：2026-11-27
  */
-public float sinh(float x) {
+float sinh(float x) {
     unsafe {
         return c_sinh(x)
     }
@@ -438,7 +438,7 @@ public float sinh(float x) {
  * 输出参数：float - 双曲余弦值
  * 修订日期：2026-11-27
  */
-public float cosh(float x) {
+float cosh(float x) {
     unsafe {
         return c_cosh(x)
     }
@@ -451,7 +451,7 @@ public float cosh(float x) {
  * 输出参数：float - 双曲正切值
  * 修订日期：2026-11-27
  */
-public float tanh(float x) {
+float tanh(float x) {
     unsafe {
         return c_tanh(x)
     }
@@ -464,7 +464,7 @@ public float tanh(float x) {
  * 输出参数：float - 反正弦值（弧度）
  * 修订日期：2026-11-27
  */
-public float asin(float x) {
+float asin(float x) {
     unsafe {
         return c_asin(x)
     }
@@ -477,7 +477,7 @@ public float asin(float x) {
  * 输出参数：float - 反余弦值（弧度）
  * 修订日期：2026-11-27
  */
-public float acos(float x) {
+float acos(float x) {
     unsafe {
         return c_acos(x)
     }
@@ -490,7 +490,7 @@ public float acos(float x) {
  * 输出参数：float - 反正切值（弧度）
  * 修订日期：2026-11-27
  */
-public float atan(float x) {
+float atan(float x) {
     unsafe {
         return c_atan(x)
     }
@@ -503,7 +503,7 @@ public float atan(float x) {
  * 输出参数：float - 反正切值（弧度）
  * 修订日期：2026-11-27
  */
-public float atan2(float y, float x) {
+float atan2(float y, float x) {
     unsafe {
         return c_atan2(y, x)
     }
@@ -516,7 +516,7 @@ public float atan2(float y, float x) {
  * 输出参数：float - sqrt(p² + q²) 的值
  * 修订日期：2026-11-27
  */
-public float hypot(float p, float q) {
+float hypot(float p, float q) {
     unsafe {
         return c_hypot(p, q)
     }
@@ -529,7 +529,7 @@ public float hypot(float p, float q) {
  * 输出参数：float - x 的立方根
  * 修订日期：2026-11-27
  */
-public float cbrt(float x) {
+float cbrt(float x) {
     unsafe {
         return c_cbrt(x)
     }
@@ -542,7 +542,7 @@ public float cbrt(float x) {
  * 输出参数：float - 向零取整后的值
  * 修订日期：2026-11-27
  */
-public float trunc(float x) {
+float trunc(float x) {
     unsafe {
         return c_trunc(x)
     }
@@ -555,7 +555,7 @@ public float trunc(float x) {
  * 输出参数：(float, int) - 尾数和指数
  * 修订日期：2026-11-27
  */
-public (float, int) frexp(float f) {
+(float, int) frexp(float f) {
     unsafe {
         return (ax_math_frexp_frac(f), ax_math_frexp_exp(f))
     }

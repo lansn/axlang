@@ -24,7 +24,7 @@ extern "C" {
  * 输出参数：int - 读取的字节数，EOF 返回 -1
  * 修订日期：2026-11-27
  */
-public int readLine(ref string out) {
+int readLine(ref string out) {
     unsafe {
         return ax_read_line(out)
     }
@@ -37,7 +37,7 @@ public int readLine(ref string out) {
  * 输出参数：int - 0 表示成功，非 0 表示失败
  * 修订日期：2026-11-27
  */
-public int readFile(string path, ref string out) {
+int readFile(string path, ref string out) {
     unsafe {
         return ax_read_file(path, out)
     }
@@ -50,7 +50,7 @@ public int readFile(string path, ref string out) {
  * 输出参数：无
  * 修订日期：2026-11-27
  */
-public void write(string s) {
+void write(string s) {
     unsafe {
         ax_write_stdout(s)
     }
@@ -63,7 +63,7 @@ public void write(string s) {
  * 输出参数：无
  * 修订日期：2026-11-27
  */
-public void writeLine(string s) {
+void writeLine(string s) {
     unsafe {
         ax_write_stdout(s)
         ax_write_stdout("\n")

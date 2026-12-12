@@ -284,7 +284,6 @@ impl<'a> Expander<'a> {
                 self.expand_expr(expr, d, depth);
                 self.expand_block(body, d, depth);
             }
-            Stmt::GlobalAssign { value, .. } => self.expand_expr(value, d, depth),
             Stmt::StaticAssert { cond, .. } => self.expand_expr(cond, d, depth),
             Stmt::StaticIf { cond, then_stmts, else_stmts, .. } => {
                 self.expand_expr(cond, d, depth);
@@ -743,7 +742,6 @@ impl Hyg {
                 self.block(body);
                 self.pop();
             }
-            Stmt::GlobalAssign { value, .. } => self.expr(value),
             Stmt::StaticAssert { cond, .. } => self.expr(cond),
             Stmt::StaticIf { cond, then_stmts, else_stmts, .. } => {
                 self.expr(cond);
@@ -1298,7 +1296,6 @@ fn walk_stmt_children(s: &mut Stmt, f: &mut dyn FnMut(&mut EPtr)) {
             f(expr);
             walk_block_children(body, f);
         }
-        Stmt::GlobalAssign { value, .. } => f(value),
         Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Return { value: None } => {}
     }
 }

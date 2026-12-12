@@ -1,0 +1,20 @@
+// tests/core/run/arr_expr_return.ax
+// 验证：数组元素支持表达式；函数可直接返回带表达式元素的数组字面量
+import std.io
+import std.strconv
+
+int[] make_arr() {
+    return [1+2, 3*5, 9-7, 55, 66]
+}
+
+int main() {
+    int[] a = make_arr()
+    io.writeLine(strconv.itoa(a.len()))
+    io.writeLine(strconv.itoa(a[0]))
+    io.writeLine(strconv.itoa(a[1]))
+    io.writeLine(strconv.itoa(a[2]))
+    io.writeLine(strconv.itoa(a[3]))
+    io.writeLine(strconv.itoa(a[4]))
+    free(a)
+    return 0
+}

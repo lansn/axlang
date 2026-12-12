@@ -32,7 +32,7 @@ const int Z_DEFAULT_COMPRESSION = -1
  * 输出参数：int[] - 压缩后的 zlib 格式字节数组
  * 修订日期：2026-12-01
  */
-public int[] compress(int[] data) {
+int[] compress(int[] data) {
     unsafe {
         return ax_zlib_compress(data)
     }
@@ -45,7 +45,7 @@ public int[] compress(int[] data) {
  * 输出参数：int[] - 解压后的原始字节数组
  * 修订日期：2026-12-01
  */
-public int[] decompress(int[] data) {
+int[] decompress(int[] data) {
     unsafe {
         return ax_zlib_decompress(data)
     }
@@ -59,7 +59,7 @@ public int[] decompress(int[] data) {
  * 输出参数：int[] - 压缩后的 zlib 格式字节数组
  * 修订日期：2026-12-01
  */
-public int[] compressLevel(int[] data, int level) {
+int[] compressLevel(int[] data, int level) {
     unsafe {
         return ax_zlib_compress_level(data, level)
     }
@@ -72,7 +72,7 @@ public int[] compressLevel(int[] data, int level) {
  * 输出参数：int - 0 表示成功，非 0 表示失败
  * 修订日期：2026-12-01
  */
-public int compressFile(string src, string dst) {
+int compressFile(string src, string dst) {
     unsafe {
         return ax_zlib_compress_file(src, dst)
     }
@@ -85,7 +85,7 @@ public int compressFile(string src, string dst) {
  * 输出参数：int - 0 表示成功，非 0 表示失败
  * 修订日期：2026-12-01
  */
-public int decompressFile(string src, string dst) {
+int decompressFile(string src, string dst) {
     unsafe {
         return ax_zlib_decompress_file(src, dst)
     }

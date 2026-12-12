@@ -1,4 +1,5 @@
 // axc/std/os.ax —— axlang 标准库 os 模块（ax 语法源码）
+// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
 // 与用户库一样，由 ax 编译器直接解析，生成对应的 C 源码供 gcc 编译。
 //
 // 对标 Go os / C stdlib。ax 层仅包装 axrt C 原语，
@@ -47,7 +48,7 @@ extern "C" {
  * 输出参数：string - 环境变量值，未设置返回空字符串
  * 修订日期：2026-11-27
  */
-public string getenv(string name) {
+string getenv(string name) {
     unsafe {
         return ax_os_getenv(name)
     }
@@ -60,7 +61,7 @@ public string getenv(string name) {
  * 输出参数：string - 用户主目录路径
  * 修订日期：2026-11-27
  */
-public string userHomeDir() {
+string userHomeDir() {
     unsafe {
         return ax_os_user_home_dir()
     }
@@ -73,7 +74,7 @@ public string userHomeDir() {
  * 输出参数：string - 临时目录路径
  * 修订日期：2026-12-03
  */
-public string tempDir() {
+string tempDir() {
     unsafe {
         return ax_os_temp_dir()
     }
@@ -86,7 +87,7 @@ public string tempDir() {
  * 输出参数：无
  * 修订日期：2026-11-27
  */
-public void exit(int code) {
+void exit(int code) {
     unsafe {
         ax_os_exit(code)
     }
@@ -99,7 +100,7 @@ public void exit(int code) {
  * 输出参数：string - 当前工作目录路径
  * 修订日期：2026-11-27
  */
-public string getwd() {
+string getwd() {
     unsafe {
         return ax_os_getwd()
     }
@@ -112,7 +113,7 @@ public string getwd() {
  * 输出参数：int - 0 表示成功，非 0 表示失败
  * 修订日期：2026-11-27
  */
-public int chdir(string path) {
+int chdir(string path) {
     unsafe {
         return ax_os_chdir(path)
     }
@@ -125,7 +126,7 @@ public int chdir(string path) {
  * 输出参数：int - 当前进程 ID
  * 修订日期：2026-11-27
  */
-public int getpid() {
+int getpid() {
     unsafe {
         return ax_os_getpid()
     }
@@ -138,7 +139,7 @@ public int getpid() {
  * 输出参数：int - 父进程 ID
  * 修订日期：2026-11-27
  */
-public int getppid() {
+int getppid() {
     unsafe {
         return ax_os_getppid()
     }
@@ -151,7 +152,7 @@ public int getppid() {
  * 输出参数：string - 主机名
  * 修订日期：2026-11-27
  */
-public string hostname() {
+string hostname() {
     unsafe {
         return ax_os_hostname()
     }
@@ -164,7 +165,7 @@ public string hostname() {
  * 输出参数：int - 0 表示成功，非 0 表示失败
  * 修订日期：2026-11-27
  */
-public int setenv(string name, string value) {
+int setenv(string name, string value) {
     unsafe {
         return ax_os_setenv(name, value)
     }
@@ -177,7 +178,7 @@ public int setenv(string name, string value) {
  * 输出参数：int - 0 表示成功，非 0 表示失败
  * 修订日期：2026-11-27
  */
-public int unsetenv(string name) {
+int unsetenv(string name) {
     unsafe {
         return ax_os_unsetenv(name)
     }
@@ -190,7 +191,7 @@ public int unsetenv(string name) {
  * 输出参数：string - 用户缓存目录路径
  * 修订日期：2026-11-27
  */
-public string userCacheDir() {
+string userCacheDir() {
     unsafe {
         return ax_os_user_cache_dir()
     }
@@ -203,7 +204,7 @@ public string userCacheDir() {
  * 输出参数：int - 系统页面大小（字节）
  * 修订日期：2026-11-27
  */
-public int getpagesize() {
+int getpagesize() {
     unsafe {
         return ax_os_getpagesize()
     }
@@ -216,7 +217,7 @@ public int getpagesize() {
  * 输出参数：int - 当前用户 ID
  * 修订日期：2026-11-27
  */
-public int getuid() {
+int getuid() {
     unsafe {
         return ax_os_getuid()
     }
@@ -229,7 +230,7 @@ public int getuid() {
  * 输出参数：int - 当前组 ID
  * 修订日期：2026-11-27
  */
-public int getgid() {
+int getgid() {
     unsafe {
         return ax_os_getgid()
     }
@@ -242,7 +243,7 @@ public int getgid() {
  * 输出参数：int - 当前有效用户 ID
  * 修订日期：2026-11-27
  */
-public int geteuid() {
+int geteuid() {
     unsafe {
         return ax_os_geteuid()
     }
@@ -255,7 +256,7 @@ public int geteuid() {
  * 输出参数：int - 当前有效组 ID
  * 修订日期：2026-11-27
  */
-public int getegid() {
+int getegid() {
     unsafe {
         return ax_os_getegid()
     }
@@ -268,7 +269,7 @@ public int getegid() {
  * 输出参数：int[] - 组 ID 列表
  * 修订日期：2026-11-27
  */
-public int[] getgroups() {
+int[] getgroups() {
     unsafe {
         return ax_os_getgroups()
     }
@@ -281,7 +282,7 @@ public int[] getgroups() {
  * 输出参数：string - 可执行文件路径
  * 修订日期：2026-11-27
  */
-public string executable() {
+string executable() {
     unsafe {
         return ax_os_executable()
     }
@@ -294,7 +295,7 @@ public string executable() {
  * 输出参数：string[] - 命令行位置参数数组
  * 修订日期：2026-11-30
  */
-public string[] args() {
+string[] args() {
     unsafe {
         return ax_os_args()
     }
@@ -307,7 +308,7 @@ public string[] args() {
  * 输出参数：string[] - 环境变量数组，每项为 "KEY=VALUE"
  * 修订日期：2026-11-30
  */
-public string[] environ() {
+string[] environ() {
     unsafe {
         return ax_os_environ()
     }

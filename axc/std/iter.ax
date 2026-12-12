@@ -16,7 +16,7 @@
  * 输出参数：int - 已迭代的次数
  * 修订日期：2026-12-02
  */
-public int seq(func(int)int f) {
+int seq(func(int)int f) {
     int i = 0
     while true {
         int v = f(i)
@@ -35,7 +35,7 @@ public int seq(func(int)int f) {
  * 输出参数：int[] - 整数数组
  * 修订日期：2026-12-02
  */
-public int[] rangeSeq(int start, int end) {
+int[] rangeSeq(int start, int end) {
     int[] result = []
     int n = end - start
     if n < 0 {
@@ -57,7 +57,7 @@ public int[] rangeSeq(int start, int end) {
  * 输出参数：int[] - 映射后的数组
  * 修订日期：2026-12-02
  */
-public int[] mapIter(int[] it, func(int)int f) {
+int[] mapIter(int[] it, func(int)int f) {
     int[] result = []
     int i = 0
     int n = it.len()
@@ -75,7 +75,7 @@ public int[] mapIter(int[] it, func(int)int f) {
  * 输出参数：int[] - 过滤后的数组
  * 修订日期：2026-12-02
  */
-public int[] filter(int[] it, func(int)int f) {
+int[] filter(int[] it, func(int)int f) {
     int[] result = []
     int i = 0
     int n = it.len()

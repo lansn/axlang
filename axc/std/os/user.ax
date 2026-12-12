@@ -15,7 +15,7 @@
  * 功能：获取当前用户信息
  * 输出参数：string - 当前用户信息（stub 始终返回空字符串）
  */
-public string current() {
+string current() {
     return ""
 }
 
@@ -25,6 +25,6 @@ public string current() {
  * 输入参数：username (string) - 用户名
  * 输出参数：string - 用户信息（stub 始终返回空字符串）
  */
-public string lookup(string username) {
+string lookup(string username) {
     return ""
 }

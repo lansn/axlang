@@ -8,14 +8,14 @@
 import std.io
 import std.strconv
 
-public result<int> divide(int a, int b) {
+result<int> divide(int a, int b) {
     if b == 0 {
         throw error.Invalid("divisor cannot be zero")
     }
     return ok(a / b)
 }
 
-public result<int> sqrt_int(int v) {
+result<int> sqrt_int(int v) {
     if v < 0 {
         throw error.Invalid("negative value")
     }

@@ -22,7 +22,7 @@ import std.unicode.utf8
  * 输入参数：v (int) - 要转换的整数
  * 输出参数：string - 十进制字符串表示
  */
-public string itoa(int v) {
+string itoa(int v) {
     return formatInt(v, 10)
 }
 
@@ -32,7 +32,7 @@ public string itoa(int v) {
  * 输入参数：v (int) - 要转换的整数；base (int) - 进制基数
  * 输出参数：string - 指定进制的字符串表示
  */
-public string formatUint(int v, int base) {
+string formatUint(int v, int base) {
     if base < 2 || base > 36 { return "" }
     if v == 0 { return "0" }
     string digits = "0123456789abcdefghijklmnopqrstuvwxyz"
@@ -55,7 +55,7 @@ public string formatUint(int v, int base) {
  * 输入参数：v (int) - 要转换的整数；base (int) - 进制基数
  * 输出参数：string - 指定进制的字符串表示
  */
-public string formatInt(int v, int base) {
+string formatInt(int v, int base) {
     if base < 2 || base > 36 { return "" }
     if v == 0 { return "0" }
     string digits = "0123456789abcdefghijklmnopqrstuvwxyz"
@@ -78,7 +78,7 @@ public string formatInt(int v, int base) {
  * 输入参数：v (bool) - 要转换的布尔值
  * 输出参数：string - "true" 或 "false"
  */
-public string formatBool(bool v) {
+string formatBool(bool v) {
     if v { return "true" }
     return "false"
 }
@@ -89,7 +89,7 @@ public string formatBool(bool v) {
  * 输入参数：v (float) - 要转换的浮点数
  * 输出参数：string - 浮点数的字符串表示
  */
-public string formatFloat(float v) {
+string formatFloat(float v) {
     unsafe {
         return ax_str_of_f64(v)
     }
@@ -101,7 +101,7 @@ public string formatFloat(float v) {
  * 输入参数：s (string) - 待解析的字符串
  * 输出参数：int - 1 表示 true，0 表示 false，-1 表示非法
  */
-public int parseBool(string s) {
+int parseBool(string s) {
     if s == "true" || s == "1" { return 1 }
     if s == "false" || s == "0" { return 0 }
     return -1
@@ -113,7 +113,7 @@ public int parseBool(string s) {
  * 输入参数：s (string) - 待解析的字符串；base (int) - 进制基数
  * 输出参数：int - 解析后的整数值
  */
-public int parseInt(string s, int base) {
+int parseInt(string s, int base) {
     if base < 2 || base > 36 { return 0 }
     int n = s.len()
     int i = 0
@@ -145,7 +145,7 @@ public int parseInt(string s, int base) {
  * 输入参数：s (string) - 待解析的字符串；base (int) - 进制基数
  * 输出参数：int - 解析后的无符号整数值
  */
-public int parseUint(string s, int base) {
+int parseUint(string s, int base) {
     if base < 2 || base > 36 { return 0 }
     int n = s.len()
     int i = 0
@@ -171,7 +171,7 @@ public int parseUint(string s, int base) {
  * 输入参数：s (string) - 待判断的字符串
  * 输出参数：int - 1 表示可以，0 表示不可以
  */
-public int canBackquote(string s) {
+int canBackquote(string s) {
     int n = s.len()
     int i = 0
     while i < n {
@@ -191,7 +191,7 @@ public int canBackquote(string s) {
  * 输入参数：s (string) - 要加引号的字符串
  * 输出参数：string - 加引号后的字符串
  */
-public string quote(string s) {
+string quote(string s) {
     string result = "\""
     int n = s.len()
     int i = 0
@@ -231,7 +231,7 @@ public string quote(string s) {
  * 输入参数：s (string) - 要去引号的字符串
  * 输出参数：string - 去引号后的字符串
  */
-public string unquote(string s) {
+string unquote(string s) {
     int n = s.len()
     if n < 2 { return s }
     // 检查首尾是否为双引号

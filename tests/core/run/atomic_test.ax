@@ -6,7 +6,7 @@ import std.sync
 int count = 0
 Mutex mu
 
-public void worker(object ctx) {
+void worker(object ctx) {
     std.sync.mutexLock(&mut mu)
     count = count + 1
     std.sync.mutexUnlock(&mut mu)

@@ -1,4 +1,5 @@
 // axc/std/csv.ax —— axlang 标准库 csv 模块（ax 语法源码）
+// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
 //
 // 对标 Go encoding/csv。本模块为纯 ax 实现，无 extern "C"，无 unsafe，
 // 依赖 std.file.readAll/writeLine 和 string.split/join 实现 CSV 读写，
@@ -18,7 +19,7 @@ import std.file
  * 输出参数：string[][] - 二维字符串数组，每行一个记录，每列一个字段
  * 修订日期：2026-12-01
  */
-public string[][] readAll(File r) {
+string[][] readAll(File r) {
     string content = std.file.readAll(r)
     string[] lines = content.split("\n")
     int n = lines.len()
@@ -40,7 +41,7 @@ public string[][] readAll(File r) {
  * 输出参数：int - 0 表示成功，非 0 表示失败
  * 修订日期：2026-12-01
  */
-public int write(File w, string[] record) {
+int write(File w, string[] record) {
     int n = record.len()
     string line = ""
     int i = 0

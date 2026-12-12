@@ -162,7 +162,7 @@ pub fn generate(mod_: &Module, src: &str, path: &str) -> String {
                 if *implicit {
                     continue;
                 }
-                if vis.as_deref() != Some("public") {
+                if vis.as_deref() == Some("private") {
                     continue;
                 }
                 let doc = take_doc(&mut docs, it.tok.line, &lines);
@@ -182,7 +182,7 @@ pub fn generate(mod_: &Module, src: &str, path: &str) -> String {
             }
             Item::ClassDecl { vis, name, generics, members, .. }
             | Item::StructDecl { vis, name, generics, members, .. } => {
-                if vis.as_deref() != Some("public") {
+                if vis.as_deref() == Some("private") {
                     continue;
                 }
                 let doc = take_doc(&mut docs, it.tok.line, &lines);
@@ -197,13 +197,13 @@ pub fn generate(mod_: &Module, src: &str, path: &str) -> String {
                 for m in members {
                     match &m.k {
                         Member::Field { vis, ty, name, .. } => {
-                            if vis.as_deref() != Some("public") {
+                            if vis.as_deref() == Some("private") {
                                 continue;
                             }
                             types.push_str(&format!("- 字段 `{} {}`\n", ex_ty(ty), name));
                         }
                         Member::Method { vis, is_static, ret, name, targs, params, .. } => {
-                            if vis.as_deref() != Some("public") {
+                            if vis.as_deref() == Some("private") {
                                 continue;
                             }
                             let stat = if *is_static { "static " } else { "" };
@@ -228,7 +228,7 @@ pub fn generate(mod_: &Module, src: &str, path: &str) -> String {
                 types.push('\n');
             }
             Item::InterfaceDecl { vis, name, methods, .. } => {
-                if vis.as_deref() != Some("public") {
+                if vis.as_deref() == Some("private") {
                     continue;
                 }
                 let doc = take_doc(&mut docs, it.tok.line, &lines);
@@ -248,7 +248,7 @@ pub fn generate(mod_: &Module, src: &str, path: &str) -> String {
                 types.push('\n');
             }
             Item::EnumDecl { vis, name, variants, .. } => {
-                if vis.as_deref() != Some("public") {
+                if vis.as_deref() == Some("private") {
                     continue;
                 }
                 let doc = take_doc(&mut docs, it.tok.line, &lines);
@@ -263,7 +263,7 @@ pub fn generate(mod_: &Module, src: &str, path: &str) -> String {
                 types.push('\n');
             }
             Item::TypeAlias { vis, name, generics, target, .. } => {
-                if vis.as_deref() != Some("public") {
+                if vis.as_deref() == Some("private") {
                     continue;
                 }
                 let doc = take_doc(&mut docs, it.tok.line, &lines);
@@ -279,7 +279,7 @@ pub fn generate(mod_: &Module, src: &str, path: &str) -> String {
                 }
             }
             Item::ConstDecl { vis, ty, name, init, .. } => {
-                if vis.as_deref() != Some("public") {
+                if vis.as_deref() == Some("private") {
                     continue;
                 }
                 let doc = take_doc(&mut docs, it.tok.line, &lines);

@@ -23,7 +23,7 @@ extern "C" {
  * 输出参数：int - -1 表示 a < b，0 表示 a == b，1 表示 a > b
  * 修订日期：2026-12-03
  */
-public int compare(object a, object b) {
+int compare(object a, object b) {
     unsafe {
         return ax_std_math_cmp_compare(a, b)
     }
@@ -36,7 +36,7 @@ public int compare(object a, object b) {
  * 输出参数：int - 1 表示 a < b，0 表示 a >= b
  * 修订日期：2026-12-03
  */
-public int less(object a, object b) {
+int less(object a, object b) {
     unsafe {
         return ax_std_math_cmp_less(a, b)
     }

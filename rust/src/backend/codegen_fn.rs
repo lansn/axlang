@@ -675,10 +675,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             Stmt::Break { .. } => self.break_stmt(s, true),
             Stmt::Continue { .. } => self.break_stmt(s, false),
             Stmt::Const { .. } => self.var_decl(s),
-            Stmt::GlobalAssign { name, value } => {
-                let v = self.gen(value, None, false, false);
-                self.emit(format!("{}__{} = {};", self.cg.module_prefix, san(name), v));
-            }
             // B2 编译期断言：sema 已求值校验，C 层不发射任何代码
             Stmt::StaticAssert { .. } => {}
             // D 语言风格 `static if` 编译期条件编译（语句级）：
@@ -2794,7 +2790,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             ast::Stmt::With { expr, body, .. } => {
                 self.expr_has_call(expr) || self.block_has_call(body)
             }
-            ast::Stmt::GlobalAssign { value, .. } => self.expr_has_call(value),
             ast::Stmt::StaticAssert { cond, .. } => self.expr_has_call(cond),
             ast::Stmt::StaticIf { then_stmts, else_stmts, .. } => {
                 then_stmts.iter().any(|sp| self.stmt_has_call(sp))

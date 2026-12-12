@@ -12,11 +12,10 @@
 use crate::diag::{Diags, Note};
 
 pub const KEYWORDS: &[&str] = &[
-    "var", "const", "class", "struct", "union", "interface", "extend",
-    "implement", "override", "parent", "this", "enum", "type",
+    "var", "const", "class", "struct", "union", "interface", "override", "parent", "this", "enum", "type",
     "if", "else", "for", "while", "in", "match", "switch", "case", "default", "return",
-    "try", "catch", "finally", "throw", "defer", "import", "public", "protected", "private",
-    "scope", "static", "new", "as", "break", "continue", "constructor",
+    "try", "catch", "finally", "throw", "defer", "import", "private",
+    "scope", "static", "as", "break", "continue",
     "extern", "unsafe", "macro", "arena", "with",
     "asm", "volatile", "alignof", "offsetof", "sizeof",
     "abstract",
@@ -24,7 +23,6 @@ pub const KEYWORDS: &[&str] = &[
     "final",
     "ref",
     "is",
-    "global",
     "async", "await",
     "true", "false", "null",
 ];

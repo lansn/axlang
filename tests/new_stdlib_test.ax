@@ -10,7 +10,7 @@ import std.sha1
 import std.sha256
 import std.strconv
 
-public int main() {
+int main() {
     // ---------- slices 测试（每个函数只调用一次，避免所有权 move） ----------
     io.write("containsInt = ")
     io.writeLine(strconv.itoa(std.slices.containsInt([3, 1, 4, 1, 5, 9], 4)))

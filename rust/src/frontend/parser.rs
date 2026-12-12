@@ -159,9 +159,9 @@ impl<'a> Parser<'a> {
         }
         const KEYWORDS: &[&str] = &[
             "var", "const", "class", "type", "if", "for", "while", "match", "return", "try",
-            "throw", "defer", "import", "static", "public", "protected", "new", "as",
-            "in", "else", "this", "parent", "true", "false", "null", "constructor",
-            "interface", "struct", "union", "enum", "extend", "implement", "override",
+            "throw", "defer", "import", "static", "as",
+            "in", "else", "this", "parent", "true", "false", "null",
+            "interface", "struct", "union", "enum", "override",
             "abstract", "final", "export", "macro",
             "break", "continue",
         ];
@@ -493,10 +493,7 @@ impl<'a> Parser<'a> {
             self.advance();
             is_export = true;
         }
-        if self.at("public") {
-            self.advance();
-            vis = Some("public".to_string());
-        } else if self.at("protected") {
+        if self.at("protected") {
             let t = self.advance();
             self.err("E3014", Some(&t), "N-12", "`protected` 已废除，成员默认 public，仅私有显式写 private", &[]);
             // 不再将 protected 作为可见性，返回避免级联解析 int x = 5
@@ -1190,9 +1187,9 @@ impl<'a> Parser<'a> {
     fn parse_class_member(&mut self, class_name: &str) -> PResult<Option<N<Member>>> {
         let mut vis: Option<String> = None;
         let mut vis_explicit = false;
-        if self.at("public") || self.at("private") {
+        if self.at("private") {
             vis_explicit = true;
-            vis = Some(self.advance().kind.clone());
+            vis = Some("private".to_string());
         }
         // 方案 B：成员默认 public，仅私有显式写 private；废除 protected
         if vis.is_none() {
@@ -1212,9 +1209,9 @@ impl<'a> Parser<'a> {
             } else {
                 is_abstract = true;
             }
-            if self.at("public") || self.at("private") {
+            if self.at("private") {
                 self.err("E3012", None, "文稿 6.1", "修饰符顺序错误：可见性应写在 `static`/`override`/`abstract` 之前", &[]);
-                vis = Some(self.advance().kind.clone());
+                vis = Some("private".to_string());
             }
         }
         // 方案 B：类名同名构造，无 `constructor` 关键字，无命名构造
@@ -1243,8 +1240,8 @@ impl<'a> Parser<'a> {
             let sub_vis = match vis.take() {
                 Some(v) => Some(v),
                 None => {
-                    if self.at("public") || self.at("private") {
-                        Some(self.advance().kind.clone())
+                    if self.at("private") {
+                        Some("private".to_string())
                     } else {
                         Some("public".to_string())
                     }
@@ -1376,10 +1373,7 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_struct_member(&mut self, struct_name: &str) -> PResult<Option<N<Member>>> {
-        if self.at("public") {
-            let bad = self.advance();
-            self.err("E3011", Some(&bad), "N-10", "struct 成员不能写可见性修饰词（一律 public）", &[]);
-        }
+        // struct 成员一律 public，无需可见性修饰词（E3011 已废除：不再识别 public 关键字）
         // 方案 B：struct 不能有构造函数（类名同名语法）
         if self.tok(0).is("IDENT") && self.tok(0).text() == struct_name && self.tok(1).is("(") {
             let ct = self.advance();
@@ -1526,10 +1520,7 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_interface_member(&mut self, interface_name: &str) -> PResult<Option<N<MethodSig>>> {
-        if self.at("public") {
-            let bad = self.advance();
-            self.err("E3011", Some(&bad), "N-10", "interface 成员不能写可见性修饰词", &[]);
-        }
+        // interface 成员一律 public，无需可见性修饰词（不再识别 public 关键字）
         // 方案 B：interface 不能有构造函数（类名同名语法）
         if self.tok(0).is("IDENT") && self.tok(0).text() == interface_name && self.tok(1).is("(") {
             let bad = self.advance();

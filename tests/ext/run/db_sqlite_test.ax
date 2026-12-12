@@ -6,7 +6,7 @@
 
 import std.db.sqlite
 
-public int main() {
+int main() {
     // 1. 打开数据库（不存在则创建）
     int db = sqlite.open("db_sqlite_test.db")
     if db < 0 {

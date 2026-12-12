@@ -1999,7 +1999,7 @@ fn extract_module_name(msg: &str) -> Option<String> {
 const AXLANG_KEYWORDS: &[&str] = &[
     "var", "const", "class", "struct", "union", "interface", "extend",
     "if", "else", "for", "while", "in", "match", "switch", "case", "default", "return",
-    "try", "catch", "finally", "throw", "defer", "import", "public", "protected", "private",
+    "try", "catch", "finally", "throw", "defer", "import", "private",
     "error", "func", "map", "Self", "range", "Rounding", "Arena", "ArenaRef", "Socket",
     "int", "float", "bool", "string", "true", "false", "null",
 ];

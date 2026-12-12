@@ -1,4 +1,5 @@
 // axc/std/time.ax —— axlang 标准库 time 模块（ax 语法源码）
+// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
 // 与用户库一样，由 ax 编译器直接解析，生成对应的 C 源码供 gcc 编译。
 //
 // 对标 Go time / C time.h。ax 层仅包装 axrt C 时间原语，
@@ -44,7 +45,7 @@ extern "C" {
  * 输出参数：int - 当前时间的毫秒时间戳
  * 修订日期：2026-11-27
  */
-public int nowMs() {
+int nowMs() {
     unsafe {
         return ax_now_ms()
     }
@@ -57,7 +58,7 @@ public int nowMs() {
  * 输出参数：time - 当前时间值
  * 修订日期：2026-11-27
  */
-public time now() {
+time now() {
     unsafe {
         return ax_time_now()
     }
@@ -70,7 +71,7 @@ public time now() {
  * 输出参数：无
  * 修订日期：2026-11-27
  */
-public void sleep(int ms) {
+void sleep(int ms) {
     unsafe {
         ax_time_sleep(ms)
     }
@@ -83,7 +84,7 @@ public void sleep(int ms) {
  * 输出参数：time - 构造的时间值
  * 修订日期：2026-11-27
  */
-public time unix(int sec, int nsec) {
+time unix(int sec, int nsec) {
     unsafe {
         return ax_time_from_unix(sec, nsec)
     }
@@ -96,7 +97,7 @@ public time unix(int sec, int nsec) {
  * 输出参数：time - 构造的时间值
  * 修订日期：2026-11-27
  */
-public time unixMilli(int ms) {
+time unixMilli(int ms) {
     unsafe {
         return ax_time_from_unix_ms(ms)
     }
@@ -109,7 +110,7 @@ public time unixMilli(int ms) {
  * 输出参数：time - 构造的时间值
  * 修订日期：2026-11-27
  */
-public time fromUnixMs(int ms) {
+time fromUnixMs(int ms) {
     unsafe {
         return ax_time_from_unix_ms(ms)
     }
@@ -122,7 +123,7 @@ public time fromUnixMs(int ms) {
  * 输出参数：time - 构造的时间值
  * 修订日期：2026-11-27
  */
-public time unixMicro(int us) {
+time unixMicro(int us) {
     unsafe {
         return ax_time_from_unix_us(us)
     }
@@ -135,7 +136,7 @@ public time unixMicro(int us) {
  * 输出参数：time - 构造的时间值
  * 修订日期：2026-11-27
  */
-public time unixNano(int nsec) {
+time unixNano(int nsec) {
     unsafe {
         return ax_time_from_unix_ns(nsec)
     }
@@ -148,7 +149,7 @@ public time unixNano(int nsec) {
  * 输出参数：int - 经过的毫秒数
  * 修订日期：2026-11-27
  */
-public int since(time t) {
+int since(time t) {
     unsafe {
         return ax_time_since(t)
     }
@@ -161,7 +162,7 @@ public int since(time t) {
  * 输出参数：time - 构造的时间值
  * 修订日期：2026-11-27
  */
-public time date(int year, int month, int day, int hour, int min, int sec, int nsec) {
+time date(int year, int month, int day, int hour, int min, int sec, int nsec) {
     unsafe {
         return ax_time_date(year, month, day, hour, min, sec, nsec)
     }
@@ -174,7 +175,7 @@ public time date(int year, int month, int day, int hour, int min, int sec, int n
  * 输出参数：int - 剩余毫秒数
  * 修订日期：2026-11-27
  */
-public int until(time t) {
+int until(time t) {
     unsafe {
         return ax_time_until(t)
     }
@@ -187,7 +188,7 @@ public int until(time t) {
  * 输出参数：string - 格式化后的时间字符串
  * 修订日期：2026-11-30
  */
-public string toString(int ms) {
+string toString(int ms) {
     unsafe {
         return ax_time_to_str(ms)
     }
@@ -200,7 +201,7 @@ public string toString(int ms) {
  * 输出参数：time - 舍入后的时间值
  * 修订日期：2026-11-30
  */
-public time round(time t, int d) {
+time round(time t, int d) {
     unsafe {
         return ax_time_round(t, d)
     }
@@ -213,7 +214,7 @@ public time round(time t, int d) {
  * 输出参数：time - 截断后的时间值
  * 修订日期：2026-11-30
  */
-public time truncate(time t, int d) {
+time truncate(time t, int d) {
     unsafe {
         return ax_time_truncate(t, d)
     }

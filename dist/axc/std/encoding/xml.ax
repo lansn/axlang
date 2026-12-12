@@ -1,4 +1,5 @@
 // axc/std/encoding/xml.ax —— axlang 标准库 encoding.xml 子模块（纯 ax 实现，无 extern "C"）
+// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
 //
 // 对标 Go encoding/xml，XML 解析与生成。
 // 当前为 stub 实现：marshal 返回空字符串，unmarshal 返回 0（失败）。
@@ -15,7 +16,7 @@
  * 输入参数：v (object) - 待序列化的对象
  * 输出参数：string - XML 字符串（stub 始终返回空字符串）
  */
-public string marshal(object v) {
+string marshal(object v) {
     return ""
 }
 
@@ -25,6 +26,6 @@ public string marshal(object v) {
  * 输入参数：s (string) - XML 字符串；v (ref object) - 输出对象引用
  * 输出参数：int - 0 表示成功，非 0 表示失败（stub 始终返回 0，表示失败）
  */
-public int unmarshal(string s, ref object v) {
+int unmarshal(string s, ref object v) {
     return 0
 }

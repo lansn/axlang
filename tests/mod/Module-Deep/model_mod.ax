@@ -2,21 +2,21 @@
 import std.io
 import std.strconv
 
-public struct Point {
+struct Point {
     int x
     int y
 }
 
-public Point point_make(int x, int y) {
+Point point_make(int x, int y) {
     Point p = Point(x, y)
     return p
 }
 
-public int point_dist(Point p) {
+int point_dist(Point p) {
     return p.x + p.y
 }
 
-public class Counter {
+class Counter {
     int n
     Counter(int v) { this.n = v }
     void inc() { this.n = this.n + 1 }
@@ -26,6 +26,6 @@ public class Counter {
     }
 }
 
-public int counter_sum(Counter a, Counter b) {
+int counter_sum(Counter a, Counter b) {
     return a.get() + b.get()
 }

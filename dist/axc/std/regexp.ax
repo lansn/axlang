@@ -1,4 +1,5 @@
 // axc/std/regexp/regexp.ax —— axlang 标准库 regexp 模块（ax 语法源码）
+// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
 // 对标 Go regexp / C regex.h（POSIX 正则表达式）。
 // ax 层仅包装 axrt C 原语，通过 extern "C" 声明 + unsafe 块调用。
 //
@@ -27,7 +28,7 @@ extern "C" {
  * 输出参数：int[] - 正则表达式句柄，编译失败返回空数组
  * 修订日期：2026-12-01
  */
-public int[] compile(string pattern) {
+int[] compile(string pattern) {
     unsafe {
         return ax_regexp_compile(pattern)
     }
@@ -40,7 +41,7 @@ public int[] compile(string pattern) {
  * 输出参数：int - 1 表示匹配，0 表示不匹配
  * 修订日期：2026-12-01
  */
-public int isMatch(int[] re, string s) {
+int isMatch(int[] re, string s) {
     unsafe {
         return ax_regexp_match(re, s)
     }
@@ -53,7 +54,7 @@ public int isMatch(int[] re, string s) {
  * 输出参数：int - 匹配起始索引，未找到返回 -1
  * 修订日期：2026-12-01
  */
-public int find(int[] re, string s) {
+int find(int[] re, string s) {
     unsafe {
         return ax_regexp_find(re, s)
     }
@@ -66,7 +67,7 @@ public int find(int[] re, string s) {
  * 输出参数：int[] - [start, end) 两个元素，未找到返回 [-1, -1]
  * 修订日期：2026-12-01
  */
-public int[] findIndex(int[] re, string s) {
+int[] findIndex(int[] re, string s) {
     unsafe {
         return ax_regexp_find_index(re, s)
     }
@@ -80,7 +81,7 @@ public int[] findIndex(int[] re, string s) {
  * 输出参数：string - 替换后的字符串
  * 修订日期：2026-12-01
  */
-public string replace(int[] re, string s, string replacement) {
+string replace(int[] re, string s, string replacement) {
     unsafe {
         return ax_regexp_replace(re, s, replacement)
     }
@@ -93,7 +94,7 @@ public string replace(int[] re, string s, string replacement) {
  * 输出参数：string[] - 分割后的片段数组
  * 修订日期：2026-12-01
  */
-public string[] split(int[] re, string s) {
+string[] split(int[] re, string s) {
     unsafe {
         return ax_regexp_split(re, s)
     }
@@ -106,7 +107,7 @@ public string[] split(int[] re, string s) {
  * 输出参数：无
  * 修订日期：2026-12-01
  */
-public void regexp_free(int[] re) {
+void regexp_free(int[] re) {
     unsafe {
         ax_regexp_free(re)
     }

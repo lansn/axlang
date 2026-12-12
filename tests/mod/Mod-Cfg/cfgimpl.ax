@@ -3,11 +3,11 @@ import std.log
 // 跨模块条件编译：默认（hosted）target 命中 not(arm) 分支；
 // --target=arm 命中 arm 分支，其余 target 各命中自己的分支。
 #[cfg(target = "arm")]
-public void say_hello() {
+void say_hello() {
     log.print("hello from ARM");
 }
 
 #[cfg(not(target = "arm"))]
-public void say_hello() {
+void say_hello() {
     log.print("hello from hosted");
 }

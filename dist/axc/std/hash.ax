@@ -1,4 +1,5 @@
 // axc/std/hash.ax —— axlang 标准库 hash 模块（纯 ax 实现）
+// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
 //
 // 所有函数均采用纯 ax 语法实现，无需 extern "C"，无需修改编译器 Rust 源码，
 // 所有运算在 ax 语言层完成，64 位哈希使用 uint64 类型，采用包装语义，
@@ -15,7 +16,7 @@
  * 输入参数：crc (int) - 当前 CRC 值；b (int) - 输入字节（0-255）
  * 输出参数：int - 步进后的 CRC 值
  */
-public int _crc32Step(int crc, int b) {
+int _crc32Step(int crc, int b) {
     crc = crc ^ b
     int j = 0
     while j < 8 {
@@ -37,7 +38,7 @@ public int _crc32Step(int crc, int b) {
  *   低 32 位 0xD7870F42 = 3618808642
  * 输出参数：uint64 - 多项式值
  */
-public uint64 _crc64Poly() {
+uint64 _crc64Poly() {
     uint64 hi = 3382191253   // 0xC96C5795，在 int64 范围内
     uint64 lo = 3618808642   // 0xD7870F42，在 int64 范围内
     return (hi << 32) | lo
@@ -51,7 +52,7 @@ public uint64 _crc64Poly() {
  *   低 32 位 0x84222325 = 2219463461
  * 输出参数：uint64 - 偏移基准值
  */
-public uint64 _fnv64OffsetBasis() {
+uint64 _fnv64OffsetBasis() {
     uint64 hi = 3419757284   // 0xCbf29ce4，在 int64 范围内
     uint64 lo = 2219463461   // 0x84222325，在 int64 范围内
     return (hi << 32) | lo
@@ -63,7 +64,7 @@ public uint64 _fnv64OffsetBasis() {
  * 输入参数：crc (uint64) - 当前 CRC 值；b (uint64) - 输入字节（0-255）
  * 输出参数：uint64 - 步进后的 CRC 值
  */
-public uint64 _crc64Step(uint64 crc, uint64 b) {
+uint64 _crc64Step(uint64 crc, uint64 b) {
     crc = crc ^ b
     int j = 0
     while j < 8 {
@@ -86,7 +87,7 @@ public uint64 _crc64Step(uint64 crc, uint64 b) {
  * 输入参数：data (int[]) - 待计算的字节数组（每个元素取低 8 位）
  * 输出参数：int - Adler-32 校验和值
  */
-public int adler32(int[] data) {
+int adler32(int[] data) {
     int s1 = 1
     int s2 = 0
     int i = 0
@@ -105,7 +106,7 @@ public int adler32(int[] data) {
  * 输入参数：old (int) - 旧的校验和值；data (int[]) - 新增数据
  * 输出参数：int - 更新后的 Adler-32 校验和
  */
-public int adler32Update(int old, int[] data) {
+int adler32Update(int old, int[] data) {
     int s1 = old & 0xFFFF
     int s2 = (old >> 16) & 0xFFFF
     int i = 0
@@ -124,7 +125,7 @@ public int adler32Update(int old, int[] data) {
  * 输入参数：data (int[]) - 待计算的字节数组
  * 输出参数：int - CRC-32 校验和值
  */
-public int crc32(int[] data) {
+int crc32(int[] data) {
     int crc = 0xFFFFFFFF
     int i = 0
     while i < data.len() {
@@ -140,7 +141,7 @@ public int crc32(int[] data) {
  * 输入参数：old (int) - 旧的校验和值；data (int[]) - 新增数据
  * 输出参数：int - 更新后的 CRC-32 校验和
  */
-public int crc32Update(int old, int[] data) {
+int crc32Update(int old, int[] data) {
     int crc = old ^ 0xFFFFFFFF
     int i = 0
     while i < data.len() {
@@ -157,7 +158,7 @@ public int crc32Update(int old, int[] data) {
  * 输出参数：uint64 - CRC-64 校验和值
  * 注：纯 ax 实现，使用 uint64 包装运算，不触发 R_OVERFLOW
  */
-public uint64 crc64(uint64[] data) {
+uint64 crc64(uint64[] data) {
     uint64 zero = 0
     uint64 all_ones = ~zero          // 全 1 (0xFFFFFFFFFFFFFFFF)
     uint64 crc = all_ones            // 初始值：全 1
@@ -178,7 +179,7 @@ public uint64 crc64(uint64[] data) {
  * 输出参数：uint64 - 更新后的 CRC-64 校验和
  * 注：纯 ax 实现，使用 uint64 包装运算，不触发 R_OVERFLOW
  */
-public uint64 crc64Update(uint64 old, uint64[] data) {
+uint64 crc64Update(uint64 old, uint64[] data) {
     uint64 zero = 0
     uint64 all_ones = ~zero          // 全 1 (0xFFFFFFFFFFFFFFFF)
     uint64 crc = old ^ all_ones
@@ -198,7 +199,7 @@ public uint64 crc64Update(uint64 old, uint64[] data) {
  * 输入参数：data (int[]) - 待计算的字节数组
  * 输出参数：int - 32 位哈希值（以 int 形式返回）
  */
-public int fnv32(int[] data) {
+int fnv32(int[] data) {
     int h = 2166136261
     int i = 0
     while i < data.len() {
@@ -217,7 +218,7 @@ public int fnv32(int[] data) {
  * 输出参数：int - 32 位哈希值（以 int 形式返回）
  * 注：按字符串的 UTF-8 码点逐个计算哈希；ASCII 字符串与按字节计算结果一致
  */
-public int fnv32String(string s) {
+int fnv32String(string s) {
     int[] data = []
     int i = 0
     while i < s.len() {
@@ -234,7 +235,7 @@ public int fnv32String(string s) {
  * 输出参数：uint64 - 64 位哈希值
  * 注：纯 ax 实现，使用 uint64 包装运算，不触发 R_OVERFLOW
  */
-public uint64 fnv64(uint64[] data) {
+uint64 fnv64(uint64[] data) {
     uint64 h = _fnv64OffsetBasis()
     uint64 prime = 1099511628211   // FNV-64 素数 0x100000001b3，在 int64 范围内
     int i = 0
@@ -255,7 +256,7 @@ public uint64 fnv64(uint64[] data) {
  * 注：按字符串的 UTF-8 码点逐个计算哈希；ASCII 字符串与按字节计算结果一致；
  *     纯 ax 实现，使用 uint64 包装运算，不触发 R_OVERFLOW
  */
-public uint64 fnv64String(string s) {
+uint64 fnv64String(string s) {
     uint64[] data = []
     int i = 0
     while i < s.len() {

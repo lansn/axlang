@@ -1,4 +1,5 @@
 // axc/std/signal/signal.ax —— axlang 标准库 signal 模块（ax 语法源码）
+// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
 // 对标 Go os/signal，以及 C signal.h 信号处理。
 // ax 层仅包装 axrt C 原语，通过 extern "C" 声明 + unsafe 块调用。
 //
@@ -66,7 +67,7 @@ const int SIG_SETMASK = 2  // 设置掩码
  * 输出参数：int - 0 表示成功，非 0 表示失败
  * 修订日期：2026-12-01
  */
-public int signal(int signum, int handler) {
+int signal(int signum, int handler) {
     unsafe {
         return ax_signal_signal(signum, handler)
     }
@@ -79,7 +80,7 @@ public int signal(int signum, int handler) {
  * 输出参数：int - 0 表示成功，非 0 表示失败
  * 修订日期：2026-12-01
  */
-public int ignore(int signum) {
+int ignore(int signum) {
     unsafe {
         return ax_signal_ignore(signum)
     }
@@ -92,7 +93,7 @@ public int ignore(int signum) {
  * 输出参数：int - 0 表示成功，非 0 表示失败
  * 修订日期：2026-12-01
  */
-public int reset(int signum) {
+int reset(int signum) {
     unsafe {
         return ax_signal_reset(signum)
     }
@@ -105,7 +106,7 @@ public int reset(int signum) {
  * 输出参数：int - 0 表示成功，非 0 表示失败
  * 修订日期：2026-12-01
  */
-public int raise(int signum) {
+int raise(int signum) {
     unsafe {
         return ax_signal_raise(signum)
     }
@@ -118,7 +119,7 @@ public int raise(int signum) {
  * 输出参数：int - 0 表示成功，非 0 表示失败
  * 修订日期：2026-12-01
  */
-public int kill(int pid, int signum) {
+int kill(int pid, int signum) {
     unsafe {
         return ax_signal_kill(pid, signum)
     }
@@ -132,7 +133,7 @@ public int kill(int pid, int signum) {
  * 输出参数：int - 0 表示成功，非 0 表示失败
  * 修订日期：2026-12-01
  */
-public int sigprocmask(int how, int[] set, int[] old_set) {
+int sigprocmask(int how, int[] set, int[] old_set) {
     unsafe {
         return ax_signal_sigprocmask(how, set, old_set)
     }

@@ -177,7 +177,7 @@ string[] doRequest(string method, string url, string contentType, string body) {
  * 输入参数：url (string) - 目标 URL，如 "http://example.com/api/data" 或 "https://example.com/api/data"
  * 输出参数：string - HTTP 响应体；请求失败时返回空字符串
  */
-public string get(string url) {
+string get(string url) {
     string[] result = doRequest("GET", url, "", "")
     string body = result[1]
     free(result)
@@ -192,7 +192,7 @@ public string get(string url) {
  *         body (string) - 请求体内容
  * 输出参数：string - HTTP 响应体；请求失败时返回空字符串
  */
-public string post(string url, string contentType, string body) {
+string post(string url, string contentType, string body) {
     string[] result = doRequest("POST", url, contentType, body)
     string respBody = result[1]
     free(result)
@@ -205,7 +205,7 @@ public string post(string url, string contentType, string body) {
  * 输入参数：url (string) - 目标 URL
  * 输出参数：int - HTTP 状态码（如 200、404、500）；请求失败时返回 -1
  */
-public int getStatus(string url) {
+int getStatus(string url) {
     string[] result = doRequest("GET", url, "", "")
     int code = strconv.parseInt(result[0], 10)
     free(result)
@@ -220,7 +220,7 @@ public int getStatus(string url) {
  *         body (string) - 请求体内容
  * 输出参数：int - HTTP 状态码（如 200、201、400 等）；请求失败时返回 -1
  */
-public int postStatus(string url, string contentType, string body) {
+int postStatus(string url, string contentType, string body) {
     string[] result = doRequest("POST", url, contentType, body)
     int code = strconv.parseInt(result[0], 10)
     free(result)

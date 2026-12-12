@@ -25,7 +25,7 @@ import std.math
  * 输出参数：int - 1 表示包含，0 表示不包含
  * 修订日期：2026-12-01
  */
-public int containsInt(int[] s, int x) {
+int containsInt(int[] s, int x) {
     int i = 0
     int n = s.len()
     while i < n {
@@ -44,7 +44,7 @@ public int containsInt(int[] s, int x) {
  * 输出参数：int - 1 表示包含，0 表示不包含
  * 修订日期：2026-12-01
  */
-public int containsString(string[] s, string x) {
+int containsString(string[] s, string x) {
     int i = 0
     int n = s.len()
     while i < n {
@@ -63,7 +63,7 @@ public int containsString(string[] s, string x) {
  * 输出参数：int - 找到返回下标，未找到返回 -1
  * 修订日期：2026-12-01
  */
-public int indexInt(int[] s, int x) {
+int indexInt(int[] s, int x) {
     int i = 0
     int n = s.len()
     while i < n {
@@ -82,7 +82,7 @@ public int indexInt(int[] s, int x) {
  * 输出参数：int - 找到返回下标，未找到返回 -1
  * 修订日期：2026-12-01
  */
-public int indexString(string[] s, string x) {
+int indexString(string[] s, string x) {
     int i = 0
     int n = s.len()
     while i < n {
@@ -101,7 +101,7 @@ public int indexString(string[] s, string x) {
  * 输出参数：无
  * 修订日期：2026-12-01
  */
-public void reverse(ref int[] s) {
+void reverse(ref int[] s) {
     int n = s.len()
     int i = 0
     int j = n - 1
@@ -121,7 +121,7 @@ public void reverse(ref int[] s) {
  * 输出参数：无
  * 修订日期：2026-12-01
  */
-public void reverseStr(ref string[] s) {
+void reverseStr(ref string[] s) {
     int n = s.len()
     int i = 0
     int j = n - 1
@@ -141,7 +141,7 @@ public void reverseStr(ref string[] s) {
  * 输出参数：int[] - 数组副本
  * 修订日期：2026-12-01
  */
-public int[] cloneInt(int[] s) {
+int[] cloneInt(int[] s) {
     int n = s.len()
     int[] result = []
     result.resize(n)
@@ -160,7 +160,7 @@ public int[] cloneInt(int[] s) {
  * 输出参数：string[] - 数组副本
  * 修订日期：2026-12-01
  */
-public string[] cloneStr(string[] s) {
+string[] cloneStr(string[] s) {
     int n = s.len()
     string[] result = []
     result.resize(n)
@@ -179,7 +179,7 @@ public string[] cloneStr(string[] s) {
  * 输出参数：无
  * 修订日期：2026-12-01
  */
-public void fillInt(ref int[] s, int v) {
+void fillInt(ref int[] s, int v) {
     int n = s.len()
     int i = 0
     while i < n {
@@ -195,7 +195,7 @@ public void fillInt(ref int[] s, int v) {
  * 输出参数：无
  * 修订日期：2026-12-01
  */
-public void fillStr(ref string[] s, string v) {
+void fillStr(ref string[] s, string v) {
     int n = s.len()
     int i = 0
     while i < n {
@@ -211,7 +211,7 @@ public void fillStr(ref string[] s, string v) {
  * 输出参数：无
  * 修订日期：2026-12-01
  */
-public void insertInt(ref int[] s, int i, int v) {
+void insertInt(ref int[] s, int i, int v) {
     int n = s.len()
     s.resize(n + 1)
     int k = n
@@ -229,7 +229,7 @@ public void insertInt(ref int[] s, int i, int v) {
  * 输出参数：无
  * 修订日期：2026-12-01
  */
-public void insertStr(ref string[] s, int i, string v) {
+void insertStr(ref string[] s, int i, string v) {
     int n = s.len()
     s.resize(n + 1)
     int k = n
@@ -247,7 +247,7 @@ public void insertStr(ref string[] s, int i, string v) {
  * 输出参数：无
  * 修订日期：2026-12-01
  */
-public void deleteRangeInt(ref int[] s, int i, int j) {
+void deleteRangeInt(ref int[] s, int i, int j) {
     int n = s.len()
     int removed = j - i
     int k = j
@@ -265,7 +265,7 @@ public void deleteRangeInt(ref int[] s, int i, int j) {
  * 输出参数：无
  * 修订日期：2026-12-01
  */
-public void deleteRangeStr(ref string[] s, int i, int j) {
+void deleteRangeStr(ref string[] s, int i, int j) {
     int n = s.len()
     int removed = j - i
     int k = j
@@ -283,7 +283,7 @@ public void deleteRangeStr(ref string[] s, int i, int j) {
  * 输出参数：int - 最小值
  * 修订日期：2026-12-01
  */
-public int minInt(int[] s) {
+int minInt(int[] s) {
     int n = s.len()
     if n == 0 {
         return 0
@@ -306,7 +306,7 @@ public int minInt(int[] s) {
  * 输出参数：int - 最大值
  * 修订日期：2026-12-01
  */
-public int maxInt(int[] s) {
+int maxInt(int[] s) {
     int n = s.len()
     if n == 0 {
         return 0
@@ -329,7 +329,7 @@ public int maxInt(int[] s) {
  * 输出参数：int - 元素之和
  * 修订日期：2026-12-01
  */
-public int sumInt(int[] s) {
+int sumInt(int[] s) {
     int n = s.len()
     int total = 0
     int i = 0
@@ -347,7 +347,7 @@ public int sumInt(int[] s) {
  * 输出参数：float - 最小值
  * 修订日期：2026-12-01
  */
-public float minFloat(float[] s) {
+float minFloat(float[] s) {
     int n = s.len()
     if n == 0 {
         return float(0)
@@ -370,7 +370,7 @@ public float minFloat(float[] s) {
  * 输出参数：float - 最大值
  * 修订日期：2026-12-01
  */
-public float maxFloat(float[] s) {
+float maxFloat(float[] s) {
     int n = s.len()
     if n == 0 {
         return float(0)
@@ -393,7 +393,7 @@ public float maxFloat(float[] s) {
  * 输出参数：float - 元素之和
  * 修订日期：2026-12-01
  */
-public float sumFloat(float[] s) {
+float sumFloat(float[] s) {
     int n = s.len()
     float total = 0.0
     int i = 0

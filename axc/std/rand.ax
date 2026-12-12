@@ -23,7 +23,7 @@ extern "C" {
  * 输出参数：int - [0, n) 范围内的随机整数
  * 修订日期：2026-11-28
  */
-public int randInt(int n) {
+int randInt(int n) {
     unsafe {
         return ax_rand_int(n)
     }
@@ -36,7 +36,7 @@ public int randInt(int n) {
  * 输出参数：float - [0.0, 1.0) 范围内的随机浮点数
  * 修订日期：2026-11-28
  */
-public float randFloat() {
+float randFloat() {
     unsafe {
         return ax_rand_float()
     }
@@ -49,7 +49,7 @@ public float randFloat() {
  * 输出参数：无
  * 修订日期：2026-11-28
  */
-public void seed(int seed) {
+void seed(int seed) {
     unsafe {
         ax_rand_seed(seed)
     }

@@ -39,7 +39,7 @@ int main() {
 }
 
 // 接受可空字符串，安全处理 null
-public string? safe_print(string? s) {
+string? safe_print(string? s) {
     if s == null {
         return "<null>"
     }

@@ -27,7 +27,7 @@ extern "C" {
  * 输出参数：无
  * 修订日期：2026-12-04
  */
-public void use(int size) {
+void use(int size) {
     unsafe {
         ax_bump_use_malloc(size)
     }
@@ -40,7 +40,7 @@ public void use(int size) {
  * 输出参数：无
  * 修订日期：2026-12-04
  */
-public void reset() {
+void reset() {
     unsafe {
         ax_bump_reset_global()
     }
@@ -53,7 +53,7 @@ public void reset() {
  * 输出参数：无
  * 修订日期：2026-12-04
  */
-public void release() {
+void release() {
     unsafe {
         ax_bump_release()
     }
@@ -71,6 +71,7 @@ extern "C" {
     Arena ax_arena_adopt(Arena ar, Arena p);
     Arena ax_arena_map_entries_alloc(Arena ar, int cap);
     int*  ax_arena_map_idx_alloc(Arena ar, int cap);
+    void  ax_arena_map_put_arena(Arena ar, Arena m, Arena k, Arena v);
     void  ax_arena_free(Arena ar);
 }
 
@@ -82,7 +83,7 @@ extern "C" {
  * 输出参数：Arena - 新建的 arena 句柄（底层为 ax_arena*）
  * 修订日期：2026-12-08
  */
-public Arena arena_create() {
+Arena arena_create() {
     unsafe {
         return ax_arena_create()
     }
@@ -96,7 +97,7 @@ public Arena arena_create() {
  * 输出参数：Arena - 分配到的内存指针（底层为 void*）
  * 修订日期：2026-12-08
  */
-public Arena arena_alloc(Arena ar, int size) {
+Arena arena_alloc(Arena ar, int size) {
     unsafe {
         return ax_arena_alloc(ar, size)
     }
@@ -110,7 +111,7 @@ public Arena arena_alloc(Arena ar, int size) {
  * 输出参数：无
  * 修订日期：2026-12-08
  */
-public void arena_free(Arena ar) {
+void arena_free(Arena ar) {
     unsafe {
         ax_arena_free(ar)
     }
@@ -125,7 +126,7 @@ public void arena_free(Arena ar) {
  * 输出参数：Arena - 分配到的缓冲区指针（底层为 void*）
  * 修订日期：2026-12-08
  */
-public Arena arena_arr_alloc(Arena ar, int cap, int esz) {
+Arena arena_arr_alloc(Arena ar, int cap, int esz) {
     unsafe {
         return ax_arena_arr_alloc(ar, cap, esz)
     }
@@ -140,7 +141,7 @@ public Arena arena_arr_alloc(Arena ar, int cap, int esz) {
  * 输出参数：Arena - 返回被收养的指针 p（供链式使用）
  * 修订日期：2026-12-09
  */
-public Arena arena_adopt(Arena ar, Arena p) {
+Arena arena_adopt(Arena ar, Arena p) {
     unsafe {
         return ax_arena_adopt(ar, p)
     }
@@ -156,7 +157,7 @@ public Arena arena_adopt(Arena ar, Arena p) {
  * 输出参数：Arena - 分配到的 entries 缓冲区指针（底层为 void*）
  * 修订日期：2026-12-09
  */
-public Arena arena_map_alloc(Arena ar, int cap) {
+Arena arena_map_alloc(Arena ar, int cap) {
     unsafe {
         return ax_arena_map_entries_alloc(ar, cap)
     }
@@ -172,7 +173,7 @@ public Arena arena_map_alloc(Arena ar, int cap) {
  * 输出参数：Arena - 分配到的 idx 缓冲区指针（底层为 void*）
  * 修订日期：2026-12-09
  */
-public int* arena_map_idx_alloc(Arena ar, int cap) {
+int* arena_map_idx_alloc(Arena ar, int cap) {
     unsafe {
         return ax_arena_map_idx_alloc(ar, cap)
     }
@@ -192,12 +193,8 @@ public int* arena_map_idx_alloc(Arena ar, int cap) {
  * 输出参数：无
  * 修订日期：2026-12-09
  */
-public void arena_map_put(Arena ar, Arena m, Arena k, Arena v) {
+void arena_map_put(Arena ar, Arena m, Arena k, Arena v) {
     unsafe {
-        // 占位：Phase 3 配套实现。底层 ax_arena_map_entries_alloc /
-        // ax_arena_map_idx_alloc 原语已就绪，由高层容器代码组装。
-        // C 层 ax_arena_map_put_arena 已就绪，待 Phase 3 代码生成器支持
-        // map 构造时传入 arena 参数后，可在此处接入真实调用。
-        ar; m; k; v;
+        ax_arena_map_put_arena(ar, m, k, v)
     }
 }

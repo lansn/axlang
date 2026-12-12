@@ -1,4 +1,5 @@
 // axc/std/os/exec.ax —— axlang 标准库 os.exec 子模块（纯 ax 实现，无 extern "C"）
+// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
 //
 // 对标 Go os/exec，外部命令执行。
 // 当前为 stub 实现：command 返回 0（失败），run 返回 -1，output 返回空字符串。
@@ -15,7 +16,7 @@
  * 输入参数：name (string) - 命令名；args (string[]) - 参数列表
  * 输出参数：int - 命令句柄（stub 始终返回 0，表示失败）
  */
-public int command(string name, string[] args) {
+int command(string name, string[] args) {
     return 0
 }
 
@@ -25,7 +26,7 @@ public int command(string name, string[] args) {
  * 输入参数：cmd (int) - 命令句柄
  * 输出参数：int - 退出码（stub 始终返回 -1，表示失败）
  */
-public int run(int cmd) {
+int run(int cmd) {
     return -1
 }
 
@@ -35,6 +36,6 @@ public int run(int cmd) {
  * 输入参数：cmd (int) - 命令句柄
  * 输出参数：string - 标准输出（stub 始终返回空字符串）
  */
-public string output(int cmd) {
+string output(int cmd) {
     return ""
 }

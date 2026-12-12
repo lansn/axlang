@@ -16,7 +16,7 @@
  * 输入参数：s (bytes) - 字节序列；sub (bytes) - 子序列
  * 输出参数：bool - true 表示包含，false 表示不包含
  */
-public bool contains(bytes s, bytes sub) {
+bool contains(bytes s, bytes sub) {
     int n = s.len()
     int m = sub.len()
     if m == 0 { return true }
@@ -42,7 +42,7 @@ public bool contains(bytes s, bytes sub) {
  * 输入参数：a (bytes) - 第一个字节序列；b (bytes) - 第二个字节序列
  * 输出参数：bool - true 表示相等，false 表示不相等
  */
-public bool equal(bytes a, bytes b) {
+bool equal(bytes a, bytes b) {
     int n = a.len()
     if n != b.len() { return false }
     int i = 0
@@ -59,7 +59,7 @@ public bool equal(bytes a, bytes b) {
  * 输入参数：s (bytes) - 字节序列；sub (bytes) - 子序列
  * 输出参数：int - 首次出现的索引，未找到返回 -1
  */
-public int index(bytes s, bytes sub) {
+int index(bytes s, bytes sub) {
     int n = s.len()
     int m = sub.len()
     if m == 0 { return 0 }
@@ -85,7 +85,7 @@ public int index(bytes s, bytes sub) {
  * 输入参数：s (bytes) - 字节序列；sep (bytes) - 分隔符
  * 输出参数：bytes[] - 分割后的片段数组
  */
-public bytes[] split(bytes s, bytes sep) {
+bytes[] split(bytes s, bytes sep) {
     bytes[] result = []
     int n = s.len()
     int m = sep.len()
@@ -138,7 +138,7 @@ public bytes[] split(bytes s, bytes sep) {
  * 输入参数：s (bytes) - 待处理的字节序列
  * 输出参数：bytes - 去除空白后的字节序列
  */
-public bytes trimSpace(bytes s) {
+bytes trimSpace(bytes s) {
     int n = s.len()
     int start = 0
     int end = n
@@ -175,7 +175,7 @@ public bytes trimSpace(bytes s) {
  * 输入参数：s (bytes) - 待转换的字节序列
  * 输出参数：bytes - 大写后的字节序列
  */
-public bytes toUpper(bytes s) {
+bytes toUpper(bytes s) {
     int n = s.len()
     bytes result = []
     result.resize(n)
@@ -198,7 +198,7 @@ public bytes toUpper(bytes s) {
  * 输入参数：s (bytes) - 待转换的字节序列
  * 输出参数：bytes - 小写后的字节序列
  */
-public bytes toLower(bytes s) {
+bytes toLower(bytes s) {
     int n = s.len()
     bytes result = []
     result.resize(n)
@@ -221,7 +221,7 @@ public bytes toLower(bytes s) {
  * 输入参数：s (bytes) - 字节序列；count (int) - 重复次数
  * 输出参数：bytes - 重复后的字节序列
  */
-public bytes repeat(bytes s, int count) {
+bytes repeat(bytes s, int count) {
     int n = s.len()
     bytes result = []
     result.resize(n * count)

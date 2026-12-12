@@ -16,7 +16,7 @@
  * 输入参数：v (object) - 待序列化的对象
  * 输出参数：string - XML 字符串（stub 始终返回空字符串）
  */
-public string marshal(object v) {
+string marshal(object v) {
     return ""
 }
 
@@ -26,6 +26,6 @@ public string marshal(object v) {
  * 输入参数：s (string) - XML 字符串；v (ref object) - 输出对象引用
  * 输出参数：int - 0 表示成功，非 0 表示失败（stub 始终返回 0，表示失败）
  */
-public int unmarshal(string s, ref object v) {
+int unmarshal(string s, ref object v) {
     return 0
 }

@@ -25,7 +25,7 @@ extern "C" {
  * 输出参数：int - 文件句柄，0 表示打开失败
  * 修订日期：2026-12-01
  */
-public int open(string path) {
+int open(string path) {
     unsafe {
         return ax_zip_open(path)
     }
@@ -38,7 +38,7 @@ public int open(string path) {
  * 输出参数：int[] - 文件内容字节数组
  * 修订日期：2026-12-01
  */
-public int[] read(int z, string name) {
+int[] read(int z, string name) {
     unsafe {
         return ax_zip_read(z, name)
     }
@@ -51,7 +51,7 @@ public int[] read(int z, string name) {
  * 输出参数：void
  * 修订日期：2026-12-01
  */
-public void close(int z) {
+void close(int z) {
     unsafe {
         ax_zip_close(z)
     }

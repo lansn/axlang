@@ -1,4 +1,5 @@
 // axc/std/compress/zlib/zlib.ax —— axlang 标准库 compress.zlib 子模块（ax 语法源码）
+// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
 // 对标 Go compress/zlib（RFC 1950），以及 C zlib 库。
 // ax 层仅定义接口，C 层依赖 zlib（libz）实现 zlib 压缩/解压。
 //
@@ -31,7 +32,7 @@ const int Z_DEFAULT_COMPRESSION = -1
  * 输出参数：int[] - 压缩后的 zlib 格式字节数组
  * 修订日期：2026-12-01
  */
-public int[] compress(int[] data) {
+int[] compress(int[] data) {
     unsafe {
         return ax_zlib_compress(data)
     }
@@ -44,7 +45,7 @@ public int[] compress(int[] data) {
  * 输出参数：int[] - 解压后的原始字节数组
  * 修订日期：2026-12-01
  */
-public int[] decompress(int[] data) {
+int[] decompress(int[] data) {
     unsafe {
         return ax_zlib_decompress(data)
     }
@@ -58,7 +59,7 @@ public int[] decompress(int[] data) {
  * 输出参数：int[] - 压缩后的 zlib 格式字节数组
  * 修订日期：2026-12-01
  */
-public int[] compressLevel(int[] data, int level) {
+int[] compressLevel(int[] data, int level) {
     unsafe {
         return ax_zlib_compress_level(data, level)
     }
@@ -71,7 +72,7 @@ public int[] compressLevel(int[] data, int level) {
  * 输出参数：int - 0 表示成功，非 0 表示失败
  * 修订日期：2026-12-01
  */
-public int compressFile(string src, string dst) {
+int compressFile(string src, string dst) {
     unsafe {
         return ax_zlib_compress_file(src, dst)
     }
@@ -84,7 +85,7 @@ public int compressFile(string src, string dst) {
  * 输出参数：int - 0 表示成功，非 0 表示失败
  * 修订日期：2026-12-01
  */
-public int decompressFile(string src, string dst) {
+int decompressFile(string src, string dst) {
     unsafe {
         return ax_zlib_decompress_file(src, dst)
     }

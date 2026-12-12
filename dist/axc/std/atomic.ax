@@ -1,4 +1,5 @@
 // axc/std/atomic.ax —— axlang 标准库 atomic 模块（ax 语法源码）
+// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
 // 与用户库一样，由 ax 编译器直接解析，生成对应的 C 源码供 gcc 编译。
 //
 // 对标 Go sync/atomic。对 int 变量取地址做原子操作，无需构造对象。
@@ -23,11 +24,11 @@ extern "C" {
 
 // ---------------- 内存序常量（A6，与 C11 memory_order 枚举值一致） ----------------
 // 1=consume 不对外提供（C11 不鼓励使用）。
-public const int ordRelaxed = 0
-public const int ordAcquire = 2
-public const int ordRelease = 3
-public const int ordAcqRel = 4
-public const int ordSeqCst = 5
+const int ordRelaxed = 0
+const int ordAcquire = 2
+const int ordRelease = 3
+const int ordAcqRel = 4
+const int ordSeqCst = 5
 
 /**
  * 函数名：addInt
@@ -36,7 +37,7 @@ public const int ordSeqCst = 5
  * 输出参数：int - 加法后的值
  * 修订日期：2026-11-27
  */
-public int addInt(ref int addr, int delta) {
+int addInt(ref int addr, int delta) {
     unsafe {
         ax_atomic_add_int(addr, delta)
     }
@@ -49,7 +50,7 @@ public int addInt(ref int addr, int delta) {
  * 输出参数：int - *addr 的当前值
  * 修订日期：2026-11-27
  */
-public int loadInt(ref int addr) {
+int loadInt(ref int addr) {
     unsafe {
         ax_atomic_load_int(addr)
     }
@@ -62,7 +63,7 @@ public int loadInt(ref int addr) {
  * 输出参数：无
  * 修订日期：2026-11-27
  */
-public void storeInt(ref int addr, int val) {
+void storeInt(ref int addr, int val) {
     unsafe {
         ax_atomic_store_int(addr, val)
     }
@@ -75,7 +76,7 @@ public void storeInt(ref int addr, int val) {
  * 输出参数：bool - true 表示交换成功，false 表示失败
  * 修订日期：2026-11-27
  */
-public bool compareAndSwapInt(ref int addr, int old, int replacement) {
+bool compareAndSwapInt(ref int addr, int old, int replacement) {
     unsafe {
         ax_atomic_compare_and_swap_int(addr, old, replacement)
     }
@@ -88,7 +89,7 @@ public bool compareAndSwapInt(ref int addr, int old, int replacement) {
  * 输出参数：int - 加法后的值
  * 修订日期：2026-12-04
  */
-public int addIntOrd(ref int addr, int delta, int order) {
+int addIntOrd(ref int addr, int delta, int order) {
     unsafe {
         ax_atomic_add_ord_int(addr, delta, order)
     }
@@ -101,7 +102,7 @@ public int addIntOrd(ref int addr, int delta, int order) {
  * 输出参数：int - *addr 的当前值
  * 修订日期：2026-12-04
  */
-public int loadIntOrd(ref int addr, int order) {
+int loadIntOrd(ref int addr, int order) {
     unsafe {
         ax_atomic_load_ord_int(addr, order)
     }
@@ -114,7 +115,7 @@ public int loadIntOrd(ref int addr, int order) {
  * 输出参数：无
  * 修订日期：2026-12-04
  */
-public void storeIntOrd(ref int addr, int val, int order) {
+void storeIntOrd(ref int addr, int val, int order) {
     unsafe {
         ax_atomic_store_ord_int(addr, val, order)
     }
@@ -127,7 +128,7 @@ public void storeIntOrd(ref int addr, int val, int order) {
  * 输出参数：bool - true 表示交换成功，false 表示失败
  * 修订日期：2026-12-04
  */
-public bool compareAndSwapIntOrd(ref int addr, int old, int replacement, int order) {
+bool compareAndSwapIntOrd(ref int addr, int old, int replacement, int order) {
     unsafe {
         ax_atomic_compare_and_swap_ord_int(addr, old, replacement, order)
     }

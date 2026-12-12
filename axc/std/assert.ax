@@ -21,7 +21,7 @@ import std.os
  * 输出参数：无
  * 修订日期：2026-12-04
  */
-public void assertTrue(bool cond, string msg) {
+void assertTrue(bool cond, string msg) {
     if !cond {
         io.writeLine("ASSERT FAILED: " + msg)
         io.writeLine("  expected: true")
@@ -37,7 +37,7 @@ public void assertTrue(bool cond, string msg) {
  * 输出参数：无
  * 修订日期：2026-12-04
  */
-public void assertFalse(bool cond, string msg) {
+void assertFalse(bool cond, string msg) {
     if cond {
         io.writeLine("ASSERT FAILED: " + msg)
         io.writeLine("  expected: false")
@@ -53,7 +53,7 @@ public void assertFalse(bool cond, string msg) {
  * 输出参数：无
  * 修订日期：2026-12-04
  */
-public void assertEqInt(int actual, int expected, string msg) {
+void assertEqInt(int actual, int expected, string msg) {
     if actual != expected {
         io.writeLine("ASSERT FAILED: " + msg)
         io.writeLine("  expected: " + strconv.formatInt(expected, 10))
@@ -69,7 +69,7 @@ public void assertEqInt(int actual, int expected, string msg) {
  * 输出参数：无
  * 修订日期：2026-12-04
  */
-public void assertEqStr(string actual, string expected, string msg) {
+void assertEqStr(string actual, string expected, string msg) {
     if actual != expected {
         io.writeLine("ASSERT FAILED: " + msg)
         io.writeLine("  expected: \"" + expected + "\"")

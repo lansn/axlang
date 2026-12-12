@@ -1,4 +1,5 @@
 // axc/std/compress/bzip2.ax —— axlang 标准库 compress.bzip2 子模块（ax 语法源码）
+// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
 // 对标 Go compress/bzip2（bzip2 算法），以及 C libbzip2 库。
 // ax 层仅定义接口，C 层依赖 libbzip2 实现 bzip2 压缩/解压。
 //
@@ -23,7 +24,7 @@ extern "C" {
  * 输出参数：int[] - 压缩后的 bzip2 格式字节数组
  * 修订日期：2026-11-29
  */
-public int[] compress(int[] data) {
+int[] compress(int[] data) {
     unsafe {
         return ax_bzip2_compress(data)
     }
@@ -36,7 +37,7 @@ public int[] compress(int[] data) {
  * 输出参数：int[] - 解压后的原始字节数组
  * 修订日期：2026-11-29
  */
-public int[] decompress(int[] data) {
+int[] decompress(int[] data) {
     unsafe {
         return ax_bzip2_decompress(data)
     }

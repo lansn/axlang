@@ -29,7 +29,7 @@ extern "C" {
 /* 打开 SQLite 数据库文件。path：数据库文件路径。
  * 返回 db 句柄（>=0）；失败返回 -1。
  * 未安装 SQLite 时始终返回 -1，不崩溃。 */
-public int open(string path) {
+int open(string path) {
     unsafe {
         return ax_sqlite_open(path)
     }
@@ -38,7 +38,7 @@ public int open(string path) {
 /* 执行 SQL 语句（无结果集，如 CREATE/INSERT/UPDATE/DELETE）。
  * db：open 返回的句柄；sql：SQL 语句。
  * 0=成功，非 0=失败。 */
-public int exec(int db, string sql) {
+int exec(int db, string sql) {
     unsafe {
         return ax_sqlite_exec(db, sql)
     }
@@ -47,7 +47,7 @@ public int exec(int db, string sql) {
 /* 准备 SQL 语句（可带 ? 占位符，用于参数化查询）。
  * db：open 返回的句柄；sql：SQL 语句。
  * 返回 stmt 句柄（>=0）；失败返回 -1。 */
-public int prepare(int db, string sql) {
+int prepare(int db, string sql) {
     unsafe {
         return ax_sqlite_prepare(db, sql)
     }
@@ -55,7 +55,7 @@ public int prepare(int db, string sql) {
 
 /* 绑定文本参数。stmt：prepare 返回的句柄；idx：占位符序号（从 1 开始）；
  * text：绑定的文本值。0=成功，-1=失败。 */
-public int bindText(int stmt, int idx, string text) {
+int bindText(int stmt, int idx, string text) {
     unsafe {
         return ax_sqlite_bind_text(stmt, idx, text)
     }
@@ -63,7 +63,7 @@ public int bindText(int stmt, int idx, string text) {
 
 /* 绑定整数参数。stmt：prepare 返回的句柄；idx：占位符序号（从 1 开始）；
  * val：绑定的整数值。0=成功，-1=失败。 */
-public int bindInt(int stmt, int idx, int val) {
+int bindInt(int stmt, int idx, int val) {
     unsafe {
         return ax_sqlite_bind_int(stmt, idx, val)
     }
@@ -71,7 +71,7 @@ public int bindInt(int stmt, int idx, int val) {
 
 /* 执行准备好的语句一步。
  * 返回 100=有数据行（可读列）、101=无更多数据、负值=错误。 */
-public int step(int stmt) {
+int step(int stmt) {
     unsafe {
         return ax_sqlite_step(stmt)
     }
@@ -79,7 +79,7 @@ public int step(int stmt) {
 
 /* 读取当前行指定列的文本值。stmt：step 返回 100 的 stmt；col：列索引（从 0 开始）。
  * 返回列文本；列为 NULL 时返回 ""。 */
-public string columnText(int stmt, int col) {
+string columnText(int stmt, int col) {
     unsafe {
         return ax_sqlite_column_text(stmt, col)
     }
@@ -87,7 +87,7 @@ public string columnText(int stmt, int col) {
 
 /* 读取当前行指定列的整数值。stmt：step 返回 100 的 stmt；col：列索引（从 0 开始）。
  * 返回列整数。 */
-public int columnInt(int stmt, int col) {
+int columnInt(int stmt, int col) {
     unsafe {
         return ax_sqlite_column_int(stmt, col)
     }
@@ -95,7 +95,7 @@ public int columnInt(int stmt, int col) {
 
 /* 获取当前结果集的列数。stmt：prepare 返回的句柄。
  * 返回列数。 */
-public int columnCount(int stmt) {
+int columnCount(int stmt) {
     unsafe {
         return ax_sqlite_column_count(stmt)
     }
@@ -103,7 +103,7 @@ public int columnCount(int stmt) {
 
 /* 最终化准备好的语句，释放资源。
  * stmt：prepare 返回的句柄。0=成功，-1=失败。 */
-public int finalize(int stmt) {
+int finalize(int stmt) {
     unsafe {
         return ax_sqlite_finalize(stmt)
     }
@@ -111,7 +111,7 @@ public int finalize(int stmt) {
 
 /* 关闭数据库连接，释放 db 句柄。
  * db：open 返回的句柄。0=成功，-1=失败。 */
-public int close(int db) {
+int close(int db) {
     unsafe {
         return ax_sqlite_close(db)
     }

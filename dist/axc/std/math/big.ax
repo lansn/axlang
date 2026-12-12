@@ -1,4 +1,5 @@
 // axc/std/math/big.ax —— axlang 标准库 math.big 子模块（纯 ax 实现，无 extern "C"）
+// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
 // 对标 Go math/big，任意精度整数运算。
 // 纯 ax 实现：仅依赖内建 string/int 类型、strconv.itoa/parseInt、
 // 字符串拼接、at() 取字符、len() 长度、int[] 数组 push/[]/len，
@@ -19,7 +20,7 @@ import std.strconv
  * 输出参数：string - 绝对值字符串
  * 修订日期：2026-12-02
  */
-public string bigStripSign(string s) {
+string bigStripSign(string s) {
     if s.len() > 0 && (s.at(0) ?? "") == "-" {
         string result = ""
         int i = 1
@@ -39,7 +40,7 @@ public string bigStripSign(string s) {
  * 输出参数：string - 去前导零后的字符串
  * 修订日期：2026-12-02
  */
-public string bigStripLeadingZeros(string s) {
+string bigStripLeadingZeros(string s) {
     int i = 0
     while i < s.len() - 1 && (s.at(i) ?? "") == "0" {
         i = i + 1
@@ -59,7 +60,7 @@ public string bigStripLeadingZeros(string s) {
  * 输出参数：int - 1 表示 a>b，0 表示 a=b，-1 表示 a<b
  * 修订日期：2026-12-02
  */
-public int bigCmpAbs(string a, string b) {
+int bigCmpAbs(string a, string b) {
     if a.len() > b.len() {
         return 1
     }
@@ -88,7 +89,7 @@ public int bigCmpAbs(string a, string b) {
  * 输出参数：string - 相加结果
  * 修订日期：2026-12-02
  */
-public string bigAddAbs(string a, string b) {
+string bigAddAbs(string a, string b) {
     // 确保 a 是较长的，简化索引
     if a.len() < b.len() {
         string tmp = a
@@ -124,7 +125,7 @@ public string bigAddAbs(string a, string b) {
  * 输出参数：string - 相减结果
  * 修订日期：2026-12-02
  */
-public string bigSubAbs(string a, string b) {
+string bigSubAbs(string a, string b) {
     string result = ""
     int borrow = 0
     int i = a.len() - 1
@@ -156,7 +157,7 @@ public string bigSubAbs(string a, string b) {
  * 输出参数：string - 相乘结果
  * 修订日期：2026-12-02
  */
-public string bigMulAbs(string a, string b) {
+string bigMulAbs(string a, string b) {
     if a == "0" || b == "0" {
         return "0"
     }
@@ -209,7 +210,7 @@ public string bigMulAbs(string a, string b) {
  * 输出参数：string - 相除商（向零取整）
  * 修订日期：2026-12-02
  */
-public string bigDivAbs(string a, string b) {
+string bigDivAbs(string a, string b) {
     if b == "0" {
         return "0"
     }
@@ -335,7 +336,7 @@ public string bigDivAbs(string a, string b) {
  * 输出参数：int - 1 表示负数，0 表示非负数
  * 修订日期：2026-12-02
  */
-public int bigSignOf(string s) {
+int bigSignOf(string s) {
     if s.len() > 0 && (s.at(0) ?? "") == "-" {
         return 1
     }
@@ -351,7 +352,7 @@ public int bigSignOf(string s) {
  * 输出参数：string - 相加结果
  * 修订日期：2026-12-02
  */
-public string add(string a, string b) {
+string add(string a, string b) {
     // bigSignOf 会释放其输入，故对副本调用，保留原始 a/b 供 bigStripSign 使用
     string aCopy = a + ""
     string bCopy = b + ""
@@ -393,7 +394,7 @@ public string add(string a, string b) {
  * 输出参数：string - 相乘结果
  * 修订日期：2026-12-02
  */
-public string mul(string a, string b) {
+string mul(string a, string b) {
     if a == "0" || b == "0" {
         return "0"
     }
@@ -418,7 +419,7 @@ public string mul(string a, string b) {
  * 输出参数：string - 相除商
  * 修订日期：2026-12-02
  */
-public string div(string a, string b) {
+string div(string a, string b) {
     if b == "0" {
         return "0"
     }
@@ -447,7 +448,7 @@ public string div(string a, string b) {
  * 输出参数：string - 取模余数
  * 修订日期：2026-12-03
  */
-public string mod(string a, string b) {
+string mod(string a, string b) {
     if b == "0" {
         return "0"
     }
@@ -477,7 +478,7 @@ public string mod(string a, string b) {
  * 输出参数：string - 取模余数
  * 修订日期：2026-12-03
  */
-public string bigModAbs(string a, string b) {
+string bigModAbs(string a, string b) {
     if b == "0" {
         return "0"
     }
@@ -599,7 +600,7 @@ public string bigModAbs(string a, string b) {
  * 输出参数：string - 最大公约数
  * 修订日期：2026-12-03
  */
-public string gcd(string a, string b) {
+string gcd(string a, string b) {
     string aAbs = bigStripSign(a)
     string bAbs = bigStripSign(b)
     // gcd(a, 0) = |a|，gcd(0, b) = |b|

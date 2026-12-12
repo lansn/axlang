@@ -14,7 +14,7 @@ import std.io
 @mmio(0x40020004) uint16 GPIO_CFG
 @mmio(0x40021000) int CTRL
 
-public void setLed(int on) {
+void setLed(int on) {
     if on != 0 {
         GPIO_ODR = GPIO_ODR | (uint32)(1)
     } else {
@@ -22,7 +22,7 @@ public void setLed(int on) {
     }
 }
 
-public int readCtrl() {
+int readCtrl() {
     return CTRL
 }
 

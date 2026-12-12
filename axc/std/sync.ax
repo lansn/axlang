@@ -33,7 +33,7 @@ extern "C" {
  * 输出参数：无
  * 修订日期：2026-11-27
  */
-public void mutexLock(ref Mutex m) {
+void mutexLock(ref Mutex m) {
     unsafe {
         ax_mutex_lock(m)
     }
@@ -46,7 +46,7 @@ public void mutexLock(ref Mutex m) {
  * 输出参数：无
  * 修订日期：2026-11-27
  */
-public void mutexUnlock(ref Mutex m) {
+void mutexUnlock(ref Mutex m) {
     unsafe {
         ax_mutex_unlock(m)
     }
@@ -59,7 +59,7 @@ public void mutexUnlock(ref Mutex m) {
  * 输出参数：无
  * 修订日期：2026-11-27
  */
-public void rwmutexLock(ref RWMutex rw) {
+void rwmutexLock(ref RWMutex rw) {
     unsafe {
         ax_rwmutex_lock(rw)
     }
@@ -72,7 +72,7 @@ public void rwmutexLock(ref RWMutex rw) {
  * 输出参数：无
  * 修订日期：2026-11-27
  */
-public void rwmutexUnlock(ref RWMutex rw) {
+void rwmutexUnlock(ref RWMutex rw) {
     unsafe {
         ax_rwmutex_unlock(rw)
     }
@@ -85,7 +85,7 @@ public void rwmutexUnlock(ref RWMutex rw) {
  * 输出参数：无
  * 修订日期：2026-11-27
  */
-public void rwmutexRLock(ref RWMutex rw) {
+void rwmutexRLock(ref RWMutex rw) {
     unsafe {
         ax_rwmutex_rlock(rw)
     }
@@ -98,7 +98,7 @@ public void rwmutexRLock(ref RWMutex rw) {
  * 输出参数：无
  * 修订日期：2026-11-27
  */
-public void rwmutexRunlock(ref RWMutex rw) {
+void rwmutexRunlock(ref RWMutex rw) {
     unsafe {
         ax_rwmutex_runlock(rw)
     }
@@ -111,7 +111,7 @@ public void rwmutexRunlock(ref RWMutex rw) {
  * 输出参数：无
  * 修订日期：2026-11-27
  */
-public void waitgroupAdd(ref WaitGroup wg, int delta) {
+void waitgroupAdd(ref WaitGroup wg, int delta) {
     unsafe {
         ax_waitgroup_add(wg, delta)
     }
@@ -124,7 +124,7 @@ public void waitgroupAdd(ref WaitGroup wg, int delta) {
  * 输出参数：无
  * 修订日期：2026-11-27
  */
-public void waitgroupDone(ref WaitGroup wg) {
+void waitgroupDone(ref WaitGroup wg) {
     unsafe {
         ax_waitgroup_done(wg)
     }
@@ -137,7 +137,7 @@ public void waitgroupDone(ref WaitGroup wg) {
  * 输出参数：无
  * 修订日期：2026-11-27
  */
-public void waitgroupWait(ref WaitGroup wg) {
+void waitgroupWait(ref WaitGroup wg) {
     unsafe {
         ax_waitgroup_wait(wg)
     }
@@ -150,7 +150,7 @@ public void waitgroupWait(ref WaitGroup wg) {
  * 输出参数：无
  * 修订日期：2026-11-27
  */
-public void onceDo(ref Once o) {
+void onceDo(ref Once o) {
     unsafe {
         ax_once_do(o)
     }
@@ -163,7 +163,7 @@ public void onceDo(ref Once o) {
  * 输出参数：无
  * 修订日期：2026-12-04
  */
-public void semaphoreInit(ref Semaphore s, int initialCount) {
+void semaphoreInit(ref Semaphore s, int initialCount) {
     unsafe {
         ax_semaphore_init(s, initialCount)
     }
@@ -176,7 +176,7 @@ public void semaphoreInit(ref Semaphore s, int initialCount) {
  * 输出参数：无
  * 修订日期：2026-12-04
  */
-public void semaphoreAcquire(ref Semaphore s) {
+void semaphoreAcquire(ref Semaphore s) {
     unsafe {
         ax_semaphore_acquire(s)
     }
@@ -189,7 +189,7 @@ public void semaphoreAcquire(ref Semaphore s) {
  * 输出参数：bool - true 表示获取成功
  * 修订日期：2026-12-04
  */
-public bool semaphoreTryAcquire(ref Semaphore s) {
+bool semaphoreTryAcquire(ref Semaphore s) {
     unsafe {
         ax_semaphore_try_acquire(s)
     }
@@ -202,7 +202,7 @@ public bool semaphoreTryAcquire(ref Semaphore s) {
  * 输出参数：无
  * 修订日期：2026-12-04
  */
-public void semaphoreRelease(ref Semaphore s) {
+void semaphoreRelease(ref Semaphore s) {
     unsafe {
         ax_semaphore_release(s)
     }
@@ -230,7 +230,7 @@ extern "C" {
  * 输出参数：无
  * 修订日期：2026-12-03
  */
-public void channelInit(ref Channel ch, int cap) {
+void channelInit(ref Channel ch, int cap) {
     unsafe {
         ax_channel_init(ch, cap)
     }
@@ -243,7 +243,7 @@ public void channelInit(ref Channel ch, int cap) {
  * 输出参数：无
  * 修订日期：2026-12-05
  */
-public void channelDestroy(ref Channel ch) {
+void channelDestroy(ref Channel ch) {
     unsafe {
         ax_channel_destroy(ch)
     }
@@ -256,7 +256,7 @@ public void channelDestroy(ref Channel ch) {
  * 输出参数：bool - false 表示通道已关闭（值未发送）
  * 修订日期：2026-12-03
  */
-public bool channelSend(ref Channel ch, int v) {
+bool channelSend(ref Channel ch, int v) {
     unsafe {
         ax_channel_send(ch, v)
     }
@@ -269,7 +269,7 @@ public bool channelSend(ref Channel ch, int v) {
  * 输出参数：bool - true 表示发送成功
  * 修订日期：2026-12-03
  */
-public bool channelTrySend(ref Channel ch, int v) {
+bool channelTrySend(ref Channel ch, int v) {
     unsafe {
         ax_channel_try_send(ch, v)
     }
@@ -283,7 +283,7 @@ public bool channelTrySend(ref Channel ch, int v) {
  * 输出参数：int - 接收到的值
  * 修订日期：2026-12-03
  */
-public int channelReceive(ref Channel ch) {
+int channelReceive(ref Channel ch) {
     unsafe {
         ax_channel_receive(ch)
     }
@@ -296,7 +296,7 @@ public int channelReceive(ref Channel ch) {
  * 输出参数：bool - true 表示接收到值
  * 修订日期：2026-12-03
  */
-public bool channelTryReceive(ref Channel ch, ref int out) {
+bool channelTryReceive(ref Channel ch, ref int out) {
     unsafe {
         ax_channel_try_receive(ch, out)
     }
@@ -309,7 +309,7 @@ public bool channelTryReceive(ref Channel ch, ref int out) {
  * 输出参数：无
  * 修订日期：2026-12-03
  */
-public void channelClose(ref Channel ch) {
+void channelClose(ref Channel ch) {
     unsafe {
         ax_channel_close(ch)
     }
@@ -322,7 +322,7 @@ public void channelClose(ref Channel ch) {
  * 输出参数：bool - true 表示已关闭
  * 修订日期：2026-12-03
  */
-public bool channelClosed(ref Channel ch) {
+bool channelClosed(ref Channel ch) {
     unsafe {
         ax_channel_closed(ch)
     }
@@ -335,7 +335,7 @@ public bool channelClosed(ref Channel ch) {
  * 输出参数：int - 当前元素个数
  * 修订日期：2026-12-03
  */
-public int channelLen(ref Channel ch) {
+int channelLen(ref Channel ch) {
     unsafe {
         ax_channel_len(ch)
     }
@@ -348,7 +348,7 @@ public int channelLen(ref Channel ch) {
  * 输出参数：int - 声明容量
  * 修订日期：2026-12-03
  */
-public int channelCap(ref Channel ch) {
+int channelCap(ref Channel ch) {
     unsafe {
         ax_channel_cap(ch)
     }

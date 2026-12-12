@@ -24,7 +24,7 @@ extern "C" {
  * 输出参数：string - JSON 格式的字符串
  * 修订日期：2026-11-27
  */
-public string stringify(object v) {
+string stringify(object v) {
     unsafe {
         return ax_json_stringify(v)
     }
@@ -37,7 +37,7 @@ public string stringify(object v) {
  * 输出参数：string - 带缩进的 JSON 格式字符串
  * 修订日期：2026-11-27
  */
-public string marshalIndent(object v, string prefix, string indent) {
+string marshalIndent(object v, string prefix, string indent) {
     unsafe {
         return ax_json_marshal_indent(v, prefix, indent)
     }
@@ -50,7 +50,7 @@ public string marshalIndent(object v, string prefix, string indent) {
  * 输出参数：int - 1 表示合法，0 表示非法
  * 修订日期：2026-11-27
  */
-public int valid(string s) {
+int valid(string s) {
     unsafe {
         return ax_json_valid(s)
     }
@@ -63,7 +63,7 @@ public int valid(string s) {
  * 输出参数：result<map<string, object>> - 解析结果，ok 为 map，err 为解析错误
  * 修订日期：2026-11-28
  */
-public result<map<string, object>> parse(string s) {
+result<map<string, object>> parse(string s) {
     unsafe {
         return ax_json_parse_result(s)
     }

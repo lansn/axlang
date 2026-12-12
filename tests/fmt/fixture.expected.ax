@@ -1,16 +1,16 @@
 import std.io
 // 行注释
-public int add(int a,int b) {
+int add(int a,int b) {
     return a+b
 }
 /** 文档注释
  * 跨行说明
  */
-public class T {
+class T {
     int x;
-    public int get() { return x }
+int get() { return x }
 }
-public int main() {
+int main() {
     int total = add(1,2)
     if total>2 {
         io.writeLine("big")

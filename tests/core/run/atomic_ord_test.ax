@@ -13,13 +13,13 @@ int badOrder = 0
 
 // 场景 1：release/acquire 旗语——子线程普通写 data 后 release 置 flag，
 // 主线程 acquire 自旋读 flag，happens-before 保证看到 data 的完整写入。
-public void flagWorker(object ctx) {
+void flagWorker(object ctx) {
     data = 42
     atomic.storeIntOrd(&mut flag, 1, atomic.ordRelease)
 }
 
 // 场景 2：relaxed 计数——8 线程无锁累加，relaxed 保证原子性（计数足够）。
-public void countWorker(object ctx) {
+void countWorker(object ctx) {
     atomic.addIntOrd(&mut counter, 1, atomic.ordRelaxed)
 }
 

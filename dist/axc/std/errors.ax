@@ -18,7 +18,7 @@
  * 输入参数：msg (string) - 错误消息文本
  * 输出参数：error - 新创建的 error 实例
  */
-public error newError(string msg) {
+error newError(string msg) {
     return errors.new(msg)
 }
 
@@ -28,7 +28,7 @@ public error newError(string msg) {
  * 输入参数：err (error) - 被比较的 error；target (error) - 目标 error
  * 输出参数：int - 1 表示相等，0 表示不相等
  */
-public int errorIs(error err, error target) {
+int errorIs(error err, error target) {
     return errors.is(err, target)
 }
 
@@ -38,6 +38,6 @@ public int errorIs(error err, error target) {
  * 输入参数：err (error) - 被断言的 error；target (ref error) - 断言结果输出目标
  * 输出参数：int - 1 表示断言成功，0 表示失败
  */
-public int errorAs(error err, ref error target) {
+int errorAs(error err, ref error target) {
     return errors.as(err, target)
 }

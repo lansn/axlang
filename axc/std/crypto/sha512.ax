@@ -23,7 +23,7 @@ extern "C" {
  * 输入参数：data (int[]) - 待哈希的字节数据（每个元素 0-255）
  * 输出参数：int[] - 64 字节的 SHA512 摘要
  */
-public int[] sum(int[] data) {
+int[] sum(int[] data) {
     unsafe {
         return ax_sha512_sum(data)
     }
@@ -35,7 +35,7 @@ public int[] sum(int[] data) {
  * 输入参数：s (string) - 待哈希的字符串
  * 输出参数：int[] - 64 字节的 SHA512 摘要
  */
-public int[] sumString(string s) {
+int[] sumString(string s) {
     unsafe {
         return ax_sha512_sum_string(s)
     }
@@ -47,7 +47,7 @@ public int[] sumString(string s) {
  * 输入参数：path (string) - 文件路径
  * 输出参数：int[] - 64 字节的 SHA512 摘要
  */
-public int[] sumFile(string path) {
+int[] sumFile(string path) {
     unsafe {
         return ax_sha512_sum_file(path)
     }

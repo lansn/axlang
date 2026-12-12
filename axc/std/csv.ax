@@ -19,7 +19,7 @@ import std.file
  * 输出参数：string[][] - 二维字符串数组，每行一个记录，每列一个字段
  * 修订日期：2026-12-01
  */
-public string[][] readAll(File r) {
+string[][] readAll(File r) {
     string content = std.file.readAll(r)
     string[] lines = content.split("\n")
     int n = lines.len()
@@ -41,7 +41,7 @@ public string[][] readAll(File r) {
  * 输出参数：int - 0 表示成功，非 0 表示失败
  * 修订日期：2026-12-01
  */
-public int write(File w, string[] record) {
+int write(File w, string[] record) {
     int n = record.len()
     string line = ""
     int i = 0

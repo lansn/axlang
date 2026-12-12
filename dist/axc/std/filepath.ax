@@ -1,4 +1,5 @@
 // axc/std/filepath.ax —— axlang 标准库 filepath 模块（混合实现）
+// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
 //
 // 字符串操作函数（join/dir/base/ext/clean/isAbs/split）为纯 ax 实现，
 // OS 相关函数（rel/abs/evalSymlinks/glob/walk）通过 extern "C" 调用 axrt C 原语。
@@ -26,7 +27,7 @@ extern "C" {
  * 输入参数：parts (string[]) - 路径片段数组
  * 输出参数：string - 连接后的路径字符串
  */
-public string join(string[] parts) {
+string join(string[] parts) {
     string result = ""
     int i = 0
     while i < parts.len() {
@@ -50,7 +51,7 @@ public string join(string[] parts) {
  * 输入参数：path (string) - 文件路径
  * 输出参数：string - 目录部分字符串
  */
-public string dir(string path) {
+string dir(string path) {
     string[] parts = path.split("/")
     int n = parts.len()
     if n <= 1 {
@@ -75,7 +76,7 @@ public string dir(string path) {
  * 输入参数：path (string) - 文件路径
  * 输出参数：string - 文件名部分字符串
  */
-public string base(string path) {
+string base(string path) {
     string[] parts = path.split("/")
     int n = parts.len()
     if n <= 1 {
@@ -93,7 +94,7 @@ public string base(string path) {
  * 输入参数：path (string) - 文件路径
  * 输出参数：string - 扩展名字符串（含点），无扩展名返回空字符串
  */
-public string ext(string path) {
+string ext(string path) {
     string b = base(path)
     int dotIdx = std.string.lastIndexOf(b, ".")
     if dotIdx < 0 {
@@ -115,7 +116,7 @@ public string ext(string path) {
  * 输入参数：path (string) - 文件路径
  * 输出参数：string[] - 分割后的字符串数组 [dir, base]
  */
-public string[] split(string path) {
+string[] split(string path) {
     string[] result = []
     int idx = std.string.lastIndexOf(path, "/")
     if idx < 0 {
@@ -147,7 +148,7 @@ public string[] split(string path) {
  * 输入参数：path (string) - 待规范化的路径
  * 输出参数：string - 规范化后的路径字符串
  */
-public string clean(string path) {
+string clean(string path) {
     string[] parts = path.split("/")
     int n = parts.len()
     string[] result = []
@@ -204,7 +205,7 @@ public string clean(string path) {
  * 输入参数：path (string) - 待判断的路径
  * 输出参数：int - 1 表示绝对路径，0 表示相对路径
  */
-public int isAbs(string path) {
+int isAbs(string path) {
     return std.string.startsWith(path, "/")
 }
 
@@ -216,7 +217,7 @@ public int isAbs(string path) {
  * 输入参数：basepath (string) - 基准路径；targpath (string) - 目标路径
  * 输出参数：string - 相对路径字符串
  */
-public string rel(string basepath, string targpath) {
+string rel(string basepath, string targpath) {
     unsafe {
         return ax_filepath_rel(basepath, targpath)
     }
@@ -228,7 +229,7 @@ public string rel(string basepath, string targpath) {
  * 输入参数：path (string) - 待转换的路径
  * 输出参数：string - 绝对路径字符串
  */
-public string abs(string path) {
+string abs(string path) {
     unsafe {
         return ax_filepath_abs(path)
     }
@@ -240,7 +241,7 @@ public string abs(string path) {
  * 输入参数：path (string) - 待解析的路径
  * 输出参数：string - 解析后的实际路径字符串
  */
-public string evalSymlinks(string path) {
+string evalSymlinks(string path) {
     unsafe {
         return ax_filepath_eval_symlinks(path)
     }
@@ -252,7 +253,7 @@ public string evalSymlinks(string path) {
  * 输入参数：pattern (string) - 文件匹配模式
  * 输出参数：string[] - 匹配到的路径数组
  */
-public string[] glob(string pattern) {
+string[] glob(string pattern) {
     unsafe {
         return ax_filepath_glob(pattern)
     }
@@ -264,7 +265,7 @@ public string[] glob(string pattern) {
  * 输入参数：root (string) - 根目录路径
  * 输出参数：string[] - 所有文件路径数组
  */
-public string[] walk(string root) {
+string[] walk(string root) {
     unsafe {
         return ax_filepath_walk(root)
     }

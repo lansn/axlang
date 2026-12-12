@@ -1,4 +1,5 @@
 // axc/std/net/socket.ax —— axlang 标准库 net.socket 模块（ax 语法源码）
+// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
 //
 // 对标 Go net。本模块为 axrt C Socket 原语的 ax 层薄包装，
 // 使用 extern "C" 声明 + unsafe 块调用 C 原语，是 net/http 纯 ax 实现的底层依赖。
@@ -33,7 +34,7 @@ extern "C" {
  * 输入参数：host (string) - 目标主机名或 IP；port (int) - 目标端口；timeout_ms (int) - 连接超时（毫秒，<=0 表示阻塞）
  * 输出参数：int - 成功返回 socket 句柄（>=0），失败返回 -1
  */
-public int connect(string host, int port, int timeout_ms) {
+int connect(string host, int port, int timeout_ms) {
     unsafe {
         return ax_net_socket_connect(host, port, timeout_ms)
     }
@@ -45,7 +46,7 @@ public int connect(string host, int port, int timeout_ms) {
  * 输入参数：sock (int) - socket 句柄；data (string) - 要发送的数据
  * 输出参数：int - 成功返回已发送字节数，失败返回 -1
  */
-public int send(int sock, string data) {
+int send(int sock, string data) {
     unsafe {
         return ax_net_socket_send(sock, data)
     }
@@ -57,7 +58,7 @@ public int send(int sock, string data) {
  * 输入参数：sock (int) - socket 句柄；max_len (int) - 最大接收字节数；timeout_ms (int) - 接收超时（毫秒）
  * 输出参数：string - 接收到的数据；连接关闭返回空字符串；失败返回空字符串
  */
-public string recv(int sock, int max_len, int timeout_ms) {
+string recv(int sock, int max_len, int timeout_ms) {
     string tmp = ""
     int n = 0
     unsafe {
@@ -73,7 +74,7 @@ public string recv(int sock, int max_len, int timeout_ms) {
  * 输入参数：sock (int) - socket 句柄
  * 输出参数：int - 0 表示成功，非 0 表示失败
  */
-public int close(int sock) {
+int close(int sock) {
     unsafe {
         return ax_net_socket_close(sock)
     }

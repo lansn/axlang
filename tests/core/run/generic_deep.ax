@@ -16,7 +16,7 @@ struct Pair2<T, U> {
     U second
 }
 
-public Pair2<T, U> make_pair<T, U>(T a, U b) {
+Pair2<T, U> make_pair<T, U>(T a, U b) {
     Pair2<T, U> p = Pair2(a, b)
     return p
 }
@@ -48,13 +48,13 @@ class IntBox : Ord {
 }
 
 // ---------- 泛型约束 maxOf ----------
-public T maxOf<T: Ord>(T a, T b) {
+T maxOf<T: Ord>(T a, T b) {
     if a.compareTo(b) >= 0 { return a }
     return b
 }
 
 // ---------- 泛型递归函数 ----------
-public T recId<T>(T x, int n) {
+T recId<T>(T x, int n) {
     if n <= 0 { return x }
     return recId<T>(x, n - 1)
 }

@@ -22,7 +22,7 @@ extern "C" {
  * 输入参数：n (int) - 上限（不包含）
  * 输出参数：int - [0, n) 范围内的随机整数
  */
-public int intN(int n) {
+int intN(int n) {
     unsafe {
         return ax_std_rand_int(n)
     }
@@ -34,7 +34,7 @@ public int intN(int n) {
  * 输入参数：n (int) - 字节数
  * 输出参数：int[] - n 个随机字节（每个元素 0-255）
  */
-public int[] bytes(int n) {
+int[] bytes(int n) {
     unsafe {
         return ax_std_rand_bytes(n)
     }
@@ -46,7 +46,7 @@ public int[] bytes(int n) {
  * 输入参数：buf (int[]) - 目标缓冲区
  * 输出参数：int - 实际读取的字节数
  */
-public int read(int[] buf) {
+int read(int[] buf) {
     unsafe {
         return ax_std_rand_read(buf)
     }

@@ -25,7 +25,7 @@ extern "C" {
  * 输出参数：int[] - MD5 摘要字节数组（16 字节）
  * 修订日期：2026-12-01
  */
-public int[] sum(int[] data) {
+int[] sum(int[] data) {
     unsafe {
         return ax_md5_sum(data)
     }
@@ -38,7 +38,7 @@ public int[] sum(int[] data) {
  * 输出参数：int[] - MD5 摘要字节数组（16 字节）
  * 修订日期：2026-12-01
  */
-public int[] sumString(string s) {
+int[] sumString(string s) {
     unsafe {
         return ax_md5_sum_string(s)
     }
@@ -51,7 +51,7 @@ public int[] sumString(string s) {
  * 输出参数：int[] - MD5 摘要字节数组（16 字节）
  * 修订日期：2026-12-01
  */
-public int[] sumFile(string path) {
+int[] sumFile(string path) {
     unsafe {
         return ax_md5_sum_file(path)
     }

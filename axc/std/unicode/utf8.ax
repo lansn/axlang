@@ -18,7 +18,7 @@
  * 输出参数：int - 1 表示合法，0 表示不合法
  * 注：ax 字符串在运行时已保证 UTF-8 合法，此处通过 codepointAt 检查是否出现替换字符 U+FFFD
  */
-public int valid(string s) {
+int valid(string s) {
     int i = 0
     while i < s.len() {
         int cp = s.codepointAt(i) ?? 0
@@ -36,7 +36,7 @@ public int valid(string s) {
  * 输入参数：s (string) - 待计算的字符串
  * 输出参数：int - 码点数量
  */
-public int runeCount(string s) {
+int runeCount(string s) {
     return s.len()
 }
 
@@ -46,7 +46,7 @@ public int runeCount(string s) {
  * 输入参数：s (string) - 主字符串；start (int) - 码点索引
  * 输出参数：int - 解码出的码点值，索引越界返回 -1
  */
-public int decodeRune(string s, int start) {
+int decodeRune(string s, int start) {
     return s.codepointAt(start) ?? -1
 }
 
@@ -56,7 +56,7 @@ public int decodeRune(string s, int start) {
  * 输入参数：s (string) - 主字符串；i (int) - 码点索引
  * 输出参数：int - 1 表示有效，0 表示无效
  */
-public int runeStart(string s, int i) {
+int runeStart(string s, int i) {
     if i < 0 || i >= s.len() {
         return 0
     }
@@ -70,7 +70,7 @@ public int runeStart(string s, int i) {
  * 输出参数：string - UTF-8 编码后的字符串
  * 注：rune 无效（如代理区、超出范围）时会抛出错误
  */
-public string encodeRune(int rune) {
+string encodeRune(int rune) {
     try {
         string s = string.fromCodepoint(rune)
         return s
@@ -85,7 +85,7 @@ public string encodeRune(int rune) {
  * 输入参数：rune (int) - Unicode 码点值
  * 输出参数：int - 编码字节长度（1-4），无效码点返回 -1
  */
-public int runeLen(int rune) {
+int runeLen(int rune) {
     if rune < 0 || rune > 0x10FFFF || (rune >= 0xD800 && rune <= 0xDFFF) {
         return -1
     }
@@ -107,7 +107,7 @@ public int runeLen(int rune) {
  * 输入参数：c (int) - 待判断的字符码点
  * 输出参数：int - 1 表示是数字，0 表示不是
  */
-public int isDigit(int c) {
+int isDigit(int c) {
     if c >= 48 && c <= 57 {
         return 1
     }
@@ -120,7 +120,7 @@ public int isDigit(int c) {
  * 输入参数：c (int) - 待判断的字符码点
  * 输出参数：int - 1 表示是字母，0 表示不是
  */
-public int isAlpha(int c) {
+int isAlpha(int c) {
     if c >= 65 && c <= 90 || (c >= 97 && c <= 122) {
         return 1
     }
@@ -133,7 +133,7 @@ public int isAlpha(int c) {
  * 输入参数：c (int) - 待判断的字符码点
  * 输出参数：int - 1 表示是空白，0 表示不是
  */
-public int isSpace(int c) {
+int isSpace(int c) {
     if c == 9 || c == 10 || c == 11 || c == 12 || c == 13 || c == 32 {
         return 1
     }
@@ -146,7 +146,7 @@ public int isSpace(int c) {
  * 输入参数：c (int) - 待判断的字符码点
  * 输出参数：int - 1 表示是小写，0 表示不是
  */
-public int isLower(int c) {
+int isLower(int c) {
     if c >= 97 && c <= 122 {
         return 1
     }
@@ -159,7 +159,7 @@ public int isLower(int c) {
  * 输入参数：c (int) - 待判断的字符码点
  * 输出参数：int - 1 表示是大写，0 表示不是
  */
-public int isUpper(int c) {
+int isUpper(int c) {
     if c >= 65 && c <= 90 {
         return 1
     }
@@ -172,7 +172,7 @@ public int isUpper(int c) {
  * 输入参数：c (int) - 待判断的字符码点
  * 输出参数：int - 1 表示是字母或数字，0 表示不是
  */
-public int isAlnum(int c) {
+int isAlnum(int c) {
     if isAlpha(c) == 1 || isDigit(c) == 1 {
         return 1
     }
@@ -185,7 +185,7 @@ public int isAlnum(int c) {
  * 输入参数：c (int) - 待转换的字符码点
  * 输出参数：int - 转换后的字符码点
  */
-public int toUpper(int c) {
+int toUpper(int c) {
     if isLower(c) == 1 {
         return c - 32
     }
@@ -198,7 +198,7 @@ public int toUpper(int c) {
  * 输入参数：c (int) - 待转换的字符码点
  * 输出参数：int - 转换后的字符码点
  */
-public int toLower(int c) {
+int toLower(int c) {
     if isUpper(c) == 1 {
         return c + 32
     }

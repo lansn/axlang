@@ -358,8 +358,6 @@ pub enum Stmt {
         name: String,
         body: Block,
     },
-    /// 模块级全局变量赋值：`global_name = expr`
-    GlobalAssign { name: String, value: EPtr },
     /// B2 块级编译期断言（与 Item::StaticAssert 同构；sema 走 check_static_assert）
     StaticAssert {
         cond: EPtr,
@@ -706,11 +704,11 @@ fn dump_item(it: &Item, tok: &Tok, ind: usize, out: &mut Vec<String>) {
         } => {
             let mut s = format!("CLASS {} vis={}", name, vis_s(vis));
             if let Some(p) = parent {
-                s += &format!(" extend {}", ex_ty(p));
+                s += &format!(" : {}", ex_ty(p));
             }
             if !impls.is_empty() {
                 s += &format!(
-                    " implement {}",
+                    " : {}",
                     impls.iter().map(ex_ty).collect::<Vec<_>>().join(",")
                 );
             }
@@ -736,7 +734,7 @@ fn dump_item(it: &Item, tok: &Tok, ind: usize, out: &mut Vec<String>) {
                 out,
                 ind,
                 format!(
-                    "INTERFACE {} extends={}",
+                    "INTERFACE {} :={}",
                     name,
                     extends.iter().map(ex_ty).collect::<Vec<_>>().join(",")
                 ),
@@ -1030,11 +1028,6 @@ fn dump_stmt(s: &Stmt, tok: &Tok, ind: usize, out: &mut Vec<String>) {
             dump_block(body, ind + 1, out);
             w(out, ind, "}".to_string());
         }
-        Stmt::GlobalAssign { name, value } => w(
-            out,
-            ind,
-            format!("GLOBAL_ASSIGN {} = {}", name, ex(value)),
-        ),
         Stmt::StaticAssert { cond, msg } => w(
             out,
             ind,

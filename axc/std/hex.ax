@@ -6,7 +6,7 @@
 
 const string hexChars = "0123456789abcdef"
 
-public string encode(int[] input) {
+string encode(int[] input) {
     string result = ""
     int i = 0
     while i < input.len() {
@@ -20,7 +20,7 @@ public string encode(int[] input) {
     return result
 }
 
-public int[] decode(string input) {
+int[] decode(string input) {
     int[] result = []
     int i = 0
     while i + 1 < input.len() {

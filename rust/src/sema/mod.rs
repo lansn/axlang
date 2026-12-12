@@ -1431,7 +1431,7 @@ impl<'a> Sema<'a> {
             name: name.to_string(),
             kind,
             tok: tok.clone(),
-            vis: "private".to_string(),
+            vis: "public".to_string(),
             generics: Vec::new(),
             is_abstract,
             is_final,
@@ -1894,7 +1894,7 @@ impl<'a> Sema<'a> {
             Item::TypeAlias { vis, name, generics, .. } => (name, vis, generics, "alias", false, false),
             _ => return,
         };
-        let is_public = vis.as_deref() == Some("public");
+        let is_public = vis.is_none();
         let reg = self.reg_name(name);
         if !self.declare_name(&reg, &item.tok, true) {
             return;
@@ -1906,7 +1906,7 @@ impl<'a> Sema<'a> {
             .collect();
         {
             let d = &mut self.typedefs[id as usize];
-            d.vis = vis.clone().unwrap_or_else(|| "private".to_string());
+            d.vis = vis.clone().unwrap_or_else(|| "public".to_string());
             d.generics = g;
         }
         self.types.insert(reg.clone(), id);
@@ -1968,7 +1968,7 @@ impl<'a> Sema<'a> {
             }
             self.err("E3028", &item.tok, "文稿 9.4", "`main` 只能出现在程序入口文件（被导入的模块不能声明 main）", &[]);
         }
-        let is_public = vis.as_deref() == Some("public");
+        let is_public = vis.is_none();
         let reg = self.reg_name(name);
         // 隐式 main 与显式 main 撞车：这是"两处入口"，不是"重名"，要说清楚。
         // 隐式 main 由 parser 追加在 items 末尾，所以显式 main 总在前面。
@@ -2137,7 +2137,7 @@ impl<'a> Sema<'a> {
                 .iter()
                 .map(|g| (g.name.clone(), g.constraints.clone()))
                 .collect(),
-            vis: vis.clone().unwrap_or_else(|| "private".to_string()),
+            vis: vis.clone().unwrap_or_else(|| "public".to_string()),
             is_static: false,
             is_override: false,
             is_abstract: false,
@@ -2213,7 +2213,7 @@ impl<'a> Sema<'a> {
             params: param_tys,
             ret: ret_ty,
             generics: Vec::new(),
-            vis: "private".to_string(),
+            vis: "public".to_string(),
             is_static: false,
             is_override: false,
             is_abstract: false,
@@ -3224,7 +3224,7 @@ impl<'a> Sema<'a> {
                                     .iter()
                                     .map(|tp| (tp.name.clone(), tp.constraints.clone()))
                                     .collect(),
-                                vis: vis.clone().unwrap_or_else(|| "private".to_string()),
+                                vis: vis.clone().unwrap_or_else(|| "public".to_string()),
                                 is_static: *is_static,
                                 is_override: *is_override,
                                 is_abstract: *is_abstract,
@@ -3542,7 +3542,7 @@ let ty = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, p.k.varargs);
 
     /// 模块级 const 的 `public` 可见性（Item::ConstDecl 的 vis 字段）
     fn cur_mod_is_public_const(&self, item: &'a ast::N<Item>) -> bool {
-        matches!(&item.k, Item::ConstDecl { vis, .. } if vis.as_deref() == Some("public"))
+        matches!(&item.k, Item::ConstDecl { vis, .. } if vis.is_none())
     }
 
     /// 预注册模块级 const 并求值，供 `static if` 条件中的 const 引用使用。

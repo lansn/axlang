@@ -1,4 +1,5 @@
 // axc/std/rand.ax —— axlang 标准库 rand 模块（ax 语法源码）
+// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
 // 与用户库一样，由 ax 编译器直接解析，生成对应的 C 源码供 gcc 编译。
 //
 // 对标 Go math/rand。ax 层仅包装 axrt C 原语，
@@ -22,7 +23,7 @@ extern "C" {
  * 输出参数：int - [0, n) 范围内的随机整数
  * 修订日期：2026-11-28
  */
-public int randInt(int n) {
+int randInt(int n) {
     unsafe {
         return ax_rand_int(n)
     }
@@ -35,7 +36,7 @@ public int randInt(int n) {
  * 输出参数：float - [0.0, 1.0) 范围内的随机浮点数
  * 修订日期：2026-11-28
  */
-public float randFloat() {
+float randFloat() {
     unsafe {
         return ax_rand_float()
     }
@@ -48,7 +49,7 @@ public float randFloat() {
  * 输出参数：无
  * 修订日期：2026-11-28
  */
-public void seed(int seed) {
+void seed(int seed) {
     unsafe {
         ax_rand_seed(seed)
     }

@@ -304,19 +304,10 @@ impl<'a> Sema<'a> {
             if fn_ != name {
                 continue;
             }
-            if vis.as_deref() == Some("public") {
+            if vis.as_deref() != Some("private") {
                 return;
             }
-            if vis.as_deref() == Some("protected") {
-                let ok = self
-                    .cur_class
-                    .map_or(false, |c| c == owner || self.is_subclass(c, owner));
-                if ok {
-                    return;
-                }
-                self.err("E3013", tok, "N-9", "`{0}` 是 protected，只能在本类或子类内访问", &[&name]);
-                return;
-            }
+            // 方案 B：protected 已废除，成员默认 public，仅 private 需检查
             let ok = self.cur_class.map_or(false, |c| c == owner);
             if !ok {
                 self.err("E3013", tok, "N-9", "`{0}` 是私有的（只在本类内可见）", &[&name]);
@@ -781,22 +772,13 @@ impl<'a> Sema<'a> {
             let o = &self.typedefs[owner as usize];
             (o.vis.clone(), self.funcs[m].vis.clone(), self.funcs[m].name.clone())
         };
-        if owner_vis == "public" && m_vis == "public" {
+        if owner_vis != "private" && m_vis != "private" {
             return;
         }
-        if m_vis == "public" {
+        if m_vis != "private" {
             return;
         }
-        if m_vis == "protected" {
-            let ok = self
-                .cur_class
-                .map_or(false, |c| c == owner || self.is_subclass(c, owner));
-            if ok {
-                return;
-            }
-            self.err("E3013", tok, "N-9", "`{0}` 是 protected，只能在本类或子类内调用", &[&m_name]);
-            return;
-        }
+        // 方案 B：protected 已废除，成员默认 public，仅 private 需检查
         let ok = self.cur_class.map_or(false, |c| c == owner);
         if !ok {
             self.err("E3013", tok, "N-9", "`{0}` 是私有的（只在本类内可见）", &[&m_name]);

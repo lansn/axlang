@@ -47,7 +47,7 @@ const int LstdFlags = Ldate | Ltime  // 默认标志：日期+时间
  * 输出参数：无
  * 修订日期：2026-12-01
  */
-public void print(string s) {
+void print(string s) {
     unsafe {
         ax_log_print(s)
     }
@@ -60,7 +60,7 @@ public void print(string s) {
  * 输出参数：无
  * 修订日期：2026-12-01
  */
-public void println(string s) {
+void println(string s) {
     unsafe {
         ax_log_println(s)
     }
@@ -73,7 +73,7 @@ public void println(string s) {
  * 输出参数：无
  * 修订日期：2026-12-01
  */
-public void printf(string format, string s) {
+void printf(string format, string s) {
     unsafe {
         ax_log_printf(format, s)
     }
@@ -86,7 +86,7 @@ public void printf(string format, string s) {
  * 输出参数：无
  * 修订日期：2026-12-01
  */
-public void fatal(string s) {
+void fatal(string s) {
     unsafe {
         ax_log_fatal(s)
     }
@@ -99,7 +99,7 @@ public void fatal(string s) {
  * 输出参数：无
  * 修订日期：2026-12-01
  */
-public void fatalf(string format, string s) {
+void fatalf(string format, string s) {
     unsafe {
         ax_log_fatalf(format, s)
     }
@@ -112,7 +112,7 @@ public void fatalf(string format, string s) {
  * 输出参数：无
  * 修订日期：2026-12-01
  */
-public void panic(string s) {
+void panic(string s) {
     unsafe {
         ax_log_panic(s)
     }
@@ -125,7 +125,7 @@ public void panic(string s) {
  * 输出参数：无
  * 修订日期：2026-12-01
  */
-public void panicf(string format, string s) {
+void panicf(string format, string s) {
     unsafe {
         ax_log_panicf(format, s)
     }
@@ -138,7 +138,7 @@ public void panicf(string format, string s) {
  * 输出参数：无
  * 修订日期：2026-12-01
  */
-public void setPrefix(string prefix) {
+void setPrefix(string prefix) {
     unsafe {
         ax_log_set_prefix(prefix)
     }
@@ -151,7 +151,7 @@ public void setPrefix(string prefix) {
  * 输出参数：无
  * 修订日期：2026-12-01
  */
-public void setFlags(int flags) {
+void setFlags(int flags) {
     unsafe {
         ax_log_set_flags(flags)
     }
@@ -164,7 +164,7 @@ public void setFlags(int flags) {
  * 输出参数：无
  * 修订日期：2026-12-01
  */
-public void setOutput(string path) {
+void setOutput(string path) {
     unsafe {
         ax_log_set_output(path)
     }

@@ -19,7 +19,7 @@ Mutex mu
 int tlsReport = 0
 int localReport = 0
 
-public void worker(object ctx) {
+void worker(object ctx) {
     // 局部 TLS：每线程首次执行初始化为 100，独立副本
     @threadLocal int localTls = 100
 

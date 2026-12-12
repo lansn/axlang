@@ -3,7 +3,7 @@ import std.sync
 
 WaitGroup wg
 
-public void done_once(object ctx) {
+void done_once(object ctx) {
     std.sync.waitgroupDone(&mut wg)
 }
 

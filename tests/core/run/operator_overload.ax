@@ -15,25 +15,25 @@ class Point {
 
 // operator+ 重载：Point + Point → Point
 @alias("operator+")
-public Point op_add(Point a, Point b) {
+Point op_add(Point a, Point b) {
     return Point(a.x + b.x, a.y + b.y)
 }
 
 // operator- 重载：Point - Point → Point
 @alias("operator-")
-public Point op_sub(Point a, Point b) {
+Point op_sub(Point a, Point b) {
     return Point(a.x - b.x, a.y - b.y)
 }
 
 // operator== 重载：Point == Point → bool
 @alias("operator==")
-public bool op_eq(Point a, Point b) {
+bool op_eq(Point a, Point b) {
     return a.x == b.x && a.y == b.y
 }
 
 // operator!= 重载：Point != Point → bool
 @alias("operator!=")
-public bool op_ne(Point a, Point b) {
+bool op_ne(Point a, Point b) {
     return a.x != b.x || a.y != b.y
 }
 

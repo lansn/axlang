@@ -24,7 +24,7 @@ extern "C" {
  * 输出参数：string - 成功返回当前本地化名称，失败返回空字符串
  * 修订日期：2026-12-03
  */
-public string setlocale(int category, string locale) {
+string setlocale(int category, string locale) {
     unsafe {
         return ax_std_locale_setlocale(category, locale)
     }
@@ -38,7 +38,7 @@ public string setlocale(int category, string locale) {
  *         "decimal_point=.;thousands_sep=,;grouping=3;int_curr_symbol=USD;..."
  * 修订日期：2026-12-03
  */
-public string localeconv() {
+string localeconv() {
     unsafe {
         return ax_std_locale_localeconv()
     }

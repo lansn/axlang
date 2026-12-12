@@ -20,7 +20,7 @@ import std.string
  * 输入参数：parts (string[]) - 路径片段数组
  * 输出参数：string - 连接后的路径字符串
  */
-public string join(string[] parts) {
+string join(string[] parts) {
     string result = ""
     int i = 0
     while i < parts.len() {
@@ -45,7 +45,7 @@ public string join(string[] parts) {
  * 输入参数：path (string) - 文件路径
  * 输出参数：string - 目录部分字符串
  */
-public string dir(string path) {
+string dir(string path) {
     string[] parts = path.split("/")
     int n = parts.len()
     if n <= 1 {
@@ -70,7 +70,7 @@ public string dir(string path) {
  * 输入参数：path (string) - 文件路径
  * 输出参数：string - 文件名部分字符串
  */
-public string base(string path) {
+string base(string path) {
     string[] parts = path.split("/")
     int n = parts.len()
     if n <= 1 {
@@ -88,7 +88,7 @@ public string base(string path) {
  * 输入参数：path (string) - 文件路径
  * 输出参数：string - 扩展名字符串（含点），无扩展名返回空字符串
  */
-public string ext(string path) {
+string ext(string path) {
     string b = base(path)
     int dotIdx = std.string.lastIndexOf(b, ".")
     if dotIdx < 0 {
@@ -110,7 +110,7 @@ public string ext(string path) {
  * 输入参数：path (string) - 待规范化的路径
  * 输出参数：string - 规范化后的路径字符串
  */
-public string clean(string path) {
+string clean(string path) {
     string[] parts = path.split("/")
     int n = parts.len()
     string[] result = []
@@ -167,6 +167,6 @@ public string clean(string path) {
  * 输入参数：path (string) - 待判断的路径
  * 输出参数：int - 1 表示绝对路径，0 表示相对路径
  */
-public int isAbs(string path) {
+int isAbs(string path) {
     return std.string.startsWith(path, "/")
 }

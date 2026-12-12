@@ -1,4 +1,5 @@
 // axc/std/crypto/tls.ax —— axlang 标准库 crypto.tls 模块（ax 层薄包装，调用 axrt_tls C 原语）
+// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
 //
 // 对标 Go crypto/tls，提供 TLS 客户端能力（底层基于 OpenSSL SSL）。
 // 需要在 axc.toml / 发行包中启用 OpenSSL（HAVE_OPENSSL）；未安装 OpenSSL 时
@@ -22,42 +23,42 @@ extern "C" {
 
 /* 创建 TLS 上下文。verifyPeer：1=验证对端证书，0=不验证（自签名/测试用）。
  * 返回 ctx 句柄；失败返回 -1。 */
-public int ctxNew(int verifyPeer) {
+int ctxNew(int verifyPeer) {
     unsafe {
         return ax_tls_ctx_new(verifyPeer)
     }
 }
 
 /* 设置 CA 证书文件（用于验证对端证书链）。0=成功，-1=失败。 */
-public int ctxSetCaFile(int ctx, string caFile) {
+int ctxSetCaFile(int ctx, string caFile) {
     unsafe {
         return ax_tls_ctx_set_ca_file(ctx, caFile)
     }
 }
 
 /* 释放 TLS 上下文。 */
-public void ctxFree(int ctx) {
+void ctxFree(int ctx) {
     unsafe {
         ax_tls_ctx_free(ctx)
     }
 }
 
 /* 建立 TLS 连接（TCP + TLS 握手）。返回 ssl 会话句柄；失败返回 -1。 */
-public int connect(int ctx, string host, int port, int timeoutMs) {
+int connect(int ctx, string host, int port, int timeoutMs) {
     unsafe {
         return ax_tls_connect(ctx, host, port, timeoutMs)
     }
 }
 
 /* 通过 TLS 会话发送数据。返回已发送字节数；失败返回 -1。 */
-public int send(int ssl, string data) {
+int send(int ssl, string data) {
     unsafe {
         return ax_tls_send(ssl, data)
     }
 }
 
 /* 从 TLS 会话接收数据。返回接收到的字符串；连接关闭返回 ""；失败返回 "". */
-public string recv(int ssl, int maxLen, int timeoutMs) {
+string recv(int ssl, int maxLen, int timeoutMs) {
     string tmp = ""
     int n = 0
     unsafe {
@@ -68,7 +69,7 @@ public string recv(int ssl, int maxLen, int timeoutMs) {
 }
 
 /* 关闭 TLS 连接，释放会话句柄及底层 socket。 */
-public void close(int ssl) {
+void close(int ssl) {
     unsafe {
         ax_tls_close(ssl)
     }

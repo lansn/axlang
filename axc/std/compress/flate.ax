@@ -24,7 +24,7 @@ extern "C" {
  * 输出参数：int[] - 压缩后的 DEFLATE 格式字节数组
  * 修订日期：2026-12-01
  */
-public int[] compress(int[] data) {
+int[] compress(int[] data) {
     unsafe {
         return ax_flate_compress(data)
     }
@@ -37,7 +37,7 @@ public int[] compress(int[] data) {
  * 输出参数：int[] - 解压后的原始字节数组
  * 修订日期：2026-12-01
  */
-public int[] decompress(int[] data) {
+int[] decompress(int[] data) {
     unsafe {
         return ax_flate_decompress(data)
     }

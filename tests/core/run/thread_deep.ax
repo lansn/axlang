@@ -17,7 +17,7 @@ int atomic_val = 0
 Once init_once
 int init_counter = 0
 
-public void worker(object ctx) {
+void worker(object ctx) {
     ctx; // 引用以避免未使用警告
     // Mutex 保护共享计数
     std.sync.mutexLock(&mut mu)

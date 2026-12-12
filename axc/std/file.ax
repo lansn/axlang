@@ -45,7 +45,7 @@ const int FILE_MODE_APPEND = 2
  * 输出参数：File - 文件句柄
  * 修订日期：2026-11-27
  */
-public File open(string path) {
+File open(string path) {
     unsafe {
         return ax_file_open(path)
     }
@@ -58,7 +58,7 @@ public File open(string path) {
  * 输出参数：File - 文件句柄
  * 修订日期：2026-11-27
  */
-public File create(string path) {
+File create(string path) {
     unsafe {
         return ax_file_create(path)
     }
@@ -71,7 +71,7 @@ public File create(string path) {
  * 输出参数：File - 文件句柄
  * 修订日期：2026-11-27
  */
-public File append(string path) {
+File append(string path) {
     unsafe {
         return ax_file_append(path)
     }
@@ -84,7 +84,7 @@ public File append(string path) {
  * 输出参数：int - 0 表示成功，非 0 表示失败
  * 修订日期：2026-11-27
  */
-public int remove(string path) {
+int remove(string path) {
     unsafe {
         return ax_file_remove(path)
     }
@@ -97,7 +97,7 @@ public int remove(string path) {
  * 输出参数：int - 0 表示成功，非 0 表示失败
  * 修订日期：2026-11-27
  */
-public int rename(string old_path, string new_path) {
+int rename(string old_path, string new_path) {
     unsafe {
         return ax_file_rename(old_path, new_path)
     }
@@ -110,7 +110,7 @@ public int rename(string old_path, string new_path) {
  * 输出参数：int - 1 表示存在，0 表示不存在
  * 修订日期：2026-11-27
  */
-public int exists(string path) {
+int exists(string path) {
     unsafe {
         return ax_file_exists(path)
     }
@@ -123,7 +123,7 @@ public int exists(string path) {
  * 输出参数：int - 0 表示成功，非 0 表示失败
  * 修订日期：2026-11-27
  */
-public int mkdir(string path) {
+int mkdir(string path) {
     unsafe {
         return ax_dir_create(path)
     }
@@ -136,7 +136,7 @@ public int mkdir(string path) {
  * 输出参数：int - 1 表示是目录，0 表示不是
  * 修订日期：2026-11-27
  */
-public int isDir(string path) {
+int isDir(string path) {
     unsafe {
         return ax_file_is_dir(path)
     }
@@ -149,7 +149,7 @@ public int isDir(string path) {
  * 输出参数：int - 1 表示是普通文件，0 表示不是
  * 修订日期：2026-11-27
  */
-public int isFile(string path) {
+int isFile(string path) {
     unsafe {
         return ax_file_is_file(path)
     }
@@ -162,7 +162,7 @@ public int isFile(string path) {
  * 输出参数：int - 文件大小（字节），失败返回 -1
  * 修订日期：2026-11-27
  */
-public int size(string path) {
+int size(string path) {
     unsafe {
         return ax_file_size(path)
     }
@@ -175,7 +175,7 @@ public int size(string path) {
  * 输出参数：int - 修改时间（Unix 时间戳，秒），失败返回 -1
  * 修订日期：2026-11-27
  */
-public int modTime(string path) {
+int modTime(string path) {
     unsafe {
         return ax_file_modtime(path)
     }
@@ -188,7 +188,7 @@ public int modTime(string path) {
  * 输出参数：int - 0 表示成功，非 0 表示失败
  * 修订日期：2026-11-27
  */
-public int writeAll(string path, string s) {
+int writeAll(string path, string s) {
     unsafe {
         return ax_file_write_all(path, s)
     }
@@ -201,7 +201,7 @@ public int writeAll(string path, string s) {
  * 输出参数：int - 0 表示成功，非 0 表示失败
  * 修订日期：2026-11-27
  */
-public int chmod(string path, int mode) {
+int chmod(string path, int mode) {
     unsafe {
         return ax_file_chmod(path, mode)
     }
@@ -214,7 +214,7 @@ public int chmod(string path, int mode) {
  * 输出参数：int - 0 表示成功，非 0 表示失败
  * 修订日期：2026-11-27
  */
-public int chtimes(string path, int atime, int mtime) {
+int chtimes(string path, int atime, int mtime) {
     unsafe {
         return ax_file_chtimes(path, atime, mtime)
     }
@@ -227,7 +227,7 @@ public int chtimes(string path, int atime, int mtime) {
  * 输出参数：File - 临时文件句柄
  * 修订日期：2026-11-27
  */
-public File tempFile(string dir, string prefix) {
+File tempFile(string dir, string prefix) {
     unsafe {
         return ax_file_tempfile_handle(dir, prefix)
     }
@@ -240,7 +240,7 @@ public File tempFile(string dir, string prefix) {
  * 输出参数：string - 文件全部内容
  * 修订日期：2026-11-27
  */
-public string readAll(File f) {
+string readAll(File f) {
     unsafe {
         return ax_file_read_all_val(f)
     }
@@ -253,7 +253,7 @@ public string readAll(File f) {
  * 输出参数：int - 写入的字节数或状态码
  * 修订日期：2026-11-27
  */
-public int write(File f, string s) {
+int write(File f, string s) {
     unsafe {
         return ax_file_write(f, s)
     }
@@ -266,7 +266,7 @@ public int write(File f, string s) {
  * 输出参数：int - 写入的字节数或状态码
  * 修订日期：2026-11-27
  */
-public int writeLine(File f, string s) {
+int writeLine(File f, string s) {
     unsafe {
         return ax_file_write_line(f, s)
     }
@@ -280,7 +280,7 @@ public int writeLine(File f, string s) {
  * 输出参数：无
  * 修订日期：2026-12-04（F-6：由按值改为 ref 语义，消除 double close UB）
  */
-public void close(File f) {
+void close(File f) {
     unsafe {
         ax_file_close_ref(f)
     }

@@ -41,7 +41,7 @@ string pctEncodeChar(string ch) {
  * 输出参数：string[] - [host, portStr, path]，无路径时 path 默认 "/"
  * 修订日期：2026-12-03
  */
-public string[] parseUrl(string url) {
+string[] parseUrl(string url) {
     string[] result = []
     result.resize(3)
 
@@ -90,7 +90,7 @@ public string[] parseUrl(string url) {
  * 输出参数：string - 百分比编码后的字符串
  * 修订日期：2026-12-03
  */
-public string urlEncode(string s) {
+string urlEncode(string s) {
     string result = ""
     int i = 0
     while i < s.len() {

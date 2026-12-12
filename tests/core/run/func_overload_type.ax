@@ -3,11 +3,11 @@
 import std.io
 import std.strconv
 
-public int add(int a, int b) {
+int add(int a, int b) {
     return a + b
 }
 
-public float32 add(float32 a, float32 b) {
+float32 add(float32 a, float32 b) {
     return a + b
 }
 

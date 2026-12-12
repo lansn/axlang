@@ -23,7 +23,7 @@ extern "C" {
  * 输出参数：File - 带缓冲的读取器句柄
  * 修订日期：2026-11-27
  */
-public File newReader(File r) {
+File newReader(File r) {
     unsafe {
         return ax_file_buf_reader(r)
     }
@@ -36,7 +36,7 @@ public File newReader(File r) {
  * 输出参数：File - 带缓冲的写入器句柄
  * 修订日期：2026-11-27
  */
-public File newWriter(File w) {
+File newWriter(File w) {
     unsafe {
         return ax_file_buf_writer(w)
     }
@@ -49,7 +49,7 @@ public File newWriter(File w) {
  * 输出参数：File - 扫描器句柄
  * 修订日期：2026-11-27
  */
-public File scanner(File r) {
+File scanner(File r) {
     unsafe {
         return ax_file_buf_scanner(r)
     }

@@ -1,4 +1,5 @@
 // axc/std/net/url.ax —— axlang 标准库 net.url 子模块（纯 ax 实现，无 extern "C"，无 unsafe）
+// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
 //
 // 对标 Go net/url，提供 URL 解析与编码能力。
 // 纯 ax 实现：仅依赖 string/int 类型、strconv.itoa/parseInt、
@@ -40,7 +41,7 @@ string pctEncodeChar(string ch) {
  * 输出参数：string[] - [host, portStr, path]，无路径时 path 默认 "/"
  * 修订日期：2026-12-03
  */
-public string[] parseUrl(string url) {
+string[] parseUrl(string url) {
     string[] result = []
     result.resize(3)
 
@@ -89,7 +90,7 @@ public string[] parseUrl(string url) {
  * 输出参数：string - 百分比编码后的字符串
  * 修订日期：2026-12-03
  */
-public string urlEncode(string s) {
+string urlEncode(string s) {
     string result = ""
     int i = 0
     while i < s.len() {

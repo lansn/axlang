@@ -1,4 +1,5 @@
 // axc/std/iter.ax —— axlang 标准库 iter 子模块（纯 ax 实现，无 extern "C"）
+// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
 // 对标 Go iter，迭代器定义与操作。
 // 纯 ax 实现：仅依赖内建 int / int[] / func 类型与数组方法 push / resize / len / 索引，
 // 无需在 module_sig()、codegen_expr.rs、compile.rs stdlib_prefixes 中注册。
@@ -15,7 +16,7 @@
  * 输出参数：int - 已迭代的次数
  * 修订日期：2026-12-02
  */
-public int seq(func(int)int f) {
+int seq(func(int)int f) {
     int i = 0
     while true {
         int v = f(i)
@@ -34,7 +35,7 @@ public int seq(func(int)int f) {
  * 输出参数：int[] - 整数数组
  * 修订日期：2026-12-02
  */
-public int[] rangeSeq(int start, int end) {
+int[] rangeSeq(int start, int end) {
     int[] result = []
     int n = end - start
     if n < 0 {
@@ -56,7 +57,7 @@ public int[] rangeSeq(int start, int end) {
  * 输出参数：int[] - 映射后的数组
  * 修订日期：2026-12-02
  */
-public int[] mapIter(int[] it, func(int)int f) {
+int[] mapIter(int[] it, func(int)int f) {
     int[] result = []
     int i = 0
     int n = it.len()
@@ -74,7 +75,7 @@ public int[] mapIter(int[] it, func(int)int f) {
  * 输出参数：int[] - 过滤后的数组
  * 修订日期：2026-12-02
  */
-public int[] filter(int[] it, func(int)int f) {
+int[] filter(int[] it, func(int)int f) {
     int[] result = []
     int i = 0
     int n = it.len()
