@@ -104,7 +104,7 @@ contexts:
 
   keywords:
     # 声明与定义
-    - match: '\b(var|const|class|struct|interface|enum|type|extend|implement|new)\b'
+    - match: '\b(var|const|class|struct|interface|enum|type)\b'
       scope: keyword.declaration.ax
     # 控制流
     - match: '\b(if|else|for|while|in|match|return|break|continue|try|catch|finally|throw|defer)\b'
@@ -113,11 +113,11 @@ contexts:
       scope: keyword.control.import.ax
     - match: '\bas\b'
       scope: keyword.operator.alias.ax
-    - match: '\b(this|parent|constructor)\b'
+    - match: '\b(this|parent)\b'
       scope: keyword.other.special.ax
 
   modifiers:
-    - match: '\b(public|protected|private|static|override|extern|unsafe)\b'
+    - match: '\b(private|static|override|extern|unsafe)\b'
       scope: storage.modifier.ax
 
   types:
@@ -128,7 +128,7 @@ contexts:
   declarations:
     # 声明位置的具名类型：Product p = ... / Dog? d = ... / Product[] ps = ...
     # PascalCase 类型名 + 后跟小写变量名（axlang 声明必须带初值）
-    # 作用域与 new Product() 的类名保持一致（variable.function.call.ax），
+    # 作用域与 Product() 的类名保持一致（variable.function.call.ax），
     # 保证两处 Product 在任何主题下颜色相同
     - match: '([A-Z][A-Za-z0-9_]*)(?=\s*\[\s*\]\??\s+[a-z_][A-Za-z0-9_]*\s*(=|;|\[|$))'
       scope: variable.function.call.ax

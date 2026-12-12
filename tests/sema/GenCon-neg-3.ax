@@ -1,5 +1,5 @@
 // EXPECT: E4036
-// 泛型类约束：new Box(1.5) 推断 T=float + 类型注解 Box<float> 双路径均报
+// 泛型类约束：Box(1.5) 推断 T=float + 类型注解 Box<float> 双路径均报
 class Box<T: Comparable> {
     T v
     Box(T val) { this.v = val }

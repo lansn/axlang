@@ -1,7 +1,0 @@
-// EXPECT: E3014
-// protected 已废除，成员默认 public，仅私有显式写 private
-protected int x = 5
-
-int main() {
-    return 0
-}

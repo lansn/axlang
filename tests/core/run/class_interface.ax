@@ -1,7 +1,7 @@
 // tests/run/class_interface.ax —— 纯接口定义、多类实现同一接口、接口引用多态
 // 验证点：
 //   1. 纯接口 Drawable，仅声明方法（无方法体、无可见性修饰词，以 `;` 结束）
-//   2. Circle 与 Square 两个类分别 implement Drawable
+//   2. Circle 与 Square 两个类分别统一用 `:` 实现 Drawable
 //   3. 接口引用持不同实现类对象，draw()/area() 走接口虚表运行期派发
 import std.io
 import std.strconv

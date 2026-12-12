@@ -513,7 +513,7 @@ string name = "ax";         // reference-type global variable
 | parent | `parent` | Parent class reference |
 | Tuple | `(1, 2)` | Tuple literal |
 | Array | `[1, 2, 3]` | Array literal |
-| Record | `{"k": 1}` | Record literal (keys must be string literals) |
+| Record | `{k: 1}` | Record literal (keys are identifiers) |
 | Call | `f(a, b)` | Function call |
 | Method call | `obj.method(a)` | Instance method call |
 | Field access | `obj.field` | Field access |
@@ -925,7 +925,7 @@ Single entry point for whole-project type judgment: `types.rs` `assignable(src, 
 - Class members missing visibility modifier default to **`public`** — no modifier needed; only write `private` for private members.
 - `private` only visible within the class itself (`E3013`).
 - Cross-module use of non-public symbols reports `E3013`.
-- Symbols within a file default private, export requires `public` (`E3030`).
+- Symbols within a file default **`public`**, only write `private` explicitly for private symbols (`E3030`).
 - Interface members cannot have visibility modifiers (`E3011`).
 - Struct members cannot have visibility modifiers (all public, `E3011`).
 
@@ -961,7 +961,7 @@ int main() {
 }
 ```
 
-Boundary: `sizeof` and `offsetof` values depend on target platform layout (decided by C compiler), currently not participating in `eval_const` folding, therefore **cannot be used as `static_assert` conditions**; but usable in compile-time constant length contexts, e.g. `global int buf[sizeof(int)]`, `int buf[sizeof(int)]` (evaluated by C compiler at code generation stage). Full `comptime` function execution not yet implemented.
+Boundary: `sizeof` and `offsetof` values depend on target platform layout (decided by C compiler), currently not participating in `eval_const` folding, therefore **cannot be used as `static_assert` conditions**; but usable in compile-time constant length contexts, e.g. `int buf[sizeof(int)]` (evaluated by C compiler at code generation stage). Full `comptime` function execution not yet implemented.
 
 ### 5.4 Implicit Conversion Positions P1..P8
 
@@ -1120,13 +1120,13 @@ extern "C" {
     void ax_write_stdout(string s);
 }
 
-public int readLine(ref string out) {
+int readLine(ref string out) {
     unsafe {
         return ax_read_line(out)
     }
 }
 
-public void write(string s) {
+void write(string s) {
     unsafe {
         ax_write_stdout(s)
     }
@@ -1610,15 +1610,15 @@ axc supports passing multiple `.ax` files at once; each file independently compi
 **File `dist/samples/utils.ax`** (utility function module):
 
 ```ax
-public int utils_add(int a, int b) {
+int utils_add(int a, int b) {
     return a + b
 }
 
-public int utils_sub(int a, int b) {
+int utils_sub(int a, int b) {
     return a - b
 }
 
-public string utils_greet(string name) {
+string utils_greet(string name) {
     return "hello, " + name
 }
 ```

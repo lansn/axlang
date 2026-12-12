@@ -13,7 +13,7 @@ int main() {
     alloc.use(64 * 1024);
 
     // 2. 池内分配：map 插入 3 项并读取
-    map<string, int> m = {"a": 10, "b": 20, "c": 30};
+    map<string, int> m = {a: 10, b: 20, c: 30};
     int va = m["a"];
     free(m)
 

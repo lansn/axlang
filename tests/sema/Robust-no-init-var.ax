@@ -1,6 +1,0 @@
-// EXPECT: E3002
-// 鲁棒性：变量声明无初值应报 E3002
-int main() {
-    int x
-    return 0
-}

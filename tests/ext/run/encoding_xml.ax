@@ -34,7 +34,7 @@ int main() {
     io.writeLine(sb_)  // <item>true</item><item>false</item>
 
     // ---------- 3. map marshal ----------
-    map<string, int> m = {"x": 10, "y": 20}
+    map<string, int> m = {x: 10, y: 20}
     string sm = xml.marshal(m)
     io.writeLine(sm)  // <x>10</x><y>20</y> (顺序取决于 map 内部哈希)
 
@@ -50,7 +50,7 @@ int main() {
     io.writeLine(sm2)
 
     // map<string, int[]>：map 值是 ax_arr（int[]）
-    map<string, int[]> m2 = {"x": [1, 2], "y": [3, 4]}
+    map<string, int[]> m2 = {x: [1, 2], y: [3, 4]}
     string sm3 = xml.marshal(m2)
     io.writeLine(sm3)
 

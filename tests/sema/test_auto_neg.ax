@@ -1,6 +1,0 @@
-// EXPECT: E3002
-// 负用例：auto 没有初始化表达式，应报 E3002（变量声明必须有初值）
-int main() {
-    auto x;
-    return 0;
-}

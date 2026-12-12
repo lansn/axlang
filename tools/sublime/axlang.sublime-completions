@@ -8,12 +8,10 @@
 		// ===== 关键字 =====
 		{"trigger": "var", "contents": "var ${1:name} = ${2:value}"},
 		{"trigger": "const", "contents": "const ${1:NAME} = ${2:value}"},
-		{"trigger": "class", "contents": "class ${1:Name} {\n\tpublic ${2:int} ${3:field}\n\n\tpublic constructor(${4:args}) {\n\t\tthis.${3:field} = ${4:args}\n\t}\n}"},
+		{"trigger": "class", "contents": "class ${1:Name} {\n\t${2:int} ${3:field}\n\n\t${1:Name}(${4:args}) {\n\t\tthis.${3:field} = ${4:args}\n\t}\n}"},
 		{"trigger": "struct", "contents": "struct ${1:Name} {\n\t${2:int} ${3:field}\n}"},
-		{"trigger": "interface", "contents": "interface ${1:Name} {\n\tpublic ${2:string} ${3:Method}()\n}"},
+		{"trigger": "interface", "contents": "interface ${1:Name} {\n\t${2:string} ${3:Method}()\n}"},
 		{"trigger": "enum", "contents": "enum ${1:Name} {\n\t${2:MemberA}\n\t${3:MemberB}\n}"},
-		{"trigger": "extend", "contents": "extend ${1:Parent}"},
-		{"trigger": "implement", "contents": "implement ${1:Interface}"},
 		{"trigger": "if", "contents": "if ${1:cond} {\n\t${2}\n}"},
 		{"trigger": "ifelse", "contents": "if ${1:cond} {\n\t${2}\n} else {\n\t${3}\n}"},
 		{"trigger": "else", "contents": "else {\n\t${1}\n}"},
@@ -30,8 +28,6 @@
 		{"trigger": "defer", "contents": "defer ${1:cleanup()}"},
 		{"trigger": "import", "contents": "import ${1:json}"},
 		{"trigger": "importas", "contents": "import ${1:json} as ${2:j}"},
-		{"trigger": "new", "contents": "new ${1:Name}(${2})"},
-		{"trigger": "constructor", "contents": "public constructor(${1:args}) {\n\t${2}\n}"},
 
 		// ===== 内建类型 =====
 		{"trigger": "int", "contents": "int"},

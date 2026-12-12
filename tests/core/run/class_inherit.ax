@@ -1,6 +1,6 @@
 // tests/run/class_inherit.ax —— 类单继承、构造函数 parent()、方法覆盖与父类引用多态
 // 验证点：
-//   1. 子类 Dog extend 父类 Animal（单继承）
+//   1. 子类 Dog 统一用 `:` 继承父类 Animal（单继承）
 //   2. 子类 constructor 首句调用 parent(n) 向父类构造函数传参
 //   3. 子类 override 父类方法 speak()
 //   4. 父类引用持子类对象，方法调用走 vtable 多态派发（应输出子类行为）

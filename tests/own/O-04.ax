@@ -1,9 +1,0 @@
-// EXPECT: E3037
-// 类成员缺少可见性修饰词
-class MyClass {
-    int x
-}
-
-int main() {
-    return 0
-}

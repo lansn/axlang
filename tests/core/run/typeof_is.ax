@@ -1,5 +1,5 @@
 // tests/core/run/typeof_is.ax —— 验证 `is x as Type` 前置语法（编译期类型查询）
-// 原 `typeof(x) is Type` 中缀形式已废除，统一使用 `is x as Type`
+// 验证 `is x as Type` 前置语法（编译期类型查询）
 import std.io
 import std.strconv
 

@@ -4,7 +4,7 @@ import std.io
 import std.strconv
 
 int main() {
-    map<string, int> m = {"a": 1, "b": 2, "c": 3}
+    map<string, int> m = {a: 1, b: 2, c: 3}
     for k, v in m {
         io.writeLine(k)
         io.writeLine(strconv.itoa(v))

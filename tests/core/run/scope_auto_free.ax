@@ -1,5 +1,5 @@
 // tests/core/run/scope_auto_free.ax —— 作用域自动释放验证
-// 验证点：var b = new Holder(100) 在作用域 } 处自动 ax_drop_Holder(&v_b)，
+// 验证点：var b = Holder(100) 在作用域 } 处自动 ax_drop_Holder(&v_b)，
 // 无需手写 defer free(b) 或 free(b)
 
 import std.io

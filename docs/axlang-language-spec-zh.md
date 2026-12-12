@@ -513,7 +513,7 @@ string name = "ax";         // 引用类型全局变量
 | parent | `parent` | 父类引用 |
 | 元组 | `(1, 2)` | 元组字面量 |
 | 数组 | `[1, 2, 3]` | 数组字面量 |
-| record | `{"k": 1}` | 记录字面量（键必须是字符串字面量） |
+| record | `{k: 1}` | 记录字面量（键为标识符） |
 | 调用 | `f(a, b)` | 函数调用 |
 | 方法调用 | `obj.method(a)` | 实例方法调用 |
 | 字段访问 | `obj.field` | 字段访问 |
@@ -924,7 +924,7 @@ func(void, int) f      // E4007：函数类型的参数位置
 - 类成员缺少可见性修饰符默认为 **`public`** —— 无需写修饰符，仅私有成员显式写 `private`。
 - `private` 只在本类内可见（`E3013`）。
 - 跨模块使用非 public 符号报 `E3013`。
-- 文件内符号默认私有，导出需写 `public`（`E3030`）。
+- 文件内符号默认 **`public`**，仅私有符号显式写 `private`（`E3030`）。
 - 接口成员不能写可见性修饰词（`E3011`）。
 - 结构体成员不能写可见性修饰词（一律 public，`E3011`）。
 
@@ -960,7 +960,7 @@ int main() {
 }
 ```
 
-边界：`sizeof` 与 `offsetof` 的值依赖目标平台布局（由 C 编译器裁决），目前不参与 `eval_const` 折叠，因此**不能作为 `static_assert` 条件**；但可用于编译期常量长度上下文，如 `global int buf[sizeof(int)]`、`int buf[sizeof(int)]`（由 C 编译器在生成代码阶段求值）。完整 `comptime` 函数执行尚未实现。
+边界：`sizeof` 与 `offsetof` 的值依赖目标平台布局（由 C 编译器裁决），目前不参与 `eval_const` 折叠，因此**不能作为 `static_assert` 条件**；但可用于编译期常量长度上下文，如 `int buf[sizeof(int)]`（由 C 编译器在生成代码阶段求值）。完整 `comptime` 函数执行尚未实现。
 
 ### 5.4 隐式转换位置 P1..P8
 
@@ -1116,13 +1116,13 @@ extern "C" {
     void ax_write_stdout(string s);
 }
 
-public int readLine(ref string out) {
+int readLine(ref string out) {
     unsafe {
         return ax_read_line(out)
     }
 }
 
-public void write(string s) {
+void write(string s) {
     unsafe {
         ax_write_stdout(s)
     }
@@ -1604,15 +1604,15 @@ axc 支持一次传入多个 `.ax` 文件，每个文件独立编译为 `{文件
 
 **文件 `dist/samples/utils.ax`**（工具函数模块）：
 ```ax
-public int utils_add(int a, int b) {
+int utils_add(int a, int b) {
     return a + b
 }
 
-public int utils_sub(int a, int b) {
+int utils_sub(int a, int b) {
     return a - b
 }
 
-public string utils_greet(string name) {
+string utils_greet(string name) {
     return "hello, " + name
 }
 ```
