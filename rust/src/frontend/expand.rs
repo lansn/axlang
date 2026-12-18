@@ -2029,13 +2029,16 @@ fn expand_tts(
                 result.push(TokenTree::Group { delim: delim.clone(), tts: expanded_inner });
                 i += 1;
             }
-            TokenTree::Repeat { kind, separator, tts: rep_tts } => {
-                // 重复展开：根据绑定的变量数量重复
-                // 先递归展开 rep_tts 内部的 Group（如 $( { $x } )* 中的 Group）
-                let expanded_rep = expand_tts(rep_tts, bindings);
-                let repeat_count = repeat_count_from(&expanded_rep, bindings);
+            TokenTree::Repeat { kind: _, separator, tts: rep_tts } => {
+                // 重复展开：先基于原始 rep_tts 计算重复次数（此时 $var 仍为 Var，可被 repeat_count_from 识别）
+                let repeat_count = repeat_count_from(rep_tts, bindings);
                 for r in 0..repeat_count {
-                    for tt in &expanded_rep {
+                    // 构造第 r 次重复的绑定：每个变量只取第 r 个值
+                    let bindings_r: HashMap<String, Vec<TokenTree>> = bindings
+                        .iter()
+                        .filter_map(|(k, v)| v.get(r).map(|tt| (k.clone(), vec![tt.clone()])))
+                        .collect();
+                    for tt in rep_tts {
                         match tt {
                             TokenTree::Var { name, .. } => {
                                 if let Some(v) = bindings.get(name) {
@@ -2043,6 +2046,11 @@ fn expand_tts(
                                         result.push(v[r].clone());
                                     }
                                 }
+                            }
+                            TokenTree::Group { delim, tts: inner } => {
+                                // 递归展开 Group 内部（如 $( { $x } )* 中的 Group），使用第 r 次绑定
+                                let expanded_inner = expand_tts(inner, &bindings_r);
+                                result.push(TokenTree::Group { delim: delim.clone(), tts: expanded_inner });
                             }
                             _ => result.push(tt.clone()),
                         }
