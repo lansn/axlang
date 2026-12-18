@@ -1,0 +1,8 @@
+// EXPECT: E7013
+// 负用例：ptr[i] 不在 unsafe 块中使用，应报 E7013
+int main() {
+    int x = 42;
+    int* p = &x;
+    int v = p[0];
+    return 0;
+}

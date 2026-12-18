@@ -1,0 +1,22 @@
+// tests/core/run/volatile_field_test.ax —— @volatile 结构体字段验证
+// 验证点：
+// 1. struct 字段可声明 @volatile，C 层生成 volatile 类型限定符
+// 2. @volatile 字段可正常读写
+// 3. 多个字段混合 @volatile 和普通字段
+
+struct RegMap {
+    @volatile int ctrl
+    int status
+    @volatile int data
+}
+
+int main() {
+    RegMap r
+    r.ctrl = 1
+    r.status = 2
+    r.data = 3
+    println("ctrl={r.ctrl}")
+    println("status={r.status}")
+    println("data={r.data}")
+    return 0
+}

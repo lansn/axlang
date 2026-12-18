@@ -1,0 +1,7 @@
+c1 == c2: true
+c1 == c3: false
+hashCode(c1) = 0
+hashCode(c2) = 0
+hashCode(c3) = 2
+toString(c1) = Red
+toString(c3) = Blue

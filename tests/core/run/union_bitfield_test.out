@@ -1,0 +1,10 @@
+union i:
+42
+union u:
+4000000000
+flags a:
+-3
+flags b:
+-15
+flags rest:
+100

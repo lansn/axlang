@@ -1,0 +1,45 @@
+// tests/core/run/string_index_sugar.ax —— s[i] 语法糖测试
+// s[i] 应该与 s.at(i) 等价，返回 string?（单字符字符串，越界返回 null）
+
+int main() {
+    string s = "Axlang"
+    int n = s.len()
+    println("len=")
+    println(n)
+
+    // 逐字符遍历，用 s[i] 访问
+    int i = 0
+    for ; i < n; i = i + 1 {
+        string ch = s[i] ?? "?"
+        println("s[")
+        println(i)
+        println("]=")
+        println(ch)
+    }
+
+    // 越界返回 null，?? 提供默认值
+    string oob = s[100] ?? "OUT"
+    println("oob=")
+    println(oob)
+
+    // s[i] 与 s.at(i) 等价
+    int j = 0
+    for ; j < n; j = j + 1 {
+        string a = s[j] ?? ""
+        string b = s.at(j) ?? ""
+        if a != b {
+            println("mismatch at ")
+            println(j)
+            return 1
+        }
+    }
+    println("s[i] == s.at(i) OK")
+
+    // 空字符串访问
+    string empty = ""
+    string e = empty[0] ?? "EMPTY"
+    println("empty[0]=")
+    println(e)
+
+    return 0
+}

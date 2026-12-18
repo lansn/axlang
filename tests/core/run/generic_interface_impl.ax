@@ -1,0 +1,35 @@
+// tests/core/run/generic_interface_impl.ax —— 类实现泛型接口 interface I<T>
+// 覆盖：class C : I<int>（具体类型实参）、class Box<T> : I<T>（类型参数透传）
+
+interface I<T> {
+    T getValue();
+    void setValue(T v);
+}
+
+class BoxInt : I<int> {
+    int val;
+    BoxInt(int v) { this.val = v; }
+    int getValue() { return this.val; }
+    void setValue(int v) { this.val = v; }
+}
+
+class Box<T> : I<T> {
+    T val;
+    Box(T v) { this.val = v; }
+    T getValue() { return this.val; }
+    void setValue(T v) { this.val = v; }
+}
+
+int main() {
+    BoxInt b1 = BoxInt(42);
+    b1.setValue(100);
+    int r1 = b1.getValue();
+    println(r1);
+
+    Box<int> b2 = Box<int>(7);
+    b2.setValue(21);
+    int r2 = b2.getValue();
+    println(r2);
+
+    return 0
+}

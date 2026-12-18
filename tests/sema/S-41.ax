@@ -1,0 +1,12 @@
+// tests/sema/S-41.ax
+// EXPECT: E7007
+// & 作用于不可写位置（算术表达式）
+import std.io
+
+int bad_addr_literal() {
+    return &(1 + 2)  // E7007：算术表达式不是可写位置
+}
+
+int main() {
+    return 0
+}

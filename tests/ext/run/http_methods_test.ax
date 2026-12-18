@@ -1,0 +1,98 @@
+// tests/ext/run/http_methods_test.ax —— std.net.http 全方法本地服务测试
+// 验证全部 9 种标准方法：GET / HEAD / POST / PUT / DELETE / CONNECT / OPTIONS / TRACE / PATCH，
+// 以及自定义请求头（Authorization）和状态码常量。
+//
+// 需配合 tests/ext/run/http_test_server.py 本地 HTTP 服务器使用。
+// 服务器监听 127.0.0.1:18765，接收请求并将请求写入临时文件。
+//
+// 启动方式：
+//   python tests/ext/run/http_test_server.py &   # 后台启动服务器
+//   dist/axc.exe run tests/ext/run/http_methods_test.ax   # 运行 ax 测试
+//   kill %1   # 测试结束后停止服务器
+
+import std.net.http
+import std.strconv
+
+int main() {
+    string jsonBody = "{\"test\":1,\"action\":\"all_methods\"}"
+    string[] authHeaders = ["Authorization: Bearer test-token-123"]
+
+    int failures = 0
+
+    // ---------- GET ----------
+    int getStatus = http.getStatus("http://127.0.0.1:18765/api/test", 5000)
+    string getBody = http.get("http://127.0.0.1:18765/api/test")
+    println("GET status=" + strconv.itoa(getStatus) + " body=" + getBody)
+    if getStatus != http.StatusOK { failures = failures + 1 }
+
+    // ---------- HEAD ----------
+    int headStatus = http.headStatus("http://127.0.0.1:18765/api/test", 5000)
+    string headBody = http.head("http://127.0.0.1:18765/api/test")
+    println("HEAD status=" + strconv.itoa(headStatus) + " bodyLen=" + strconv.itoa(headBody.len()))
+    if headStatus != http.StatusOK { failures = failures + 1 }
+
+    // ---------- POST ----------
+    int postStatus = http.postStatus("http://127.0.0.1:18765/api/test", "application/json", jsonBody)
+    string postBody = http.post("http://127.0.0.1:18765/api/test", "application/json", jsonBody)
+    println("POST status=" + strconv.itoa(postStatus) + " body=" + postBody)
+    if postStatus != http.StatusOK { failures = failures + 1 }
+
+    // ---------- PUT ----------
+    int putStatus = http.putStatus("http://127.0.0.1:18765/api/test", "application/json", jsonBody)
+    string putBody = http.put("http://127.0.0.1:18765/api/test", "application/json", jsonBody)
+    println("PUT status=" + strconv.itoa(putStatus) + " body=" + putBody)
+    if putStatus != http.StatusOK { failures = failures + 1 }
+
+    // ---------- DELETE ----------
+    int delStatus = http.deleteStatus("http://127.0.0.1:18765/api/test")
+    string delBody = http.delete("http://127.0.0.1:18765/api/test")
+    println("DELETE status=" + strconv.itoa(delStatus) + " body=" + delBody)
+    if delStatus != http.StatusOK { failures = failures + 1 }
+
+    // ---------- PATCH ----------
+    int patchStatus = http.patchStatus("http://127.0.0.1:18765/api/test", "application/json", jsonBody)
+    string patchBody = http.patch("http://127.0.0.1:18765/api/test", "application/json", jsonBody)
+    println("PATCH status=" + strconv.itoa(patchStatus) + " body=" + patchBody)
+    if patchStatus != http.StatusOK { failures = failures + 1 }
+
+    // ---------- OPTIONS ----------
+    int optStatus = http.optionsStatus("http://127.0.0.1:18765/api/test", 5000)
+    string optBody = http.options("http://127.0.0.1:18765/api/test")
+    println("OPTIONS status=" + strconv.itoa(optStatus) + " body=" + optBody)
+    if optStatus != http.StatusOK { failures = failures + 1 }
+
+    // ---------- CONNECT ----------
+    int connStatus = http.connect("http://127.0.0.1:18765/api/test", 5000)
+    println("CONNECT status=" + strconv.itoa(connStatus))
+    if connStatus != http.StatusOK { failures = failures + 1 }
+
+    // ---------- TRACE ----------
+    int traceStatus = http.traceStatus("http://127.0.0.1:18765/api/test", 5000)
+    string traceBody = http.trace("http://127.0.0.1:18765/api/test")
+    println("TRACE status=" + strconv.itoa(traceStatus) + " bodyLen=" + strconv.itoa(traceBody.len()))
+    if traceStatus != http.StatusOK { failures = failures + 1 }
+
+    // ---------- 自定义请求头（Authorization）----------
+    string[] authResult = http.doRequest("GET", "http://127.0.0.1:18765/api/test", authHeaders, "", "", 5000)
+    int authCode = strconv.parseInt(authResult[0], 10)
+    string authBody = authResult[1]
+    println("Auth GET status=" + strconv.itoa(authCode) + " body=" + authBody)
+    if authCode != http.StatusOK { failures = failures + 1 }
+    free(authResult)
+
+    // ---------- 状态码常量 ----------
+    println("StatusOK=" + strconv.itoa(http.StatusOK))
+    println("StatusCreated=" + strconv.itoa(http.StatusCreated))
+    println("StatusNotFound=" + strconv.itoa(http.StatusNotFound))
+    println("StatusInternalServerError=" + strconv.itoa(http.StatusInternalServerError))
+    if http.StatusOK != 200 { failures = failures + 1 }
+    if http.StatusNotFound != 404 { failures = failures + 1 }
+    if http.StatusInternalServerError != 500 { failures = failures + 1 }
+
+    if failures == 0 {
+        println("ALL_HTTP_METHODS_OK")
+    } else {
+        println("HTTP_TEST_FAILED count=" + strconv.itoa(failures))
+    }
+    return failures
+}

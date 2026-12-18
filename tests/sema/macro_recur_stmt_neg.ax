@@ -1,0 +1,8 @@
+// tests/sema/macro_recur_stmt_neg.ax —— 递归语句宏，应报 E2018 而非 axc 卡死
+// EXPECT: E2018
+macro loop5(n) { if n > 0 { loop5(n - 1); } }
+
+int main() {
+    loop5(100)
+    return 0
+}

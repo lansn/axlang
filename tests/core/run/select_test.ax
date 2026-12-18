@@ -1,0 +1,57 @@
+// tests/core/run/select_test.ax —— select 通道多路复用（Go 风格）
+// 验证：default 分支、recv case 取值、send case 发送、多就绪时任一分支执行
+import std.strconv
+import std.sync
+
+Channel ch1
+Channel ch2
+Channel ch3
+
+int main() {
+    // 1) default：两个空无缓冲通道均无数据 → 执行 default
+    sync.channelInit(&mut ch1, 0)
+    sync.channelInit(&mut ch2, 0)
+    int a = 0
+    select {
+        case a <- ch1: { println("unexpected1") }
+        case a <- ch2: { println("unexpected2") }
+        default: { println("default1") }
+    }
+    sync.channelDestroy(&mut ch1)
+    sync.channelDestroy(&mut ch2)
+
+    // 2) recv：缓冲通道预置一个值 → 接收分支就绪并取值
+    sync.channelInit(&mut ch1, 1)
+    ch1 <- 77
+    int v = 0
+    select {
+        case v <- ch1: { println("recv="); println(strconv.itoa(v)) }
+        default: { println("default-unexpected") }
+    }
+    println("recvcheck=")
+    println(strconv.itoa(v))
+
+    // 3) send：缓冲通道有空位 → 发送分支就绪，再把值取回校验
+    sync.channelInit(&mut ch2, 1)
+    select {
+        case ch2 <- 88: { println("sent="); println(strconv.itoa(sync.channelReceive(&mut ch2))) }
+        default: { println("default-unexpected2") }
+    }
+
+    // 4) 多就绪：ch1、ch2 均有一个值，select 选一个执行，两分支输出相同（确定性基线）
+    sync.channelInit(&mut ch1, 1)
+    sync.channelInit(&mut ch2, 1)
+    ch1 <- 1
+    ch2 <- 1
+    int picked = 0
+    select {
+        case picked <- ch1: { println("picked="); println(strconv.itoa(picked)) }
+        case picked <- ch2: { println("picked="); println(strconv.itoa(picked)) }
+        default: { println("default-unexpected3") }
+    }
+
+    sync.channelDestroy(&mut ch1)
+    sync.channelDestroy(&mut ch2)
+    sync.channelDestroy(&mut ch3)
+    return 0
+}

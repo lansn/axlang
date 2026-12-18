@@ -1,0 +1,38 @@
+// tests/core/run/catch_omit_error_prefix.ax
+// 验证 catch 分支可省略 error. 前缀
+// catch NotFound e  等价于  catch error.NotFound e
+// catch Invalid e   等价于  catch error.Invalid e
+// catch error e     等价于  catch error e（原有写法保持）
+
+int main() {
+    // 省略 error. 前缀：catch NotFound e
+    try {
+        throw error.NotFound("not found")
+    } catch NotFound e {
+        println("caught NotFound (omitted prefix): " + e.msg)
+    }
+
+    // 省略 error. 前缀：catch Invalid e
+    try {
+        throw error.Invalid("bad value")
+    } catch Invalid e {
+        println("caught Invalid (omitted prefix): " + e.msg)
+    }
+
+    // 原有写法保持：catch error e
+    try {
+        throw error.NotFound("not found")
+    } catch error e {
+        println("caught error (original syntax): " + e.msg)
+    }
+
+    // 原有写法保持：catch error.NotFound e
+    try {
+        throw error.NotFound("not found")
+    } catch error.NotFound e {
+        println("caught error.NotFound (original syntax): " + e.msg)
+    }
+
+    println("catch_omit_error_prefix_ok")
+    return 0
+}

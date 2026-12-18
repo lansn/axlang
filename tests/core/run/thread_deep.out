@@ -1,0 +1,8 @@
+shared_count (期望 5):
+5
+atomic_val (期望 5):
+5
+atomic_after_cas (期望 100):
+100
+init_counter (每次 onceDo 执行，期望 5):
+5

@@ -1,0 +1,40 @@
+// tests/core/run/func_overload_deep.ax —— 函数重载深度测试
+// 验证点：
+//   1. 不同参数数量的重载（add 2参 vs 3参）
+//   2. 重载调用点按实参数量选择正确重载
+// 注意：axlang 函数重载仅支持不同参数数量，不支持不同参数类型同名
+import std.strconv
+
+// 不同参数数量的重载
+int add(int a, int b) {
+    return a + b
+}
+
+int add(int a, int b, int c) {
+    return a + b + c
+}
+
+// 不同参数数量 + 不同返回类型
+int mul(int a, int b) {
+    return a * b
+}
+
+int mul(int a, int b, int c) {
+    return a * b * c
+}
+
+int main() {
+    // ---------- 1. 参数数量重载 ----------
+    println("add2=")
+    println(strconv.itoa(add(1, 2)))       // 3
+    println("add3=")
+    println(strconv.itoa(add(1, 2, 3)))    // 6
+
+    // ---------- 2. 另一组重载 ----------
+    println("mul2=")
+    println(strconv.itoa(mul(2, 3)))       // 6
+    println("mul3=")
+    println(strconv.itoa(mul(2, 3, 4)))    // 24
+
+    return 0
+}

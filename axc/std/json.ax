@@ -1,0 +1,70 @@
+// axc/std/json.ax —— axlang 标准库 json 模块（ax 语法源码）
+// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
+// 与用户库一样，由 ax 编译器直接解析，生成对应的 C 源码供 gcc 编译。
+//
+// 对标 Go encoding/json。ax 层仅包装 axrt C 原语，
+// 通过 extern "C" 声明 + unsafe 块调用，不引入 ax 编译器内建能力。
+//
+// 导出函数命名采用 camelCase 风格，如 stringify / valid。
+// ax 代码中通过 std.json.stringify(...) 调用模块级函数。
+//
+extern "C" {
+    string ax_json_stringify(object v);
+    string ax_json_marshal_indent(object v, string prefix, string indent);
+    int ax_json_valid(string s);
+    result<map<string, object>> ax_json_parse_result(string s);
+}
+
+// ---------- 模块级函数（camelCase 命名） ----------
+
+/**
+ * 函数名：stringify
+ * 功能：将对象 v 序列化为 JSON 字符串
+ * 输入参数：v (object) - 要序列化的对象
+ * 输出参数：string - JSON 格式的字符串
+ * 修订日期：2026-11-27
+ */
+string stringify(object v) {
+    unsafe {
+        return ax_json_stringify(v)
+    }
+}
+
+/**
+ * 函数名：marshalIndent
+ * 功能：将对象 v 序列化为带缩进的 JSON 字符串
+ * 输入参数：v (object) - 要序列化的对象；prefix (string) - 每行前缀；indent (string) - 缩进字符串
+ * 输出参数：string - 带缩进的 JSON 格式字符串
+ * 修订日期：2026-11-27
+ */
+string marshalIndent(object v, string prefix, string indent) {
+    unsafe {
+        return ax_json_marshal_indent(v, prefix, indent)
+    }
+}
+
+/**
+ * 函数名：valid
+ * 功能：判断字符串 s 是否为合法的 JSON
+ * 输入参数：s (string) - 待判断的字符串
+ * 输出参数：int - 1 表示合法，0 表示非法
+ * 修订日期：2026-11-27
+ */
+int valid(string s) {
+    unsafe {
+        return ax_json_valid(s)
+    }
+}
+
+/**
+ * 函数名：parse
+ * 功能：解析 JSON 字符串 s 为 map<string, object>
+ * 输入参数：s (string) - 待解析的 JSON 字符串
+ * 输出参数：result<map<string, object>> - 解析结果，ok 为 map，err 为解析错误
+ * 修订日期：2026-11-28
+ */
+result<map<string, object>> parse(string s) {
+    unsafe {
+        return ax_json_parse_result(s)
+    }
+}

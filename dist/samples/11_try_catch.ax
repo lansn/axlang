@@ -1,0 +1,23 @@
+// samples/11_try_catch.ax —— try/catch 详细示例
+import std.strconv
+
+int divide(int a, int b) {
+    return a / b
+}
+
+int main() {
+    try {
+        int b = 0
+        if b == 0 {
+            throw error.Invalid("cannot divide by zero")
+        }
+        int r = divide(10, b)
+        println("result=")
+        println(strconv.itoa(r))
+    } catch error.Invalid e {
+        println("invalid argument")
+    } catch error e {
+        println("other error")
+    }
+    return 0
+}

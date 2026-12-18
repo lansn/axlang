@@ -1,0 +1,9 @@
+p1 == p2: true
+p1 == p3: false
+hashCode(p1) = 7
+hashCode(p2) = 7
+hashCode(p3) = 3
+toString(p1) = Point{x=3, y=4}
+toString(p3) = Point{x=5, y=6}
+per1 == per2: true
+toString(per1) = Person(Alice,30)

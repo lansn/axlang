@@ -1,0 +1,42 @@
+// tests/run/math_big.ax —— math.big 模块功能测试（对标 Go math/big，任意精度整数运算）
+// 验证 big.add / big.mul / big.div 的语义检查与运行时正确性。
+import std.math.big
+
+int main() {
+    // ---------- add ----------
+    println("add(123, 456)=")
+    println(big.add("123", "456"))
+    println("add(999, 1)=")
+    println(big.add("999", "1"))
+    println("add(-123, 456)=")
+    println(big.add("-123", "456"))
+    println("add(123, -456)=")
+    println(big.add("123", "-456"))
+    println("add(-123, -456)=")
+    println(big.add("-123", "-456"))
+    println("add(0, 0)=")
+    println(big.add("0", "0"))
+    // ---------- mul ----------
+    println("mul(123, 456)=")
+    println(big.mul("123", "456"))
+    println("mul(999, 999)=")
+    println(big.mul("999", "999"))
+    println("mul(-123, 456)=")
+    println(big.mul("-123", "456"))
+    println("mul(0, 123)=")
+    println(big.mul("0", "123"))
+    // ---------- div ----------
+    println("div(1000, 3)=")
+    println(big.div("1000", "3"))
+    println("div(100, 7)=")
+    println(big.div("100", "7"))
+    println("div(-100, 7)=")
+    println(big.div("-100", "7"))
+    println("div(100, -7)=")
+    println(big.div("100", "-7"))
+    println("div(1000, 1000)=")
+    println(big.div("1000", "1000"))
+    println("div(5, 10)=")
+    println(big.div("5", "10"))
+    return 0
+}

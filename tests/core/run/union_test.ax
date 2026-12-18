@@ -1,0 +1,65 @@
+// tests/core/run/union_test.ax —— 联合类型 (P7): A | B
+// 验证点：
+//   1. 单类型 -> Union 隐式转换
+//   2. Union -> 单类型 运行时窄化 int(u) / string(u)
+//   3. match 对联合类型的穷举分支（Pat::Type，每个成员对应一个分支）
+//   4. is x as Type 对联合类型的运行时窄化（then/else 分支内类型收窄）
+
+import std.strconv
+
+int main() {
+    // ---------- 1. 单类型 -> Union 隐式转换 ----------
+    int|string u = 42
+    int v = int(u)
+    println("v=")
+    println(strconv.itoa(v))  // 42
+
+    u = "hello"
+    string s = string(u)
+    println("s=")
+    println(s)  // hello
+
+    // ---------- 2. match 对联合类型（穷举 Pat::Type） ----------
+    int|string w = 100
+    int sum = match w {
+        int a => a,
+        string b => 1,
+    }
+    println("match_int=")
+    println(strconv.itoa(sum))  // 100
+
+    w = "x"
+    sum = match w {
+        int a => a,
+        string b => 1,
+    }
+    println("match_str=")
+    println(strconv.itoa(sum))  // 1
+
+    // ---------- 3. is x as Type 运行时窄化 ----------
+    int|string z = 200
+    if is z as int {
+        int narrowed = z
+        println("narrowed_int=")
+        println(strconv.itoa(narrowed))  // 200
+    } else {
+        println("not_int")
+    }
+
+    if is z as string {
+        println("is_string")
+    } else {
+        println("not_string")  // z 当前是 int，不是 string
+    }
+
+    z = "world"
+    if is z as string {
+        string narrowed_str = z
+        println("narrowed_str=")
+        println(narrowed_str)  // world
+    } else {
+        println("not_string2")
+    }
+
+    return 0
+}

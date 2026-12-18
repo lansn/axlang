@@ -1,0 +1,7 @@
+// EXPECT: E2016
+// defer 括号参数只接受 ok / fail。
+void mark() { }
+int main() {
+    defer(exit) mark()
+    return 0
+}

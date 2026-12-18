@@ -1,0 +1,38 @@
+// tests/core/run/brace_lit_shorthand_key.ax —— { a: 1 } 标识符键简写
+// 验证点：
+//   1. { a: 1 } 标识符键自动当作字符串键 "a"
+//   2. 混合字符串键和标识符键
+//   3. 嵌套简写键
+import std.strconv
+
+int main() {
+    // ---------- 1. 标识符键 { a: 1 } ----------
+    map<string, int> m = { a: 1, b: 2, c: 3 }
+    println("m_a=")
+    println(strconv.itoa(m["a"]))   // 1
+    println("m_b=")
+    println(strconv.itoa(m["b"]))   // 2
+    println("m_c=")
+    println(strconv.itoa(m["c"]))   // 3
+
+    // ---------- 2. 混合字符串键和标识符键 ----------
+    map<string, int> mixed = { x: 10, y: 20 }
+    println("mixed_x=")
+    println(strconv.itoa(mixed["x"]))   // 10
+    println("mixed_y=")
+    println(strconv.itoa(mixed["y"]))   // 20
+
+    // ---------- 3. 嵌套简写键 ----------
+    map<string, map<string, int>> nested = {}
+    map<string, int> inner = { a: 1, b: 2 }
+    nested["group1"] = inner
+    println("nested_a=")
+    println(strconv.itoa(nested["group1"]["a"]))   // 1
+    println("nested_b=")
+    println(strconv.itoa(nested["group1"]["b"]))   // 2
+
+    free(m)
+    free(mixed)
+    free(nested)
+    return 0
+}

@@ -1,0 +1,24 @@
+// 测试共享库（--kind=shared）与 PIC 支持（P2）
+// export 关键字标记的函数会被导出为 ax_export_* 符号，供外部调用
+// 私有函数只在模块内可见
+
+export int add(int a, int b) {
+    return a + b;
+}
+
+export int sub(int a, int b) {
+    return a - b;
+}
+
+// 私有辅助函数，不导出
+int mul(int a, int b) {
+    return a * b;
+}
+
+export int mul_wrapped(int a, int b) {
+    return mul(a, b);
+}
+
+export int neg(int x) {
+    return -x;
+}

@@ -1,0 +1,13 @@
+new=11
+set=12
+pair=3,4
+wrap=13
+nest=14
+str=hi
+dup=13
+chain=2
+cmp=0
+rec=42
+arr=1,2
+pass=7
+child=10,11

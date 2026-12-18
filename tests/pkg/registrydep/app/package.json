@@ -1,0 +1,5 @@
+{
+  "deps": {
+    "mymath": { "source": "registry", "registry": "file:///d:/Project/axlang/tests/pkg/registrydep/index.txt", "version": "^1.0.0" }
+  }
+}

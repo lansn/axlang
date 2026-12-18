@@ -1,0 +1,20 @@
+// samples/05_result.ax —— 结果类型 result<T>
+import std.strconv
+
+result<int> safeDiv(int a, int b) {
+    if b == 0 {
+        throw error.Invalid("divisor cannot be zero")
+    }
+    return ok(a / b)
+}
+
+int main() {
+    try {
+        int r = safeDiv(10, 2)
+        println("result=")
+        println(strconv.itoa(r))
+    } catch error e {
+        println("error occurred")
+    }
+    return 0
+}

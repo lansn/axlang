@@ -1,0 +1,7 @@
+// tests/ext/run/io_test.ax —— 只使用 std.io
+import std.io
+
+int main() {
+    io.write("hello")
+    return 0
+}

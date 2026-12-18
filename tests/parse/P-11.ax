@@ -1,0 +1,14 @@
+// EXPECT: E2004
+// C 式悬空 else：内层 if 作为 then 分支无 {}，被强制花括号规则拦下。
+// 若无此约束，else 会被内层 if 抢走，产生与缩进不符的陷阱。
+import std.io
+int main() {
+    bool a = false
+    bool b = true
+    if a
+        if b
+            io.writeLine("inner")
+    else
+        io.writeLine("outer")
+    return 0
+}

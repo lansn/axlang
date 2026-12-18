@@ -1,0 +1,51 @@
+// tests/run/test_slice.ax —— P4-C Slice<T> 切片类型
+// 验证：slice<T> 类型声明、arr[lo..hi] 产生 Slice<T>、len/cap、元素访问、范围赋值、再切片、T[]<->Slice<T> 转换
+import std.strconv
+
+int main() {
+    var arr = [10, 20, 30, 40, 50]
+
+    // arr[1..4] → slice<int> 视图，长度 3（元素 20,30,40），不拥有底层数据
+    slice<int> s = arr[1..4]
+    println("s.len=")
+    println(strconv.itoa(s.len))
+    println("s.cap=")
+    println(strconv.itoa(s.cap))
+    println("s[0]=")
+    println(strconv.itoa(s[0]))
+    println("s[1]=")
+    println(strconv.itoa(s[1]))
+    println("s[2]=")
+    println(strconv.itoa(s[2]))
+
+    // 再切片：s[0..2] → 新 slice（深拷贝）
+    slice<int> t = s[0..2]
+    println("t.len=")
+    println(strconv.itoa(t.len))
+    println("t[0]=")
+    println(strconv.itoa(t[0]))
+    println("t[1]=")
+    println(strconv.itoa(t[1]))
+
+    // 范围赋值：s[0..2] = [99, 98]
+    s[0..2] = [99, 98]
+    println("after assign s[0]=")
+    println(strconv.itoa(s[0]))
+    println("after assign s[1]=")
+    println(strconv.itoa(s[1]))
+    println("after assign s[2]=")
+    println(strconv.itoa(s[2]))
+
+    // Slice<T> -> T[]：复制到堆，拥有底层数据
+    int[] copied = s
+    println("copied.len=")
+    println(strconv.itoa(copied.len))
+    println("copied[0]=")
+    println(strconv.itoa(copied[0]))
+    println("copied[2]=")
+    println(strconv.itoa(copied[2]))
+    free(arr)
+    free(copied)
+
+    return 0
+}

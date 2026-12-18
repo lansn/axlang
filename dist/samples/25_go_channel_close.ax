@@ -1,0 +1,52 @@
+// samples/25_go_channel_close.ax —— Go 风格并发：通道关闭检测
+// 发送方发送 3 个值后关闭通道，接收方通过 channelClosed 判断耗尽
+
+import std.strconv
+import std.sync
+
+Channel ch
+WaitGroup wg
+int g_count = 0
+
+void sender(object ctx) {
+    ch <- 1
+    ch <- 2
+    ch <- 3
+    std.sync.channelClose(&mut ch)
+    std.sync.waitgroupDone(&mut wg)
+}
+
+int main() {
+    std.sync.channelInit(&mut ch, 2)  // 缓冲容量 2
+
+    std.sync.waitgroupAdd(&mut wg, 1)
+    go sender(0)
+
+    // 接收方：循环接收直到通道关闭且为空
+    for ;; {
+        bool closed = std.sync.channelClosed(&mut ch)
+        int len = std.sync.channelLen(&mut ch)
+        if closed && len == 0 {
+            break
+        }
+        if len > 0 {
+            int v <- ch
+            g_count = g_count + v
+        }
+    }
+
+    std.sync.waitgroupWait(&mut wg)
+
+    std.sync.channelDestroy(&mut ch)
+
+    println("channel close count=")
+    println(strconv.itoa(g_count))  // 预期 1+2+3=6
+
+    if g_count == 6 {
+        println("channel close: PASS")
+    } else {
+        println("channel close: FAIL")
+    }
+
+    return 0
+}

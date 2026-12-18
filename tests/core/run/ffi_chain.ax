@@ -1,0 +1,15 @@
+// 验证 extern "C" 链式单函数声明语法糖（借鉴 Groovy/D）
+// extern "C" int puts(string s)  —— 无大括号，无分号
+
+extern "C" int puts(string s)
+extern "C" int atoi(string s)
+
+int main() {
+    unsafe {
+        int rc = puts("hello from axlang FFI chain");
+        if rc < 0 {
+            return 1
+        }
+    }
+    return 0
+}

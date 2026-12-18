@@ -1,0 +1,7 @@
+s1 == s2: true
+s1 == s3: true
+hashCode(s1) = 42
+hashCode(s2) = 42
+hashCode(s3) = 99
+toString(s1) = Circle
+toString(s3) = Square

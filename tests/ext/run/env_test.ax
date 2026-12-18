@@ -1,0 +1,65 @@
+// tests/run/env_test.ax —— 标准库 std.env
+import std.env
+import std.os
+import std.strconv
+
+int main() {
+    // 设置测试环境变量
+    int setR = int(os.setenv("AX_TEST_FOO", "bar"))
+    println("setenv(AX_TEST_FOO)=")
+    println(strconv.itoa(setR))
+
+    // exists：存在
+    int ex1 = env.exists("AX_TEST_FOO")
+    println("exists(AX_TEST_FOO)=")
+    println(strconv.itoa(ex1))
+
+    // exists：不存在
+    int ex2 = env.exists("AX_TEST_DOES_NOT_EXIST_XYZ")
+    println("exists(AX_TEST_DOES_NOT_EXIST_XYZ)=")
+    println(strconv.itoa(ex2))
+
+    // expand：$VAR 形式
+    string e1 = env.expand("value=$AX_TEST_FOO")
+    println("expand(value=$AX_TEST_FOO)=")
+    println(e1)
+
+    // expand：未设置的变量展开为空字符串
+    string e3 = env.expand("missing=$AX_TEST_DOES_NOT_EXIST_XYZ")
+    println("expand(missing=$AX_TEST_DOES_NOT_EXIST_XYZ)=")
+    println(e3)
+
+    // 注：${VAR} 形式与 $VAR 共用 axrt 层同一条展开代码路径，此处不再重复测试
+
+    // all：获取所有环境变量
+    string[] allEnv = env.all()
+    int n = allEnv.len()
+    println("all() count=")
+    println(strconv.itoa(n))
+
+    // 打印前 5 个（避免输出过多）
+    int limit = 5
+    if n < limit {
+        limit = n
+    }
+    int i = 0
+    for ; i < limit; i = i + 1 {
+        println("  env[")
+        println(strconv.itoa(i))
+        println("]=")
+        println(allEnv[i])
+    }
+
+    // clearenv：清除所有环境变量
+    int clr = int(env.clearenv())
+    println("clearenv()=")
+    println(strconv.itoa(clr))
+
+    // clearenv 后 exists 应返回 0
+    int ex3 = env.exists("AX_TEST_FOO")
+    println("exists(AX_TEST_FOO) after clearenv=")
+    println(strconv.itoa(ex3))
+    free(allEnv)
+
+    return 0
+}

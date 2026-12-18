@@ -1,0 +1,13 @@
+=== Dog.speak() ===
+Rex says woof (parent: Rex makes animal sound)
+=== Dog.bark() ===
+Rex barks: Rex says woof (parent: Rex makes animal sound)
+Rex calls parent speak: Rex makes animal sound
+=== Puppy.bark() ===
+Buddy barks: Buddy says woof (parent: Buddy makes animal sound)
+Buddy calls parent speak: Buddy makes animal sound
+Buddy is a puppy, small bark
+=== Animal a = Dog(...) speak() ===
+Max says woof (parent: Max makes animal sound)
+=== Animal a = Dog(...) feed() ===
+feeding Max

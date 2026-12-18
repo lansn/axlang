@@ -1,0 +1,12 @@
+mod_inverse(3,10)=
+7
+mod_inverse(7,10)=
+3
+mod_inverse(5,22)=
+9
+mod_inverse(17,43)=
+38
+mod_inverse(2,4)=
+-1
+mod_inverse(6,9)=
+-1

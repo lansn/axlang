@@ -1,0 +1,26 @@
+// tests/run/net_http_get.ax —— net.http 模块语法/语义检查测试
+// 验证 std.net.http.get / post / getStatus / postStatus 的编译通过
+
+import std.net.http
+import std.strconv
+
+int main() {
+    string url = "http://example.com/api/data"
+    string body = http.get(url)
+    int status = http.getStatus(url, 10000)
+    
+    string postUrl = "http://example.com/api/submit"
+    string contentType = "application/json"
+    string postBody = "{\"key\":\"value\"}"
+    string postResp = http.post(postUrl, contentType, postBody)
+    int postStatus = http.postStatus(postUrl, contentType, postBody)
+    
+    println(body)
+    println(postResp)
+    println("status=")
+    println(strconv.itoa(status))
+    println("postStatus=")
+    println(strconv.itoa(postStatus))
+    
+    return 0
+}

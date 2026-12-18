@@ -1,0 +1,10 @@
+// tests/run/time_test.ax —— 标准库 std.time
+import std.time
+import std.strconv
+
+int main() {
+    int64 ms = time.nowMs()
+    println("nowMs=")
+    println(strconv.itoa(ms))
+    return 0
+}

@@ -1,0 +1,93 @@
+// 验证三段式 for 所有写法
+import std.strconv
+
+int main() {
+    // 1. 空 init
+    int j = 0
+    int s1 = 0
+    for ; j < 3; j++ {
+        s1 = s1 + j
+    }
+    println("1-empty-init:")
+    println(strconv.itoa(s1))
+
+    // 2. 表达式 init（j 在外层）
+    int s2 = 0
+    for j; j < 3; j++ {
+        s2 = s2 + j
+    }
+    println("2-expr-init:")
+    println(strconv.itoa(s2))
+
+    // 3. Go 风格
+    int s3 = 0
+    for i := 0; i < 3; i++ {
+        s3 = s3 + i
+    }
+    println("3-go-style:")
+    println(strconv.itoa(s3))
+
+    // 4. C 风格
+    int s4 = 0
+    for int a=0; a<3; a++ {
+        s4 = s4 + a
+    }
+    println("4-c-style:")
+    println(strconv.itoa(s4))
+
+    // 5. ax 风格 var
+    int s5 = 0
+    for var b=0; b<3; b++ {
+        s5 = s5 + b
+    }
+    println("5-ax-style:")
+    println(strconv.itoa(s5))
+
+    // 6. 无 cond
+    int s6 = 0
+    int m = 0
+    for ; ; {
+        s6 = s6 + m
+        m = m + 1
+        if m >= 3 {
+            break
+        }
+    }
+    println("6-no-cond:")
+    println(strconv.itoa(s6))
+
+    // 7. 无 step
+    int s7 = 0
+    for n := 0; n < 3; {
+        s7 = s7 + n
+        n = n + 1
+    }
+    println("7-no-step:")
+    println(strconv.itoa(s7))
+
+    // 8. step 赋值
+    int s8 = 0
+    for k := 0; k < 6; k = k + 2 {
+        s8 = s8 + k
+    }
+    println("8-step-assign:")
+    println(strconv.itoa(s8))
+
+    // 9. step 自增 i++
+    int s9 = 0
+    for p := 0; p < 3; p++ {
+        s9 = s9 + p
+    }
+    println("9-step-inc:")
+    println(strconv.itoa(s9))
+
+    // 10. step 自减 i--
+    int s10 = 0
+    for q := 3; q > 0; q-- {
+        s10 = s10 + q
+    }
+    println("10-step-dec:")
+    println(strconv.itoa(s10))
+
+    return 0
+}

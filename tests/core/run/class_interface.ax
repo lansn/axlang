@@ -1,0 +1,47 @@
+// tests/run/class_interface.ax —— 纯接口定义、多类实现同一接口、接口引用多态
+// 验证点：
+//   1. 纯接口 Drawable，仅声明方法（无方法体、无可见性修饰词，以 `;` 结束）
+//   2. Circle 与 Square 两个类分别统一用 `:` 实现 Drawable
+//   3. 接口引用持不同实现类对象，draw()/area() 走接口虚表运行期派发
+import std.strconv
+
+interface Drawable {
+    void draw();
+    float area();
+}
+
+class Circle : Drawable {
+    float r
+    Circle(float r) {
+        this.r = r
+    }
+    void draw() {
+        println("circle")
+    }
+    float area() {
+        return 3.14 * this.r * this.r
+    }
+}
+
+class Square : Drawable {
+    float s
+    Square(float s) {
+        this.s = s
+    }
+    void draw() {
+        println("square")
+    }
+    float area() {
+        return this.s * this.s
+    }
+}
+
+int main() {
+    Drawable d1 = Circle(2.0)
+    Drawable d2 = Square(3.0)
+    d1.draw()
+    println(strconv.itoa(int(d1.area())))
+    d2.draw()
+    println(strconv.itoa(int(d2.area())))
+    return 0
+}

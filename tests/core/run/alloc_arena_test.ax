@@ -1,0 +1,21 @@
+// X-P1-1 per-container arena：std.alloc.arena_create / arena_alloc / arena_free
+// 验证：创建 arena、连续分配多块、arena_free 一次性释放、不崩溃
+import std.alloc;
+
+int main() {
+    Arena ar = alloc.arena_create();
+
+    Arena p1 = alloc.arena_alloc(ar, 16);
+    Arena p2 = alloc.arena_alloc(ar, 32);
+    Arena p3 = alloc.arena_alloc(ar, 64);
+    p1
+    p2
+    p3
+
+    println("arena_alloc: 3 blocks allocated");
+
+    alloc.arena_free(ar);
+
+    println("arena_free: ok");
+    return 0
+}

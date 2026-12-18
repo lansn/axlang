@@ -1,0 +1,19 @@
+str_empty_len=
+0
+str_single=
+a
+str_normal=
+axlang
+str_normal_len=
+6
+str_joined=
+axlang rocks
+str_index_rocks=
+7
+str_index_xyz=
+-1
+str_compare_abc_abd=
+-1
+str_compare_abc_abc=
+0
+string_safety_ok

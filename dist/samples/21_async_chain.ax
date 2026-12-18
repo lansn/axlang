@@ -1,0 +1,44 @@
+// samples/21_async_chain.ax —— async/await 链式调用测试
+// 验证：多个 async 函数串联，多个 await 顺序执行
+
+import std.strconv
+
+int g_step = 0
+
+// 步骤1：返回 10
+async int step1() {
+    g_step = 1
+    return 10
+}
+
+// 步骤2：await step1，返回 10+20=30
+async int step2() {
+    v1 := await step1()
+    g_step = 2
+    return v1 + 20
+}
+
+// 步骤3：await step2，返回 30+30=60
+async int step3() {
+    v2 := await step2()
+    g_step = 3
+    return v2 + 30
+}
+
+int main() {
+    go step3()
+
+    // 忙等待直到步骤3完成
+    for ; g_step < 3; { continue; }
+
+    println("async chain step=")
+    println(strconv.itoa(g_step))  // 预期 3
+
+    if g_step == 3 {
+        println("async chain: PASS")
+    } else {
+        println("async chain: FAIL")
+    }
+
+    return 0
+}

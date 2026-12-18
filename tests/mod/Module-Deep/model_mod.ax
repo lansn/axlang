@@ -1,0 +1,31 @@
+// tests/mod/Module-Deep/model_mod.ax —— 跨模块模型结构体与类
+import std.io
+import std.strconv
+
+struct Point {
+    int x
+    int y
+}
+
+Point point_make(int x, int y) {
+    Point p = Point(x, y)
+    return p
+}
+
+int point_dist(Point p) {
+    return p.x + p.y
+}
+
+class Counter {
+    int n
+    Counter(int v) { this.n = v }
+    void inc() { this.n = this.n + 1 }
+    int get() { return this.n }
+    static Counter makeZero() {
+        return Counter(0)
+    }
+}
+
+int counter_sum(Counter a, Counter b) {
+    return a.get() + b.get()
+}

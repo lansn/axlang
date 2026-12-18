@@ -1,0 +1,5 @@
+// EXPECT: E3027
+import nonexistent_module
+int main() {
+    return 0
+}

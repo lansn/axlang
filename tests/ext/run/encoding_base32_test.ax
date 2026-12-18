@@ -1,0 +1,46 @@
+// tests/run/encoding_base32_test.ax —— 标准库 std.encoding.base32 测试用例
+import std.strconv
+import std.encoding.base32
+
+int main() {
+    // Base32 编码测试：单字节 'f' (102) -> "MY======"
+    string e1 = std.encoding.base32.encode([102])
+    println("encode([102])=")
+    println(e1)
+
+    // Base32 编码测试：多字节 "Hello" -> "JBSWY3DP" (5 字节 = 40 位 = 8 字符，无填充)
+    string e2 = std.encoding.base32.encode([72, 101, 108, 108, 111])
+    println("encode(Hello)=")
+    println(e2)
+
+    // Base32 解码测试：解码 "JBSWY3DP" -> "Hello"
+    var d1 = std.encoding.base32.decode("JBSWY3DP")
+    println("decode len=")
+    println(strconv.itoa(d1.len()))
+    println(strconv.itoa(d1[0]))
+    println(strconv.itoa(d1[1]))
+    println(strconv.itoa(d1[2]))
+    println(strconv.itoa(d1[3]))
+    println(strconv.itoa(d1[4]))
+
+    // Base32 解码测试：解码 "MY======" -> [102] ('f')
+    var d2 = std.encoding.base32.decode("MY======")
+    println("decode(MY======)=")
+    println(strconv.itoa(d2[0]))
+
+    // 往返测试：decode(encode("Hello")) == "Hello"
+    string enc = std.encoding.base32.encode([72, 101, 108, 108, 111])
+    var dec = std.encoding.base32.decode(enc)
+    println("roundtrip len=")
+    println(strconv.itoa(dec.len()))
+    println(strconv.itoa(dec[0]))
+    println(strconv.itoa(dec[1]))
+    println(strconv.itoa(dec[2]))
+    println(strconv.itoa(dec[3]))
+    println(strconv.itoa(dec[4]))
+    free(d1)
+    free(d2)
+    free(dec)
+
+    return 0
+}

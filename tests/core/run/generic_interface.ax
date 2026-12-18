@@ -1,0 +1,26 @@
+// tests/core/run/generic_interface.ax —— 泛型接口 interface I<T>
+// 覆盖：泛型接口声明、接口方法签名中使用类型参数、多类型参数接口
+import std.strconv
+
+interface I<T> {
+    int getValue();
+    void setValue(T v);
+}
+
+interface Pair<K, V> {
+    K getKey();
+    V getValue();
+}
+
+// 泛型接口可被 extend（接口继承接口）
+interface I2<T> : I<T> {
+    int extra();
+}
+
+int main() {
+    // 泛型接口声明本身已通过编译即表示支持
+    // 不在此实例化类，类实现泛型接口的具体实例（class C : I<int>）
+    // 需接口类型实参替换，列为后续 GAP
+    println("generic_interface OK")
+    return 0
+}

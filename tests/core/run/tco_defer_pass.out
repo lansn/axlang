@@ -1,0 +1,4 @@
+fact_defer(5,1)=
+120
+fact_defer(0,1)=
+1

@@ -1,0 +1,7 @@
+// EXPECT: E4007
+
+int main() {
+    var x = null
+    io.writeLine(strconv.itoa(x))
+    return 0
+}

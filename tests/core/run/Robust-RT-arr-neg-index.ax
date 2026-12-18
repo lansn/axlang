@@ -1,0 +1,12 @@
+// tests/run/Robust-RT-arr-neg-index.ax —— 运行时鲁棒性：数组负索引
+// 预期：arr[-1] 触发 R_INDEX trap，退出码 2
+import std.strconv
+
+int main() {
+    var arr = [10, 20, 30]
+    println("arr[-1]=")
+    println(strconv.itoa(arr[-1]))
+    println("should_not_reach")
+    free(arr)
+    return 0
+}

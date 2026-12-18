@@ -1,0 +1,7 @@
+// EXPECT: E2016
+// `defer scope(...)` 已废除，条件改为 defer 的括号参数 defer(ok|fail)。
+void mark() { }
+int main() {
+    defer scope(ok) mark()
+    return 0
+}

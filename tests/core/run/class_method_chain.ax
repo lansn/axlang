@@ -1,0 +1,72 @@
+// tests/core/run/class_method_chain.ax —— 父子类方法串联与 Base::method() 静态绑定测试
+// 验证点：
+//   1. : Base(args) 构造函数初始化列表（多级构造链）
+//   2. 子类 override 父类方法
+//   3. Base::method() 静态绑定到父类实现（不走 vtable）
+//   4. this.method() / 引用.method() 走 vtable 多态派发
+//   5. 多级继承中父子类方法链式调用
+//   6. 父类引用持子类对象的多态
+
+class Animal {
+    string name
+    Animal(string n) {
+        this.name = n
+    }
+    string speak() {
+        return this.name + " makes animal sound"
+    }
+    void feed() {
+        println("feeding " + this.name)
+    }
+}
+
+class Dog : Animal {
+    Dog(string n) : Animal(n) {
+    }
+    override string speak() {
+        // this.speak() 会走 vtable → 无限递归，所以必须用 Animal::speak()
+        return this.name + " says woof (parent: " + Animal::speak() + ")"
+    }
+    void bark() {
+        println(this.name + " barks: " + this.speak())
+        println(this.name + " calls parent speak: " + Animal::speak())
+    }
+}
+
+class Puppy : Dog {
+    Puppy(string n) : Dog(n) {
+    }
+    override void bark() {
+        // Dog::bark() 静态绑定到 Dog 版本
+        Dog::bark()
+        println(this.name + " is a puppy, small bark")
+    }
+}
+
+int main() {
+    // ---------- 1. 基础构造与 override ----------
+    Dog d = Dog("Rex")
+    println("=== Dog.speak() ===")
+    println(d.speak())
+
+    println("=== Dog.bark() ===")
+    d.bark()
+    free(d)
+
+    // ---------- 2. 多级继承 ----------
+    Puppy p = Puppy("Buddy")
+    println("=== Puppy.bark() ===")
+    p.bark()
+    free(p)
+
+    // ---------- 3. 父类引用持子类，多态派发 ----------
+    Animal a = Dog("Max")
+    println("=== Animal a = Dog(...) speak() ===")
+    println(a.speak())   // 走 vtable，输出子类行为
+
+    println("=== Animal a = Dog(...) feed() ===")
+    a.feed()             // feed 未被 override，派发到 Animal::feed()
+    free(a)
+
+    return 0
+}

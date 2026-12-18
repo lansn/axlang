@@ -1,0 +1,5 @@
+// EXPECT: E1003
+int main() {
+    string s = "hello world
+    return 0
+}

@@ -1,0 +1,13 @@
+// // EXPECT: E3027
+// 未知的错误变体名应在编译期报错
+result<int> foo() {
+    throw error.NotFound("x")
+}
+
+int main() {
+    try {
+        foo()
+    } catch Unknown e {
+    }
+    return 0
+}

@@ -1,0 +1,12 @@
+// samples/08_defer.ax —— defer 延迟执行
+
+void cleanup() {
+    println("deferred cleanup")
+}
+
+int main() {
+    println("start")
+    defer cleanup()
+    println("working")
+    return 0
+}

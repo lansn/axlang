@@ -1,0 +1,24 @@
+// 验证 UTF-8 字符串 s[i] 的安全性
+int main() {
+    string s = "汉字"
+    println("len=")
+    println(s.len())
+
+    // s[0], s[1], s[2] 分别是三个汉字
+    int i = 0
+    for ; i < s.len(); i = i + 1 {
+        string ch = s[i] ?? "?"
+        println("s[")
+        println(i)
+        println("]=")
+        println(ch)
+    }
+
+    // 越界返回 null
+    string oob = s[3] ?? "OUT"
+    println("s[3]=")
+    println(oob)
+
+    // 负数不合法（编译期不会允许，运行期也不会发生因为下标是 int）
+    return 0
+}

@@ -1,0 +1,20 @@
+// tests/run/functions.ax —— 函数定义与调用
+import std.strconv
+
+int add(int a, int b) {
+    return a + b
+}
+
+int mul(int a, int b) {
+    return a * b
+}
+
+int main() {
+    int r = add(3, 4)
+    println("add(3,4)=")
+    println(strconv.itoa(r))
+    int m = mul(r, 2)
+    println("mul=")
+    println(strconv.itoa(m))
+    return 0
+}

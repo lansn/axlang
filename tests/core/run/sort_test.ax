@@ -1,0 +1,24 @@
+// tests/run/sort_test.ax —— 内建模块 sort
+import std.strconv
+
+int main() {
+    var arr = [0, 0, 0, 0]
+    arr[0] = 3
+    arr[1] = 1
+    arr[2] = 4
+    arr[3] = 2
+    sort.ints(arr)
+    println("sorted=")
+    println(strconv.itoa(arr[0]))
+    println(strconv.itoa(arr[1]))
+    println(strconv.itoa(arr[2]))
+    println(strconv.itoa(arr[3]))
+    bool sorted = sort.intsAreSorted(arr)
+    println("isSorted=")
+    println(strconv.formatBool(sorted))
+    int idx = sort.searchInts(arr, 3)
+    println("search(3)=")
+    println(strconv.itoa(idx))
+    free(arr)
+    return 0
+}

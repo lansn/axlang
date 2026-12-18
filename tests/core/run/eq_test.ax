@@ -1,0 +1,66 @@
+// tests/run/eq_test.ax —— == 运算符全面测试（正面）
+// 验证点：
+//   1. int == int / int != int
+//   2. string == string / string != string
+//   3. bool == true / false（全小写）
+//   4. decimal == decimal（需 d 后缀字面量）
+//   5. 元组 == 元组（含嵌套）
+// 不在本文中覆盖（非法，放入 sema 负面测试）：
+//   - float == float / float == decimal（E4011）
+//   - null == "" / null == null（E4001）
+//   - NULL / TRUE / FALSE 标识符（未定义标识符错误）
+import std.strconv
+
+int main() {
+    // ---------- int ----------
+    var a = 10
+    var b = 20
+    println("int_eq=")
+    println(strconv.formatBool(a == b))   // false
+    println("int_ne=")
+    println(strconv.formatBool(a != b))   // true
+
+    // ---------- string ----------
+    var s1 = "hello"
+    var s2 = "hello"
+    var s3 = "world"
+    println("str_eq=")
+    println(strconv.formatBool(s1 == s2))  // true
+    println("str_ne=")
+    println(strconv.formatBool(s1 == s3))  // false
+
+    // ---------- bool（全小写） ----------
+    var t = true
+    var f = false
+    println("bool_eq_true=")
+    println(strconv.formatBool(t == true))  // true
+    println("bool_eq_false=")
+    println(strconv.formatBool(f == false)) // true
+    println("bool_ne=")
+    println(strconv.formatBool(t != f))     // true
+
+    // ---------- decimal（d 后缀） ----------
+    var d1 = 3.14d
+    var d2 = 3.14d
+    var d3 = 2.71d
+    println("dec_eq=")
+    println(strconv.formatBool(d1 == d2))  // true
+    println("dec_ne=")
+    println(strconv.formatBool(d1 == d3))  // false
+
+    // ---------- 元组（含嵌套） ----------
+    var p1 = (1, 2)
+    var p2 = (1, 2)
+    var p3 = (1, 3)
+    println("tup_eq=")
+    println(strconv.formatBool(p1 == p2))  // true
+    println("tup_ne=")
+    println(strconv.formatBool(p1 == p3))  // false
+
+    var n1 = ((1, 2), (3, 4))
+    var n2 = ((1, 2), (3, 4))
+    println("ntup_eq=")
+    println(strconv.formatBool(n1 == n2))  // true
+
+    return 0
+}

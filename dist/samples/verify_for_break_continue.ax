@@ -1,0 +1,59 @@
+// 验证三段式 for 中的 break 与 continue
+import std.strconv
+
+int main() {
+    // 测试 break：当 i >= 3 时退出循环
+    int s1 = 0
+    for i := 0; i < 10; i++ {
+        if i >= 3 {
+            break
+        }
+        s1 = s1 + i
+    }
+    println("break-test:")
+    println(strconv.itoa(s1))
+    // 预期: 0+1+2 = 3
+
+    // 测试 continue：跳过偶数
+    int s2 = 0
+    for j := 0; j < 6; j++ {
+        if j % 2 == 0 {
+            continue
+        }
+        s2 = s2 + j
+    }
+    println("continue-test:")
+    println(strconv.itoa(s2))
+    // 预期: 1+3+5 = 9
+
+    // 测试 break + continue 组合
+    int s3 = 0
+    for k := 0; k < 10; k++ {
+        if k < 2 {
+            continue
+        }
+        if k > 5 {
+            break
+        }
+        s3 = s3 + k
+    }
+    println("break+continue-test:")
+    println(strconv.itoa(s3))
+    // 预期: 2+3+4+5 = 14
+
+    // 测试无 cond 循环配合 break
+    int s4 = 0
+    int m = 0
+    for ; ; {
+        s4 = s4 + m
+        m = m + 1
+        if m >= 4 {
+            break
+        }
+    }
+    println("infinite+break-test:")
+    println(strconv.itoa(s4))
+    // 预期: 0+1+2+3 = 6
+
+    return 0
+}

@@ -1,0 +1,20 @@
+import std.strconv
+
+int main() {
+    // P1-1：指针算术
+    int[5] arr = [10, 20, 30, 40, 50]
+    int* p = &arr[0]
+    println("*(p+2):")
+    println(strconv.formatInt(*(p + 2), 10))
+    p = p + 3
+    println("p += 3 then *p:")
+    println(strconv.formatInt(*p, 10))
+    p = p - 1
+    println("p -= 1 then *p:")
+    println(strconv.formatInt(*p, 10))
+    int* q = &arr[0]
+    println("p - q:")
+    println(strconv.formatInt(p - q, 10))
+    free(arr)
+    return 0
+}

@@ -1,0 +1,17 @@
+// 简单测试：for {} 无条件循环 + break
+import std.strconv
+
+int main() {
+    int s = 0
+    int i = 0
+    for {
+        s = s + i
+        i = i + 1
+        if i >= 3 {
+            break
+        }
+    }
+    println("for-cond-break:")
+    println(strconv.itoa(s))
+    return 0
+}

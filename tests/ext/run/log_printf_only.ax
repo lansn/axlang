@@ -1,0 +1,5 @@
+// tests/ext/run/log_printf_only.ax —— 内建 log.printf 单独测试
+int main() {
+    log.printf("value=%d", 42)
+    return 0
+}

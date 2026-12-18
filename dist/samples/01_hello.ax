@@ -1,0 +1,6 @@
+// samples/01_hello.ax —— Hello World
+
+int main() {
+    println("hello, axlang")
+    return 0
+}

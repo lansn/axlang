@@ -1,0 +1,28 @@
+// samples/03_control.ax —— 控制流：if/else/for/while
+import std.strconv
+
+int main() {
+    int score = 85
+    if score >= 90 {
+        println("grade: A")
+    } else if score >= 80 {
+        println("grade: B")
+    } else {
+        println("grade: C")
+    }
+
+    int sum = 0
+    for i in 1..101 {
+        sum = sum + i
+    }
+    println("sum(1..100)=")
+    println(strconv.itoa(sum))
+
+    int count = 0
+    while count < 3 {
+        println("count=")
+        println(strconv.itoa(count))
+        count = count + 1
+    }
+    return 0
+}

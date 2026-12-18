@@ -1,0 +1,21 @@
+// tests/run/switch_only_default.ax —— 只有 default 分支的 switch
+
+int main() {
+    // 只有 default，无 case
+    var x = 99
+    switch x {
+        default: {
+            println("only-default")
+        }
+    }
+
+    // expressionless switch，只有 default
+    switch {
+        default: {
+            println("exprless-only-default")
+        }
+    }
+
+    println("done")
+    return 0
+}

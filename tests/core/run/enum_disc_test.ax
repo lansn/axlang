@@ -1,0 +1,58 @@
+import std.strconv
+
+enum Color { Red, Green, Blue, }
+enum Reg { GPIOA = 0x10, GPIOB = 0x20, GPIOC, }
+enum Mode { Off = 5, On, Fast, }
+enum Level { Low = -3, Mid, High, }
+
+string show(int v) {
+    return strconv.formatInt(v, 10)
+}
+
+int main() {
+    println("Color 自动递增:")
+    println(show(int(Color.Red)))
+    println(show(int(Color.Green)))
+    println(show(int(Color.Blue)))
+    println("Reg 十六进制+递增:")
+    println(show(int(Reg.GPIOA)))
+    println(show(int(Reg.GPIOB)))
+    println(show(int(Reg.GPIOC)))
+    println("Mode 混合递增:")
+    println(show(int(Mode.Off)))
+    println(show(int(Mode.On)))
+    println(show(int(Mode.Fast)))
+    println("Level 负数:")
+    println(show(int(Level.Low)))
+    println(show(int(Level.Mid)))
+    println(show(int(Level.High)))
+    // match 表达式按判别值分派
+    Mode m = Mode.On
+    string s = match m {
+        Mode.Off => "Off",
+        Mode.On => "On",
+        Mode.Fast => "Fast",
+    }
+    println("match Mode.On:")
+    println(s)
+    // int → enum（Mode(7) 应命中 Fast=7）
+    Mode m2 = Mode(7)
+    string s2 = match m2 {
+        Mode.Off => "Off",
+        Mode.On => "On",
+        Mode.Fast => "Fast",
+    }
+    println("match Mode(7):")
+    println(s2)
+    // 往返：enum → int → enum
+    int raw = int(Reg.GPIOB)
+    Reg r = Reg(raw)
+    string s3 = match r {
+        Reg.GPIOA => "A",
+        Reg.GPIOB => "B",
+        Reg.GPIOC => "C",
+    }
+    println("Reg roundtrip GPIOB:")
+    println(s3)
+    return 0
+}

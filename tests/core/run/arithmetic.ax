@@ -1,0 +1,20 @@
+// tests/run/arithmetic.ax —— 算术运算
+import std.strconv
+
+int main() {
+    int a = 10
+    int b = 3
+    println("add=")
+    println(strconv.itoa(a + b))
+    println("sub=")
+    println(strconv.itoa(a - b))
+    println("mul=")
+    println(strconv.itoa(a * b))
+    println("div=")
+    println(strconv.itoa(a / b))
+    println("mod=")
+    println(strconv.itoa(a % b))
+    println("neg=")
+    println(strconv.itoa(-a))
+    return 0
+}

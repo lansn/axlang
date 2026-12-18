@@ -1,0 +1,92 @@
+// tests/core/run/class_deep.ax —— 类/继承深度测试
+// 验证点：
+//   1. 多级继承（ShapeBase -> Rectangle -> Square）
+//   2. 父类引用持子类对象
+//   3. override 父类方法
+//   4. 接口多态（多个类实现同一接口）
+//   5. 构造函数链（Base::ctor() 调用）
+//   6. free 类实例
+import std.strconv
+
+interface Shape {
+    float area();
+    void draw();
+}
+
+class ShapeBase {
+    string name
+    ShapeBase(string n) {
+        this.name = n
+    }
+    string get_name() {
+        return this.name
+    }
+}
+
+class MyRect : ShapeBase, Shape {
+    float w
+    float h
+    MyRect(float w, float h) : ShapeBase("MyRect") {
+        this.w = w
+        this.h = h
+    }
+    float area() {
+        return this.w * this.h
+    }
+    void draw() {
+        println("draw rect")
+    }
+}
+
+class Square : MyRect {
+    Square(float s) : MyRect(s, s) {
+    }
+    override float area() {
+        return this.w * this.w
+    }
+}
+
+class Circle : ShapeBase, Shape {
+    float r
+    Circle(float r) : ShapeBase("Circle") {
+        this.r = r
+    }
+    float area() {
+        return 3.14 * this.r * this.r
+    }
+    void draw() {
+        println("draw circle")
+    }
+}
+
+int main() {
+    // ---------- 1. 多级继承：Square -> Rectangle -> ShapeBase ----------
+    Square sq = Square(5.0)
+    println("sq_name=")
+    println(sq.get_name())          // Rectangle（来自 Rectangle 构造）
+    println("sq_area=")
+    println(strconv.formatFloat(sq.area()))   // 25
+
+    // ---------- 2. 父类引用持子类 ----------
+    ShapeBase sb = Circle(3.0)
+    println("sb_name=")
+    println(sb.get_name())          // Circle
+    free(sb)
+
+    // ---------- 3. 接口多态（仅持有引用，不 free interface 变量） ----------
+    Shape s1 = MyRect(4.0, 6.0)
+    Shape s2 = Circle(2.0)
+    println("s1_area=")
+    println(strconv.formatFloat(s1.area()))   // 24
+    println("s2_area=")
+    println(strconv.formatFloat(s2.area()))   // 12.56
+    s1.draw()                            // draw rect
+    s2.draw()                            // draw circle
+
+    // ---------- 4. 子类覆盖父类方法 ----------
+    println("sq_area_override=")
+    println(strconv.formatFloat(sq.area()))   // 25 (Square 覆盖)
+
+    free(sq)
+    return 0
+}

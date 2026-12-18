@@ -1,0 +1,38 @@
+Status.Pending=
+0
+Status.Running=
+1
+Status.Done=
+2
+Status.Failed=
+3
+Priority.Low=
+10
+Priority.Normal=
+11
+Priority.High=
+100
+Status(1)=
+running
+Status(3)=
+failed
+next_status=
+running
+next_status=
+done
+next_status=
+failed
+next_status=
+pending
+match Pending=
+pending
+match Failed=
+failed
+task_title=
+build
+task_status=
+running
+task_pri=
+100
+next_status Done=
+failed

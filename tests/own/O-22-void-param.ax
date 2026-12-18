@@ -1,0 +1,11 @@
+// EXPECT: E4007
+// 形参是值位置：void 只能作函数返回类型或 void* 的基类型。
+// 旧实现放过此写法，直接生成非法 C（gcc: 'void' must be the only parameter and unnamed）。
+void f(void v) {
+    println("x")
+}
+
+int main() {
+    f(1)
+    return 0
+}

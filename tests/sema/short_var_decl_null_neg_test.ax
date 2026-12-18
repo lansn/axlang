@@ -1,0 +1,6 @@
+// EXPECT: E4007
+// `:=` 不能从 null 推断类型（与 `var x = null` 一致）。
+int main() {
+    x := null
+    return 0
+}

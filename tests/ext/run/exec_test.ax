@@ -1,0 +1,24 @@
+// tests/run/exec_test.ax —— 测试 os.exec 的 command / run / output（stub）
+// command 返回 0，run 返回 -1，output 返回空字符串。
+import std.strconv
+import os.exec
+
+int main() {
+    println("exec.command=")
+    int c = os.exec.command("echo", [])
+    println(strconv.itoa(c))
+    println("exec.command end")
+
+    println("exec.run=")
+    int r = os.exec.run(c)
+    println(strconv.itoa(r))
+    println("exec.run end")
+
+    println("exec.output=")
+    string o = os.exec.output(c)
+    println(o)
+    println("exec.output end")
+
+    println("ok")
+    return 0
+}

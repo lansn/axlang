@@ -1,0 +1,7 @@
+// EXPECT: E3003
+// while 作普通条件循环时，变量必须先声明；未声明 i 应报未定义标识符
+int main() {
+    while i < 3 {
+    }
+    return 0
+}

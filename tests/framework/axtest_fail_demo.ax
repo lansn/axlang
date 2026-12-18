@@ -1,0 +1,18 @@
+import std.assert
+
+// C2 负例：axc test 的失败用例——okCase 通过，badCase 断言失败（退出码 1，
+// 输出含 ASSERT FAILED 且停在 badCase 上）。供 run_all_tests.sh 的 axc test 自测段使用。
+
+@test
+void okCase() {
+    std.assert.assertEqInt(1, 1, "1 应等于 1")
+}
+
+@test
+void badCase() {
+    std.assert.assertEqInt(2 + 2, 5, "2+2 不等于 5，本用例必须失败")
+}
+
+int main() {
+    return 0
+}

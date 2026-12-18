@@ -1,0 +1,59 @@
+// ============================================================================
+// : Base(args) 构造函数初始化列表 - 综合测试
+// 验证点：
+//   1. : Base(args) 调用父类构造函数（子类 constructor 首句）
+//   2. Base::field 访问父类字段（通过父类方法间接访问）
+//   3. Base::method(...) 调用父类方法
+//   4. 多层继承中的 : Base(args) 构造函数链
+// ============================================================================
+
+class GeoShape {
+    int area
+    string color
+    GeoShape(int a, string c) {
+        this.area = a
+        this.color = c
+    }
+    string desc() {
+        return "GeoShape(area={this.area}, color={this.color})"
+    }
+    int get_area() {
+        return this.area
+    }
+}
+
+class GeoRect : GeoShape {
+    int width
+    int height
+    GeoRect(int w, int h) : GeoShape(w * h, "red") {
+        this.width = w
+        this.height = h
+    }
+    override string desc() {
+        return "GeoRect(w={this.width}, h={this.height}, {GeoShape::desc()})"
+    }
+    int total_area() {
+        return GeoShape::get_area() + this.width * this.height
+    }
+}
+
+class GeoColoredRect : GeoRect {
+    string border
+    GeoColoredRect(int w, int h, string b) : GeoRect(w, h) {
+        this.border = b
+    }
+    override string desc() {
+        return "GeoColoredRect(border={this.border}, {GeoRect::desc()})"
+    }
+}
+
+int main() {
+    GeoRect r = GeoRect(5, 10)
+    println("r.desc() = ", r.desc())
+    println("r.total_area() = ", r.total_area())
+
+    GeoColoredRect cr = GeoColoredRect(3, 4, "blue")
+    println("cr.desc() = ", cr.desc())
+
+    return 0
+}

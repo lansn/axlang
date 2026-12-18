@@ -1,0 +1,61 @@
+// tests/run/multi_mod.ax —— 多模块之间调用（导入多个模块并交叉使用）
+// 注：std.math 中部分函数依赖 C math.h，axrt.h 未声明，属预存在编译器问题；
+// 本测试不 import std.math，仅使用 std.io/std.strconv/std.string/std.time。
+import std.strconv
+import std.string
+import std.time
+
+int main() {
+    // std.string + std.strconv：字符串比较与转换
+    int c = std.string.compare("abc", "abd")
+    println("string.compare(abc,abd)=")
+    println(strconv.itoa(c))
+
+    int c2 = std.string.compare("abc", "abc")
+    println("string.compare(abc,abc)=")
+    println(strconv.itoa(c2))
+
+    int has = std.string.contains("hello world", "world")
+    println("string.contains=")
+    println(strconv.itoa(has))
+
+    int idx = std.string.indexOf("hello world", "world")
+    println("string.indexOf=")
+    println(strconv.itoa(idx))
+
+    int cnt = std.string.count("hello world", "l")
+    println("string.count=")
+    println(strconv.itoa(cnt))
+
+    string upper = std.string.toUpper("hello")
+    println("string.toUpper=")
+    println(upper)
+
+    string lower = std.string.toLower("HELLO")
+    println("string.toLower=")
+    println(lower)
+
+    string trimmed = std.string.trim("  hello  ")
+    println("string.trim=")
+    println(trimmed)
+
+    // std.time + std.io：获取当前时间并输出（非确定性，仅验证调用可用）
+    int64 now = time.nowMs()
+    println("time.nowMs=")
+    println(strconv.itoa(int(now)))
+
+    // std.strconv 解析与格式化
+    int parsed = strconv.parseInt("255", 10)
+    println("parseInt(255)=")
+    println(strconv.itoa(parsed))
+
+    string hex = strconv.formatInt(255, 16)
+    println("formatInt(255,16)=")
+    println(hex)
+
+    string bin = strconv.formatInt(10, 2)
+    println("formatInt(10,2)=")
+    println(bin)
+
+    return 0
+}

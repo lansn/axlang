@@ -1,0 +1,9 @@
+// EXPECT: E4003
+// uint8 元素不能直接传给它 int 的函数（需显式 int(x)）
+import std.strconv
+
+int main() {
+    bytes b = [65]
+    string s = strconv.itoa(b[0])
+    return 0
+}

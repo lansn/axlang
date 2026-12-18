@@ -1,0 +1,9 @@
+// tests/run/math_big_mul_only.ax —— 隔离 bigMulAbs
+import std.math.big
+
+int main() {
+    println("mul 3*5 = " + std.math.big.mul("3", "5"))
+    println("mul 0*10 = " + std.math.big.mul("0", "10"))
+    println("mul 12*34 = " + std.math.big.mul("12", "34"))
+    return 0
+}

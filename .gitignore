@@ -1,0 +1,98 @@
+# Build and Release Folders
+
+# Rust 构建产物（cargo 自己生成，几百 MB，绝不入库）
+/rust/target/
+
+# 测试临时目录：编译器跑用例时把 .c / 可执行文件落在这里
+/tests/.build/
+
+# 编辑器 / 系统
+.DS_Store
+Thumbs.db
+
+# Other files and folders
+.tmp/
+
+# vendor/ 是依赖包缓存目录（可重建产物，不入库）
+# package.lock 是版本锁定文件，必须入库（构建可复现，与 package.json 同级）
+/vendor/
+
+# 遗留包测试临时目录（无法移除，已归入 .tmp 规范管理，不入库）
+/.tmp-pkg-1796702029/
+/.tmp-pkg-git-1796706812/
+/.tmp-pkg-test/
+
+# WorkBuddy 本地项目内存与工作日志，不应入库
+.workbuddy/
+
+# Windows 保留设备名，无法删除，也绝不应入库
+nul
+
+# 编译器自身 cc 配置（<axc_dir>/axc.json），不应入库
+# axc.json 由 `axc env --set KEY=VALUE` 生成，为用户个人配置，运行时产物
+/dist/axc.json
+/dist/cache/
+/release/bin/cache/
+# 用户项目编译缓存（<项目>/cache/ 下的 .o/.hash 不应入库）
+/dist/samples/cache/
+
+# dist/axc/ 预编译产物（可重新生成，不应入库）
+# 保留：dist/axc/std/ 下的 .ax 源码（跨平台预编译输入，必须随发行版分发）
+# 保留：dist/axc/lib/axc_stdlib.h（桥梁头文件，源码）
+# 保留：dist/axc/rtc/axrt.h、axrt_internal.h（运行时头文件，源码）
+# precompile_lib() 生成的中间 .c 文件（可重新生成），git 不支持行内尾注，注释必须独立成行
+/dist/axc/lib/gen/
+# 注意：dist/obj/<平台>/lib/ 和 dist/obj/<平台>/rtc/ 下的 .o 文件须被 git 跟踪，随发行版分发
+
+# 测试临时目录（根目录）
+/.build/
+
+# 测试编译缓存（tests/run/cache/ 下的 .o/.hash 不应入库）
+/tests/run/cache/
+/tests/run/obj/
+/tests/mod/*/obj/
+# A2 链接控制回归：运行时生成的 C 库与探针产物不入库
+/tests/run/link_control/*.o
+/tests/run/link_control/*.a
+/tests/run/link_control/*.exe
+/tests/run/link_control/*.map
+/tests/cache/
+
+# 源码树中的编译产物（axc/ 下不应出现 .o，.o 只随 dist/obj/ 分发）
+axc/**/*.o
+release/**/*.o
+# 项目根目录散落的临时编译产物（如手工编译验证 ./axrt_*.o）
+/*.o
+
+# Executables
+# 注意：`/release/bin/axc.exe` 是刻意跟踪的——分发用的编译器本体，
+# 与源码版本号同步更新，不进忽略清单。
+# 编译过程中在 rust/ 根目录产出的 axc.exe 不应入库
+/rust/main.exe
+# 发布目录中的编译器二进制需要入库；gcc 工具链不再入库（体积数百 MB，已从 git 历史中彻底清除）
+!/release/bin/axc.exe
+!/release/bin/*.exe
+!/release/bin/*.dll
+# *.swf
+# *.air
+# *.ipa
+# *.apk
+# *.exe
+
+# Project files, i.e. `.project`, `.actionScriptProperties` and `.flexProperties`
+# should NOT be excluded as they contain compiler settings and other important
+# information for Eclipse / Flash Builder.
+
+# 交叉工具链与压缩包不入库（体积数百 MB，用户自行安装或单独分发工具链包；
+# axc 会在 axc.exe 同目录的 gcc-<triple>/bin 自动发现）
+/arm-toolchain.zip
+/release/gcc/
+/dist/gcc/
+/dist/gcc-arm-none-eabi/
+/dist/gcc-*/
+/dist/samples/*.elf
+/dist/obj/win/arm-none-eabi/
+/dist/obj/*/*-none-*/
+/dist/obj/*/*-unknown-*/
+/dist/obj/*/*-linux-*/
+.git.backup*

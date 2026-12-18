@@ -1,0 +1,20 @@
+// samples/12_purenothrow.ax —— @pure 与 @nothrow 属性
+import std.strconv
+
+@pure
+int square(int x) {
+    return x * x
+}
+
+@nothrow
+void safeLog(string msg) {
+    println(msg)
+}
+
+int main() {
+    int s = square(5)
+    println("square(5)=")
+    println(strconv.itoa(s))
+    safeLog("done")
+    return 0
+}

@@ -1,0 +1,6 @@
+// EXPECT: E3061
+static_assert(1 == 1, 42)
+
+int main() {
+    return 0
+}

@@ -1,0 +1,24 @@
+// tests/core/run/try_standalone.ax
+// 验证 `try { }` 可单独出现（无 catch/finally）：
+// 块内抛错自动向上传播，由外层 catch 接住；无抛错时正常继续执行。
+
+int main() {
+    // 独立 try 块内抛错，无 catch/finally，错误不在此处吞掉，向上传播到外层 catch
+    try {
+        try {
+            throw error.NotFound("standalone throw")
+        }
+        // 无 catch/finally：错误继续向上传播
+    } catch error.NotFound e {
+        println("caught propagated NotFound: " + e.msg)
+    }
+
+    // 独立 try 块内无抛错，正常完成后继续执行
+    try {
+        println("standalone try 正常完成")
+    }
+    // 无 catch/finally：无错误则什么都不发生
+
+    println("try_standalone_ok")
+    return 0
+}

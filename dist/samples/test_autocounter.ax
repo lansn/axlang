@@ -1,0 +1,15 @@
+// 测试 auto-counter for i < expr
+import std.strconv
+
+int main() {
+    int s = 0
+    for i < 5 {
+        if i == 2 {
+            continue
+        }
+        s = s + i
+    }
+    println("autocounter-continue:")
+    println(strconv.itoa(s))
+    return 0
+}

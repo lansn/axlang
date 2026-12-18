@@ -1,0 +1,42 @@
+// samples/14_go_concurrent.ax —— Go 风格并发：go 语句 + <- 通道运算
+// 演示：生产者线程向通道发送，消费者线程从通道接收，主线程汇总结果
+
+import std.strconv
+import std.sync
+
+Channel ch
+WaitGroup wg
+int sum = 0
+
+// 生产者：向通道发送 1..5
+void producer(object ctx) {
+    for i in 1..=5 {
+        ch <- i
+        i = i + 1
+    }
+    std.sync.waitgroupDone(&mut wg)
+}
+
+// 消费者：从通道接收 5 个值并累加（使用 int v <- ch 声明+接收合并语法）
+void consumer(object ctx) {
+    for i in 0..5 {
+        int v <- ch
+        sum = sum + v
+        i = i + 1
+    }
+    std.sync.waitgroupDone(&mut wg)
+}
+
+int main() {
+    // 启动生产者和消费者（Go 风格：go f()，fire-and-forget）
+    std.sync.waitgroupAdd(&mut wg, 2)
+    go producer(0)
+    go consumer(0)
+
+    // 主线程等待两个线程完成
+    std.sync.waitgroupWait(&mut wg)
+
+    println("sum(1..5)=")
+    println(strconv.itoa(sum))
+    return 0
+}

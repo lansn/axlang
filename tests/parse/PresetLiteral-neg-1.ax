@@ -1,0 +1,7 @@
+// EXPECT: E2001
+// true / false / null 已从关键字移出，改为编译器预设内置字面量；
+// 词法上是 IDENT，但不可作为声明名（G-7）。
+int main() {
+    bool true = false
+    return 0
+}

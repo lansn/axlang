@@ -1,0 +1,6 @@
+// EXPECT: E4001
+int main() {
+    string s = "hello"
+    int x = s
+    return 0
+}

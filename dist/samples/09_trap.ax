@@ -1,0 +1,10 @@
+// samples/09_trap.ax —— 错误抛出与捕获
+
+int main() {
+    try {
+        throw error.Invalid("value must be positive")
+    } catch error e {
+        println("caught error")
+    }
+    return 0
+}

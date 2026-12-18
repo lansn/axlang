@@ -1,0 +1,9 @@
+// EXPECT: E4007
+// 全局变量也是值位置：void 只能作函数返回类型或 void* 的基类型。
+// 旧实现只在局部变量声明处拦截，全局 `void g = 5` 放过，
+// 生成 `void x__g;` 交给 gcc 报 "variable or field declared void"。
+void g = 5
+
+int main() {
+    return 0
+}

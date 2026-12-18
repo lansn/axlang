@@ -1,0 +1,27 @@
+// tests/core/run/generic_interface_vtable.ax —— 泛型接口 vtable 单态化
+// 验证：通过 interface 类型持有泛型类实例，走 vtable 运行期派发
+
+interface I<T> {
+    T getValue();
+    void setValue(T v);
+}
+
+class Box<T> : I<T> {
+    T val;
+    Box(T v) { this.val = v; }
+    T getValue() { return this.val; }
+    void setValue(T v) { this.val = v; }
+}
+
+int main() {
+    I<int> b = Box<int>(7);
+    b.setValue(21);
+    int r = b.getValue();
+    println(r);
+
+    I<string> s = Box<string>("hello");
+    s.setValue("world");
+    println(s.getValue());
+
+    return 0
+}

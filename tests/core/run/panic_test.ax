@@ -1,0 +1,8 @@
+import std.strconv
+
+int main() {
+    println("before panic")
+    panic("something went wrong: code=" + strconv.formatInt(42, 10))
+    println("after panic (not reached)")
+    return 0
+}

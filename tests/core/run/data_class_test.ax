@@ -1,0 +1,71 @@
+// tests/core/run/data_class_test.ax —— @data 数据类：自动生成 equals/hashCode/toString
+import std.strconv
+
+// 验证点:
+//   1. @data 标记的类自动生成 equals 方法，按字段逐一比较
+//   2. @data 标记的类自动生成 hashCode 方法
+//   3. @data 标记的类自动生成 toString 方法
+//   4. 用户可显式覆盖自动生成的方法
+
+@data
+class Point {
+    int x
+    int y
+    Point(int a, int b) {
+        this.x = a
+        this.y = b
+    }
+}
+
+@data
+class Person {
+    string name
+    int age
+    Person(string n, int a) {
+        this.name = n
+        this.age = a
+    }
+    // 自定义 toString（优先于 @data 自动生成的）
+    string toString() {
+        return "Person(" + this.name + "," + strconv.itoa(this.age) + ")"
+    }
+}
+
+int main() {
+    Point p1 = Point(3, 4)
+    Point p2 = Point(3, 4)
+    Point p3 = Point(5, 6)
+
+    // equals 测试
+    if p1.equals(p2) {
+        println("p1 == p2: true")
+    } else {
+        println("p1 == p2: false")
+    }
+    if p1.equals(p3) {
+        println("p1 == p3: true")
+    } else {
+        println("p1 == p3: false")
+    }
+
+    // hashCode 测试
+    println("hashCode(p1) = " + strconv.itoa(p1.hashCode()))
+    println("hashCode(p2) = " + strconv.itoa(p2.hashCode()))
+    println("hashCode(p3) = " + strconv.itoa(p3.hashCode()))
+
+    // toString 测试
+    println("toString(p1) = " + p1.toString())
+    println("toString(p3) = " + p3.toString())
+
+    // Person 测试（含显式 toString 覆盖）
+    Person per1 = Person("Alice", 30)
+    Person per2 = Person("Alice", 30)
+    if per1.equals(per2) {
+        println("per1 == per2: true")
+    } else {
+        println("per1 == per2: false")
+    }
+    println("toString(per1) = " + per1.toString())
+
+    return 0
+}

@@ -1,0 +1,9 @@
+// EXPECT: E3032
+// interface 不能有构造函数
+interface IFace {
+    IFace()
+}
+
+int main() {
+    return 0
+}

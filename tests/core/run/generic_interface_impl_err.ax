@@ -1,0 +1,18 @@
+// tests/core/run/generic_interface_impl_err.ax —— 类实现泛型接口负用例
+// EXPECT: E3019
+interface I<T> {
+    T getValue();
+    void setValue(T v);
+}
+
+class Bad<T> : I<T> {
+    T val;
+    Bad(T v) { this.val = v; }
+    // 缺少 setValue，只有 getValue
+    T getValue() { return this.val; }
+}
+
+int main() {
+    Bad<int> b = Bad<int>(1);
+    return 0
+}

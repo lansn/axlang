@@ -1,0 +1,49 @@
+// samples/22_async_void_concurrent.ax —— async void + 并发 async 测试
+// 验证：async void 无返回值函数、多个 async 协程并发执行
+
+import std.strconv
+
+int g_flagA = 0
+int g_flagB = 0
+
+// async void：无返回值，只设置标志
+async void taskA() {
+    g_flagA = 1
+    return;
+}
+
+// async void：无返回值，只设置标志
+async void taskB() {
+    g_flagB = 1
+    return;
+}
+
+// async int：有返回值
+async int produceValue() {
+    return 99
+}
+
+int main() {
+    // 并发启动两个 async void 任务
+    go taskA()
+    go taskB()
+
+    // 调用 async int 函数（不 await，fire-and-forget）
+    go produceValue()
+
+    // 忙等待直到两个标志都设置
+    for ; g_flagA == 0 || g_flagB == 0; { continue; }
+
+    println("async void concurrent: flagA=")
+    println(strconv.itoa(g_flagA))  // 预期 1
+    println("async void concurrent: flagB=")
+    println(strconv.itoa(g_flagB))  // 预期 1
+
+    if g_flagA == 1 && g_flagB == 1 {
+        println("async void concurrent: PASS")
+    } else {
+        println("async void concurrent: FAIL")
+    }
+
+    return 0
+}

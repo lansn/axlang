@@ -1,0 +1,94 @@
+// tests/run/mutual_recursion_3_acc_pass.ax —— ≥3 函数环 + 累加器的互递归测试
+// 验证点：3 函数互递归环（f1→f2→f3→f1）携带累加器参数。
+import std.strconv
+
+// ---------- 案例：3 函数互递归带累加器 f1/f2/f3 ----------
+// int f1(int n, int acc) { if (n <= 0) return acc; return f2(n - 1, acc + n) }
+// int f2(int n, int acc) { if (n <= 0) return acc; return f3(n - 1, acc + n) }
+// int f3(int n, int acc) { if (n <= 0) return acc; return f1(n - 1, acc + n) }
+int f1(int n, int acc) {
+    if n <= 0 { return acc }
+    return f2(n - 1, acc + n)
+}
+
+int f2(int n, int acc) {
+    if n <= 0 { return acc }
+    return f3(n - 1, acc + n)
+}
+
+int f3(int n, int acc) {
+    if n <= 0 { return acc }
+    return f1(n - 1, acc + n)
+}
+
+int main() {
+    // f1(0, 0) = 0
+    println("f1_0=")
+    println(strconv.itoa(f1(0, 0)))
+
+    // f1(1, 0) = f2(0, 1) = 1
+    println("f1_1=")
+    println(strconv.itoa(f1(1, 0)))
+
+    // f1(2, 0) = f2(1, 2) = f3(0, 3) = 3
+    println("f1_2=")
+    println(strconv.itoa(f1(2, 0)))
+
+    // f1(3, 0) = 6
+    println("f1_3=")
+    println(strconv.itoa(f1(3, 0)))
+
+    // f1(4, 0) = 10
+    println("f1_4=")
+    println(strconv.itoa(f1(4, 0)))
+
+    // f1(5, 0) = 15
+    println("f1_5=")
+    println(strconv.itoa(f1(5, 0)))
+
+    // f1(10, 0) = 55
+    println("f1_10=")
+    println(strconv.itoa(f1(10, 0)))
+
+    // f2(0, 0) = 0
+    println("f2_0=")
+    println(strconv.itoa(f2(0, 0)))
+
+    // f2(1, 0) = f3(0, 1) = 1
+    println("f2_1=")
+    println(strconv.itoa(f2(1, 0)))
+
+    // f2(2, 0) = f3(1, 2) = f1(0, 3) = 3
+    println("f2_2=")
+    println(strconv.itoa(f2(2, 0)))
+
+    // f2(3, 0) = 6
+    println("f2_3=")
+    println(strconv.itoa(f2(3, 0)))
+
+    // f2(4, 0) = 10
+    println("f2_4=")
+    println(strconv.itoa(f2(4, 0)))
+
+    // f3(0, 0) = 0
+    println("f3_0=")
+    println(strconv.itoa(f3(0, 0)))
+
+    // f3(1, 0) = f1(0, 1) = 1
+    println("f3_1=")
+    println(strconv.itoa(f3(1, 0)))
+
+    // f3(2, 0) = f1(1, 2) = f2(0, 3) = 3
+    println("f3_2=")
+    println(strconv.itoa(f3(2, 0)))
+
+    // f3(3, 0) = 6
+    println("f3_3=")
+    println(strconv.itoa(f3(3, 0)))
+
+    // f3(4, 0) = 10
+    println("f3_4=")
+    println(strconv.itoa(f3(4, 0)))
+
+    return 0
+}

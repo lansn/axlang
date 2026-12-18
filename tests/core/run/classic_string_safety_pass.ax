@@ -1,0 +1,51 @@
+// tests/run/classic_string_safety_pass.ax —— 字符串安全操作测试
+// 测试方法：边界值分析（空字符串、单字符、长字符串）
+// 验证点：空字符串长度、字符串连接、子串查找、字符串比较
+// 预期：所有字符串操作均正常，无崩溃
+import std.strconv
+import std.string
+
+int main() {
+    // ---------- 边界：空字符串 ----------
+    string empty = ""
+    println("str_empty_len=")
+    println(strconv.itoa(empty.len()))
+
+    // ---------- 边界：单字符 ----------
+    string single = "a"
+    println("str_single=")
+    println(single)
+
+    // ---------- 正常字符串 ----------
+    string normal = "axlang"
+    println("str_normal=")
+    println(normal)
+    println("str_normal_len=")
+    println(strconv.itoa(normal.len()))
+
+    // ---------- 字符串连接 ----------
+    string joined = normal + " " + "rocks"
+    println("str_joined=")
+    println(joined)
+
+    // ---------- 子串查找 ----------
+    int idx = std.string.indexOf(joined, "rocks")
+    println("str_index_rocks=")
+    println(strconv.itoa(idx))
+
+    int not_found = std.string.indexOf(joined, "xyz")
+    println("str_index_xyz=")
+    println(strconv.itoa(not_found))  // 预期 -1
+
+    // ---------- 字符串比较 ----------
+    int cmp = std.string.compare("abc", "abd")
+    println("str_compare_abc_abd=")
+    println(strconv.itoa(cmp))  // 预期 -1
+
+    int cmp_eq = std.string.compare("abc", "abc")
+    println("str_compare_abc_abc=")
+    println(strconv.itoa(cmp_eq))  // 预期 0
+
+    println("string_safety_ok")
+    return 0
+}

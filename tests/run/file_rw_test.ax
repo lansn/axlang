@@ -1,0 +1,22 @@
+// tests/run/file_rw_test.ax —— 测试内建 readFile / writeFile（无需 import std.io）
+import std.strconv
+
+int main() {
+    // 写入测试文件
+    int w = writeFile("file_rw_test_out.txt", "hello, axlang!")
+    println("writeFile ret (期望 0):")
+    println(strconv.itoa(w))
+
+    // 读取测试文件
+    string s = readFile("file_rw_test_out.txt")
+    println("readFile content:")
+    println(s)
+
+    // 读取不存在的文件，应返回空字符串
+    string e = readFile("file_rw_nonexistent.txt")
+    println("readFile missing content (期望空行):")
+    println(e)
+
+    println("ok")
+    return 0
+}

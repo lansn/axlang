@@ -1,0 +1,5 @@
+caught NotFound (omitted prefix): not found
+caught Invalid (omitted prefix): bad value
+caught error (original syntax): not found
+caught error.NotFound (original syntax): not found
+catch_omit_error_prefix_ok

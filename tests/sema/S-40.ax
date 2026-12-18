@@ -1,0 +1,10 @@
+// tests/sema/S-40.ax
+// EXPECT: E7012
+// 解引用非指针类型
+import std.io
+
+int main() {
+    int x = 10
+    int y = *x  // E7012：x 不是指针类型，不能解引用
+    return 0
+}

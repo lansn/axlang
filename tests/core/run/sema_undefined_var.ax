@@ -1,0 +1,5 @@
+// EXPECT: E3003
+int main() {
+    int x = undefined_var
+    return 0
+}

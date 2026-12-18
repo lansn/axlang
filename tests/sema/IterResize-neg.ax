@@ -1,0 +1,11 @@
+// EXPECT: E4026
+// 遍历数组期间改变其长度应被编译期拦截
+import std.io
+
+int main() {
+    int[] a = [1, 2, 3]
+    for x in a {
+        a.push(4)
+    }
+    return 0
+}

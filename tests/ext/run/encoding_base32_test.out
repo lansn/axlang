@@ -1,0 +1,20 @@
+encode([102])=
+MY======
+encode(Hello)=
+JBSWY3DP
+decode len=
+5
+72
+101
+108
+108
+111
+decode(MY======)=
+102
+roundtrip len=
+5
+72
+101
+108
+108
+111

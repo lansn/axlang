@@ -1,0 +1,7 @@
+// tests/run/reflect_test.ax —— 内建模块 reflect
+
+int main() {
+    string t = reflect.typeOf(42)
+    println(t)
+    return 0
+}

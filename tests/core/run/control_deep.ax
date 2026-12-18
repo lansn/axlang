@@ -1,0 +1,85 @@
+// tests/core/run/control_deep.ax —— 控制流深度（广度）
+// 验证点：
+//   1. switch 表达式（枚举/整型）
+//   2. for 循环（数组、range）
+//   3. for 循环（条件形式，等价于旧 while）
+//   4. defer 语句
+//   5. try/catch 异常处理
+import std.strconv
+
+enum Color {
+    Red,
+    Green,
+    Blue
+}
+
+int switch_color(Color c) {
+    switch c {
+        case Color.Red: {
+            return 1
+        }
+        case Color.Green: {
+            return 2
+        }
+        case Color.Blue: {
+            return 3
+        }
+    }
+    return 0
+}
+
+int main() {
+    // switch
+    println("switch Red=")
+    println(strconv.itoa(switch_color(Color.Red)))
+    println("switch Green=")
+    println(strconv.itoa(switch_color(Color.Green)))
+    println("switch Blue=")
+    println(strconv.itoa(switch_color(Color.Blue)))
+
+    // for 循环（range）
+    int sum = 0
+    for i in 1..5.step(1) {
+        sum = sum + i
+    }
+    println("sum 1..4=")
+    println(strconv.itoa(sum))
+
+    // for 循环（数组）
+    int[] arr = [10, 20, 30];
+    int arrSum = 0
+    for v in arr {
+        arrSum = arrSum + v
+    }
+    println("arr sum=")
+    println(strconv.itoa(arrSum))
+    defer free(arr)
+
+    // for 循环（条件形式，等价于旧 while）
+    int w = 0
+    for ; w < 3; w = w + 1 {
+    }
+    println("for end=")
+    println(strconv.itoa(w))
+
+    // defer（在作用域结束时执行）
+    {
+        defer println("deferred run")
+        println("before scope exit")
+    }
+    println("after scope exit")
+
+    // try/catch
+    try {
+        int b = 0
+        if b == 0 {
+            throw error.Invalid("bad")
+        }
+    } catch error e {
+        println("caught=")
+        println("error")
+    }
+    println("try done")
+
+    return 0
+}

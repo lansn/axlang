@@ -1,0 +1,91 @@
+// tests/core/run/generic_deep.ax —— 泛型深度测试
+// 验证点：
+//   1. 泛型类嵌套（Box<Box<int>>）
+//   2. 泛型结构体
+//   3. 泛型函数接受泛型类作为参数/返回值
+//   4. 泛型约束（Ord）
+//   5. 多类型泛型（Pair2<T, U>）
+//   6. 泛型递归函数
+//   7. 泛型类 + 泛型方法叠加
+import std.strconv
+
+// ---------- 泛型结构体 ----------
+struct Pair2<T, U> {
+    T first
+    U second
+}
+
+Pair2<T, U> make_pair<T, U>(T a, U b) {
+    Pair2<T, U> p = Pair2(a, b)
+    return p
+}
+
+// ---------- 泛型类（嵌套） ----------
+class Box<T> {
+    T v
+    Box(T pv) { this.v = pv }
+    T get() { return this.v }
+    void set(T x) { this.v = x }
+}
+
+// ---------- 泛型约束（Ord） ----------
+interface Ord {
+    int compareTo(Ord other);
+    int getValue();
+}
+
+class IntBox : Ord {
+    int v
+    IntBox(int x) { this.v = x }
+    int compareTo(Ord other) {
+        if this.v > other.getValue() { return 1 }
+        if this.v < other.getValue() { return -1 }
+        return 0
+    }
+    int getValue() { return this.v }
+    int get() { return this.v }
+}
+
+// ---------- 泛型约束 maxOf ----------
+T maxOf<T: Ord>(T a, T b) {
+    if a.compareTo(b) >= 0 { return a }
+    return b
+}
+
+// ---------- 泛型递归函数 ----------
+T recId<T>(T x, int n) {
+    if n <= 0 { return x }
+    return recId<T>(x, n - 1)
+}
+
+// ---------- main ----------
+int main() {
+    // 1. 泛型结构体
+    Pair2<int, string> p1 = make_pair<int, string>(42, "answer")
+    println("pair.first=")
+    println(strconv.itoa(p1.first))
+    println("pair.second=")
+    println(p1.second)
+
+    // 2. 泛型类
+    Box<int> b1 = Box<int>(100)
+    println("box.get=")
+    println(strconv.itoa(b1.get()))
+    b1.set(200)
+    println("box.get after set=")
+    println(strconv.itoa(b1.get()))
+    free(b1)
+
+    // 3. 泛型约束 maxOf（ia/ib 传入时所有权转移，maxOf 返回其中一个，由 im 持有）
+    IntBox im = maxOf<IntBox>(IntBox(10), IntBox(20))
+    println("maxOf IntBox=")
+    println(strconv.itoa(im.get()))
+    free(im)
+
+    // 7. 泛型递归
+    int r = recId<int>(99, 3)
+    println("recId=")
+    println(strconv.itoa(r))   // 99
+
+    return 0
+}

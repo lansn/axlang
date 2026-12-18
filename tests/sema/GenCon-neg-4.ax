@@ -1,0 +1,10 @@
+// EXPECT: E4036
+// 非内建 interface 约束：标量类型一律不满足
+interface HasName {
+    string getName()
+}
+T f<T: HasName>(T a) { return a }
+int main() {
+    int x = f<int>(3)
+    return 0
+}

@@ -1,0 +1,6 @@
+// EXPECT: E2016
+// `asm` 关键字已废除，内联汇编改用 @asm 属性前缀。
+int main() {
+    asm "nop"
+    return 0
+}

@@ -1,0 +1,22 @@
+import std.log
+
+#[cfg(freestanding)]
+void reset_handler() {
+    log.print("reset_handler (freestanding)");
+}
+
+#[cfg(not(freestanding))]
+int main() {
+    log.print("main (hosted)");
+    return 0;
+}
+
+#[cfg(target = "arm")]
+void arm_only() {
+    log.print("ARM only");
+}
+
+#[cfg(target = "x86_64")]
+void x86_only() {
+    log.print("x86_64 only");
+}

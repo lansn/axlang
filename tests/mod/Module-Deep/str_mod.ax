@@ -1,0 +1,36 @@
+// tests/mod/Module-Deep/str_mod.ax —— 跨模块字符串模块
+import std.io
+import std.strconv
+import std.string
+
+const int MOD_STR_VERSION = 2
+
+int str_len(string s) {
+    string t = s
+    int r = std.string.len(t)
+    return r
+}
+
+string str_repeat(string s, int n) {
+    string r = ""
+    int i = 0
+    for ; i < n; i = i + 1 {
+        r = r + s
+    }
+    return r
+}
+
+int str_has_prefix(string s, string prefix) {
+    string t = s
+    string p = prefix
+    int r = std.string.startsWith(t, p)
+    return r
+}
+
+string str_mod_greet(string name) {
+    return "hello, " + name
+}
+
+void str_log(string tag, string msg) {
+    io.writeLine("[" + tag + "] " + msg)
+}

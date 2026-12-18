@@ -1,0 +1,23 @@
+// tests/run/macro_test.ax —— P1 宏系统
+// 验证：宏声明与调用、形参替换、嵌套宏调用（宏体调用另一宏）、
+//       零参宏、for 循环上下文中使用、三元表达式宏体
+import std.strconv
+
+macro double(x) { x * 2 }
+macro max2(a, b) { a > b ? a : b }
+macro greeting() { "hello, macro" }
+macro square(x) { double(x) * x }
+
+int main() {
+    println(strconv.itoa(double(21)))
+    println(strconv.itoa(max2(3, 7)))
+    println(strconv.itoa(max2(9, 2)))
+    println(greeting())
+    println(strconv.itoa(square(5)))
+    int sum = 0
+    for i in 0..4.step(1) {
+        sum = sum + double(i)
+    }
+    println(strconv.itoa(sum))
+    return 0
+}

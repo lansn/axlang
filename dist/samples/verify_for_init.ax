@@ -1,0 +1,23 @@
+// 验证 for ; c < 3; c++ 的正确写法
+import std.strconv
+
+int main() {
+    // 方案 A：空 init，c 在外层声明
+    int c = 0
+    int s1 = 0
+    for ; c < 3; c++ {
+        s1 = s1 + c
+    }
+    println("A-empty-init-outside-decl:")
+    println(strconv.itoa(s1))
+
+    // 方案 B：Go 风格，d 自动声明（推荐，避免与方案 A 的 c 重名）
+    int s2 = 0
+    for d := 0; d < 3; d++ {
+        s2 = s2 + d
+    }
+    println("B-go-style-auto-decl:")
+    println(strconv.itoa(s2))
+
+    return 0
+}

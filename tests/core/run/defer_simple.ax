@@ -1,0 +1,36 @@
+// tests/core/run/defer_simple.ax
+// 验证 defer <call> 简化写法（无括号参数，无条件执行）
+// 新手推荐写法：defer free(tx) 总是执行，足够覆盖大多数场景
+import std.strconv
+
+int g_flag = 0
+
+void mark() {
+    g_flag = 1
+}
+
+// 简化写法：defer mark() 无括号参数，总执行（含抛错路径）
+result<int> risky_simple() {
+    defer mark()
+    throw error.Invalid("fail")
+}
+
+int main() {
+    // ---------- 正常路径 ----------
+    g_flag = 0
+    {
+        defer mark()
+    }
+    println("normal_g_flag=" + strconv.itoa(g_flag))
+
+    // ---------- 抛错路径 ----------
+    g_flag = 0
+    try {
+        risky_simple()
+    } catch error e {
+    }
+    println("throw_g_flag=" + strconv.itoa(g_flag))
+
+    println("defer_simple_ok")
+    return 0
+}

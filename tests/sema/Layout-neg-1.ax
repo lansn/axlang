@@ -1,0 +1,7 @@
+// EXPECT: E3046
+// @align 参数必须是 2 的幂（15 不是）
+@align(15)
+struct Bad2 {
+    byte tag
+    int val
+}

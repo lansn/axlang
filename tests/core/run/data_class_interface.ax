@@ -1,0 +1,90 @@
+// tests/core/run/data_class_interface.ax —— @data 对 interface 的支持
+import std.strconv
+
+// 验证点:
+//   1. @data interface 自动生成 equals/hashCode/toString（胖指针 {obj, vt} 比较）
+//   2. 实现类提供 equals/hashCode/toString，通过接口引用调用
+
+interface Drawable {
+    void draw();
+    float area();
+}
+
+@data
+interface Shape {
+    void draw();
+    float area();
+}
+
+class Circle : Shape {
+    float r
+    Circle(float r) {
+        this.r = r
+    }
+    void draw() {
+        println("circle")
+    }
+    float area() {
+        return 3.14 * this.r * this.r
+    }
+    bool equals(Shape other) {
+        return true
+    }
+    int hashCode() {
+        return 42
+    }
+    string toString() {
+        return "Circle"
+    }
+}
+
+class Square : Shape {
+    float s
+    Square(float s) {
+        this.s = s
+    }
+    void draw() {
+        println("square")
+    }
+    float area() {
+        return this.s * this.s
+    }
+    bool equals(Shape other) {
+        return false
+    }
+    int hashCode() {
+        return 99
+    }
+    string toString() {
+        return "Square"
+    }
+}
+
+int main() {
+    Shape s1 = Circle(2.0)
+    Shape s2 = Circle(2.0)
+    Shape s3 = Square(3.0)
+
+    // equals 测试
+    if s1.equals(s2) {
+        println("s1 == s2: true")
+    } else {
+        println("s1 == s2: false")
+    }
+    if s1.equals(s3) {
+        println("s1 == s3: true")
+    } else {
+        println("s1 == s3: false")
+    }
+
+    // hashCode 测试
+    println("hashCode(s1) = " + strconv.itoa(s1.hashCode()))
+    println("hashCode(s2) = " + strconv.itoa(s2.hashCode()))
+    println("hashCode(s3) = " + strconv.itoa(s3.hashCode()))
+
+    // toString 测试
+    println("toString(s1) = " + s1.toString())
+    println("toString(s3) = " + s3.toString())
+
+    return 0
+}

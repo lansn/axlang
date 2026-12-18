@@ -1,0 +1,6 @@
+// EXPECT: E1004
+// 非法转义序列
+int main() {
+    string s = "\q"
+    return 0
+}

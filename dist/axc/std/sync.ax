@@ -1,0 +1,355 @@
+// axc/std/sync.ax —— axlang 标准库 sync 模块（ax 语法源码）
+// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
+// 与用户库一样，由 ax 编译器直接解析，生成对应的 C 源码供 gcc 编译。
+//
+// 对标 Go sync。Mutex/RWMutex/WaitGroup/Once 为 axlang 内建句柄类型，
+// 零初始化后直接使用。本文件仅在 ax 层包装 axrt C 原语，
+// 通过 extern "C" 声明 + unsafe 块调用，不引入任何 ax 编译器内建能力。
+//
+// 导出函数命名采用 camelCase 风格，如 mutexLock / waitgroupAdd。
+// ax 代码中通过 std.sync.mutexLock(m) 调用。
+
+extern "C" {
+    void ax_mutex_lock(ref Mutex m);
+    void ax_mutex_unlock(ref Mutex m);
+    void ax_rwmutex_lock(ref RWMutex rw);
+    void ax_rwmutex_unlock(ref RWMutex rw);
+    void ax_rwmutex_rlock(ref RWMutex rw);
+    void ax_rwmutex_runlock(ref RWMutex rw);
+    void ax_waitgroup_add(ref WaitGroup wg, int delta);
+    void ax_waitgroup_done(ref WaitGroup wg);
+    void ax_waitgroup_wait(ref WaitGroup wg);
+    void ax_once_do(ref Once o);
+    void ax_semaphore_init(ref Semaphore s, int initialCount);
+    void ax_semaphore_acquire(ref Semaphore s);
+    bool ax_semaphore_try_acquire(ref Semaphore s);
+    void ax_semaphore_release(ref Semaphore s);
+}
+
+/**
+ * 函数名：mutexLock
+ * 功能：对互斥锁 m 加锁，阻塞直到获得锁
+ * 输入参数：m (ref Mutex) - 互斥锁引用
+ * 输出参数：无
+ * 修订日期：2026-11-27
+ */
+void mutexLock(ref Mutex m) {
+    unsafe {
+        ax_mutex_lock(m)
+    }
+}
+
+/**
+ * 函数名：mutexUnlock
+ * 功能：对互斥锁 m 解锁
+ * 输入参数：m (ref Mutex) - 互斥锁引用
+ * 输出参数：无
+ * 修订日期：2026-11-27
+ */
+void mutexUnlock(ref Mutex m) {
+    unsafe {
+        ax_mutex_unlock(m)
+    }
+}
+
+/**
+ * 函数名：rwmutexLock
+ * 功能：对读写锁 rw 加写锁，阻塞直到获得锁
+ * 输入参数：rw (ref RWMutex) - 读写锁引用
+ * 输出参数：无
+ * 修订日期：2026-11-27
+ */
+void rwmutexLock(ref RWMutex rw) {
+    unsafe {
+        ax_rwmutex_lock(rw)
+    }
+}
+
+/**
+ * 函数名：rwmutexUnlock
+ * 功能：对读写锁 rw 解写锁
+ * 输入参数：rw (ref RWMutex) - 读写锁引用
+ * 输出参数：无
+ * 修订日期：2026-11-27
+ */
+void rwmutexUnlock(ref RWMutex rw) {
+    unsafe {
+        ax_rwmutex_unlock(rw)
+    }
+}
+
+/**
+ * 函数名：rwmutexRLock
+ * 功能：对读写锁 rw 加读锁，阻塞直到获得锁
+ * 输入参数：rw (ref RWMutex) - 读写锁引用
+ * 输出参数：无
+ * 修订日期：2026-11-27
+ */
+void rwmutexRLock(ref RWMutex rw) {
+    unsafe {
+        ax_rwmutex_rlock(rw)
+    }
+}
+
+/**
+ * 函数名：rwmutexRunlock
+ * 功能：对读写锁 rw 解读锁
+ * 输入参数：rw (ref RWMutex) - 读写锁引用
+ * 输出参数：无
+ * 修订日期：2026-11-27
+ */
+void rwmutexRunlock(ref RWMutex rw) {
+    unsafe {
+        ax_rwmutex_runlock(rw)
+    }
+}
+
+/**
+ * 函数名：waitgroupAdd
+ * 功能：为等待组 wg 添加 delta 个计数
+ * 输入参数：wg (ref WaitGroup) - 等待组引用；delta (int) - 增加的计数值
+ * 输出参数：无
+ * 修订日期：2026-11-27
+ */
+void waitgroupAdd(ref WaitGroup wg, int delta) {
+    unsafe {
+        ax_waitgroup_add(wg, delta)
+    }
+}
+
+/**
+ * 函数名：waitgroupDone
+ * 功能：为等待组 wg 的计数减 1
+ * 输入参数：wg (ref WaitGroup) - 等待组引用
+ * 输出参数：无
+ * 修订日期：2026-11-27
+ */
+void waitgroupDone(ref WaitGroup wg) {
+    unsafe {
+        ax_waitgroup_done(wg)
+    }
+}
+
+/**
+ * 函数名：waitgroupWait
+ * 功能：阻塞直到等待组 wg 的计数为 0
+ * 输入参数：wg (ref WaitGroup) - 等待组引用
+ * 输出参数：无
+ * 修订日期：2026-11-27
+ */
+void waitgroupWait(ref WaitGroup wg) {
+    unsafe {
+        ax_waitgroup_wait(wg)
+    }
+}
+
+/**
+ * 函数名：onceDo
+ * 功能：确保只执行一次，适用于单例初始化
+ * 输入参数：o (ref Once) - Once 控制引用
+ * 输出参数：无
+ * 修订日期：2026-11-27
+ */
+void onceDo(ref Once o) {
+    unsafe {
+        ax_once_do(o)
+    }
+}
+
+/**
+ * 函数名：semaphoreInit
+ * 功能：初始化计数信号量 s，初始计数值为 initialCount（P1-3）
+ * 输入参数：s (ref Semaphore) - 信号量引用；initialCount (int) - 初始计数（资源数）
+ * 输出参数：无
+ * 修订日期：2026-12-04
+ */
+void semaphoreInit(ref Semaphore s, int initialCount) {
+    unsafe {
+        ax_semaphore_init(s, initialCount)
+    }
+}
+
+/**
+ * 函数名：semaphoreAcquire
+ * 功能：获取信号量，计数减 1；计数为 0 时阻塞直到其他协程释放
+ * 输入参数：s (ref Semaphore) - 信号量引用
+ * 输出参数：无
+ * 修订日期：2026-12-04
+ */
+void semaphoreAcquire(ref Semaphore s) {
+    unsafe {
+        ax_semaphore_acquire(s)
+    }
+}
+
+/**
+ * 函数名：semaphoreTryAcquire
+ * 功能：尝试获取信号量，计数为 0 时立即返回 false，不阻塞
+ * 输入参数：s (ref Semaphore) - 信号量引用
+ * 输出参数：bool - true 表示获取成功
+ * 修订日期：2026-12-04
+ */
+bool semaphoreTryAcquire(ref Semaphore s) {
+    unsafe {
+        ax_semaphore_try_acquire(s)
+    }
+}
+
+/**
+ * 函数名：semaphoreRelease
+ * 功能：释放信号量，计数加 1，唤醒一个等待者
+ * 输入参数：s (ref Semaphore) - 信号量引用
+ * 输出参数：无
+ * 修订日期：2026-12-04
+ */
+void semaphoreRelease(ref Semaphore s) {
+    unsafe {
+        ax_semaphore_release(s)
+    }
+}
+
+/* ---------------- 通道 Channel（P2-1，对标 Go chan） ---------------- */
+
+extern "C" {
+    void ax_channel_init(ref Channel ch, int cap);
+    void ax_channel_destroy(ref Channel ch);
+    bool ax_channel_send(ref Channel ch, int v);
+    bool ax_channel_try_send(ref Channel ch, int v);
+    int ax_channel_receive(ref Channel ch);
+    bool ax_channel_try_receive(ref Channel ch, ref int out);
+    void ax_channel_close(ref Channel ch);
+    bool ax_channel_closed(ref Channel ch);
+    int ax_channel_len(ref Channel ch);
+    int ax_channel_cap(ref Channel ch);
+}
+
+/**
+ * 函数名：channelInit
+ * 功能：初始化通道并分配容量为 cap 的环形缓冲（cap=0 为无缓冲 rendezvous 通道）
+ * 输入参数：ch (ref Channel) - 通道引用；cap (int) - 容量（>=0）
+ * 输出参数：无
+ * 修订日期：2026-12-03
+ */
+void channelInit(ref Channel ch, int cap) {
+    unsafe {
+        ax_channel_init(ch, cap)
+    }
+}
+
+/**
+ * 函数名：channelDestroy
+ * 功能：释放通道缓冲与平台原语（仅限无并发使用方时调用，如进程收尾/测试清理）；幂等
+ * 输入参数：ch (ref Channel) - 通道引用
+ * 输出参数：无
+ * 修订日期：2026-12-05
+ */
+void channelDestroy(ref Channel ch) {
+    unsafe {
+        ax_channel_destroy(ch)
+    }
+}
+
+/**
+ * 函数名：channelSend
+ * 功能：向通道发送值；缓冲满时阻塞（无缓冲通道阻塞到接收方取走）
+ * 输入参数：ch (ref Channel) - 通道引用；v (int) - 发送的标量值
+ * 输出参数：bool - false 表示通道已关闭（值未发送）
+ * 修订日期：2026-12-03
+ */
+bool channelSend(ref Channel ch, int v) {
+    unsafe {
+        ax_channel_send(ch, v)
+    }
+}
+
+/**
+ * 函数名：channelTrySend
+ * 功能：尝试非阻塞发送；缓冲满或已关闭时立即返回 false
+ * 输入参数：ch (ref Channel) - 通道引用；v (int) - 发送的标量值
+ * 输出参数：bool - true 表示发送成功
+ * 修订日期：2026-12-03
+ */
+bool channelTrySend(ref Channel ch, int v) {
+    unsafe {
+        ax_channel_try_send(ch, v)
+    }
+}
+
+/**
+ * 函数名：channelReceive
+ * 功能：从通道接收值；缓冲空且未关闭时阻塞；已关闭且为空时返回 0（零值，
+ *       配合 channelClosed 判断通道耗尽）
+ * 输入参数：ch (ref Channel) - 通道引用
+ * 输出参数：int - 接收到的值
+ * 修订日期：2026-12-03
+ */
+int channelReceive(ref Channel ch) {
+    unsafe {
+        ax_channel_receive(ch)
+    }
+}
+
+/**
+ * 函数名：channelTryReceive
+ * 功能：尝试非阻塞接收；缓冲空（无论是否已关闭）时立即返回 false
+ * 输入参数：ch (ref Channel) - 通道引用；out (ref int) - 接收值写入的目标变量
+ * 输出参数：bool - true 表示接收到值
+ * 修订日期：2026-12-03
+ */
+bool channelTryReceive(ref Channel ch, ref int out) {
+    unsafe {
+        ax_channel_try_receive(ch, out)
+    }
+}
+
+/**
+ * 函数名：channelClose
+ * 功能：关闭通道，唤醒所有等待的发送/接收方；不可重复发送
+ * 输入参数：ch (ref Channel) - 通道引用
+ * 输出参数：无
+ * 修订日期：2026-12-03
+ */
+void channelClose(ref Channel ch) {
+    unsafe {
+        ax_channel_close(ch)
+    }
+}
+
+/**
+ * 函数名：channelClosed
+ * 功能：查询通道是否已关闭
+ * 输入参数：ch (ref Channel) - 通道引用
+ * 输出参数：bool - true 表示已关闭
+ * 修订日期：2026-12-03
+ */
+bool channelClosed(ref Channel ch) {
+    unsafe {
+        ax_channel_closed(ch)
+    }
+}
+
+/**
+ * 函数名：channelLen
+ * 功能：查询通道当前缓冲的元素个数
+ * 输入参数：ch (ref Channel) - 通道引用
+ * 输出参数：int - 当前元素个数
+ * 修订日期：2026-12-03
+ */
+int channelLen(ref Channel ch) {
+    unsafe {
+        ax_channel_len(ch)
+    }
+}
+
+/**
+ * 函数名：channelCap
+ * 功能：查询通道声明的容量（0 表示无缓冲）
+ * 输入参数：ch (ref Channel) - 通道引用
+ * 输出参数：int - 声明容量
+ * 修订日期：2026-12-03
+ */
+int channelCap(ref Channel ch) {
+    unsafe {
+        ax_channel_cap(ch)
+    }
+}

@@ -1,0 +1,6 @@
+enter: test.txt
+inside: file=test.txt
+inside: file_bound=
+1
+exit: test.txt
+with_test: ok

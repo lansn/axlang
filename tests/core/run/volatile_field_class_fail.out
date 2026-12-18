@@ -1,0 +1,4 @@
+d:/Project/axlang/tests/core/run/volatile_field_class_fail.ax:5:5: error[E2001]: 期望类型名，得到 ``volatile``
+        @volatile int value
+        ^^^^^^^^^
+axc: 1 error(s)

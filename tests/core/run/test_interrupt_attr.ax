@@ -1,0 +1,16 @@
+// 测试 @interrupt 中断属性语法（P2）
+// @interrupt 函数签名必须是 void(void)
+
+@interrupt
+void uart_isr() {
+    // 中断服务程序体
+}
+
+@interrupt
+void timer_isr() {
+    // 中断服务程序体
+}
+
+int main() {
+    return 0;
+}

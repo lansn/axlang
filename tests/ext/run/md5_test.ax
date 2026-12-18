@@ -1,0 +1,39 @@
+// tests/run/md5_test.ax —— 测试 std.crypto.md5 的 sum / sumString / sumFile
+// md5 模块为真实实现（RFC 1321，摘要 16 字节）。
+import std.strconv
+import std.crypto.md5
+
+int main() {
+    // 测试 sum：空输入（真实 MD5，len=16）
+    println("md5.sum([]) len=")
+    int[] d1 = std.crypto.md5.sum([])
+    println(strconv.itoa(d1.len()))
+
+    // 测试 sum：非空输入（真实 MD5，len=16）
+    println("md5.sum([1,2,3]) len=")
+    int[] d2 = std.crypto.md5.sum([1, 2, 3])
+    println(strconv.itoa(d2.len()))
+
+    // 测试 sumString：空字符串（真实 MD5，len=16）
+    println("md5.sumString(\"\") len=")
+    int[] d3 = std.crypto.md5.sumString("")
+    println(strconv.itoa(d3.len()))
+
+    // 测试 sumString：非空字符串（真实 MD5，len=16）
+    println("md5.sumString(\"hello\") len=")
+    int[] d4 = std.crypto.md5.sumString("hello")
+    println(strconv.itoa(d4.len()))
+
+    // 测试 sumFile：不存在的文件（读取失败，len=0）
+    println("md5.sumFile(\"nonexistent\") len=")
+    int[] d5 = std.crypto.md5.sumFile("nonexistent")
+    println(strconv.itoa(d5.len()))
+
+    println("ok")
+    free(d1)
+    free(d2)
+    free(d3)
+    free(d4)
+    free(d5)
+    return 0
+}

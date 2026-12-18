@@ -1,0 +1,9 @@
+// EXPECT: E3036
+// static 不能用于字段
+class MyClass {
+    static int x = 0
+}
+
+int main() {
+    return 0
+}

@@ -1,0 +1,6 @@
+// EXPECT: E4004
+type Buffer<T, const N> = T[N]
+int main() {
+    Buffer<int, 0> bad = []
+    return 0
+}

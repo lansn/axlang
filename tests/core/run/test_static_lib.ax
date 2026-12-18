@@ -1,0 +1,24 @@
+// tests/core/run/test_static_lib.ax —— 静态链接库（--kind=static）回归用例
+// 验证 axc build --kind=static 将 export 函数打包为 .a/.lib，可供外部程序链接使用
+// 配合 verify_tests.sh 仅验证编译通过（无 main，不运行）
+
+export int add(int a, int b) {
+    return a + b;
+}
+
+export int sub(int a, int b) {
+    return a - b;
+}
+
+// 私有辅助函数，不导出（被 ar 打包但符号不可见，仅内部使用）
+int mul(int a, int b) {
+    return a * b;
+}
+
+export int mul_wrapped(int a, int b) {
+    return mul(a, b);
+}
+
+export int neg(int x) {
+    return -x;
+}

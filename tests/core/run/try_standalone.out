@@ -1,0 +1,3 @@
+caught propagated NotFound: standalone throw
+standalone try 正常完成
+try_standalone_ok

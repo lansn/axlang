@@ -1,0 +1,65 @@
+int main() {
+    // switch on int with default
+    var x = 2
+    switch x {
+        case 1: {
+            println("one")
+        }
+        case 2: {
+            println("two")
+        }
+        default: {
+            println("other")
+        }
+    }
+
+    // switch on int without default
+    var y = 3
+    switch y {
+        case 1: {
+            println("one")
+        }
+        case 2: {
+            println("two")
+        }
+    }
+
+    // switch on string
+    var s = "hello"
+    switch s {
+        case "hello": {
+            println("greeting")
+        }
+        case "bye": {
+            println("parting")
+        }
+        default: {
+            println("unknown")
+        }
+    }
+
+    // switch on bool
+    var flag = true
+    switch flag {
+        case true: {
+            println("yes")
+        }
+        case false: {
+            println("no")
+        }
+    }
+
+    // switch on int, no match (no default) -> nothing printed
+    var z = 99
+    switch z {
+        case 1: {
+            println("one")
+        }
+        case 2: {
+            println("two")
+        }
+    }
+
+    println("done")
+    return 0
+}

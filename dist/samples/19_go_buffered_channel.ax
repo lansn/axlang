@@ -1,0 +1,45 @@
+// samples/19_go_buffered_channel.ax —— Go 风格并发：带缓冲通道
+// 容量为 3 的缓冲通道，发送方可连续发送 3 个值而不阻塞，
+// 接收方稍后依次读取。验证 channelLen / channelCap。
+
+import std.strconv
+import std.sync
+
+Channel ch
+WaitGroup wg
+
+void sender(object ctx) {
+    // 缓冲容量为 3，连续发送 3 个值不会阻塞
+    ch <- 10
+    ch <- 20
+    ch <- 30
+    std.sync.waitgroupDone(&mut wg)
+}
+
+void receiver(object ctx) {
+    int v1 <- ch
+    int v2 <- ch
+    int v3 <- ch
+    int total = v1 + v2 + v3
+    println("buffered values: ")
+    println(strconv.itoa(v1))
+    println(strconv.itoa(v2))
+    println(strconv.itoa(v3))
+    println("buffered sum=")
+    println(strconv.itoa(total))  // 预期 60
+    std.sync.waitgroupDone(&mut wg)
+}
+
+int main() {
+    // 初始化容量为 3 的缓冲通道
+    std.sync.channelInit(&mut ch, 3)
+
+    std.sync.waitgroupAdd(&mut wg, 2)
+    go sender(0)
+    go receiver(0)
+
+    std.sync.waitgroupWait(&mut wg)
+
+    std.sync.channelDestroy(&mut ch)
+    return 0
+}

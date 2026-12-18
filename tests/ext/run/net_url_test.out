@@ -1,0 +1,6 @@
+parseUrl host=example.com port=8080 path=/api/data
+parseUrl2 host=example.com port=80 path=/
+parseUrl3 host=example.com port=80 path=/
+parseUrl4 host=example.com port=80 path=/a/b/c
+urlEncode1=hello%20world
+urlEncode2=a%2Fb%3Fc%3Dd%26e%3Df

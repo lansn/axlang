@@ -1,0 +1,42 @@
+// tests/run/if_else_stmt.ax —— if/else 分支强制 {}（Rust/Go 风格）
+// 覆盖：同一行、多行、嵌套、else-if 链，分支体均用 {}
+
+int main() {
+    int x = 5
+
+    // 同一行 if-else（分支带 {}）
+    if x > 0 { println("same-line-pos") } else { println("same-line-neg") }
+
+    // if 无 else（分支带 {}）
+    if x < 0 { println("neg-only") }
+
+    // if-else 分支体写在不同行
+    if x > 0 {
+        println("multi-line-pos")
+    } else {
+        println("multi-line-neg")
+    }
+
+    // 嵌套 if-else（消歧义，全部带 {}）
+    if x > 0 {
+        if x < 10 {
+            println("nested-pos")
+        } else {
+            println("nested-neg")
+        }
+    } else {
+        println("outer-neg")
+    }
+
+    // if-else if-else 链
+    if x < 0 {
+        println("less-than-zero")
+    } else if x > 10 {
+        println("greater-than-ten")
+    } else {
+        println("between")
+    }
+
+    println("done")
+    return 0
+}

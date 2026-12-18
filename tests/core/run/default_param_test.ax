@@ -1,0 +1,37 @@
+// tests/core/run/default_param_test.ax —— 函数参数默认值（C++ 风格 `int x = 0`）
+// 验证：
+//   1. 单参数有默认值：f() 用默认值，f(5) 用显式值
+//   2. 多参数部分有默认值：g(5) 用 b=10 默认值
+//   3. 所有参数都有默认值：h()、h(5)、h(5,6) 均可
+//   4. 默认值与非默认参数混合：i(1) 用 b=10,c=20 默认值
+import std.strconv
+
+int add_default(int x = 10) {
+    return x
+}
+
+int mul_two(int a, int b = 10) {
+    return a * b
+}
+
+int all_default(int a = 1, int b = 2) {
+    return a + b
+}
+
+int mixed(int a, int b = 10, int c = 20) {
+    return a + b + c
+}
+
+int main() {
+    println(strconv.itoa(add_default()))
+    println(strconv.itoa(add_default(7)))
+    println(strconv.itoa(mul_two(3)))
+    println(strconv.itoa(mul_two(3, 4)))
+    println(strconv.itoa(all_default()))
+    println(strconv.itoa(all_default(5)))
+    println(strconv.itoa(all_default(5, 6)))
+    println(strconv.itoa(mixed(1)))
+    println(strconv.itoa(mixed(1, 2)))
+    println(strconv.itoa(mixed(1, 2, 3)))
+    return 0
+}

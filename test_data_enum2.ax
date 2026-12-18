@@ -1,0 +1,13 @@
+@data
+enum Color {
+    Red,
+    Green,
+    Blue
+}
+
+int main() {
+    Color c1 = Color.Red
+    Color c2 = Color.Red
+    bool r = c1.equals(c2)
+    return 0
+}

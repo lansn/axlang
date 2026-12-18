@@ -1,0 +1,6 @@
+// tests/run/read_test.ax —— 测试内建 read() 一次性读取 stdin 全部内容（无需 import std.io）
+int main() {
+    string s = read()
+    println("[" + s + "]")
+    return 0
+}

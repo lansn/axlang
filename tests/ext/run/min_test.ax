@@ -1,0 +1,4 @@
+// tests/ext/run/min_test.ax —— 最小程序，不调用任何运行时函数
+int main() {
+    return 0
+}

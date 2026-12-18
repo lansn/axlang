@@ -1,0 +1,61 @@
+// tests/run/switch_no_paren.ax —— switch 省略括号（Go 风格）
+
+int main() {
+    int x = 2
+
+    // switch 省略括号：switch x { ... }
+    switch x {
+        case 1: {
+            println("one")
+        }
+        case 2: {
+            println("two")
+        }
+        default: {
+            println("other")
+        }
+    }
+
+    // switch 省略括号 + 多值 case
+    switch x {
+        case 1, 2, 3: {
+            println("one-two-three")
+        }
+        default: {
+            println("other")
+        }
+    }
+
+    // switch 省略括号 + 表达式 case
+    switch x {
+        case 1 + 1: {
+            println("expr-match")
+        }
+        default: {
+            println("other")
+        }
+    }
+
+    // switch 省略括号 + expressionless（无表达式）
+    switch {
+        case x > 0: {
+            println("exprless-pos")
+        }
+        default: {
+            println("exprless-other")
+        }
+    }
+
+    // switch 带括号（原有行为，必须仍然工作）
+    switch x {
+        case 2: {
+            println("paren-two")
+        }
+        default: {
+            println("paren-other")
+        }
+    }
+
+    println("done")
+    return 0
+}

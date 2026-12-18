@@ -1,0 +1,11 @@
+is_x_as_int=true
+is_x_as_string=false
+is_s_as_string=true
+is_s_as_int=false
+is_d_as_decimal=true
+is_d_as_int=false
+b1=
+true
+b2=
+false
+is_as_ok

@@ -1,0 +1,14 @@
+// tests/core/run/volatile_field_class_fail.ax —— class 中 @volatile 应被拒绝
+// 预期：Parser 在 class 成员中不识别 @volatile，报语法错误
+
+class Counter {
+    @volatile int value
+    int count
+}
+
+int main() {
+    Counter c
+    c.value = 1
+    c.count = 2
+    return 0
+}

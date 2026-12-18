@@ -1,0 +1,5 @@
+int sum = 0;
+for i in 1..=5.step(1) {
+    sum = sum + i
+}
+println("sum=", sum)

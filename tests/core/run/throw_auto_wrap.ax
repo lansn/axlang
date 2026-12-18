@@ -1,0 +1,29 @@
+// tests/core/run/throw_auto_wrap.ax
+// 验证 `throw "msg"` Swift/Kotlin 风格自动包装为 result<T> 失败值
+
+import std.strconv
+
+result<int> risky_auto() {
+    throw "auto fail"
+}
+
+result<int> risky_explicit() {
+    throw error.NotFound("not found")
+}
+
+int main() {
+    // try 块中直接 throw（同一函数内，应该被 catch 捕获）
+    try {
+        throw "direct throw in try"
+    } catch error e {
+        println("caught direct: " + e.msg)
+    }
+
+    // 调用自动包装的函数
+    var r1 = risky_auto()
+    var r2 = risky_explicit()
+    r1; r2;
+
+    println("throw_auto_wrap_ok")
+    return 0
+}

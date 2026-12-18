@@ -1,0 +1,31 @@
+import std.string
+import std.strconv
+
+int main() {
+    // 基本类型推断
+    var x = 42
+    var s = "hello"
+    var b = true
+
+    println(strconv.itoa(x))
+    println(s)
+
+    // 表达式结果推断
+    var sum = x + 8
+    println(strconv.itoa(sum))
+
+    // 字符串长度推断
+    var len = std.string.len(s)
+    println(strconv.itoa(len))
+
+    // 布尔推断用于条件
+    if b {
+        println("bool ok")
+    }
+
+    var neg = -7
+
+    println(strconv.itoa(neg))
+
+    return 0
+}

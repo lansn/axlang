@@ -1,0 +1,19 @@
+// tests/run/console_input_test.ax —— 测试内建 readln / readf / readInt（无需 import std.io）
+import std.strconv
+
+int main() {
+    println("请输入一行文本:")
+    string s = readln()
+    println("你输入的文本: [" + s + "]")
+
+    println("请输入一个单词:")
+    string w = readf()
+    println("你输入的单词: [" + w + "]")
+
+    println("请输入一个整数:")
+    int x = readInt()
+    println("你输入的整数: " + strconv.itoa(x))
+
+    println("ok")
+    return 0
+}

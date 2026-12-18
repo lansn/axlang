@@ -1,0 +1,21 @@
+// samples/10_goods.ax —— 商品示例
+import std.strconv
+
+class Product {
+    string name
+    int price
+    Product(string n, int p) {
+        this.name = n
+        this.price = p
+    }
+
+    string desc() {
+        return this.name + ": " + strconv.itoa(this.price)
+    }
+}
+
+int main() {
+    var p = Product("Widget", 99)
+    println(p.desc())
+    return 0
+}

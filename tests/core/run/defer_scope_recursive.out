@@ -1,0 +1,8 @@
+path_ok_ok=1
+path_ok_fail=0
+path_fail_ok=0
+path_fail_fail=1
+nested_ok=0
+nested_fail=1
+path_catch_ok=1
+path_catch_fail=0

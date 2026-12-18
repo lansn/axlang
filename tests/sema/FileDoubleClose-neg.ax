@@ -1,0 +1,9 @@
+// F-6：double close 是运行时检查，不在 sema 阶段拦截（见 tests/own/）
+import std.file
+
+int main() {
+    File f = file.create("fh_neg_dbl.txt")
+    file.close(&f)
+    file.close(&f)
+    return 0
+}

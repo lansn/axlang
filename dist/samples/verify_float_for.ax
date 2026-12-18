@@ -1,0 +1,13 @@
+// 测试浮点数作为 for 循环变量
+import std.strconv
+
+int main() {
+    // 测试：浮点数 step
+    int sum = 0
+    for f := 0.0; f < 3.0; f = f + 1.0 {
+        sum = sum + 1
+    }
+    println("float-for:")
+    println(strconv.itoa(sum))
+    return 0
+}

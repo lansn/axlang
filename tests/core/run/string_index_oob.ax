@@ -1,0 +1,7 @@
+// // EXPECT: E4005
+// 字符串字面量常量下标越界应在编译期被拒绝
+int main() {
+    string ch = "hello"[5] ?? "?"
+    println(ch)
+    return 0
+}

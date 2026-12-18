@@ -1,0 +1,57 @@
+// 验证 c_field / c_field_ptr / c_offset 原语
+// 需要在 unsafe 块中使用
+
+struct Point {
+    int x
+    int y
+}
+
+int main() {
+    unsafe {
+        // 测试 c_field：读取 ax_arr.len
+        int[] arr = [1, 2, 3]
+        int len = c_field(arr, "len")
+        if len != 3 {
+            return 1
+        }
+
+        // 测试 c_field：读取 ax_arr.cap
+        int cap = c_field(arr, "cap")
+        if cap != 3 {
+            return 2
+        }
+
+        // 测试 c_field：读取 ax_box.tag（int 的 tag 是 AX_TAG_INT=2）
+        object obj = 42
+        int tag = c_field(obj, "tag")
+        free(obj)
+        if tag != 2 {
+            return 3
+        }
+        Point p = Point(10, 20)
+        int px = c_field(p, "x")
+        int py = c_field(p, "y")
+        if px != 10 || py != 20 {
+            return 4
+        }
+
+        // 测试 c_field_ptr：获取字段地址并修改
+        Point p2 = Point(100, 200)
+        int* px_ptr = c_field_ptr(p2, "x")
+        *px_ptr = 999
+        int px2 = c_field(p2, "x")
+        if px2 != 999 {
+            return 5
+        }
+
+        // 测试 c_offset：指针偏移访问（需显式指定目标类型）
+        int v = 42
+        int* vp = &v
+        int* vq = c_offset(vp, 0)
+        if *vq != 42 {
+            return 6
+        }
+        free(arr)
+    }
+    return 0
+}

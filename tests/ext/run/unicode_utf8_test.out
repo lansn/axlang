@@ -1,0 +1,80 @@
+=== valid ===
+valid('hello')=
+1
+valid('中文')=
+1
+valid('')=
+1
+=== runeCount ===
+runeCount('hello')=
+5
+runeCount('中文')=
+2
+runeCount('a中b')=
+3
+=== decodeRune ===
+decodeRune('hello', 0)=
+104
+decodeRune('中文', 0)=
+20013
+decodeRune('中文', 3)=
+-1
+=== runeStart ===
+runeStart('中文', 0)=
+1
+runeStart('中文', 1)=
+1
+runeStart('中文', 3)=
+0
+=== encodeRune ===
+encodeRune(104)=
+h
+encodeRune(20013)=
+中
+=== runeLen ===
+runeLen(104)=
+1
+runeLen(20013)=
+3
+runeLen(0x1F600)=
+4
+=== isDigit ===
+isDigit('5')=
+1
+isDigit('a')=
+0
+=== isAlpha ===
+isAlpha('a')=
+1
+isAlpha('5')=
+0
+=== isSpace ===
+isSpace(' ')=
+1
+isSpace('\t')=
+1
+isSpace('a')=
+0
+=== isLower / isUpper ===
+isLower('a')=
+1
+isUpper('A')=
+1
+isLower('A')=
+0
+isUpper('a')=
+0
+=== isAlnum ===
+isAlnum('a')=
+1
+isAlnum('5')=
+1
+isAlnum(' ')=
+0
+=== toUpper / toLower ===
+toUpper('a')=
+65
+toLower('A')=
+97
+toUpper('5')=
+53

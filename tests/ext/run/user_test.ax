@@ -1,0 +1,17 @@
+// tests/run/user_test.ax —— 测试 os.user 的 current / lookup（stub，均返回空字符串）
+import os.user
+
+int main() {
+    println("user.current=")
+    string c = os.user.current()
+    println(c)
+    println("user.current end")
+
+    println("user.lookup=")
+    string l = os.user.lookup("nobody")
+    println(l)
+    println("user.lookup end")
+
+    println("ok")
+    return 0
+}

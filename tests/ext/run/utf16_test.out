@@ -1,0 +1,10 @@
+hi_len=2
+hi_c0=72
+hi_c1=105
+emo_len=2
+emo_c0=55357
+emo_c1=56832
+decode=Hi
+rc_hi=2
+rc_emo=2
+pair_len=1

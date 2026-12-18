@@ -1,0 +1,9 @@
+// // EXPECT: E6010
+// 非 result<T> 函数且不在 try 块内，throw "msg" 自动包装应报错
+int bad_func() {
+    throw "cannot auto-wrap in int function"
+}
+
+int main() {
+    return 0
+}

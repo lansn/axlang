@@ -1,0 +1,36 @@
+// tests/run/unicode_test.ax —— 标准库 std.unicode.utf8
+// 对标 Go unicode/utf8 及 C ctype.h，仅 ASCII 字符分类。
+import std.strconv
+import std.unicode.utf8
+
+int main() {
+    println("isDigit(53)=")
+    println(strconv.itoa(utf8.isDigit(53)))
+    println("isAlpha(97)=")
+    println(strconv.itoa(utf8.isAlpha(97)))
+    println("isSpace(32)=")
+    println(strconv.itoa(utf8.isSpace(32)))
+    println("isLower(97)=")
+    println(strconv.itoa(utf8.isLower(97)))
+    println("isUpper(65)=")
+    println(strconv.itoa(utf8.isUpper(65)))
+    println("isAlnum(53)=")
+    println(strconv.itoa(utf8.isAlnum(53)))
+    println("toUpper(97)=")
+    println(strconv.itoa(utf8.toUpper(97)))
+    println("toLower(65)=")
+    println(strconv.itoa(utf8.toLower(65)))
+    println("valid(hello)=")
+    println(strconv.itoa(utf8.valid("hello")))
+    println("valid(empty)=")
+    println(strconv.itoa(utf8.valid("")))
+    println("runeCount(hello)=")
+    println(strconv.itoa(utf8.runeCount("hello")))
+    println("runeLen(65)=")
+    println(strconv.itoa(utf8.runeLen(65)))
+    println("decodeRune(hello,0)=")
+    println(strconv.itoa(utf8.decodeRune("hello", 0)))
+    println("encodeRune(65)=")
+    println(utf8.encodeRune(65))
+    return 0
+}

@@ -1,0 +1,9 @@
+or-in-if: PASS
+and-or-mix: PASS
+or-as-value: PASS
+bit-or: 3
+ternary: F
+coalesce: fallback
+if-expr: yes
+short-circuit: hits=0 val=true
+no-short-circuit: hits=1 val=true

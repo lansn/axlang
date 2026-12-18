@@ -1,0 +1,39 @@
+// tests/core/run/data_class_interface_enum.ax —— @data 对 enum 的支持
+import std.strconv
+
+// 验证点:
+//   1. @data enum 自动生成 equals/hashCode/toString（uint32_t 直接比较）
+//   2. 用户可显式覆盖自动生成的方法
+
+@data
+enum Color {
+    Red,
+    Green,
+    Blue
+}
+
+int main() {
+    Color c1 = Color.Red
+    Color c2 = Color.Red
+    Color c3 = Color.Blue
+
+    if c1.equals(c2) {
+        println("c1 == c2: true")
+    } else {
+        println("c1 == c2: false")
+    }
+    if c1.equals(c3) {
+        println("c1 == c3: true")
+    } else {
+        println("c1 == c3: false")
+    }
+
+    println("hashCode(c1) = " + strconv.itoa(c1.hashCode()))
+    println("hashCode(c2) = " + strconv.itoa(c2.hashCode()))
+    println("hashCode(c3) = " + strconv.itoa(c3.hashCode()))
+
+    println("toString(c1) = " + c1.toString())
+    println("toString(c3) = " + c3.toString())
+
+    return 0
+}

@@ -1,0 +1,8 @@
+// EXPECT: E4003
+// tests/core/run/sema_decimal_no_d_suffix.ax —— decimal 字面量缺少 d 后缀（负用例）
+
+int main() {
+    decimal price = 19.99
+    price;  // 引用避免 W1005
+    return 0
+}

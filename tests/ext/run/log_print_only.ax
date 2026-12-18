@@ -1,0 +1,5 @@
+// tests/ext/run/log_print_only.ax —— 内建 log.print 单独测试
+int main() {
+    log.print("hello")
+    return 0
+}

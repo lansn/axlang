@@ -1,0 +1,23 @@
+// tests/run/control_flow.ax —— if/else/for
+import std.strconv
+
+int main() {
+    int x = 5
+    if x > 0 {
+        println("pos")
+    } else {
+        println("non-pos")
+    }
+    int sum = 0
+    for i in 0..5.step(1) {
+        sum = sum + i
+    }
+    println("sum=")
+    println(strconv.itoa(sum))
+    int j = 0
+    for ; j < 3; j = j + 1 {
+        println("j=")
+        println(strconv.itoa(j))
+    }
+    return 0
+}

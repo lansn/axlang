@@ -1,0 +1,305 @@
+// =====================================================================
+// kernel/stage16_shell.ax —— 第 16 阶段：Shell 命令行解释器（用户态交互界面）
+//
+// 逻辑衔接（阶段 1~15 已落地框架）：
+//   阶段 1  boot.s / kernel.ax   - 引导入口、内核入口
+//   阶段 2  idt.ax / clock.ax    - IDT、时钟中断 ISR
+//   阶段 3  pmm.ax              - 位图页分配器 alloc_page/free_page
+//   阶段 4  paging.ax / pagefault.ax - 页表、CR3 切换、缺页中断 0x0E
+//   阶段 5  process.ax / scheduler.ax / syscall.ax - PCB、轮转调度、INT 0x80 系统调用
+//   阶段 6  elf.ax / usermem.ax / copyin.ax / userret.ax - ELF 加载、用户页目录、拷贝入内、IRET 回 Ring 3
+//   阶段 8  ramfs.ax            - 可写内存文件系统
+//   阶段 9  disk.ax / fat.ax    - ATA PIO 磁盘驱动、FAT12/16 簇链
+//   阶段 10 buf_cache.ax        - 块缓存 Clock/LRU 替换
+//   阶段 11 vfs.ax              - 多 fd 上下文 VFS(open/read/write/create/unlink/mkdir)
+//   阶段 12 fat.ax              - 子目录递归遍历、. / .. 创建
+//
+// 第 16 阶段目标：提供用户态 Shell，支持内置命令(cd/ls/cat/pwd/echo/help/exit)
+// 与外部 ELF 程序执行，全部通过系统调用与 VFS/文件系统交互，实现人机交互闭环。
+//
+// 重要：本阶段为代码框架，未实际编译运行。前 1~15 阶段源文件在工作区中不存在，
+// 仅为文档级设计交付。本文件语法已按 axlang 调整（const 类型名=值、无分号、
+// uint8* 指针、extern "C" 系统调用声明），但仍依赖前 1~15 阶段组件才能真正运行。
+// =====================================================================
+
+// 提示符与缓冲区大小
+const string SHELL_PROMPT = "axsh> "
+const int CMD_BUF_SIZE = 256
+const int ARG_MAX = 8
+
+// 标准文件描述符
+const int FD_STDIN = 0
+const int FD_STDOUT = 1
+
+// 系统调用号（需与 syscall.ax 的 syscall_dispatch 保持一致）
+const int SYS_READ = 3
+const int SYS_WRITE = 4
+const int SYS_OPEN = 5
+const int SYS_CLOSE = 6
+const int SYS_EXIT = 1
+
+// 系统调用声明（通过 INT 0x80，依赖阶段 5 syscall.ax）
+extern "C" {
+    int sys_read(int fd, uint8* buf, int len);
+    int sys_write(int fd, uint8* buf, int len);
+    int sys_open(uint8* path, int flags);
+    int sys_close(int fd);
+    void sys_exit(int code);
+}
+
+// -------------------------------------------------------------------
+// 基础字符串辅助（裸机环境无标准库，此处为框架占位，
+// 待 std 库补全后替换为 std.string）
+// -------------------------------------------------------------------
+
+int str_len(uint8* s) {
+    var i = 0
+    while s[i] != 0 {
+        i = i + 1
+    }
+    return i
+}
+
+int str_cmp(uint8* a, uint8* b) {
+    var i = 0
+    while a[i] != 0 && b[i] != 0 {
+        if a[i] != b[i] {
+            return a[i] - b[i]
+        }
+        i = i + 1
+    }
+    return a[i] - b[i]
+}
+
+void str_copy(uint8* dst, uint8* src, int n) {
+    var i = 0
+    while i < n && src[i] != 0 {
+        dst[i] = src[i]
+        i = i + 1
+    }
+    while i < n {
+        dst[i] = 0
+        i = i + 1
+    }
+}
+
+// -------------------------------------------------------------------
+// 命令行拆分：将 line 拆分为空白分隔的 argv，返回 argc
+// 参数：line 可变缓冲区（会在分隔符处写入 0），argv 指针数组，max_arg 上限
+// -------------------------------------------------------------------
+
+int parse_cmd(uint8* line, uint8** argv, int max_arg) {
+    var argc = 0
+    var i = 0
+
+    while line[i] != 0 && argc < max_arg {
+        // 跳过前导空白（ASCII: 空格32, 制表符9, 回车13, 换行10）
+        while line[i] == 32 || line[i] == 9 || line[i] == 13 || line[i] == 10 {
+            i = i + 1
+        }
+        if line[i] == 0 {
+            break
+        }
+
+        argv[argc] = &line[i]
+        argc = argc + 1
+
+        // 跳过 token 字符，并在结束处置 0
+        while line[i] != 0 && line[i] != 32 && line[i] != 9 && line[i] != 13 && line[i] != 10 {
+            i = i + 1
+        }
+        if line[i] != 0 {
+            line[i] = 0
+            i = i + 1
+        }
+    }
+
+    return argc
+}
+
+// -------------------------------------------------------------------
+// 内置命令：cd <path> —— 切换工作目录（需 VFS chdir 系统调用）
+// -------------------------------------------------------------------
+
+int shell_cd(uint8** argv, int argc) {
+    if argc < 2 {
+        sys_write(FD_STDOUT, "usage: cd <path>\n", 16)
+        return -1
+    }
+
+    // 框架占位：var rc = sys_chdir(argv[1]);
+    //          if rc != 0 { sys_write(FD_STDOUT, "cd: no such directory\n", 23); }
+
+    sys_write(FD_STDOUT, "cd: not implemented\n", 19)
+    return 0
+}
+
+// -------------------------------------------------------------------
+// 内置命令：ls [path] —— 列出目录内容（需 VFS readdir）
+// -------------------------------------------------------------------
+
+int shell_ls(uint8** argv, int argc) {
+    uint8* path = null
+    if argc >= 2 {
+        path = argv[1]
+    } else {
+        path = "."
+    }
+
+    sys_write(FD_STDOUT, "ls: not implemented\n", 19)
+    return 0
+}
+
+// -------------------------------------------------------------------
+// 内置命令：cat <file> [...] —— 显示文件内容（VFS open/read/close）
+// -------------------------------------------------------------------
+
+int shell_cat(uint8** argv, int argc) {
+    var i = 1
+    while i < argc {
+        // 框架占位：
+        //   var fd = sys_open(argv[i], 0)
+        //   if fd < 0 { sys_write(FD_STDOUT, "cat: open failed\n", 17) }
+        //   else {
+        //       uint8[64] buf
+        //       var n
+        //       while (n = sys_read(fd, buf, 64)) > 0 {
+        //           sys_write(FD_STDOUT, buf, n)
+        //       }
+        //       sys_close(fd)
+        // }
+        i = i + 1
+    }
+
+    sys_write(FD_STDOUT, "cat: not implemented\n", 20)
+    return 0
+}
+
+// -------------------------------------------------------------------
+// 内置命令：pwd —— 显示当前工作目录
+// -------------------------------------------------------------------
+
+int shell_pwd() {
+    sys_write(FD_STDOUT, "/\n", 2)
+    return 0
+}
+
+// -------------------------------------------------------------------
+// 内置命令：echo [args...] —— 回显参数
+// -------------------------------------------------------------------
+
+int shell_echo(uint8** argv, int argc) {
+    var i = 1
+    while i < argc {
+        sys_write(FD_STDOUT, argv[i], str_len(argv[i]))
+        if i + 1 < argc {
+            sys_write(FD_STDOUT, " ", 1)
+        }
+        i = i + 1
+    }
+    sys_write(FD_STDOUT, "\n", 1)
+    return 0
+}
+
+// -------------------------------------------------------------------
+// 内置命令：help —— 显示可用内置命令列表
+// -------------------------------------------------------------------
+
+int shell_help() {
+    sys_write(FD_STDOUT, "axlang Shell 可用内置命令:\n", 27)
+    sys_write(FD_STDOUT, "  cd <path>     切换工作目录\n", 28)
+    sys_write(FD_STDOUT, "  ls [path]     列出目录内容\n", 28)
+    sys_write(FD_STDOUT, "  cat <file>    显示文件内容\n", 28)
+    sys_write(FD_STDOUT, "  pwd           显示当前目录\n", 28)
+    sys_write(FD_STDOUT, "  echo [args]   回显参数\n", 25)
+    sys_write(FD_STDOUT, "  help          显示此帮助\n", 26)
+    sys_write(FD_STDOUT, "  exit          退出 Shell\n", 25)
+    return 0
+}
+
+// -------------------------------------------------------------------
+// 外部程序执行：经 VFS 打开 ELF，解析后加载到用户态并调度运行
+// -------------------------------------------------------------------
+
+int shell_exec_external(uint8* path, uint8** argv, int argc) {
+    // 框架占位，依赖阶段 6~11 的组件：
+    //   1. sys_open(path)        经 VFS/FAT/ramfs 打开文件
+    //   2. elf.ax 解析 ELF 魔数、程序头、入口点
+    //   3. usermem.ax 分配用户页目录、map_user_page 映射用户地址空间
+    //   4. copyin.ax copyin 将各段加载到用户内存
+    //   5. process.ax proc_create 创建用户态 PCB（Ring 3）
+    //   6. scheduler.ax 入队轮转调度
+    //   7. userret.ax iret_to_user 切入用户态（SS/ESP/EFLAGS/CS/EIP）
+
+    sys_write(FD_STDOUT, "exec: not implemented\n", 21)
+    return -1
+}
+
+// -------------------------------------------------------------------
+// Shell 主循环：打印提示符 -> 读取一行 -> 拆分参数 -> 分派内置/外部命令
+// -------------------------------------------------------------------
+
+int shell_main() {
+    var running = 1
+    uint8[CMD_BUF_SIZE] line = [0]
+    uint8*[ARG_MAX] argv = [null]
+
+    shell_help()
+    sys_write(FD_STDOUT, "\n", 1)
+
+    while running {
+        // 打印提示符
+        sys_write(FD_STDOUT, SHELL_PROMPT, str_len(SHELL_PROMPT))
+
+        // 读取一行输入（来自键盘/串口；阶段 16 前置还需 UART/PS2 键盘驱动）
+        var n = sys_read(FD_STDIN, line, CMD_BUF_SIZE - 1)
+        if n <= 0 {
+            continue
+        }
+        line[n] = 0
+
+        // 去除尾部换行/回车
+        var last = n - 1
+        while last >= 0 && (line[last] == 10 || line[last] == 13) {
+            line[last] = 0
+            last = last - 1
+        }
+
+        // 拆分命令行参数
+        var argc = parse_cmd(line, argv, ARG_MAX)
+        if argc == 0 {
+            continue
+        }
+
+        // 内置命令分发（if/while 后不带圆括号，遵循 axlang E2016 约定）
+        if str_cmp(argv[0], "cd") == 0 {
+            shell_cd(argv, argc)
+        } else if str_cmp(argv[0], "ls") == 0 {
+            shell_ls(argv, argc)
+        } else if str_cmp(argv[0], "cat") == 0 {
+            shell_cat(argv, argc)
+        } else if str_cmp(argv[0], "pwd") == 0 {
+            shell_pwd()
+        } else if str_cmp(argv[0], "echo") == 0 {
+            shell_echo(argv, argc)
+        } else if str_cmp(argv[0], "help") == 0 {
+            shell_help()
+        } else if str_cmp(argv[0], "exit") == 0 {
+            running = 0
+        } else {
+            shell_exec_external(argv[0], argv, argc)
+        }
+    }
+
+    sys_write(FD_STDOUT, "goodbye\n", 8)
+    sys_exit(0)
+    return 0
+}
+
+// -------------------------------------------------------------------
+// 入口：内核启动第一个用户态进程时调用，或作为内核内建 shell 运行
+// -------------------------------------------------------------------
+
+int main() {
+    return shell_main()
+}

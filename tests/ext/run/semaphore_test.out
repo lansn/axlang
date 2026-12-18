@@ -1,0 +1,6 @@
+tryAcquire: 1 1 0 ->
+1
+1
+0
+maxConcurrent (expect 2):
+2

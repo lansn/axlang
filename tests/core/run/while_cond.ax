@@ -1,0 +1,15 @@
+// 验证 while 作普通条件循环：变量需预先声明，循环体内手动自增
+// 与 for 条件循环的 auto-counter（隐式 i 从 0 开始）区分
+int main() {
+    int i = 0
+    while i < 3 {
+        println(i)
+        i = i + 1
+    }
+    int j = 0
+    while j <= 2 {
+        println(j)
+        j = j + 1
+    }
+    return 0
+}

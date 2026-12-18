@@ -1,0 +1,38 @@
+D:\Project\axlang\axc\std/strconv.ax:151:1: warning[W1005]: local variable `i` is declared but never used
+        int i = 0
+    ^
+D:\Project\axlang\axc\std/strconv.ax:176:1: warning[W1005]: local variable `i` is declared but never used
+        int i = 0
+    ^
+D:\Project\axlang\axc\std/strconv.ax:197:1: warning[W1005]: local variable `i` is declared but never used
+        int i = 0
+    ^
+D:\Project\axlang\axc\std/strconv.ax:242:1: warning[W1005]: local variable `i` is declared but never used
+        int i = 1
+    ^
+D:\Project\axlang\axc\std/unicode/utf8.ax:22:1: warning[W1005]: local variable `i` is declared but never used
+        int i = 0
+    ^
+verify_short_var_decl.ax:44:1: warning[W1005]: local variable `b` is declared but never used
+        b := 3.14
+    ^
+1-basic:
+10
+hello
+true
+2-for-init:
+10
+3-block-shadow:
+100
+4-arith:
+30
+25
+1
+Demo.run total:
+35
+positive
+0
+1
+2
+5-class-compute:
+24

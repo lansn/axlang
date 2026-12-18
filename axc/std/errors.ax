@@ -1,0 +1,43 @@
+// axc/std/errors.ax —— axlang 标准库 errors 模块（纯 ax 实现，无 extern "C"")
+// [CORE] 核心标准库：必须扎实，E7013 零泄漏
+//
+// 直接调用编译器内建 errors.new / errors.is / errors.as，
+// 在 codegen_expr.rs 中直接映射为 ax_err_new / ax_err_is / ax_err_as C 原语，
+// 无需在 module_sig()、codegen_expr.rs、compile.rs、axc_stdlib.h、axrt 中注册。
+//
+// 对标 Go errors。ax 层纯 ax 语法，无 C 原语包装。
+//
+// 导出函数命名采用 camelCase 风格，如 newError / errorIs / errorAs。
+// ax 代码中通过 std.errors.newError(...) 调用模块级函数。
+
+// ---------- 模块级函数（camelCase 命名） ----------
+
+/**
+ * 函数名：newError
+ * 功能：创建一个新的 error，错误码固定为 1，消息为 msg
+ * 输入参数：msg (string) - 错误消息文本
+ * 输出参数：error - 新创建的 error 实例
+ */
+error newError(string msg) {
+    return errors.new(msg)
+}
+
+/**
+ * 函数名：errorIs
+ * 功能：判断 err 是否等于 target（比较 code 和 msg 是否相等）
+ * 输入参数：err (error) - 被比较的 error；target (error) - 目标 error
+ * 输出参数：int - 1 表示相等，0 表示不相等
+ */
+int errorIs(error err, error target) {
+    return errors.is(err, target)
+}
+
+/**
+ * 函数名：errorAs
+ * 功能：尝试将 err 断言为 target 类型（将 err 复制到 target）
+ * 输入参数：err (error) - 被断言的 error；target (ref error) - 断言结果输出目标
+ * 输出参数：int - 1 表示断言成功，0 表示失败
+ */
+int errorAs(error err, ref error target) {
+    return errors.as(err, target)
+}

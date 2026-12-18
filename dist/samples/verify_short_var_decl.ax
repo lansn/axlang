@@ -1,0 +1,84 @@
+// 验证 `:=` 短变量声明在各领域的使用
+import std.strconv
+
+// ========== 类定义：在方法中使用 := ==========
+class Demo {
+    int value
+
+    Demo(int v) {
+        this.value = v
+    }
+
+    // 方法中使用 := 声明局部变量
+    int compute() {
+        x := this.value * 2
+        y := x + 10
+        return y
+    }
+
+    // 方法中使用 := 配合 for 循环
+    void run() {
+        total := 0
+        for j := 0; j < 5; j++ {
+            total = total + this.value
+        }
+        println("Demo.run total:")
+        println(strconv.itoa(total))  // 5 * self.value
+
+        // 在 if 块中使用 :=
+        if total > 0 {
+            msg := "positive"
+            println(msg)
+        }
+
+        n := 0
+        for ; n < 3; n++ {
+            println(strconv.itoa(n))
+        }
+    }
+}
+
+int main() {
+    // ========== 1. 函数内基础 := 类型推断 ==========
+    a := 10
+    b := 3.14
+    c := "hello"
+    d := true
+
+    println("1-basic:")
+    println(strconv.itoa(a))
+    println(c)
+    println(d)
+
+    // ========== 2. 三段式 for 的 init 使用 := ==========
+    int sum = 0
+    for i := 0; i < 5; i++ {
+        sum = sum + i
+    }
+    println("2-for-init:")
+    println(strconv.itoa(sum))  // 0+1+2+3+4 = 10
+
+    // ========== 3. := 在新块中重新声明同名（shadow） ==========
+    {
+        x := 100
+        println("3-block-shadow:")
+        println(strconv.itoa(x))
+    }
+
+    // ========== 4. := 用于不同运算结果 ==========
+    p := 10 + 20
+    q := 100 / 4
+    r := 7 % 3
+    println("4-arith:")
+    println(strconv.itoa(p))
+    println(strconv.itoa(q))
+    println(strconv.itoa(r))
+
+    // ========== 5. class 中的 := 使用 ==========
+    obj := Demo(7)
+    obj.run()
+    println("5-class-compute:")
+    println(strconv.itoa(obj.compute()))  // 7*2+10 = 24
+
+    return 0
+}

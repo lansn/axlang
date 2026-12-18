@@ -1,0 +1,43 @@
+// samples/20_async_basic.ax —— async/await 基本功能测试
+// 验证：async 函数定义、await 获取 Future 结果、全局变量通信
+
+import std.strconv
+
+// 全局变量用于跨协程通信
+int g_result = 0
+int g_done = 0
+
+// 异步函数：计算并返回 42
+async int fetchValue() {
+    g_result = 42
+    g_done = 1
+    return g_result
+}
+
+// 异步函数：await fetchValue 的结果并累加
+async int compute() {
+    v := await fetchValue()
+    g_result = v + 10
+    g_done = 1
+    return g_result
+}
+
+int main() {
+    // 用 go 启动 compute 协程（fire-and-forget）
+    go compute()
+
+    // 忙等待直到 compute 完成
+    for ; g_done == 0; { continue; }
+
+    // 验证结果：fetchValue 返回 42，compute 返回 42+10=52
+    println("async result=")
+    println(strconv.itoa(g_result))  // 预期 52
+
+    if g_result == 52 {
+        println("async basic: PASS")
+    } else {
+        println("async basic: FAIL")
+    }
+
+    return 0
+}

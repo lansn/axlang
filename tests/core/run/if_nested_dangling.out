@@ -1,0 +1,14 @@
+dangling(-1,1)=outer-else
+dangling(1,-1)=no-branch
+dangling(1,1)=inner-then
+bothElse(1,-1)=inner-else
+bothElse(-1,1)=outer-else
+bothElse(1,1)=both-then
+deep(1,1,-1)=a-b-notc
+deep(1,-1,1)=a-notb
+deep(-1,1,1)=nota
+chain(95)=A
+chain(70)=B
+chain(30)=C
+inlineNested(false,true)=oe
+inlineNested(true,false)=ie

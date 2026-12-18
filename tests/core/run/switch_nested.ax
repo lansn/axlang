@@ -1,0 +1,49 @@
+// tests/run/switch_nested.ax —— 嵌套 switch 全覆盖
+
+int main() {
+    // 外层 int switch，内层 string switch
+    var x = 2
+    var s = "hello"
+    switch x {
+        case 1: {
+            println("outer-one")
+        }
+        case 2: {
+            switch s {
+                case "hello": {
+                    println("inner-hello")
+                }
+                case "world": {
+                    println("inner-world")
+                }
+                default: {
+                    println("inner-other")
+                }
+            }
+        }
+        default: {
+            println("outer-other")
+        }
+    }
+
+    // 嵌套 expressionless switch
+    var flag = true
+    switch {
+        case flag: {
+            switch x {
+                case 2: {
+                    println("nested-exprless-2")
+                }
+                default: {
+                    println("nested-exprless-default")
+                }
+            }
+        }
+        default: {
+            println("nested-exprless-outer-default")
+        }
+    }
+
+    println("done")
+    return 0
+}

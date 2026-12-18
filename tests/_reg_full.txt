@@ -1,0 +1,235 @@
+﻿==========================================
+  axlang staged regression test
+==========================================
+Compiler: D:\Project\axlang\dist\axc.exe
+Mode:     quick (skip Leak/Socket)
+
+==========================================
+  Precompiling axc runtime & stdlib (compile-core)
+==========================================
+axc: OpenSSL 寮€鍙戝簱鍙敤锛屽 aes/hmac 鍚敤鐪熷疄鍔犲瘑瀹炵幇
+axc: zlib 寮€鍙戝簱鍙敤锛屽 gzip/zlib/flate 鍚敤鐪熷疄鍘嬬缉瀹炵幇
+axc: SQLite3 寮€鍙戝簱鍙敤锛屽 axrt_sqlite.c 鍚敤鐪熷疄 SQLite 瀹炵幇
+axc: 棰勭紪璇?axc 杩愯鏃?40 涓垚鍔燂紝0 涓け璐?-> D:\Project\axlang\dist\obj\win\rtc
+axc: 棰勭紪璇?axc 鏍囧噯搴?56 涓垚鍔燂紝0 涓け璐?-> D:\Project\axlang\dist\obj\win\lib
+axc: 棰勭紪璇戝畬鎴愶紝鎴愬姛 96 涓?.o锛屽け璐?0 涓紝鍚庣画 axc run/build 灏嗗鐢ㄧ紦瀛?
+==========================================
+  Stage Run: normal cases (functional check)
+==========================================
+  [SKIP] baremetal_test.ax (.out not found)
+  [SKIP] perf_bench.ax (.out not found)
+  [SKIP] perf_loop.ax (.out not found)
+  [PASS] autodrop_heap.ax
+  [PASS] autodrop_test.ax
+  [PASS] axtest_demo.ax
+  [PASS] file_rw_test.ax
+  [PASS] printf_test.ax
+  [PASS] read_test.ax
+  [PASS] reflect_test.ax
+==========================================
+  Stage Neg: Lex/Parse/Sema/Own negative cases
+==========================================
+--- Lex negative cases (E1xxx) ---
+  [PASS] L-01.ax (got E1001)
+  [PASS] L-02.ax (got E1002)
+  [PASS] L-03.ax (got E1003)
+  [PASS] L-04.ax (got E1004)
+  [PASS] L-05.ax (got E1005)
+  [PASS] L-06.ax (got E1007)
+  [PASS] L-07.ax (got E1004)
+  [PASS] L-08.ax (got E1003)
+  [PASS] L-09.ax (got E1005)
+  [PASS] L-10.ax (got E1003)
+  [PASS] L-11.ax (got E1002)
+--- Parse negative cases (E2xxx) ---
+  [PASS] AsmKeyword-neg-1.ax (got E2016)
+  [PASS] DeferArg-neg-1.ax (got E2016)
+  [PASS] DeferScope-neg-1.ax (got E2016)
+  [PASS] GenMeth-neg-1.ax (got E2022)
+  [PASS] Macro-neg-1.ax (got E2017)
+  [PASS] Macro-neg-2.ax (got E2018)
+  [PASS] Macro-neg-3.ax (got E2019)
+  [PASS] Macro-neg-4.ax (got E2020)
+  [PASS] Macro-neg-5.ax (got E2021)
+  [PASS] Macro-neg-6.ax (got E2023)
+  [PASS] Macro-neg-7.ax (got E2024)
+  [PASS] P-01.ax (got E2002)
+  [PASS] P-02.ax (got E2004)
+  [PASS] P-03.ax (no expected code, check status=0)
+  [PASS] P-04.ax (got E2016)
+  [PASS] P-05.ax (got E2001)
+  [PASS] P-06.ax (got E2003)
+  [PASS] P-07.ax (got E3041)
+  [PASS] P-08.ax (got E2001)
+  [PASS] P-09.ax (got E2001)
+  [PASS] P-10.ax (got E2001)
+  [PASS] P-11.ax (got E2004)
+  [PASS] P-12.ax (got E2025)
+  [PASS] PresetLiteral-neg-1.ax (got E2001)
+  [PASS] Robust-illegal-char.ax (got E1006)
+  [PASS] Robust-illegal-escape.ax (got E1004)
+  [PASS] Robust-illegal-number.ax (got E1005)
+  [PASS] Robust-illegal-unicode.ax (got E1007)
+  [PASS] Robust-nullchar.ax (got E1006)
+  [PASS] Robust-unclosed-comment.ax (got E1003)
+  [PASS] Robust-unclosed-interp.ax (got E1008)
+  [PASS] Robust-unclosed-multiline.ax (got E1003)
+  [PASS] Robust-unclosed-rawstr.ax (got E1003)
+  [PASS] Robust-unclosed-str.ax (got E1003)
+--- Sema negative cases (E3xxx/E4xxx) ---
+  [PASS] asm_constraint_neg_test.ax (got E3058)
+  [PASS] asm_neg_output.ax (got E3058)
+  [PASS] Attr-neg-1.ax (got E3060)
+  [PASS] Attr-neg-2.ax (got E3060)
+  [PASS] cfg_range_neg_test.ax (got E3003)
+  [PASS] CHeader-neg-1.ax (got E3063)
+  [PASS] CHeader-neg-2.ax (got E3063)
+  [PASS] ConstGeneric-neg-1.ax (got E4004)
+  [PASS] FileDoubleClose-neg.ax (no expected code, check status=0)
+  [PASS] FileUseAfterClose-neg.ax (no expected code, check status=0)
+  [PASS] for_auto_count_neg_test.ax (got E4009)
+  [PASS] for_auto_count_unsupported_neg_test.ax (got E3003)
+  [PASS] GenCon-neg-1.ax (got E4036)
+  [PASS] GenCon-neg-2.ax (got E4036)
+  [PASS] GenCon-neg-3.ax (got E4036)
+  [PASS] GenCon-neg-4.ax (got E4036)
+  [PASS] GenMono-neg-1.ax (got E4035)
+  [PASS] IterResize-neg.ax (got E4026)
+  [PASS] Layout-neg-1.ax (got E3046)
+  [PASS] Layout-neg-2.ax (got E3029)
+  [PASS] Layout-neg-3.ax (got E3059)
+  [PASS] macro_recur_expr_neg.ax (no expected code, check status=1)
+  [PASS] macro_recur_stmt_neg.ax (no expected code, check status=1)
+  [PASS] mmio_neg_addr.ax (got E3056)
+  [PASS] mmio_neg_init.ax (got E3057)
+  [PASS] mmio_neg_type.ax (got E3055)
+  [PASS] Robust-dup-func.ax (got E4040)
+  [PASS] Robust-missing-module.ax (got E3027)
+  [PASS] Robust-no-return-path.ax (got E2006)
+  [PASS] Robust-type-mismatch.ax (got E4001)
+  [PASS] S-01.ax (got E3027)
+  [PASS] S-02.ax (got E3030)
+  [PASS] S-03.ax (got E4001)
+  [PASS] S-04.ax (no expected code, check status=0)
+  [PASS] S-06.ax (got E4001)
+  [PASS] S-07.ax (got E4001)
+  [PASS] S-08.ax (got E3027)
+  [PASS] S-09.ax (got E3003)
+  [PASS] S-10.ax (got E4001)
+  [PASS] S-11.ax (got E4027)
+  [PASS] S-13.ax (no expected code, check status=0)
+  [PASS] S-14.ax (got E4011)
+  [PASS] S-15.ax (got E4001)
+  [PASS] S-16.ax (got E3003)
+  [PASS] S-17.ax (got E3003)
+  [PASS] S-20.ax (no expected code, check status=1)
+  [PASS] S-21.ax (no expected code, check status=1)
+  [PASS] S-22.ax (no expected code, check status=1)
+  [PASS] S-23.ax (no expected code, check status=1)
+  [PASS] S-24.ax (no expected code, check status=1)
+  [PASS] S-25.ax (no expected code, check status=1)
+  [PASS] S-26.ax (no expected code, check status=1)
+  [PASS] S-27.ax (no expected code, check status=1)
+  [PASS] S-28.ax (no expected code, check status=1)
+  [PASS] S-29.ax (no expected code, check status=1)
+  [PASS] S-30.ax (got E4028)
+  [PASS] S-31.ax (no expected code, check status=1)
+  [PASS] S-32.ax (no expected code, check status=1)
+  [PASS] S-33.ax (no expected code, check status=1)
+  [PASS] S-34.ax (no expected code, check status=1)
+  [PASS] S-35.ax (no expected code, check status=1)
+  [PASS] S-36.ax (no expected code, check status=1)
+  [PASS] S-37.ax (got E7011)
+  [PASS] S-38.ax (no expected code, check status=1)
+  [PASS] S-39.ax (no expected code, check status=1)
+  [PASS] S-40.ax (no expected code, check status=1)
+  [PASS] S-41.ax (no expected code, check status=1)
+  [PASS] S-42.ax (no expected code, check status=1)
+  [PASS] S-43.ax (no expected code, check status=1)
+  [PASS] S-44.ax (no expected code, check status=1)
+  [PASS] S-45.ax (no expected code, check status=1)
+  [PASS] S-46.ax (no expected code, check status=1)
+  [PASS] short_var_decl_count_neg_test.ax (got E4027)
+  [PASS] short_var_decl_noinit_neg_test.ax (got E3002)
+  [PASS] short_var_decl_null_neg_test.ax (got E4007)
+  [PASS] Simd-neg-1.ax (got E3060)
+  [PASS] StaticAssert-neg-1.ax (got E6016)
+  [PASS] StaticAssert-neg-2.ax (got E3061)
+  [PASS] StaticAssert-neg-3.ax (got E3061)
+  [PASS] StructCtor-neg.ax (got E3033)
+  [PASS] test_mut_ref_const_neg.ax (got E7009)
+  [PASS] test_mut_ref_neg.ax (got E7013)
+  [PASS] test_null_coalesce_assign_neg.ax (got E4022)
+  [PASS] test_ptr_index_neg.ax (got E7013)
+  [PASS] test_range_assign_neg_len.ax (got E4001)
+  [PASS] test_range_assign_neg_notarray.ax (got E4001)
+  [PASS] test_range_assign_neg_rhs.ax (got E4001)
+  [PASS] test_slice_neg_1.ax (got E4001)
+  [PASS] test_slice_neg_2.ax (got E4001)
+  [PASS] ThreadLocal-neg-1.ax (got E3060)
+  [PASS] ThreadLocal-neg-2.ax (got E3060)
+  [PASS] ThreadLocal-neg-3.ax (got E3060)
+  [PASS] ThreadLocal-neg-4.ax (got E3060)
+  [PASS] type_alias_self_neg.ax (no expected code, check status=1)
+  [PASS] type_cycle_neg.ax (no expected code, check status=1)
+  [PASS] Uint8ToInt-neg.ax (got E4003)
+  [PASS] Volatile-neg-1.ax (got E3060)
+  [PASS] Volatile-neg-2.ax (got E3060)
+--- Own negative cases (E3xxx) ---
+  [PASS] O-01.ax (got E3032)
+  [PASS] O-02.ax (got E3036)
+  [PASS] O-03.ax (got E3007)
+  [PASS] O-21-double-free.ax (got E7001)
+  [PASS] O-21-free-element.ax (got E7032)
+  [PASS] O-21-free-scalar.ax (got E7031)
+  [PASS] O-22-void-array.ax (got E4007)
+  [PASS] O-22-void-const.ax (got E4007)
+  [PASS] O-22-void-field.ax (got E4007)
+  [PASS] O-22-void-global.ax (got E4007)
+  [PASS] O-22-void-init.ax (got E4001)
+  [PASS] O-22-void-param.ax (got E4007)
+  [PASS] O-22-void-targ.ax (got E4007)
+  [PASS] ownership_fail.ax (got E7007)
+  [PASS] ownership_move_fail.ax (got E7001)
+==========================================
+  Stage Mod: module import tests
+==========================================
+  [PASS] Mod-Basic
+  [PASS] Mod-Builtin
+  [PASS] Mod-Generic
+  [PASS] Mod-Cfg
+  [PASS] Mod-Cycle (got E3026)
+  [PASS] Mod-NegImport (got E3027)
+==========================================
+  Stage Extra: axc test / docgen / fmt / pkg-get
+==========================================
+  [PASS] axc-test-demo
+  [PASS] axc-test-fail
+  [PASS] docgen-fixture
+  [PASS] axfmt-fixture
+powershell.exe : warning: in the working copy of 'calc.ax', LF will be replaced
+ by CRLF the next
+所在位置 行:672 字符: 1
++ powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'D:\Project\a ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: in the...y CRLF the next 
+   :String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+ time Git touches it
+    + CategoryInfo          : NotSpecified: (warning: in the... Git touches it 
+   :String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+    + PSComputerName        : localhost
+ 
+  [PASS] pkg-get (git source)
+  [PASS] pkg-put (package + index)
+
+=== Note: leak scan (Stage Leak) and socket test skipped (quick mode) ===
+   Full run incl. leak scan: .\tests\run_all_tests.ps1 --Full
+   Leak scan only:           .\tests\run_all_tests.ps1 --Stage Leak
+
+==========================================
+  Result: 177 / 350 passed (skipped 3)
+  All passed
+==========================================

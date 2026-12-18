@@ -1,0 +1,26 @@
+// samples/26_ref_return_and.ax —— 验证 `&` 作为函数返回值修饰符
+// 测试 `& int foo()` 语法是否与 `ref int foo()` 等效
+
+import std.strconv
+
+int g_val = 42
+
+// 使用 & 作为返回值修饰符
+& int getRef() {
+    return g_val
+}
+
+int main() {
+    int r = 0
+    r = getRef()
+    println("ref_return_and=")
+    println(strconv.itoa(r))  // 预期 42
+
+    if r == 42 {
+        println("ref_return_and: PASS")
+    } else {
+        println("ref_return_and: FAIL")
+    }
+
+    return 0
+}

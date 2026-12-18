@@ -1,0 +1,7 @@
+hello from axlang ffi_deep
+atoi("42")=
+42
+atoi("-7")=
+-7
+atoi("100")==100 OK
+ffi_deep 所有检查通过

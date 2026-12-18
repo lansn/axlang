@@ -1,0 +1,10 @@
+// EXPECT: E3033
+// struct 是纯值聚合，不允许构造函数
+struct Bad {
+    int x
+    Bad(int v) { this.x = v }
+}
+
+int main() {
+    return 0
+}

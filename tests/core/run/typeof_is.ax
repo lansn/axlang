@@ -1,0 +1,62 @@
+// tests/core/run/typeof_is.ax —— 验证 `is x as Type` 前置语法（编译期类型查询）
+// 验证 `is x as Type` 前置语法（编译期类型查询）
+import std.strconv
+
+int main() {
+    int x = 42
+    string s = "hello"
+    decimal d = 3.14d
+
+    // is x as int → true
+    if is x as int {
+        println("typeof_x_is_int=true")
+    } else {
+        println("typeof_x_is_int=false")
+    }
+
+    // is x as string → false
+    if is x as string {
+        println("typeof_x_is_string=true")
+    } else {
+        println("typeof_x_is_string=false")
+    }
+
+    // is s as string → true
+    if is s as string {
+        println("typeof_s_is_string=true")
+    } else {
+        println("typeof_s_is_string=false")
+    }
+
+    // is s as int → false
+    if is s as int {
+        println("typeof_s_is_int=true")
+    } else {
+        println("typeof_s_is_int=false")
+    }
+
+    // is d as decimal → true
+    if is d as decimal {
+        println("typeof_d_is_decimal=true")
+    } else {
+        println("typeof_d_is_decimal=false")
+    }
+
+    // is d as int → false
+    if is d as int {
+        println("typeof_d_is_int=true")
+    } else {
+        println("typeof_d_is_int=false")
+    }
+
+    // 布尔变量表达式直接使用
+    bool b1 = is x as int
+    bool b2 = is s as int
+    println("b1=")
+    println(strconv.formatBool(b1))  // 期望 true
+    println("b2=")
+    println(strconv.formatBool(b2))  // 期望 false
+
+    println("typeof_is_ok")
+    return 0
+}

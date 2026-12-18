@@ -1,0 +1,12 @@
+// 测试 @data enum 是否能被识别
+@data
+enum Color {
+    Red,
+    Green,
+    Blue
+}
+
+int main() {
+    Color c = Color.Red
+    return 0
+}

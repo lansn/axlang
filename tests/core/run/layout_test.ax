@@ -1,0 +1,38 @@
+import std.strconv
+
+struct Plain {
+    byte tag
+    int val
+}
+
+@packed
+struct Packed {
+    byte tag
+    int val
+}
+
+@align(16)
+struct Aligned {
+    byte tag
+    int val
+}
+
+int main() {
+    Plain p = Plain()
+    Packed pk = Packed()
+    Aligned al = Aligned()
+    p; pk; al;                                     // 引用以避免 W1005
+    println("plain size (期望 16 = 1+7pad+8):")
+    println(strconv.formatInt(sizeof(p), 10))
+    println("packed size (期望 9 = 1+8):")
+    println(strconv.formatInt(sizeof(pk), 10))
+    println("aligned size (期望 16 = 1+7pad+8，已是 16 的倍数无需再补):")
+    println(strconv.formatInt(sizeof(al), 10))
+    println("plain align (期望 8):")
+    println(strconv.formatInt(alignof(Plain), 10))
+    println("packed align (期望 1):")
+    println(strconv.formatInt(alignof(Packed), 10))
+    println("aligned align (期望 16):")
+    println(strconv.formatInt(alignof(Aligned), 10))
+    return 0
+}

@@ -1,0 +1,19 @@
+// tests/run/math_test.ax —— 标准库 std.math
+import std.math
+import std.strconv
+
+int main() {
+    println("abs(-5)=")
+    println(strconv.itoa(int(math.abs(float(-5)))))
+    println("max(3,7)=")
+    println(strconv.itoa(int(math.max(float(3), float(7)))))
+    println("min(3,7)=")
+    println(strconv.itoa(int(math.min(float(3), float(7)))))
+    println("sqrt(16)=")
+    println(strconv.itoa(int(math.sqrt(float(16)))))
+    println("sin(0)=")
+    println(strconv.formatFloat(float(math.sin(float(0)))))
+    println("cos(0)=")
+    println(strconv.formatFloat(float(math.cos(float(0)))))
+    return 0
+}

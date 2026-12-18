@@ -1,0 +1,46 @@
+// samples/24_go_worker_pool.ax —— Go 风格并发：worker 池并行处理（Mutex 保护）
+// N 个 worker 协程并行各自累加，主线程汇总总和
+
+import std.strconv
+import std.sync
+
+WaitGroup wg
+Mutex mu
+int g_total = 0
+
+void worker(object ctx) {
+    // ctx 未使用（与 14_go_concurrent 保持一致：object ctx 仅占位）
+    int local = 0
+    int i = 0
+    for ; i < 100; i = i + 1 {
+        local = local + 1
+    }
+    std.sync.mutexLock(&mut mu)
+    g_total = g_total + local
+    std.sync.mutexUnlock(&mut mu)
+    std.sync.waitgroupDone(&mut wg)
+}
+
+int main() {
+    int workerCount = 5
+    std.sync.waitgroupAdd(&mut wg, workerCount)
+
+    int w = 0
+    for ; w < workerCount; w = w + 1 {
+        go worker(0)  // ctx 未使用，传 0 即可
+    }
+
+    std.sync.waitgroupWait(&mut wg)
+
+    // 每个 worker 贡献 100，5 个 worker 总和 = 500
+    println("worker pool total=")
+    println(strconv.itoa(g_total))  // 预期 500
+
+    if g_total == 500 {
+        println("worker pool: PASS")
+    } else {
+        println("worker pool: FAIL")
+    }
+
+    return 0
+}

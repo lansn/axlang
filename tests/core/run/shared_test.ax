@@ -1,0 +1,19 @@
+// tests/run/shared_test.ax —— 动态链接库（shared）导出符号测试
+
+export int add(int a, int b) {
+    return a + b;
+}
+
+export int sub(int a, int b) {
+    return a - b;
+}
+
+export string greet(string name) {
+    println("greet called from DLL: " + name);
+    return "hello, " + name;
+}
+
+int main() {
+    println("shared_test.ax 仅用于生成 DLL，不直接执行 main");
+    return 0;
+}

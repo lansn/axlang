@@ -1,0 +1,17 @@
+struct Point {
+    int x;
+    int y;
+}
+
+struct Rect {
+    Point p1;
+    Point p2;
+}
+
+int main() {
+    println("offsetof(Point, x) = ", offsetof(Point, x));
+    println("offsetof(Point, y) = ", offsetof(Point, y));
+    println("offsetof(Rect, p1) = ", offsetof(Rect, p1));
+    println("offsetof(Rect, p2) = ", offsetof(Rect, p2));
+    return 0;
+}

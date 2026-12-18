@@ -1,0 +1,11 @@
+// F-6：use-after-close 是运行时检查，不在 sema 阶段拦截（见 tests/own/）
+import std.io
+import std.file
+
+int main() {
+    File f = file.open("fh_neg_missing.txt")
+    file.close(&f)
+    string s = file.readAll(f)
+    io.writeLine(s)
+    return 0
+}

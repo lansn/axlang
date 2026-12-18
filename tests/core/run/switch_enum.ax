@@ -1,0 +1,44 @@
+// tests/run/switch_enum.ax —— enum 类型 switch 全覆盖
+enum Color {
+    Red,
+    Green,
+    Blue
+}
+
+int main() {
+    // enum switch，所有分支命中
+    var c = Color.Green
+    switch c {
+        case Color.Red: {
+            println("red")
+        }
+        case Color.Green: {
+            println("green")
+        }
+        case Color.Blue: {
+            println("blue")
+        }
+    }
+
+    // enum switch，无匹配无 default -> 无输出
+    var c2 = Color.Red
+    switch c2 {
+        case Color.Green: {
+            println("green2")
+        }
+        case Color.Blue: {
+            println("blue2")
+        }
+    }
+
+    // enum switch，只有 default
+    var c3 = Color.Red
+    switch c3 {
+        default: {
+            println("default-only")
+        }
+    }
+
+    println("done")
+    return 0
+}

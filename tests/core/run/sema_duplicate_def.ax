@@ -1,0 +1,7 @@
+// EXPECT: E3004
+const a = 1
+const a = 2
+
+int main() {
+    return 0
+}

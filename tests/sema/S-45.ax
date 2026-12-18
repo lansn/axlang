@@ -1,0 +1,9 @@
+// tests/sema/S-45.ax
+// EXPECT: E3030
+// 未定义模块成员：调用 std.io 中不存在的函数
+import std.io
+
+int main() {
+    std.io.nonexistent_func()
+    return 0
+}

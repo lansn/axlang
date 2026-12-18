@@ -1,0 +1,7 @@
+writeFile ret (期望 0):
+0
+readFile content:
+hello, axlang!
+readFile missing content (期望空行):
+
+ok

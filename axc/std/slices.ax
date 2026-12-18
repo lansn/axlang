@@ -1,0 +1,373 @@
+// axc/std/slices.ax —— axlang 标准库 slices 模块（ax 语法源码）
+// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
+//
+// 与用户库一样，由 ax 编译器直接解析，生成对应的 C 源码供 gcc 编译。
+//
+// 对标 Go slices。本模块为纯 ax 实现，无 extern "C"，无 unsafe，
+// 所有函数仅依赖 ax 层的数组方法（len/push/resize/索引）和元素比较，
+// 不依赖 axrt C 原语，无需在 module_sig()、codegen_expr.rs、compile.rs 中注册。
+//
+// 导出函数命名采用 camelCase 风格，如 containsInt / indexInt / reverseStr。
+// ax 代码中通过 std.slices.containsInt(...) 调用模块级函数。
+//
+// int[] 在 ax 层表现为 int[]，C 层对应 ax_arr（元素为 int64_t）。
+// string[] 在 ax 层表现为 string[]，C 层对应 ax_arr（元素为 ax_str）。
+// float[] 在 ax 层表现为 float[]，C 层对应 ax_arr（元素为 double）。
+
+import std.math
+
+// ---------- 模块级函数（camelCase 命名） ----------
+
+/**
+ * 函数名：containsInt
+ * 功能：判断 int[] 是否包含指定值
+ * 输入参数：s (int[]) - 整数数组；x (int) - 待查找的值
+ * 输出参数：int - 1 表示包含，0 表示不包含
+ * 修订日期：2026-12-01
+ */
+int containsInt(int[] s, int x) {
+    int n = s.len()
+    for i in 0..n.step(1) {
+        if s[i] == x {
+            return 1
+        }
+    }
+    return 0
+}
+
+/**
+ * 函数名：containsString
+ * 功能：判断 string[] 是否包含指定值
+ * 输入参数：s (string[]) - 字符串数组；x (string) - 待查找的值
+ * 输出参数：int - 1 表示包含，0 表示不包含
+ * 修订日期：2026-12-01
+ */
+int containsString(string[] s, string x) {
+    int n = s.len()
+    for i in 0..n.step(1) {
+        if s[i] == x {
+            return 1
+        }
+    }
+    return 0
+}
+
+/**
+ * 函数名：indexInt
+ * 功能：在 int[] 中查找指定值的下标
+ * 输入参数：s (int[]) - 整数数组；x (int) - 待查找的值
+ * 输出参数：int - 找到返回下标，未找到返回 -1
+ * 修订日期：2026-12-01
+ */
+int indexInt(int[] s, int x) {
+    int n = s.len()
+    for i in 0..n.step(1) {
+        if s[i] == x {
+            return i
+        }
+    }
+    return -1
+}
+
+/**
+ * 函数名：indexString
+ * 功能：在 string[] 中查找指定值的下标
+ * 输入参数：s (string[]) - 字符串数组；x (string) - 待查找的值
+ * 输出参数：int - 找到返回下标，未找到返回 -1
+ * 修订日期：2026-12-01
+ */
+int indexString(string[] s, string x) {
+    int n = s.len()
+    for i in 0..n.step(1) {
+        if s[i] == x {
+            return i
+        }
+    }
+    return -1
+}
+
+/**
+ * 函数名：reverse
+ * 功能：原地反转 int[] 数组
+ * 输入参数：s (ref int[]) - 待反转的数组（必须是左值）
+ * 输出参数：无
+ * 修订日期：2026-12-01
+ */
+void reverse(ref int[] s) {
+    int n = s.len()
+    int i = 0
+    int j = n - 1
+    for j > i {
+        int t = s[i]
+        s[i] = s[j]
+        s[j] = t
+        i = i + 1
+        j = j - 1
+    }
+}
+
+/**
+ * 函数名：reverseStr
+ * 功能：原地反转 string[] 数组
+ * 输入参数：s (ref string[]) - 待反转的数组（必须是左值）
+ * 输出参数：无
+ * 修订日期：2026-12-01
+ */
+void reverseStr(ref string[] s) {
+    int n = s.len()
+    int i = 0
+    int j = n - 1
+    for j > i {
+        string t = s[i]
+        s[i] = s[j]
+        s[j] = t
+        i = i + 1
+        j = j - 1
+    }
+}
+
+/**
+ * 函数名：cloneInt
+ * 功能：返回 int[] 的独立副本
+ * 输入参数：s (int[]) - 整数数组
+ * 输出参数：int[] - 数组副本
+ * 修订日期：2026-12-01
+ */
+int[] cloneInt(int[] s) {
+    int n = s.len()
+    int[] result = []
+    result.resize(n)
+    for i in 0..n.step(1) {
+        result[i] = s[i]
+    }
+    return result
+}
+
+/**
+ * 函数名：cloneStr
+ * 功能：返回 string[] 的独立副本
+ * 输入参数：s (string[]) - 字符串数组
+ * 输出参数：string[] - 数组副本
+ * 修订日期：2026-12-01
+ */
+string[] cloneStr(string[] s) {
+    int n = s.len()
+    string[] result = []
+    result.resize(n)
+    for i in 0..n.step(1) {
+        result[i] = s[i]
+    }
+    return result
+}
+
+/**
+ * 函数名：fillInt
+ * 功能：将 int[] 的所有元素设为指定值
+ * 输入参数：s (ref int[]) - 待填充的数组（必须是左值）；v (int) - 填充值
+ * 输出参数：无
+ * 修订日期：2026-12-01
+ */
+void fillInt(ref int[] s, int v) {
+    int n = s.len()
+    for i in 0..n.step(1) {
+        s[i] = v
+    }
+}
+
+/**
+ * 函数名：fillStr
+ * 功能：将 string[] 的所有元素设为指定值
+ * 输入参数：s (ref string[]) - 待填充的数组（必须是左值）；v (string) - 填充值
+ * 输出参数：无
+ * 修订日期：2026-12-01
+ */
+void fillStr(ref string[] s, string v) {
+    int n = s.len()
+    for i in 0..n.step(1) {
+        s[i] = v
+    }
+}
+
+/**
+ * 函数名：insertInt
+ * 功能：在 int[] 指定索引处插入元素，后续元素后移
+ * 输入参数：s (ref int[]) - 待插入的数组（必须是左值）；i (int) - 索引；v (int) - 插入值
+ * 输出参数：无
+ * 修订日期：2026-12-01
+ */
+void insertInt(ref int[] s, int i, int v) {
+    int n = s.len()
+    s.resize(n + 1)
+    int k = n
+    for k > i {
+        s[k] = s[k - 1]
+        k = k - 1
+    }
+    s[i] = v
+}
+
+/**
+ * 函数名：insertStr
+ * 功能：在 string[] 指定索引处插入元素，后续元素后移
+ * 输入参数：s (ref string[]) - 待插入的数组（必须是左值）；i (int) - 索引；v (string) - 插入值
+ * 输出参数：无
+ * 修订日期：2026-12-01
+ */
+void insertStr(ref string[] s, int i, string v) {
+    int n = s.len()
+    s.resize(n + 1)
+    int k = n
+    for k > i {
+        s[k] = s[k - 1]
+        k = k - 1
+    }
+    s[i] = v
+}
+
+/**
+ * 函数名：deleteRangeInt
+ * 功能：删除 int[] 中索引 [i, j) 范围的元素
+ * 输入参数：s (ref int[]) - 待删除的数组（必须是左值）；i (int) - 起始索引；j (int) - 结束索引
+ * 输出参数：无
+ * 修订日期：2026-12-01
+ */
+void deleteRangeInt(ref int[] s, int i, int j) {
+    int n = s.len()
+    int removed = j - i
+    for k in j..n.step(1) {
+        s[k - removed] = s[k]
+    }
+    s.resize(n - removed)
+}
+
+/**
+ * 函数名：deleteRangeStr
+ * 功能：删除 string[] 中索引 [i, j) 范围的元素
+ * 输入参数：s (ref string[]) - 待删除的数组（必须是左值）；i (int) - 起始索引；j (int) - 结束索引
+ * 输出参数：无
+ * 修订日期：2026-12-01
+ */
+void deleteRangeStr(ref string[] s, int i, int j) {
+    int n = s.len()
+    int removed = j - i
+    for k in j..n.step(1) {
+        s[k - removed] = s[k]
+    }
+    s.resize(n - removed)
+}
+
+/**
+ * 函数名：minInt
+ * 功能：返回 int[] 中的最小值，空数组返回 0
+ * 输入参数：s (int[]) - 整数数组
+ * 输出参数：int - 最小值
+ * 修订日期：2026-12-01
+ */
+int minInt(int[] s) {
+    int n = s.len()
+    if n == 0 {
+        return 0
+    }
+    int m = s[0]
+    for i in 1..n.step(1) {
+        if s[i] < m {
+            m = s[i]
+        }
+    }
+    return m
+}
+
+/**
+ * 函数名：maxInt
+ * 功能：返回 int[] 中的最大值，空数组返回 0
+ * 输入参数：s (int[]) - 整数数组
+ * 输出参数：int - 最大值
+ * 修订日期：2026-12-01
+ */
+int maxInt(int[] s) {
+    int n = s.len()
+    if n == 0 {
+        return 0
+    }
+    int m = s[0]
+    for i in 1..n.step(1) {
+        if s[i] > m {
+            m = s[i]
+        }
+    }
+    return m
+}
+
+/**
+ * 函数名：sumInt
+ * 功能：返回 int[] 的所有元素之和，空数组返回 0
+ * 输入参数：s (int[]) - 整数数组
+ * 输出参数：int - 元素之和
+ * 修订日期：2026-12-01
+ */
+int sumInt(int[] s) {
+    int n = s.len()
+    int total = 0
+    for i in 0..n.step(1) {
+        total = total + s[i]
+    }
+    return total
+}
+
+/**
+ * 函数名：minFloat
+ * 功能：返回 float[] 中的最小值，空数组返回 0
+ * 输入参数：s (float[]) - 浮点数数组
+ * 输出参数：float - 最小值
+ * 修订日期：2026-12-01
+ */
+float minFloat(float[] s) {
+    int n = s.len()
+    if n == 0 {
+        return float(0)
+    }
+    float m = s[0]
+    for i in 1..n.step(1) {
+        if std.math.compare(s[i], m) < int32(0) {
+            m = s[i]
+        }
+    }
+    return m
+}
+
+/**
+ * 函数名：maxFloat
+ * 功能：返回 float[] 中的最大值，空数组返回 0
+ * 输入参数：s (float[]) - 浮点数数组
+ * 输出参数：float - 最大值
+ * 修订日期：2026-12-01
+ */
+float maxFloat(float[] s) {
+    int n = s.len()
+    if n == 0 {
+        return float(0)
+    }
+    float m = s[0]
+    for i in 1..n.step(1) {
+        if std.math.compare(s[i], m) > int32(0) {
+            m = s[i]
+        }
+    }
+    return m
+}
+
+/**
+ * 函数名：sumFloat
+ * 功能：返回 float[] 的所有元素之和，空数组返回 0
+ * 输入参数：s (float[]) - 浮点数数组
+ * 输出参数：float - 元素之和
+ * 修订日期：2026-12-01
+ */
+float sumFloat(float[] s) {
+    int n = s.len()
+    float total = 0.0
+    for i in 0..n.step(1) {
+        total = total + s[i]
+    }
+    return total
+}

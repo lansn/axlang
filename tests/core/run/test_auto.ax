@@ -1,0 +1,13 @@
+// 测试 C：var 类型推断（auto 已废除，统一使用 var）
+import std.strconv
+
+int main() {
+    var x = 42;
+    var y = 100;
+    var z = x + y;
+    println("x=")
+    println(strconv.formatInt(x, 10))
+    println("z=")
+    println(strconv.formatInt(z, 10))
+    return 0;
+}

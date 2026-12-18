@@ -1,0 +1,7 @@
+// EXPECT: E7031
+// 标量没有独立堆块，free 无意义；可释放的是 string、数组、map、object、class 实例
+int main() {
+    int x = 5
+    free(x)
+    return 0
+}

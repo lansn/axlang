@@ -1,0 +1,38 @@
+// tests/run/zip_test.ax —— 测试 std.compress.zip 的 open / read / close（STORED 方式 ZIP 归档）
+import std.strconv
+import std.compress.zip
+
+int main() {
+    // 打开预先创建的测试 ZIP 文件
+    println("zip.open=")
+    int z = zip.open("test_zip_stored.zip")
+    println(strconv.itoa(z))  // 期望 1（成功）
+    println("zip.open end")
+
+    // 读取 hello.txt
+    println("zip.read hello=")
+    int[] d1 = zip.read(z, "hello.txt")
+    println(strconv.itoa(d1.len()))  // 期望 13 ("Hello, World!")
+    println("zip.read hello end")
+
+    // 读取 data.bin
+    println("zip.read data=")
+    int[] d2 = zip.read(z, "data.bin")
+    println(strconv.itoa(d2.len()))  // 期望 5
+    println("zip.read data end")
+
+    // 读取不存在的文件
+    println("zip.read missing=")
+    int[] d3 = zip.read(z, "nonexistent.txt")
+    println(strconv.itoa(d3.len()))  // 期望 0
+    println("zip.read missing end")
+
+    zip.close(z)
+    println("zip.close end")
+
+    println("ok")
+    free(d1)
+    free(d2)
+    free(d3)
+    return 0
+}

@@ -1,0 +1,7 @@
+// tests/ext/run/log_test2.ax —— 只使用 log.print
+import std.log
+
+int main() {
+    log.print("hello")
+    return 0
+}

@@ -1,0 +1,6 @@
+// dist/samples/multi_layer/lib/io.ax —— IO 工具模块
+
+
+void print(string msg) {
+    println(msg)
+}

@@ -1,0 +1,2 @@
+static if in body: true branch
+static_if_fn_body: ok

@@ -1,0 +1,20 @@
+// samples/02_types.ax —— 基本类型与变量
+import std.strconv
+
+int main() {
+    int age = 30
+    string name = "axlang"
+    float score = 95.5
+    bool active = true
+
+    println("name=")
+    println(name)
+    println("age=")
+    println(strconv.itoa(age))
+    println("score=")
+    println(strconv.formatFloat(score))
+    println("active=")
+    println(strconv.formatBool(active))
+    println("name.len=",name.len())
+    return 0
+}

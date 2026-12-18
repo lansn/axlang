@@ -1,0 +1,5 @@
+// EXPECT: E2001
+int main() {
+    int x = return
+    return 0
+}

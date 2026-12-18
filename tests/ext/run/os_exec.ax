@@ -1,0 +1,16 @@
+// tests/run/os_exec.ax —— os.exec 模块语法/语义检查测试
+// 验证 std.os.exec.command / run / output 的编译通过
+
+import std.os.exec
+
+int main() {
+    string[] args = ["-l"];
+    int cmd = exec.command("ls", args);
+    
+    string out = exec.output(cmd);
+    println(out);
+    
+    exec.run(cmd);
+    
+    return 0
+}

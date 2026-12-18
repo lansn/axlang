@@ -1,0 +1,12 @@
+bits.flag=1
+bits.mode=5
+bits.enable=1
+arr.count=4
+arr.data[0]=0
+arr.data[1]=10
+arr.data[2]=20
+arr.data[3]=30
+outer.inner.val=42
+outer.ctrl=7
+outer.status=8
+outer.ctrl_via_ptr=99

@@ -1,0 +1,34 @@
+// tests/run/raw_string_test.ax —— 原始字符串 r"..." 测试（正面）
+// 验证点：
+//   1. Windows 路径：反斜杠不被当作转义
+//   2. 带 \U \D \n 等序列：原样输出，不转义
+//   3. 双引号闭合
+import std.strconv
+
+int main() {
+    // ---------- 1. Windows 路径 ----------
+    var path = r"C:\Users\lansn-lan\Documents"
+    println("path=")
+    println(path)
+
+    // ---------- 2. 带转义序列的字符（原样输出） ----------
+    var raw1 = r"hello\nworld"
+    println("raw1=")
+    println(raw1)
+
+    var raw2 = r"\U\d\e\f\a\l\t"
+    println("raw2=")
+    println(raw2)
+
+    // ---------- 3. 混合内容 ----------
+    var raw3 = r"C:\Program Files\axlang\bin\axc.exe"
+    println("raw3=")
+    println(raw3)
+
+    // 对比：普通字符串中的 \n 会被转义
+    var normal = "line1\nline2"
+    println("normal=")
+    println(normal)
+
+    return 0
+}

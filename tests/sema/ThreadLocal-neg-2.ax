@@ -1,0 +1,9 @@
+// EXPECT: E3060
+@threadLocal
+int badUse() {
+    return 0
+}
+
+int main() {
+    return badUse()
+}

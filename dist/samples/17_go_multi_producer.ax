@@ -1,0 +1,47 @@
+// samples/17_go_multi_producer.ax —— Go 风格并发：多生产者 / 单消费者
+// 3 个生产者协程，每个向通道发送 1, 2, 3；单消费者汇总所有值。
+// 预期输出：sum = 18 （3 组 1+2+3）
+
+import std.strconv
+import std.sync
+
+Channel ch
+WaitGroup wg
+int sum = 0
+
+// 生产者：向通道发送 1, 2, 3
+void producer(object ctx) {
+    ch <- 1
+    ch <- 2
+    ch <- 3
+    std.sync.waitgroupDone(&mut wg)
+}
+
+// 消费者：接收 9 个值并累加
+void consumer(object ctx) {
+    int received = 0
+    for ; received < 9; received = received + 1 {
+        int v <- ch
+        sum = sum + v
+    }
+    std.sync.waitgroupDone(&mut wg)
+}
+
+int main() {
+    std.sync.waitgroupAdd(&mut wg, 4)  // 3 个生产者 + 1 个消费者
+
+    // 启动 3 个生产者协程
+    go producer(0)
+    go producer(1)
+    go producer(2)
+
+    // 启动 1 个消费者协程
+    go consumer(0)
+
+    // 主线程等待所有协程完成
+    std.sync.waitgroupWait(&mut wg)
+
+    println("multi-producer sum=")
+    println(strconv.itoa(sum))  // 预期 18
+    return 0
+}

@@ -1,0 +1,9 @@
+// EXPECT: E3003
+// 只特殊化 `IDENT <` / `IDENT <=`；其它比较符仍按普通条件循环处理，
+// 变量未声明时照常报 E3003。
+int main() {
+    for k != 3 {
+        println(k)
+    }
+    return 0
+}

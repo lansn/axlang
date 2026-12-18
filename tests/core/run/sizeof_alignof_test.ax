@@ -1,0 +1,36 @@
+// tests/run/sizeof_alignof_test.ax —— P1 收尾：sizeof(TypeName) / alignof(变量)
+// 验证：
+//   sizeof(类型名)：内建标量（int/string/bool/decimal——真实 C 布局大小）、
+//     用户 class（引用语义 = 指针大小）
+//   sizeof(表达式)（既有能力回归）
+//   alignof(类型)（既有能力回归：int/int32）
+//   alignof(变量)（新支持：局部变量 / struct 变量——消歧生成 _Alignof(CType)）
+//   alignof(表达式)（新支持）
+import std.strconv
+
+class Point {
+    int x
+    int y
+    Point(int px, int py) { this.x = px; this.y = py }
+}
+
+struct Vec2 {
+    int a
+    int b
+}
+
+int main() {
+    println(strconv.itoa(sizeof(int)))
+    println(strconv.itoa(sizeof(string)))
+    println(strconv.itoa(sizeof(bool)))
+    println(strconv.itoa(sizeof(decimal)))
+    println(strconv.itoa(sizeof(Point)))
+    int v = 42
+    println(strconv.itoa(sizeof(v)))
+    println(strconv.itoa(alignof(int)))
+    println(strconv.itoa(alignof(int32)))
+    println(strconv.itoa(alignof(v)))
+    println(strconv.itoa(alignof(Vec2)))
+    println(strconv.itoa(alignof(v + 1)))
+    return 0
+}

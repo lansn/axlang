@@ -1,0 +1,23 @@
+// samples/15_map_for.ax —— map 的 for 遍历 (for k, v in m)
+import std.strconv
+
+int main() {
+    map<string, int> scores = {}
+    scores["Alice"] = 95
+    scores["Bob"] = 87
+    scores["Carol"] = 78
+
+    int total = 0
+    int count = 0
+    for k, v in scores {
+        println(k)
+        println(strconv.itoa(v))
+        total = total + v
+        count = count + 1
+    }
+    println("total=")
+    println(strconv.itoa(total))
+    println("count=")
+    println(strconv.itoa(count))
+    return 0
+}

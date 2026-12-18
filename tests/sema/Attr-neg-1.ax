@@ -1,0 +1,5 @@
+// EXPECT: E3060
+@inline("oops")
+int bad(int a) {
+    return a
+}

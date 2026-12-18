@@ -1,0 +1,37 @@
+import std.strconv
+import std.atomic
+import std.sync
+
+int count = 0
+Mutex mu
+
+void worker(object ctx) {
+    std.sync.mutexLock(&mut mu)
+    count = count + 1
+    std.sync.mutexUnlock(&mut mu)
+}
+
+int main() {
+    int x = 0
+    atomic.addInt(&mut x, 42)
+    int v = atomic.loadInt(&mut x)
+    println("atomic add/load:")
+    println(strconv.formatInt(v, 10))
+    bool ok = atomic.compareAndSwapInt(&mut x, 42, 100)
+    ok;                                            // 引用以避免 W1005
+    int y = atomic.loadInt(&mut x)
+    println("cas new val (期望 100):")
+    println(strconv.formatInt(y, 10))
+    // 多线程互斥计数
+    var t0 = thread(worker, 0)
+    var t1 = thread(worker, 0)
+    var t2 = thread(worker, 0)
+    var t3 = thread(worker, 0)
+    t0.join()
+    t1.join()
+    t2.join()
+    t3.join()
+    println("count (期望 4):")
+    println(strconv.formatInt(count, 10))
+    return 0
+}

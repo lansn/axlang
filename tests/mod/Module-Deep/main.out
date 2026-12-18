@@ -1,0 +1,33 @@
+math_mod version=
+1
+str_mod version=
+2
+math_add(3,4)=
+7
+math_mul(3,4)=
+12
+math_pow2(5)=
+25
+str_len(axlang)=
+6
+str_repeat(ab,3)=
+ababab
+str_has_prefix(axlang,ax)=
+1
+vec2_add.x=
+4.0
+vec2_add.y=
+6.0
+vec2_dot=
+11.0
+counter1.get=
+2
+counter2.get=
+10
+counter_sum=
+12
+point_dist=
+7
+[math_mod] module_deep test
+[MOD] cross-module call ok
+module_deep done

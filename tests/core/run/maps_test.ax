@@ -1,0 +1,16 @@
+// tests/run/maps_test.ax —— 内建模块 maps
+import std.strconv
+
+int main() {
+    map<string, int> m = {}
+    m["a"] = 1
+    m["b"] = 2
+    int v = m["a"]
+    println("m[a]=")
+    println(strconv.itoa(v))
+    bool has = m["b"] != 0
+    println("has b=")
+    println(strconv.formatBool(has))
+    free(m)
+    return 0
+}

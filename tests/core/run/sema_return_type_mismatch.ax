@@ -1,0 +1,11 @@
+// EXPECT: E4001
+// tests/core/run/sema_return_type_mismatch.ax —— 函数返回类型不匹配（负用例）
+
+int bad_return() {
+    return "not an int"
+}
+
+int main() {
+    bad_return();
+    return 0
+}

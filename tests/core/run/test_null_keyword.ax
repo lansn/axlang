@@ -1,0 +1,15 @@
+// 测试 NULL 关键字（P3-剩余）
+import std.strconv
+
+int main() {
+    unsafe {
+        uint8* p = ptr_cast<uint8*>(0x1000);
+        int r1 = (p == null) ? 0 : 1;
+        int r2 = (p != null) ? 1 : 0;
+        println("r1=")
+        println(strconv.formatInt(r1, 10))
+        println("r2=")
+        println(strconv.formatInt(r2, 10))
+    }
+    return 0;
+}

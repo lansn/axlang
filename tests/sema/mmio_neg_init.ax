@@ -1,0 +1,7 @@
+// EXPECT: E3057
+// @mmio 变量不能有初始化表达式（寄存器映射到固定地址，无静态存储）
+@mmio(0x40020000) uint32 GPIO_ODR = 7
+
+int main() {
+    return 0
+}

@@ -1,0 +1,23 @@
+import std.io
+// 琛屾敞閲?int add(int a,int b) {
+    return a+b
+}
+/** 鏂囨。娉ㄩ噴
+ * 璺ㄨ璇存槑
+ */
+class T {
+    int x;
+    int get() { return x }
+}
+int main() {
+    int total = add(1,2)
+    if total>2 {
+        io.writeLine("big")
+    } else {
+        io.writeLine("small")
+    }
+    for i = 0; i < 3; i = i + 1 {
+        io.writeLine("x")
+    }
+    return 0
+}

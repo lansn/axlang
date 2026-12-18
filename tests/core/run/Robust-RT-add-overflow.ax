@@ -1,0 +1,14 @@
+// tests/run/Robust-RT-add-overflow.ax —— 运行时鲁棒性：int64 加法溢出
+// 预期：INT64_MAX + 1 触发 R_OVERFLOW trap，退出码 2
+import std.strconv
+
+int main() {
+    int64 a = 9223372036854775807
+    println("max=")
+    println(strconv.itoa(a))
+    println("max+1=")
+    int64 r = a + 1
+    println(strconv.itoa(r))
+    println("should_not_reach")
+    return 0
+}

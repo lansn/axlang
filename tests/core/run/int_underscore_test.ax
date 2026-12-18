@@ -1,0 +1,23 @@
+// tests/core/run/int_underscore_test.ax —— 整数字面量 _ 分隔
+// 验证点：
+//   1. 十进制整数中间可插入 _：1_000_000
+//   2. 十六进制中间可插入 _：0xFF_FF
+//   3. 二进制中间可插入 _：0b1010_1010
+//   4. 八进制中间可插入 _：0o17_77
+//   5. 浮点数整数部分可插入 _：3_1415.926
+//   6. 禁止前导/尾随下划线和双下划线（由 lexer 报 E1005/E1006，此处只验证正用例）
+import std.strconv
+
+int main() {
+    int a = 1_000_000
+    int b = 0xFF_FF
+    int c = 0b1010_1010
+    int d = 0o17_77
+    float f = 3_1415.926
+    println("dec=" + strconv.itoa(a))
+    println("hex=" + strconv.itoa(b))
+    println("bin=" + strconv.itoa(c))
+    println("oct=" + strconv.itoa(d))
+    println("float={f:.3}")
+    return 0
+}

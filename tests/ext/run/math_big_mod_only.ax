@@ -1,0 +1,9 @@
+// tests/run/math_big_mod_only.ax —— 隔离 mod
+import std.math.big
+
+int main() {
+    println("mod 17%5 = " + std.math.big.mod("17", "5"))
+    println("mod 20%4 = " + std.math.big.mod("20", "4"))
+    println("mod 3%10 = " + std.math.big.mod("3", "10"))
+    return 0
+}

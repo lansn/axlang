@@ -1,0 +1,10 @@
+// X-P1-2 wasm32 目标平台：冒烟测试
+// 验证 axc build --target=wasm32 能通过 clang 生成 wasm32 目标二进制
+// 注意：axc run 不支持交叉目标，此测试仅验证编译通过
+// 预期输出（在 wasm 运行时执行时）：wasm32_smoke: ok
+import std.io;
+
+int main() {
+    io.writeLine("wasm32_smoke: ok");
+    return 0
+}

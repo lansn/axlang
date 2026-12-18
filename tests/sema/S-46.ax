@@ -1,0 +1,8 @@
+// tests/sema/S-46.ax
+// EXPECT: E3001
+// 变量遮蔽：同一作用域内重复定义同名变量
+int main() {
+    int x = 5
+    int x = 10
+    return 0
+}

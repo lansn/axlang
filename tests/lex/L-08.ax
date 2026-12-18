@@ -1,0 +1,6 @@
+// EXPECT: E1003
+// 块注释未闭合
+int main() {
+    /* 未闭合
+    return 0
+}

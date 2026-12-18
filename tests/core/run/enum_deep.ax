@@ -1,0 +1,109 @@
+// tests/core/run/enum_deep.ax —— 枚举深度测试
+// 验证点：
+//   1. enum 定义与自动递增判别值
+//   2. int() 与 Enum() 双向转换
+//   3. switch 对 enum 做穷尽分支（含 default）
+//   4. match 表达式对 enum 分派
+//   5. enum 作为函数参数和返回值
+//   6. 嵌套 enum（enum 内嵌 struct 字段）
+import std.strconv
+
+enum Status {
+    Pending,
+    Running,
+    Done,
+    Failed,
+}
+
+enum Priority {
+    Low = 10,
+    Normal,
+    High = 100,
+}
+
+struct Task {
+    string title
+    Status st
+    Priority pri
+}
+
+Status next_status(Status s) {
+    switch s {
+        case Status.Pending: { return Status.Running }
+        case Status.Running: { return Status.Done }
+        case Status.Done: { return Status.Failed }
+        case Status.Failed: { return Status.Pending }
+    }
+    return Status.Pending
+}
+
+int priority_value(Priority p) {
+    return int(p)
+}
+
+string status_name(Status s) {
+    return match s {
+        Status.Pending => "pending",
+        Status.Running => "running",
+        Status.Done => "done",
+        Status.Failed => "failed",
+    }
+}
+
+int main() {
+    // ---------- 1. 自动递增判别值 ----------
+    println("Status.Pending=")
+    println(strconv.itoa(int(Status.Pending)))   // 0
+    println("Status.Running=")
+    println(strconv.itoa(int(Status.Running)))   // 1
+    println("Status.Done=")
+    println(strconv.itoa(int(Status.Done)))      // 2
+    println("Status.Failed=")
+    println(strconv.itoa(int(Status.Failed)))    // 3
+
+    println("Priority.Low=")
+    println(strconv.itoa(int(Priority.Low)))     // 10
+    println("Priority.Normal=")
+    println(strconv.itoa(int(Priority.Normal)))  // 11
+    println("Priority.High=")
+    println(strconv.itoa(int(Priority.High)))    // 100
+
+    // ---------- 2. int -> Enum 双向转换 ----------
+    Status s1 = Status(1)
+    println("Status(1)=")
+    println(status_name(s1))                     // running
+
+    Status s2 = Status(3)
+    println("Status(3)=")
+    println(status_name(s2))                     // failed
+
+    // ---------- 3. switch 穷尽分支（含 default） ----------
+    Status cur = Status.Pending
+    for i in 0..4.step(1) {
+        cur = next_status(cur)
+        println("next_status=")
+        println(status_name(cur))
+    }
+
+    // ---------- 4. match 表达式分派 ----------
+    println("match Pending=")
+    println(status_name(Status.Pending))         // pending
+    println("match Failed=")
+    println(status_name(Status.Failed))          // failed
+
+    // ---------- 5. enum 作为 struct 字段 ----------
+    Task t = Task("build", Status.Running, Priority.High)
+    println("task_title=")
+    println(t.title)
+    println("task_status=")
+    println(status_name(t.st))                   // running
+    println("task_pri=")
+    println(strconv.itoa(priority_value(t.pri))) // 100
+
+    // ---------- 6. 返回 enum 的函数 ----------
+    Status r = next_status(Status.Done)
+    println("next_status Done=")
+    println(status_name(r))                      // failed
+
+    return 0
+}

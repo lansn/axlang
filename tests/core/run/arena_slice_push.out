@@ -1,0 +1,4 @@
+slice_push_in_arena: len=100
+slice_push_in_arena: last=99
+slice_push_in_arena: first=0
+arena_free: ok

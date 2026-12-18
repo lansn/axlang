@@ -1,0 +1,12 @@
+// 测试 ptr_cast<int>(&x) 取变量地址
+import std.strconv
+
+int main() {
+    unsafe {
+        int x = 42;
+        int v = ptr_cast<int>(&x);
+        println("v=")
+        println(strconv.formatInt(v, 10))
+    }
+    return 0;
+}

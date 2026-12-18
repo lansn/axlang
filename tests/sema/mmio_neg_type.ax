@@ -1,0 +1,7 @@
+// EXPECT: E3055
+// @mmio 变量必须是整数类型（寄存器宽度），string 不是整数类型
+@mmio(0x40020000) string GPIO_NAME
+
+int main() {
+    return 0
+}

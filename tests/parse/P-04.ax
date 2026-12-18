@@ -1,0 +1,8 @@
+// EXPECT: E2016
+// if 不得加括号
+int main() {
+    if(x > 0 {
+        return 1
+    }
+    return 0
+}

@@ -1,0 +1,7 @@
+// EXPECT: E2019
+// 宏重名：同名 macro 声明两次
+macro f(x) { x }
+macro f(y) { y * 2 }
+int main() {
+    return f(3)
+}
