@@ -72,6 +72,11 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// 获取当前已分配的下一个节点 id（供宏展开器重新编号使用）。
+    pub fn next_id(&self) -> u32 {
+        self.next_id
+    }
+
     // ---------------- 基础 ----------------
 
     fn tok(&self, k: usize) -> &Tok {
@@ -525,8 +530,13 @@ impl<'a> Parser<'a> {
         if self.at("extern") {
             return Ok(vec![self.parse_extern_block(vis, attrs.clone())?]);
         }
+        // `macro_rules! name { ... }`：模式匹配宏（Rust 风格，P2）。
+        // macro_rules 被词法器读作单个 IDENT token，故先检测 IDENT("macro_rules") + "!"。
+        if self.tok(0).is("IDENT") && self.tok(0).text() == "macro_rules" && self.tok(1).is("!") {
+            return Ok(vec![self.parse_macro_rules_decl()?]);
+        }
         // `macro name(a, b) { expr }`：编译期表达式宏（P1 宏系统）
-        // `macro_rules! name { ... }`：模式匹配宏（Rust 风格，P2）
+        // `macro rules ! name { ... }`：模式匹配宏（macro 关键字 + rules 标识符，空格分隔写法）。
         if self.at("macro") {
             if self.tok(1).kind == "rules" && self.tok(2).kind == "!" {
                 return Ok(vec![self.parse_macro_rules_decl()?]);
@@ -1925,10 +1935,17 @@ fn is_static_const_init(e: &Expr) -> bool {
     /// `macro_rules! name { ($pat) => $body; ... }`：模式匹配宏声明。
     /// 调用点的 token 流与 matcher 逐条匹配，匹配成功后展开为 body。
     fn parse_macro_rules_decl(&mut self) -> PResult<N<Item>> {
-        let macro_tok = self.expect("macro", None)?;
-        self.expect_ident("rules")?;
+        let start_tok = self.tok(0).clone();
+        if self.at("macro") {
+            // `macro rules ! name { ... }`（macro 关键字 + rules 标识符）
+            self.expect("macro", None)?;
+            self.expect_ident("rules")?;
+        } else {
+            // `macro_rules ! name { ... }`（macro_rules 作为单个 IDENT token，词法器未拆分）
+            self.expect_ident("宏关键字")?;
+        }
         self.expect("!", None)?;
-        let name = self.expect_ident("宏名")?;
+        let name = self.expect_ident("宏名")?.text().to_string();
         self.expect("{", None)?;
         self.nl();
 
@@ -1948,7 +1965,7 @@ fn is_static_const_init(e: &Expr) -> bool {
         self.nl();
 
         Ok(self.nn(
-            macro_tok,
+            start_tok,
             Item::MacroRulesDecl { name, rules },
         ))
     }
@@ -2017,18 +2034,27 @@ fn is_static_const_init(e: &Expr) -> bool {
             }
             // $name 或 $name:spec
             let name_tok = self.expect_ident("宏变量名")?;
-            let spec = if self.accept(":").is_some() {
-                let spec_tok = self.expect_ident("片段说明符")?;
-                match spec_tok.text().as_str() {
-                    "expr" => FragmentSpec::Expr,
-                    "stmt" => FragmentSpec::Stmt,
-                    "ident" => FragmentSpec::Ident,
-                    "ty" => FragmentSpec::Ty,
-                    "block" => FragmentSpec::Block,
-                    _ => {
-                        return self.fail("E2024", &spec_tok, "L-macro",
-                            "未知的片段说明符 `{0}`（支持：expr/stmt/ident/ty/block）", &[&spec_tok.text()]);
+            let spec = if self.at(":") {
+                // 只有 `:` 后跟已知片段说明符时，才按 `$name:spec` 处理；
+                // 否则 `:` 是普通运算符（如三元表达式 `$x : $y` 中的 `:`），
+                // $name 当作无说明符的变量捕获，`:` 留给后续 TokenTree::Token 解析。
+                let is_spec = self.tok(1).is("IDENT") && matches!(
+                    self.tok(1).text(),
+                    "expr" | "stmt" | "ident" | "ty" | "block"
+                );
+                if is_spec {
+                    self.accept(":");
+                    let spec_tok = self.expect_ident("片段说明符")?;
+                    match spec_tok.text() {
+                        "expr" => FragmentSpec::Expr,
+                        "stmt" => FragmentSpec::Stmt,
+                        "ident" => FragmentSpec::Ident,
+                        "ty" => FragmentSpec::Ty,
+                        "block" => FragmentSpec::Block,
+                        _ => unreachable!(),
                     }
+                } else {
+                    FragmentSpec::None
                 }
             } else {
                 FragmentSpec::None
@@ -2052,7 +2078,7 @@ fn is_static_const_init(e: &Expr) -> bool {
             }
         }
         self.fail("E2001", &t, "G-1", "期望 {0}，得到 `{1}`",
-            &[&kinds.join("/"), &crate::frontend::lexer::display_tok(&t)])
+            &[&kinds.join("/"), &display_tok(&t)])
     }
 
     // ---------------- 类型 ----------------
@@ -3831,7 +3857,7 @@ fn is_static_const_init(e: &Expr) -> bool {
 
     // ---------------- 表达式 ----------------
 
-    fn parse_expr(&mut self) -> PResult<EPtr> {
+    pub(crate) fn parse_expr(&mut self) -> PResult<EPtr> {
         self.parse_range()
     }
 
@@ -4381,6 +4407,13 @@ fn is_static_const_init(e: &Expr) -> bool {
                 let args = self.parse_call_args()?;
                 let tok = e.tok.clone();
                 e = self.ne(tok, Expr::Call { callee: e, args })?;
+            } else if self.at("!") && self.tok(1).kind == "(" {
+                // macro_rules! 调用：name!(args) —— 在 expand 阶段做模式匹配展开
+                self.advance(); // consume "!"
+                let args = self.parse_call_args()?;
+                let tok = e.tok.clone();
+                e = self.ne(tok, Expr::Call { callee: e, args })?;
+                continue;
             } else if self.at("try") {
                 let t = self.advance();
                 let tok = t.clone();

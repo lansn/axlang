@@ -1022,18 +1022,24 @@ pub fn dump_tts(tts: &[TokenTree]) -> String {
 fn dump_tt(tt: &TokenTree) -> String {
     match tt {
         TokenTree::Token(tok) => {
-            match &tok.kind {
-                crate::frontend::lexer::TokVal::Ident(s) => s.clone(),
-                crate::frontend::lexer::TokVal::Int { value, .. } => value.to_string(),
-                crate::frontend::lexer::TokVal::Float { value, .. } => value.to_string(),
-                crate::frontend::lexer::TokVal::Str(parts) => {
-                    let s: String = parts.iter().map(|p| match p {
-                        crate::frontend::ast::SPart::Text(t) => t.clone(),
-                        crate::frontend::ast::SPart::Interp { .. } => "{...}".to_string(),
+            // kind 为 "IDENT"/"IntLit"/"FloatLit"/"StrLit" 时用 text()，其余直接用 kind
+            match tok.kind.as_str() {
+                "IDENT" => tok.text().to_string(),
+                "IntLit" => tok.text().to_string(),
+                "FloatLit" => tok.text().to_string(),
+                "StrLit" => {
+                    match &tok.val {
+                        crate::frontend::lexer::TokVal::Str(parts) => {
+                    let s: String = parts.iter().cloned().map(|p| match p {
+                        crate::frontend::lexer::StrPart::Text(t) => t.to_string(),
+                        crate::frontend::lexer::StrPart::Interp { .. } => "{...}".to_string(),
                     }).collect();
-                    format!("\"{}\"", s)
+                            format!("\"{}\"", s)
+                        }
+                        _ => tok.text().to_string(),
+                    }
                 }
-                _ => tok.kind.to_string(),
+                _ => tok.kind.clone(),
             }
         }
         TokenTree::Group { delim, tts } => {

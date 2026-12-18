@@ -1,0 +1,27 @@
+// tests/core/run/macro_rules_test.ax —— macro_rules! 模式匹配宏（Rust 风格，P2）
+// 验证：$变量:expr 片段捕获、$(...)* 重复、宏内嵌套调用
+import std.strconv
+
+macro_rules! max {
+    ($x:expr, $y:expr) => { $x > $y ? $x : $y };
+}
+
+macro_rules! square {
+    ($x:expr) => { $x * $x };
+}
+
+macro_rules! print_int {
+    ($x:expr) => { println(strconv.itoa($x)) };
+}
+
+macro_rules! sum {
+    ($($x:expr),+) => { $($x +)+ 0 };
+}
+
+int main() {
+    print_int(max(3, 7))
+    print_int(square(5))
+    int r = sum(1, 2, 3)
+    print_int(r)
+    return 0
+}

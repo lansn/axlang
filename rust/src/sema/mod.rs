@@ -1902,6 +1902,8 @@ impl<'a> Sema<'a> {
                     // 宏声明：调用点已在 parse_module 后的宏展开阶段替换为
                     // 展开后的表达式，sema 不感知宏（P1 宏系统）
                     Item::MacroDecl { .. } => {}
+                    // macro_rules! 声明：同样在宏展开阶段处理，sema 不感知
+                    Item::MacroRulesDecl { .. } => {}
                     Item::StaticIf { .. } => {} // 已在 flatten_static_if 中展开，此处不应遇到
                 }
             }
@@ -2943,6 +2945,8 @@ impl<'a> Sema<'a> {
                         }
                     }
                 Item::MacroDecl { .. } => {}
+                // macro_rules! 声明：在宏展开阶段处理，sema 不感知
+                Item::MacroRulesDecl { .. } => {}
             }
         }
         self.set_active_module(&None);

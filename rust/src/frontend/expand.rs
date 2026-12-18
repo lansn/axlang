@@ -38,10 +38,12 @@ use std::collections::HashMap;
 
 use crate::diag::Diags;
 use crate::frontend::ast::{
-    Block, CatchArm, EPtr, Expr, ForInit, ForKind, ForStep, IfNode, IfTail, Item, MacroBody,
-    MatchNode, Member, Module, Pat, SPart, SPtr, Stmt, SwitchNode, TryCatchNode, Ty,
+    Block, CatchArm, Delimiter, EPtr, Expr, FragmentSpec, ForInit, ForKind, ForStep, IfNode, IfTail,
+    Item, MacroBody, MacroRule, MatchNode, Member, Module, Pat, RepeatKind, SPart, SPtr, Stmt,
+    SwitchNode, TokenTree, TryCatchNode, Ty,
 };
-use crate::frontend::lexer::Tok;
+use crate::frontend::lexer::{Lexer, StrPart, Tok, TokVal};
+use crate::frontend::parser::Parser;
 
 /// 宏递归展开深度上限
 const MAX_MACRO_DEPTH: u32 = 64;
@@ -52,9 +54,17 @@ struct MacroDef {
     body: MacroBody,
 }
 
+/// macro_rules! 定义：一组规则，按顺序尝试匹配。
+#[derive(Clone)]
+struct MacroRulesDef {
+    rules: Vec<MacroRule>,
+}
+
 /// 宏展开器：持有宏表、文件路径、节点 id 分配器与展开号计数器。
 struct Expander<'a> {
     table: HashMap<String, MacroDef>,
+    /// macro_rules! 表：名 → 规则列表
+    macro_rules_table: HashMap<String, MacroRulesDef>,
     path: &'a str,
     next_id: u32,
     /// 宏展开序号：每次展开自增，作为 gensym 前缀，保证同一宏多次展开互不冲突
@@ -503,77 +513,160 @@ impl<'a> Expander<'a> {
             },
             _ => None,
         };
+        // 该节点是否为宏调用：callee 是单段裸 Path 且命中普通宏表或 macro_rules! 表
+        let call_name: Option<String> = match &e.k {
+            Expr::Call { callee, .. } => match &callee.k {
+                Expr::Path { segs, args } if segs.len() == 1 && args.is_empty() => {
+                    if self.table.contains_key(&segs[0]) || self.macro_rules_table.contains_key(&segs[0])
+                    {
+                        Some(segs[0].clone())
+                    } else {
+                        None
+                    }
+                }
+                _ => None,
+            },
+            _ => None,
+        };
         if let Some(name) = call_name {
-            // 块片段实参（P2 宏片段）：表达式宏不接受块实参（E2023）。
-            // 带片段实参的语句宏调用在 expand_stmts 处理，不会进入这里。
-            if let Expr::Call { args, .. } = &e.k {
-                if args.iter().any(|a| matches!(a.k.expr.k, Expr::BlockLit { .. })) {
+            // 普通 macro 处理
+            if self.table.contains_key(&name) {
+                // 块片段实参（P2 宏片段）：表达式宏不接受块实参（E2023）。
+                if let Expr::Call { args, .. } = &e.k {
+                    if args.iter().any(|a| matches!(a.k.expr.k, Expr::BlockLit { .. })) {
+                        let msg = crate::diag_msg::tr(
+                            d.lang,
+                            "E2023",
+                            "块片段实参只能用于语句宏（`m({ ... })`），不能作为普通函数实参或表达式宏实参",
+                            &[],
+                        );
+                        self.diag(d, "E2023", &e.tok, msg);
+                        return;
+                    }
+                }
+                // 语句宏不能用在表达式位置（E2021）
+                if matches!(&self.table[&name].body, MacroBody::Block(_)) {
                     let msg = crate::diag_msg::tr(
                         d.lang,
-                        "E2023",
-                        "块片段实参只能用于语句宏（`m({ ... })`），不能作为普通函数实参或表达式宏实参",
-                        &[],
+                        "E2021",
+                        "`{0}` 是语句宏，不能用在表达式位置（只能作为独立语句 `{0}(...);` 调用）",
+                        &[&name],
                     );
-                    self.diag(d, "E2023", &e.tok, msg);
+                    self.diag(d, "E2021", &e.tok, msg);
                     return;
                 }
-            }
-            // 语句宏不能用在表达式位置（E2021）
-            if matches!(&self.table[&name].body, MacroBody::Block(_)) {
-                let msg = crate::diag_msg::tr(
-                    d.lang,
-                    "E2021",
-                    "`{0}` 是语句宏，不能用在表达式位置（只能作为独立语句 `{0}(...);` 调用）",
-                    &[&name],
-                );
-                self.diag(d, "E2021", &e.tok, msg);
+                if depth >= MAX_MACRO_DEPTH {
+                    let msg = crate::diag_msg::tr(
+                        d.lang,
+                        "E2018",
+                        "宏 `{0}` 展开深度超过 {1}（疑似递归宏）",
+                        &[&name, &MAX_MACRO_DEPTH],
+                    );
+                    self.diag(d, "E2018", &e.tok, msg);
+                    return;
+                }
+                // 1. 先展开实参内部的宏调用（底向上）
+                if let Expr::Call { args, .. } = &mut e.k {
+                    for a in args.iter_mut() {
+                        self.expand_expr(&mut a.k.expr, d, depth);
+                    }
+                }
+                // 2. 取宏定义并核对实参个数
+                let def = self.table[&name].clone();
+                let arg_exprs: Vec<EPtr> = match &e.k {
+                    Expr::Call { args, .. } => args.iter().map(|a| a.k.expr.clone()).collect(),
+                    _ => unreachable!(),
+                };
+                if def.params.len() != arg_exprs.len() {
+                    let msg = crate::diag_msg::tr(
+                        d.lang,
+                        "E2017",
+                        "宏 `{0}` 期望 {1} 个参数，实际得到 {2} 个",
+                        &[&name, &def.params.len(), &arg_exprs.len()],
+                    );
+                    self.diag(d, "E2017", &e.tok, msg);
+                    return; // 保留原调用点，让 sema 按常规调用继续检查
+                }
+                // 3. 克隆宏体 → 卫生性重命名 → 形参替换 → 重编号 → 原位替换调用点
+                let mut body: EPtr = match &def.body {
+                    MacroBody::Expr(x) => Box::new((**x).clone()),
+                    MacroBody::Block(_) => unreachable!(),
+                };
+                self.exp_id += 1;
+                Hyg::new(self.exp_id).run_expr(&mut body);
+                subst(&mut body, &def.params, &arg_exprs);
+                renumber(&mut body, &mut self.next_id);
+                *e = body;
+                // 4. 宏体内可能嵌套其他宏调用，继续展开
+                self.expand_expr(e, d, depth + 1);
                 return;
             }
-            if depth >= MAX_MACRO_DEPTH {
-                let msg = crate::diag_msg::tr(
-                    d.lang,
-                    "E2018",
-                    "宏 `{0}` 展开深度超过 {1}（疑似递归宏）",
-                    &[&name, &MAX_MACRO_DEPTH],
-                );
-                self.diag(d, "E2018", &e.tok, msg);
-                return;
-            }
-            // 1. 先展开实参内部的宏调用（底向上）
-            if let Expr::Call { args, .. } = &mut e.k {
-                for a in args.iter_mut() {
-                    self.expand_expr(&mut a.k.expr, d, depth);
+            // macro_rules! 模式匹配宏处理
+            let macro_rules = self.macro_rules_table.get(&name).map(|d| d.rules.clone());
+            if let Some(rules) = macro_rules {
+                if depth >= MAX_MACRO_DEPTH {
+                    let msg = crate::diag_msg::tr(
+                        d.lang,
+                        "E2018",
+                        "宏 `{0}` 展开深度超过 {1}（疑似递归宏）",
+                        &[&name, &MAX_MACRO_DEPTH],
+                    );
+                    self.diag(d, "E2018", &e.tok, msg);
+                    return;
+                }
+                // 先展开实参内部的宏调用（底向上）
+                if let Expr::Call { args, .. } = &mut e.k {
+                    for a in args.iter_mut() {
+                        self.expand_expr(&mut a.k.expr, d, depth);
+                    }
+                }
+                // 将实参转换为 TokenTree 序列：实参之间插入逗号 token，
+                // 使 matcher 中的字面量逗号（如 `$x:expr, $y:expr`）能正常匹配。
+                let comma_tt = TokenTree::Token(crate::frontend::lexer::Tok {
+                    kind: ",".to_string(),
+                    val: crate::frontend::lexer::TokVal::Ident(",".to_string()),
+                    line: 0, col: 0, eline: 0, ecol: 0, i0: 0, i1: 0,
+                });
+                let arg_tts: Vec<TokenTree> = match &e.k {
+                    Expr::Call { args, .. } => {
+                        let mut result = Vec::new();
+                        for (i, a) in args.iter().enumerate() {
+                            if i > 0 {
+                                result.push(comma_tt.clone());
+                            }
+                            result.extend(expr_to_tts(&a.k.expr));
+                        }
+                        result
+                    }
+                    _ => unreachable!(),
+                };
+                // 逐条尝试匹配规则
+                let mut expanded = None;
+                for rule in &rules {
+                    let mut bindings: HashMap<String, Vec<TokenTree>> = HashMap::new();
+                    if match_tts(&rule.matcher, &arg_tts, &mut bindings) {
+                        let body_tts = expand_tts(&rule.body, &bindings);
+                        expanded = Some(body_tts);
+                        break;
+                    }
+                }
+                match expanded {
+                    Some(body_tts) => {
+                        let new_e = match tts_to_expr(&body_tts, d, &e.tok, self.exp_id, &mut self.next_id) {
+                            Some(ne) => ne,
+                            None => return, // 重新解析失败，保留原调用点
+                        };
+                        *e = new_e;
+                        // 宏体内可能嵌套其他宏调用，继续展开
+                        self.expand_expr(e, d, depth + 1);
+                        return;
+                    }
+                    None => {
+                        // 没有规则匹配：保留原调用点，让 sema 报错
+                        return;
+                    }
                 }
             }
-            // 2. 取宏定义并核对实参个数
-            let def = self.table[&name].clone();
-            let arg_exprs: Vec<EPtr> = match &e.k {
-                Expr::Call { args, .. } => args.iter().map(|a| a.k.expr.clone()).collect(),
-                _ => unreachable!(),
-            };
-            if def.params.len() != arg_exprs.len() {
-                let msg = crate::diag_msg::tr(
-                    d.lang,
-                    "E2017",
-                    "宏 `{0}` 期望 {1} 个参数，实际得到 {2} 个",
-                    &[&name, &def.params.len(), &arg_exprs.len()],
-                );
-                self.diag(d, "E2017", &e.tok, msg);
-                return; // 保留原调用点，让 sema 按常规调用继续检查
-            }
-            // 3. 克隆宏体 → 卫生性重命名 → 形参替换 → 重编号 → 原位替换调用点
-            let mut body: EPtr = match &def.body {
-                MacroBody::Expr(x) => Box::new((**x).clone()),
-                MacroBody::Block(_) => unreachable!(),
-            };
-            self.exp_id += 1;
-            Hyg::new(self.exp_id).run_expr(&mut body);
-            subst(&mut body, &def.params, &arg_exprs);
-            renumber(&mut body, &mut self.next_id);
-            *e = body;
-            // 4. 宏体内可能嵌套其他宏调用，继续展开
-            self.expand_expr(e, d, depth + 1);
-            return;
         }
         // 非宏调用节点：递归子表达式
         let mut f = |x: &mut EPtr| self.expand_expr(x, d, depth);
@@ -586,23 +679,45 @@ impl<'a> Expander<'a> {
 pub fn expand_macros(m: &mut Module, d: &mut Diags, path: &str, next_id: &mut u32) {
     // 1. 按声明顺序收集宏表；重名报 E2019（后一个保留，便于继续解析）
     let mut table: HashMap<String, MacroDef> = HashMap::new();
+    // macro_rules! 表：名 → 规则列表
+    let mut macro_rules_table: HashMap<String, MacroRulesDef> = HashMap::new();
     for it in &m.items {
-        if let Item::MacroDecl { name, params, body } = &it.k {
-            if table.contains_key(name) {
-                let msg = crate::diag_msg::tr(d.lang, "E2019", "宏 `{0}` 重复定义", &[name]);
-                d.error("E2019", msg, path, it.tok.line, it.tok.col, it.tok.eline, it.tok.ecol, "L-macro");
-            } else {
-                table.insert(
-                    name.clone(),
-                    MacroDef { params: params.clone(), body: body.clone() },
-                );
+        match &it.k {
+            Item::MacroDecl { name, params, body } => {
+                if table.contains_key(name) {
+                    let msg = crate::diag_msg::tr(d.lang, "E2019", "宏 `{0}` 重复定义", &[name]);
+                    d.error("E2019", msg, path, it.tok.line, it.tok.col, it.tok.eline, it.tok.ecol, "L-macro");
+                } else {
+                    table.insert(
+                        name.clone(),
+                        MacroDef { params: params.clone(), body: body.clone() },
+                    );
+                }
             }
+            Item::MacroRulesDecl { name, rules } => {
+                if macro_rules_table.contains_key(name) {
+                    let msg = crate::diag_msg::tr(d.lang, "E2019", "宏 `{0}` 重复定义", &[name]);
+                    d.error("E2019", msg, path, it.tok.line, it.tok.col, it.tok.eline, it.tok.ecol, "L-macro");
+                } else {
+                    macro_rules_table.insert(
+                        name.clone(),
+                        MacroRulesDef { rules: rules.clone() },
+                    );
+                }
+            }
+            _ => {}
         }
     }
-    if table.is_empty() {
+    if table.is_empty() && macro_rules_table.is_empty() {
         return;
     }
-    let mut ex = Expander { table, path, next_id: *next_id, exp_id: 0 };
+    let mut ex = Expander {
+        table,
+        macro_rules_table,
+        path,
+        next_id: *next_id,
+        exp_id: 0,
+    };
     ex.expand_module(m, d);
     *next_id = ex.next_id;
 }
@@ -1483,4 +1598,530 @@ fn walk_stmt_children(s: &mut Stmt, f: &mut dyn FnMut(&mut EPtr)) {
             }
         }
     }
+}
+
+// ================================================================
+// macro_rules! 模式匹配与展开辅助函数
+// ================================================================
+
+/// 将表达式转换为 TokenTree 序列（用于 macro_rules! 实参捕获）。
+/// 简单常量/标识符产生单个 Token；复杂表达式递归产生可 round-trip 的 token 序列。
+/// 真正无法转换的节点（如内联汇编、类型查询等）降级为单个 `__complex_expr__` token。
+fn expr_to_tts(e: &EPtr) -> Vec<TokenTree> {
+    use crate::frontend::lexer::{StrPart, TokVal};
+    let mk_tok = |kind: &str, text: &str, e: &EPtr| {
+        let mut tok = e.tok.clone();
+        tok.kind = kind.to_string();
+        tok.val = TokVal::Ident(text.to_string());
+        TokenTree::Token(tok)
+    };
+    match &e.k {
+        Expr::IntLit { value, raw, .. } => {
+            let mut tok = e.tok.clone();
+            tok.kind = "IntLit".to_string();
+            tok.val = TokVal::Int { value: *value, raw: raw.clone() };
+            vec![TokenTree::Token(tok)]
+        }
+        Expr::FloatLit { value, raw, is_f32, .. } => {
+            let mut tok = e.tok.clone();
+            tok.kind = "FloatLit".to_string();
+            tok.val = TokVal::Float { value: *value, raw: raw.clone(), is_f32: *is_f32 };
+            vec![TokenTree::Token(tok)]
+        }
+        Expr::DecLit { coeff, scale, raw, .. } => {
+            let mut tok = e.tok.clone();
+            tok.kind = "DecLit".to_string();
+            tok.val = TokVal::Dec { coeff: *coeff, scale: *scale, raw: raw.clone() };
+            vec![TokenTree::Token(tok)]
+        }
+        Expr::BoolLit { value, .. } => {
+            let s = if *value { "true" } else { "false" };
+            let mut tok = e.tok.clone();
+            tok.kind = s.to_string();
+            tok.val = TokVal::Ident(s.to_string());
+            vec![TokenTree::Token(tok)]
+        }
+        Expr::NullLit => {
+            let mut tok = e.tok.clone();
+            tok.kind = "null".to_string();
+            tok.val = TokVal::Ident("null".to_string());
+            vec![TokenTree::Token(tok)]
+        }
+        Expr::StrLit { parts, .. } => {
+            let mut tok = e.tok.clone();
+            tok.kind = "StrLit".to_string();
+            let lex_parts: Vec<StrPart> = parts.iter().map(|p| match p {
+                crate::frontend::ast::SPart::Text(t) => StrPart::Text(t.clone()),
+                crate::frontend::ast::SPart::Interp { expr, fmt } => {
+                    StrPart::Interp {
+                        src: format!("{:?}", expr.k),
+                        line: 0,
+                        col: 0,
+                        fmt: *fmt,
+                    }
+                }
+            }).collect();
+            tok.val = TokVal::Str(lex_parts);
+            vec![TokenTree::Token(tok)]
+        }
+        Expr::Path { segs, args, .. } if args.is_empty() && segs.len() == 1 => {
+            let mut tok = e.tok.clone();
+            tok.kind = "IDENT".to_string();
+            tok.val = TokVal::Ident(segs[0].clone());
+            vec![TokenTree::Token(tok)]
+        }
+        Expr::Path { segs, .. } => {
+            // 多段路径：strconv.itoa → [strconv, ., itoa]
+            let mut result = Vec::new();
+            for (i, seg) in segs.iter().enumerate() {
+                if i > 0 {
+                    result.push(mk_tok(".", ".", e));
+                }
+                result.push(mk_tok("IDENT", seg, e));
+            }
+            result
+        }
+        Expr::This => {
+            let mut tok = e.tok.clone();
+            tok.kind = "this".to_string();
+            tok.val = TokVal::Ident("this".to_string());
+            vec![TokenTree::Token(tok)]
+        }
+        Expr::ScopeRes { base, member, .. } => {
+            vec![
+                mk_tok("IDENT", base, e),
+                mk_tok("::", "::", e),
+                mk_tok("IDENT", member, e),
+            ]
+        }
+        Expr::Unary { op, operand, .. } => {
+            let mut result = vec![mk_tok(op, op, e)];
+            result.extend(expr_to_tts(operand));
+            result
+        }
+        Expr::Binary { op, lhs, rhs, .. } => {
+            let mut result = expr_to_tts(lhs);
+            result.push(mk_tok(op, op, e));
+            result.extend(expr_to_tts(rhs));
+            result
+        }
+        Expr::Ternary { cond, then_, els, .. } => {
+            let mut result = expr_to_tts(cond);
+            result.push(mk_tok("?", "?", e));
+            result.extend(expr_to_tts(then_));
+            result.push(mk_tok(":", ":", e));
+            result.extend(expr_to_tts(els));
+            result
+        }
+        Expr::Coalesce { lhs, rhs, .. } => {
+            let mut result = expr_to_tts(lhs);
+            result.push(mk_tok("??", "??", e));
+            result.extend(expr_to_tts(rhs));
+            result
+        }
+        Expr::Call { callee, args, .. } => {
+            let mut result = expr_to_tts(callee);
+            result.push(mk_tok("(", "(", e));
+            for (i, a) in args.iter().enumerate() {
+                if i > 0 {
+                    result.push(mk_tok(",", ",", e));
+                }
+                result.extend(expr_to_tts(&a.k.expr));
+            }
+            result.push(mk_tok(")", ")", e));
+            result
+        }
+        Expr::MethodCall { recv, name, args, .. } => {
+            let mut result = expr_to_tts(recv);
+            result.push(mk_tok(".", ".", e));
+            result.push(mk_tok("IDENT", name, e));
+            result.push(mk_tok("(", "(", e));
+            for (i, a) in args.iter().enumerate() {
+                if i > 0 {
+                    result.push(mk_tok(",", ",", e));
+                }
+                result.extend(expr_to_tts(&a.k.expr));
+            }
+            result.push(mk_tok(")", ")", e));
+            result
+        }
+        Expr::FieldAccess { recv, name, .. } => {
+            let mut result = expr_to_tts(recv);
+            result.push(mk_tok(".", ".", e));
+            result.push(mk_tok("IDENT", name, e));
+            result
+        }
+        Expr::SafeAccess { recv, name, .. } => {
+            let mut result = expr_to_tts(recv);
+            result.push(mk_tok("?.", "?.", e));
+            result.push(mk_tok("IDENT", name, e));
+            result
+        }
+        Expr::SafeCall { recv, name, args, .. } => {
+            let mut result = expr_to_tts(recv);
+            result.push(mk_tok("?.", "?.", e));
+            result.push(mk_tok("IDENT", name, e));
+            result.push(mk_tok("(", "(", e));
+            for (i, a) in args.iter().enumerate() {
+                if i > 0 {
+                    result.push(mk_tok(",", ",", e));
+                }
+                result.extend(expr_to_tts(&a.k.expr));
+            }
+            result.push(mk_tok(")", ")", e));
+            result
+        }
+        Expr::Index { recv, index, .. } => {
+            let mut result = expr_to_tts(recv);
+            result.push(mk_tok("[", "[", e));
+            result.extend(expr_to_tts(index));
+            result.push(mk_tok("]", "]", e));
+            result
+        }
+        Expr::AddrOf { operand, mutable, .. } => {
+            let op = if *mutable { "&mut" } else { "&" };
+            let mut result = vec![mk_tok(op, op, e)];
+            result.extend(expr_to_tts(operand));
+            result
+        }
+        Expr::Deref { operand, .. } => {
+            let mut result = vec![mk_tok("*", "*", e)];
+            result.extend(expr_to_tts(operand));
+            result
+        }
+        Expr::GlobalRef { name, .. } => {
+            vec![mk_tok("IDENT", name, e)]
+        }
+        Expr::Range { lo, hi, inclusive, .. } => {
+            let mut result = expr_to_tts(lo);
+            if *inclusive {
+                result.push(mk_tok("..=", "..=", e));
+            } else {
+                result.push(mk_tok("..", "..", e));
+            }
+            result.extend(expr_to_tts(hi));
+            result
+        }
+        Expr::TupleLit { elems, .. } => {
+            let mut result = vec![mk_tok("(", "(", e)];
+            for (i, elem) in elems.iter().enumerate() {
+                if i > 0 {
+                    result.push(mk_tok(",", ",", e));
+                }
+                result.extend(expr_to_tts(elem));
+            }
+            result.push(mk_tok(")", ")", e));
+            result
+        }
+        Expr::ArrayLit { elems, .. } => {
+            let mut result = vec![mk_tok("[", "[", e)];
+            for (i, elem) in elems.iter().enumerate() {
+                if i > 0 {
+                    result.push(mk_tok(",", ",", e));
+                }
+                result.extend(expr_to_tts(elem));
+            }
+            result.push(mk_tok("]", "]", e));
+            result
+        }
+        // 其余复杂表达式（If/Match/AnonFunc/BlockLit/IsType/InlineAsm/AlignOf/SizeOf/
+        // OffsetOf/ChanRecv/ChanSend/StaticAssert/ArrayComp/Stringify/Concat/New/Await/Try）
+        // 降级为单个不可 round-trip 的 token
+        _ => {
+            let mut tok = e.tok.clone();
+            tok.kind = "__complex_expr__".to_string();
+            tok.val = TokVal::Ident(format!("{:?}", e.k));
+            vec![TokenTree::Token(tok)]
+        }
+    }
+}
+
+/// 将 TokenTree 序列转换为源码字符串（用于重新解析）。
+fn tts_to_string(tts: &[TokenTree]) -> String {
+    tts.iter().map(tt_to_string).collect::<Vec<_>>().join(" ")
+}
+
+/// 将单个 TokenTree 转换为字符串。
+fn tt_to_string(tt: &TokenTree) -> String {
+    match tt {
+        TokenTree::Token(tok) => match tok.kind.as_str() {
+            "IDENT" => tok.text().to_string(),
+            "IntLit" | "FloatLit" | "DecLit" => tok.text().to_string(),
+            "StrLit" => {
+                match &tok.val {
+                    crate::frontend::lexer::TokVal::Str(parts) => {
+                        let s: String = parts.iter().map(|p| match p {
+                            crate::frontend::lexer::StrPart::Text(t) => t.clone(),
+                            crate::frontend::lexer::StrPart::Interp { .. } => "{...}".to_string(),
+                        }).collect();
+                        format!("\"{}\"", s)
+                    }
+                    _ => tok.text().to_string(),
+                }
+            }
+            _ => tok.kind.clone(),
+        },
+        TokenTree::Group { delim, tts } => {
+            let (open, close) = match delim {
+                Delimiter::Paren => ("(", ")"),
+                Delimiter::Bracket => ("[", "]"),
+                Delimiter::Brace => ("{", "}"),
+            };
+            format!("{}{}{}", open, tts_to_string(tts), close)
+        }
+        TokenTree::Var { name, spec } => {
+            let s = match spec {
+                FragmentSpec::None => format!("${}", name),
+                FragmentSpec::Expr => format!("${}:expr", name),
+                FragmentSpec::Stmt => format!("${}:stmt", name),
+                FragmentSpec::Ident => format!("${}:ident", name),
+                FragmentSpec::Ty => format!("${}:ty", name),
+                FragmentSpec::Block => format!("${}:block", name),
+            };
+            s
+        }
+        TokenTree::Repeat { separator, kind, tts } => {
+            let rep = match kind {
+                RepeatKind::Star => "*",
+                RepeatKind::Plus => "+",
+            };
+            let sep = if *separator { "," } else { "" };
+            format!("$({}{}{})", tts_to_string(tts), sep, rep)
+        }
+    }
+}
+
+/// 模式匹配：将 matcher 与 args 逐节点比对，成功则将捕获的变量绑定写入 bindings。
+/// matcher 中的 `$name` / `$name:spec` 捕获对应 arg；`$(...)*` / `$(...)+` 重复匹配。
+///
+/// 顶层括号透明：matcher 中的 `($x:expr, $y:expr)` 等形态里的 `()` 只是分组，
+/// 不要求调用点实参本身带括号；若 matcher 只含一个 Paren Group，则直接匹配其内部。
+fn match_tts(
+    matcher: &[TokenTree],
+    args: &[TokenTree],
+    bindings: &mut HashMap<String, Vec<TokenTree>>,
+) -> bool {
+    // 顶层单组括号透明：`($x:expr)` / `($x:expr, $y:expr)` 中的 `()` 只是分组
+    if matcher.len() == 1 {
+        if let TokenTree::Group { delim: Delimiter::Paren, tts: inner } = &matcher[0] {
+            return match_tts_inner(inner, args, 0, 0, bindings);
+        }
+    }
+    match_tts_inner(matcher, args, 0, 0, bindings)
+}
+
+fn match_tts_inner(
+    matcher: &[TokenTree],
+    args: &[TokenTree],
+    mi: usize,
+    ai: usize,
+    bindings: &mut HashMap<String, Vec<TokenTree>>,
+) -> bool {
+    // matcher 已耗尽：args 也必须耗尽
+    if mi >= matcher.len() {
+        return ai >= args.len();
+    }
+    // args 已耗尽但 matcher 还有：只有 matcher 剩余全是可匹配零次的 Repeat 才行
+    if ai >= args.len() {
+        return matcher[mi..].iter().all(|t| {
+            matches!(t, TokenTree::Repeat { kind: RepeatKind::Star, .. })
+        });
+    }
+
+    match &matcher[mi] {
+        TokenTree::Var { name, spec: _ } => {
+            // 检查下一个 matcher 是否是 Repeat
+            if mi + 1 < matcher.len() {
+                if let TokenTree::Repeat { kind, tts: rep_tts, .. } = &matcher[mi + 1] {
+                    // $(...)* 或 $(...)+ 重复：$name 绑定到重复中的每一项
+                    // 简化处理：$name 捕获当前 arg，重复由下一层处理
+                    let existing = bindings.entry(name.clone()).or_default();
+                    existing.push(args[ai].clone());
+                    // 跳过 matcher 中的 Var 和 Repeat
+                    return match_tts_inner(matcher, args, mi + 2, ai + 1, bindings);
+                }
+            }
+            // 普通变量绑定：$name 捕获当前 arg
+            let existing = bindings.entry(name.clone()).or_default();
+            existing.push(args[ai].clone());
+            match_tts_inner(matcher, args, mi + 1, ai + 1, bindings)
+        }
+        TokenTree::Token(mtok) => {
+            match &args[ai] {
+                TokenTree::Token(atok) => {
+                    if mtok.kind == atok.kind {
+                        match_tts_inner(matcher, args, mi + 1, ai + 1, bindings)
+                    } else {
+                        false
+                    }
+                }
+                _ => false,
+            }
+        }
+        TokenTree::Group { delim, tts: mtts } => {
+            match &args[ai] {
+                TokenTree::Group { delim: adelim, tts: atts } => {
+                    if *delim == *adelim && match_tts_inner(mtts, atts, 0, 0, bindings) {
+                        match_tts_inner(matcher, args, mi + 1, ai + 1, bindings)
+                    } else {
+                        false
+                    }
+                }
+                _ => false,
+            }
+        }
+        TokenTree::Repeat { kind, separator, tts: rep_tts } => {
+            // 重复：匹配零个或多个（Star）或一个或多个（Plus） rep_tts 序列
+            let mut count = 0;
+            let mut next_ai = ai;
+            loop {
+                // 尝试在 args[next_ai..] 匹配 rep_tts
+                if next_ai + rep_tts.len() > args.len() {
+                    break;
+                }
+                let mut saved_bindings = bindings.clone();
+                if match_tts_inner(rep_tts, &args[next_ai..next_ai + rep_tts.len()], 0, 0, &mut saved_bindings) {
+                    // 合并绑定
+                    for (k, v) in saved_bindings {
+                        bindings.entry(k).or_default().extend(v);
+                    }
+                    count += 1;
+                    next_ai += rep_tts.len();
+                    if *kind == RepeatKind::Star {
+                        // 继续尝试更多重复
+                        continue;
+                    } else {
+                        // Plus：至少一次，继续尝试更多
+                        continue;
+                    }
+                } else {
+                    break;
+                }
+            }
+            let min_count = match kind { RepeatKind::Star => 0, RepeatKind::Plus => 1 };
+            if count >= min_count {
+                match_tts_inner(matcher, args, mi + 1, next_ai, bindings)
+            } else {
+                false
+            }
+        }
+    }
+}
+
+/// 展开：用 bindings 替换 body 中的 $var 引用，处理 $(...)* 重复。
+fn expand_tts(
+    body: &[TokenTree],
+    bindings: &HashMap<String, Vec<TokenTree>>,
+) -> Vec<TokenTree> {
+    let mut result: Vec<TokenTree> = Vec::new();
+    let mut i = 0;
+    while i < body.len() {
+        match &body[i] {
+            TokenTree::Var { name, .. } => {
+                if let Some(v) = bindings.get(name) {
+                    result.extend(v.clone());
+                }
+                i += 1;
+            }
+            TokenTree::Group { delim, tts: inner } => {
+                // 递归展开 Group 内部的 $var 引用，如 { $x * $x } 中的 $x
+                let expanded_inner = expand_tts(inner, bindings);
+                result.push(TokenTree::Group { delim: delim.clone(), tts: expanded_inner });
+                i += 1;
+            }
+            TokenTree::Repeat { kind, separator, tts: rep_tts } => {
+                // 重复展开：根据绑定的变量数量重复
+                // 先递归展开 rep_tts 内部的 Group（如 $( { $x } )* 中的 Group）
+                let expanded_rep = expand_tts(rep_tts, bindings);
+                let repeat_count = repeat_count_from(&expanded_rep, bindings);
+                for r in 0..repeat_count {
+                    for tt in &expanded_rep {
+                        match tt {
+                            TokenTree::Var { name, .. } => {
+                                if let Some(v) = bindings.get(name) {
+                                    if r < v.len() {
+                                        result.push(v[r].clone());
+                                    }
+                                }
+                            }
+                            _ => result.push(tt.clone()),
+                        }
+                    }
+                    if r < repeat_count - 1 {
+                        if *separator {
+                            result.push(TokenTree::Token(crate::frontend::lexer::Tok {
+                                kind: ",".to_string(),
+                                val: crate::frontend::lexer::TokVal::Ident(",".to_string()),
+                                line: 0, col: 0, eline: 0, ecol: 0, i0: 0, i1: 0,
+                            }));
+                        }
+                    }
+                }
+                i += 1;
+            }
+            _ => {
+                result.push(body[i].clone());
+                i += 1;
+            }
+        }
+    }
+    result
+}
+
+/// 根据 repeat 内引用的变量绑定数量确定重复次数。
+fn repeat_count_from(
+    rep_tts: &[TokenTree],
+    bindings: &HashMap<String, Vec<TokenTree>>,
+) -> usize {
+    let mut max_count = 0;
+    for tt in rep_tts {
+        if let TokenTree::Var { name, .. } = tt {
+            if let Some(v) = bindings.get(name) {
+                max_count = max_count.max(v.len());
+            }
+        }
+    }
+    max_count
+}
+
+/// 将 TokenTree 序列重新解析为表达式 AST。
+fn tts_to_expr(
+    tts: &[TokenTree],
+    d: &mut Diags,
+    tok: &Tok,
+    exp_id: u32,
+    next_id: &mut u32,
+) -> Option<EPtr> {
+    use crate::frontend::lexer::lex;
+
+    // 特殊处理：单个 Group(Brace) 作为表达式分组（如宏体 `{ $x * $x }`）
+    // 去掉外层大括号，只解析内部作为表达式；避免被 parser 误当作 BraceLit 对象字面量导致 E4033
+    // 同时也不包装为 BlockLit，避免 sema 阶段报 E2023（BlockLit 仅限语句宏位置）
+    if tts.len() == 1 {
+        if let TokenTree::Group {
+            delim: Delimiter::Brace,
+            tts: inner,
+        } = &tts[0]
+        {
+            let src = tts_to_string(inner);
+            let path = tok.text().to_string();
+            let toks = lex(&src, &path, d);
+            let mut parser = Parser::new(toks, path, d, *next_id);
+            let inner_expr = parser.parse_expr().ok()?;
+            *next_id = parser.next_id();
+            return Some(Box::new(crate::frontend::ast::N {
+                id: exp_id,
+                tok: tok.clone(),
+                k: inner_expr.k,
+            }));
+        }
+    }
+
+    let src = tts_to_string(tts);
+    let path = tok.text().to_string();
+    let toks = lex(&src, &path, d);
+    let mut parser = Parser::new(toks, path, d, *next_id);
+    let result = parser.parse_expr().ok()?;
+    *next_id = parser.next_id();
+    Some(result)
 }
