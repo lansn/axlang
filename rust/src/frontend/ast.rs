@@ -205,6 +205,26 @@ pub enum TokenTree {
         delim: Delimiter,
         tts: Vec<TokenTree>,
     },
+    /// 宏变量引用：`$name` 或 `$name:spec`
+    Var {
+        name: String,
+        spec: FragmentSpec,
+    },
+    /// 重复：`$(...)*` 或 `$(...),+` / `$(...)+`
+    Repeat {
+        separator: bool,
+        kind: RepeatKind,
+        tts: Vec<TokenTree>,
+    },
+}
+
+/// 重复种类
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RepeatKind {
+    /// 零次或多次：`$(...)*`
+    Star,
+    /// 一次或多次：`$(...)+`
+    Plus,
 }
 
 /// 分隔符种类
@@ -1023,6 +1043,25 @@ fn dump_tt(tt: &TokenTree) -> String {
                 Delimiter::Brace => ("{", "}"),
             };
             format!("{}{}{}", open, dump_tts(tts), close)
+        }
+        TokenTree::Var { name, spec } => {
+            let s = match spec {
+                FragmentSpec::None => format!("${}", name),
+                FragmentSpec::Expr => format!("${}:expr", name),
+                FragmentSpec::Stmt => format!("${}:stmt", name),
+                FragmentSpec::Ident => format!("${}:ident", name),
+                FragmentSpec::Ty => format!("${}:ty", name),
+                FragmentSpec::Block => format!("${}:block", name),
+            };
+            s
+        }
+        TokenTree::Repeat { separator, kind, tts } => {
+            let rep = match kind {
+                RepeatKind::Star => "*",
+                RepeatKind::Plus => "+",
+            };
+            let sep = if *separator { "," } else { "" };
+            format!("$({}{}{})", dump_tts(tts), sep, rep)
         }
     }
 }
