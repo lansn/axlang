@@ -56,7 +56,22 @@ nul
 /tests/run/link_control/*.a
 /tests/run/link_control/*.exe
 /tests/run/link_control/*.map
+/tests/run/link_control/*.dll
+/tests/run/link_control/*.lib
 /tests/cache/
+# 测试目录下的可执行文件和动态/静态库不入库
+/tests/core/run/*.exe
+/tests/core/run/*.dll
+/tests/core/run/*.lib
+/tests/ext/run/*.exe
+/tests/ext/run/*.dll
+/tests/ext/run/*.lib
+/tests/sup/run/*.exe
+/tests/sup/run/*.dll
+/tests/sup/run/*.lib
+# 项目根目录散落的构建产物
+/*.dll
+/*.lib
 
 # 源码树中的编译产物（axc/ 下不应出现 .o，.o 只随 dist/obj/ 分发）
 axc/**/*.o
