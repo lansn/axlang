@@ -526,7 +526,11 @@ impl<'a> Parser<'a> {
             return Ok(vec![self.parse_extern_block(vis, attrs.clone())?]);
         }
         // `macro name(a, b) { expr }`：编译期表达式宏（P1 宏系统）
+        // `macro_rules! name { ... }`：模式匹配宏（Rust 风格，P2）
         if self.at("macro") {
+            if self.tok(1).kind == "rules" && self.tok(2).kind == "!" {
+                return Ok(vec![self.parse_macro_rules_decl()?]);
+            }
             return Ok(vec![self.parse_macro_decl()?]);
         }
         // 模块级全局变量声明：var name = init / var ty name = init / ty name = init / ty name
@@ -1914,6 +1918,141 @@ fn is_static_const_init(e: &Expr) -> bool {
             t,
             Item::MacroDecl { name: name.text().to_string(), params, body },
         ))
+    }
+
+    // ---------------- macro_rules!（P2 模式匹配宏） ----------------
+
+    /// `macro_rules! name { ($pat) => $body; ... }`：模式匹配宏声明。
+    /// 调用点的 token 流与 matcher 逐条匹配，匹配成功后展开为 body。
+    fn parse_macro_rules_decl(&mut self) -> PResult<N<Item>> {
+        let macro_tok = self.expect("macro", None)?;
+        self.expect_ident("rules")?;
+        self.expect("!", None)?;
+        let name = self.expect_ident("宏名")?;
+        self.expect("{", None)?;
+        self.nl();
+
+        let mut rules: Vec<MacroRule> = Vec::new();
+        while !self.at("}") {
+            // 解析 matcher：token 序列直到 `=>`
+            let matcher = self.parse_tts_until("=>")?;
+            self.expect("=>", None)?;
+            // 解析 body：token 序列直到 `;` 或 `}`
+            let body = self.parse_tts_until_semi_or_brace()?;
+            // 接受可选的 `;`
+            self.accept(";");
+            self.nl();
+            rules.push(MacroRule { matcher, body });
+        }
+        self.expect("}", None)?;
+        self.nl();
+
+        Ok(self.nn(
+            macro_tok,
+            Item::MacroRulesDecl { name, rules },
+        ))
+    }
+
+    /// 解析 TokenTree 序列，直到遇到指定的停止 token 种类（不在分隔符内）。
+    fn parse_tts_until(&mut self, stop: &str) -> PResult<Vec<TokenTree>> {
+        let mut tts: Vec<TokenTree> = Vec::new();
+        while !self.at(stop) && !self.at("}") && !self.at("EOF") {
+            tts.push(self.parse_one_tt()?);
+        }
+        Ok(tts)
+    }
+
+    /// 解析 TokenTree 序列，直到遇到 `;` 或 `}`（不在分隔符内）。
+    fn parse_tts_until_semi_or_brace(&mut self) -> PResult<Vec<TokenTree>> {
+        let mut tts: Vec<TokenTree> = Vec::new();
+        while !self.at(";") && !self.at("}") && !self.at("EOF") {
+            tts.push(self.parse_one_tt()?);
+        }
+        Ok(tts)
+    }
+
+    /// 解析单个 TokenTree：普通 token、分隔符组、$变量、或 $(...)* 重复。
+    fn parse_one_tt(&mut self) -> PResult<TokenTree> {
+        // 分隔符组：( ... ) [ ... ] { ... }
+        if self.at("(") || self.at("[") || self.at("{") {
+            let delim = if self.at("(") {
+                Delimiter::Paren
+            } else if self.at("[") {
+                Delimiter::Bracket
+            } else {
+                Delimiter::Brace
+            };
+            let open = self.advance();
+            let mut inner: Vec<TokenTree> = Vec::new();
+            let close = match delim {
+                Delimiter::Paren => ")",
+                Delimiter::Bracket => "]",
+                Delimiter::Brace => "}",
+            };
+            while !self.at(close) && !self.at("EOF") {
+                inner.push(self.parse_one_tt()?);
+            }
+            self.expect(close, None)?;
+            return Ok(TokenTree::Group { delim, tts: inner });
+        }
+
+        // $ 变量：$name 或 $name:spec 或 $(...)* / $(...),+
+        if self.at("$") {
+            let dollar = self.advance();
+            if self.at("(") {
+                // $(...)* / $(...),+ 重复
+                let open = self.advance(); // consume "("
+                let mut inner: Vec<TokenTree> = Vec::new();
+                while !self.at(")") && !self.at("EOF") {
+                    inner.push(self.parse_one_tt()?);
+                }
+                self.expect(")", None)?;
+                let sep = self.accept(","); // 可选分隔符
+                let rep = self.expect_one_of(&["*", "+"])?;
+                return Ok(TokenTree::Repeat {
+                    separator: sep.is_some(),
+                    kind: if rep.kind == "*" { RepeatKind::Star } else { RepeatKind::Plus },
+                    tts: inner,
+                });
+            }
+            // $name 或 $name:spec
+            let name_tok = self.expect_ident("宏变量名")?;
+            let spec = if self.accept(":").is_some() {
+                let spec_tok = self.expect_ident("片段说明符")?;
+                match spec_tok.text().as_str() {
+                    "expr" => FragmentSpec::Expr,
+                    "stmt" => FragmentSpec::Stmt,
+                    "ident" => FragmentSpec::Ident,
+                    "ty" => FragmentSpec::Ty,
+                    "block" => FragmentSpec::Block,
+                    _ => {
+                        return self.fail("E2024", &spec_tok, "L-macro",
+                            "未知的片段说明符 `{0}`（支持：expr/stmt/ident/ty/block）", &[&spec_tok.text()]);
+                    }
+                }
+            } else {
+                FragmentSpec::None
+            };
+            return Ok(TokenTree::Var {
+                name: name_tok.text().to_string(),
+                spec,
+            });
+        }
+
+        // 普通 token
+        Ok(TokenTree::Token(self.advance()))
+    }
+
+    /// 期望当前 token 为给定种类之一。
+    fn expect_one_of(&mut self, kinds: &[&str]) -> PResult<Tok> {
+        let t = self.tok(0).clone();
+        for k in kinds {
+            if t.kind == *k {
+                return Ok(self.advance());
+            }
+        }
+        self.fail("E2001", &t, "G-1", "期望 {0}，得到 `{1}`",
+            &[&kinds.join("/"), &crate::frontend::lexer::display_tok(&t)])
     }
 
     // ---------------- 类型 ----------------

@@ -153,6 +153,13 @@ pub enum Item {
         params: Vec<String>,
         body: MacroBody,
     },
+    /// `macro_rules! name { ($pat) => $body; ... }`：模式匹配宏（Rust 风格，P2）。
+    /// 与 `macro` 简单替换宏不同，macro_rules! 按 token 树模式匹配调用点，
+    /// 支持 `$变量:spec` 片段捕获和 `$(...)*` 重复展开。
+    MacroRulesDecl {
+        name: String,
+        rules: Vec<MacroRule>,
+    },
     /// D 语言风格 `static if` 编译期条件编译。
     /// `static if (cond) { items } else { items }`，cond 必须是编译期常量布尔表达式。
     /// sema 只检查选中分支的 items，未选分支完全跳过（不注册符号、不报错、不生成代码）。
@@ -183,6 +190,68 @@ pub enum MacroBody {
     Expr(EPtr),
     /// 语句块宏体：`macro swap(a, b) { int t = a; a = b; b = t; }`
     Block(Block),
+}
+
+// ------------------------------------------------------------------ macro_rules!（P2 模式匹配宏）
+
+/// macro_rules! 的 token 树节点。调用点的 token 流先被解析为 TokenTree 序列，
+/// 再与规则的 matcher 逐节点匹配；展开时按 body 重建 token 流。
+#[derive(Clone, Debug)]
+pub enum TokenTree {
+    /// 单个词法 token
+    Token(Tok),
+    /// 分隔符包裹的子树：`(...)`, `[...]`, `{...}`
+    Group {
+        delim: Delimiter,
+        tts: Vec<TokenTree>,
+    },
+}
+
+/// 分隔符种类
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Delimiter {
+    Paren,   // ( )
+    Bracket, // [ ]
+    Brace,   // { }
+}
+
+/// macro_rules! 片段说明符：决定如何从调用点捕获实参。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FragmentSpec {
+    /// 无说明符，默认按 expr 捕获（`$x`）
+    None,
+    /// 表达式片段（`$x:expr`）
+    Expr,
+    /// 语句片段（`$x:stmt`）
+    Stmt,
+    /// 标识符片段（`$x:ident`）
+    Ident,
+    /// 类型片段（`$x:ty`）
+    Ty,
+    /// 块片段（`$x:block`）
+    Block,
+}
+
+/// macro_rules! 单条规则：matcher + body。
+/// matcher 中 `$name:spec` 或 `$name` 为占位符，body 中 `$name` 为引用。
+/// `$(...)*` / `$(...),+` 重复在 matcher 和 body 中用 `Repeat` 标记节点表示。
+#[derive(Clone, Debug)]
+pub struct MacroRule {
+    /// 匹配模式 token 树序列（含 $name:spec 占位符）
+    pub matcher: Vec<TokenTree>,
+    /// 展开体 token 树序列（含 $name 引用和 $(...)* 重复）
+    pub body: Vec<TokenTree>,
+}
+
+/// `macro_rules! name { ... }`：编译期模式匹配宏（Rust 风格）。
+/// 文件内有效、先声明后使用；调用点在 expand 阶段按规则逐条尝试匹配，
+/// 匹配成功后展开为对应的 token 序列，再重新解析为 AST。
+///
+/// 调用形式：`name!(arg1, arg2)`（表达式位置）或 `name!(...);`（语句位置）。
+#[derive(Clone, Debug)]
+pub struct MacroRulesDecl {
+    pub name: String,
+    pub rules: Vec<MacroRule>,
 }
 
 #[derive(Clone, Debug)]
@@ -893,6 +962,14 @@ fn dump_item(it: &Item, tok: &Tok, ind: usize, out: &mut Vec<String>) {
                 }
             }
         }
+        Item::MacroRulesDecl { name, rules } => {
+            w(out, ind, format!("MACRO_RULES {} rules={}", name, rules.len()));
+            for r in rules {
+                w(out, ind + 1, "RULE:".to_string());
+                w(out, ind + 2, format!("matcher={}", dump_tts(&r.matcher)));
+                w(out, ind + 2, format!("body={}", dump_tts(&r.body)));
+            }
+        }
         Item::StaticIf { cond, then_items, else_items } => {
             w(out, ind, format!("STATIC_IF {}", ex(cond)));
             w(out, ind + 1, "THEN:".to_string());
@@ -914,6 +991,40 @@ fn dump_item(it: &Item, tok: &Tok, ind: usize, out: &mut Vec<String>) {
         }
     }
     let _ = tok;
+}
+
+/// 将 TokenTree 序列格式化为字符串（用于 dump）。
+pub fn dump_tts(tts: &[TokenTree]) -> String {
+    tts.iter().map(dump_tt).collect::<Vec<_>>().join(" ")
+}
+
+/// 将单个 TokenTree 格式化为字符串（用于 dump）。
+fn dump_tt(tt: &TokenTree) -> String {
+    match tt {
+        TokenTree::Token(tok) => {
+            match &tok.kind {
+                crate::frontend::lexer::TokVal::Ident(s) => s.clone(),
+                crate::frontend::lexer::TokVal::Int { value, .. } => value.to_string(),
+                crate::frontend::lexer::TokVal::Float { value, .. } => value.to_string(),
+                crate::frontend::lexer::TokVal::Str(parts) => {
+                    let s: String = parts.iter().map(|p| match p {
+                        crate::frontend::ast::SPart::Text(t) => t.clone(),
+                        crate::frontend::ast::SPart::Interp { .. } => "{...}".to_string(),
+                    }).collect();
+                    format!("\"{}\"", s)
+                }
+                _ => tok.kind.to_string(),
+            }
+        }
+        TokenTree::Group { delim, tts } => {
+            let (open, close) = match delim {
+                Delimiter::Paren => ("(", ")"),
+                Delimiter::Bracket => ("[", "]"),
+                Delimiter::Brace => ("{", "}"),
+            };
+            format!("{}{}{}", open, dump_tts(tts), close)
+        }
+    }
 }
 
 fn dump_member(m: &Member, ind: usize, out: &mut Vec<String>) {
