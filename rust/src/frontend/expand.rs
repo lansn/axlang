@@ -1846,7 +1846,7 @@ fn tt_to_string(tt: &TokenTree) -> String {
     match tt {
         TokenTree::Token(tok) => match tok.kind.as_str() {
             "IDENT" => tok.text().to_string(),
-            "IntLit" | "FloatLit" | "DecLit" => tok.text().to_string(),
+            "IntLit" | "FloatLit" | "DecLit" | "INT" | "FLOAT" | "DEC" => tok.text().to_string(),
             "StrLit" => {
                 match &tok.val {
                     crate::frontend::lexer::TokVal::Str(parts) => {
@@ -1972,6 +1972,7 @@ fn match_tts_inner(
         }
         TokenTree::Repeat { kind, separator, tts: rep_tts } => {
             // 重复：匹配零个或多个（Star）或一个或多个（Plus） rep_tts 序列
+            // 若 separator 为 true，重复项之间需消费一个分隔符 token（如逗号）
             let mut count = 0;
             let mut next_ai = ai;
             loop {
@@ -1987,11 +1988,18 @@ fn match_tts_inner(
                     }
                     count += 1;
                     next_ai += rep_tts.len();
+                    // 消费分隔符（如 `,`），再继续下一轮
+                    if *separator && next_ai < args.len() {
+                        match &args[next_ai] {
+                            TokenTree::Token(tok) if tok.kind == "," => {
+                                next_ai += 1;
+                            }
+                            _ => break, // 期望分隔符但没看到，停止重复
+                        }
+                    }
                     if *kind == RepeatKind::Star {
-                        // 继续尝试更多重复
                         continue;
                     } else {
-                        // Plus：至少一次，继续尝试更多
                         continue;
                     }
                 } else {
@@ -2112,6 +2120,7 @@ fn tts_to_expr(
         } = &tts[0]
         {
             let src = tts_to_string(inner);
+            eprintln!("[DEBUG tts_to_expr] brace inner src='{}'", src);
             let path = tok.text().to_string();
             let toks = lex(&src, &path, d);
             let mut parser = Parser::new(toks, path, d, *next_id);
@@ -2126,6 +2135,7 @@ fn tts_to_expr(
     }
 
     let src = tts_to_string(tts);
+    eprintln!("[DEBUG tts_to_expr] general src='{}'", src);
     let path = tok.text().to_string();
     let toks = lex(&src, &path, d);
     let mut parser = Parser::new(toks, path, d, *next_id);
