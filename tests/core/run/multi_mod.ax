@@ -9,23 +9,23 @@ int main() {
     // std.string + std.strconv：字符串比较与转换
     int c = std.string.compare("abc", "abd")
     println("string.compare(abc,abd)=")
-    println(strconv.itoa(c))
+    println(c)
 
     int c2 = std.string.compare("abc", "abc")
     println("string.compare(abc,abc)=")
-    println(strconv.itoa(c2))
+    println(c2)
 
     int has = std.string.contains("hello world", "world")
     println("string.contains=")
-    println(strconv.itoa(has))
+    println(has)
 
     int idx = std.string.indexOf("hello world", "world")
     println("string.indexOf=")
-    println(strconv.itoa(idx))
+    println(idx)
 
     int cnt = std.string.count("hello world", "l")
     println("string.count=")
-    println(strconv.itoa(cnt))
+    println(cnt)
 
     string upper = std.string.toUpper("hello")
     println("string.toUpper=")
@@ -42,12 +42,12 @@ int main() {
     // std.time + std.io：获取当前时间并输出（非确定性，仅验证调用可用）
     int64 now = time.nowMs()
     println("time.nowMs=")
-    println(strconv.itoa(int(now)))
+    println(int(now))
 
     // std.strconv 解析与格式化
     int parsed = strconv.parseInt("255", 10)
     println("parseInt(255)=")
-    println(strconv.itoa(parsed))
+    println(parsed)
 
     string hex = strconv.formatInt(255, 16)
     println("formatInt(255,16)=")

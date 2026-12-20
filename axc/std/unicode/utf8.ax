@@ -15,17 +15,17 @@
  * 函数名：valid
  * 功能：判断字符串 s 是否为合法的 UTF-8 编码
  * 输入参数：s (string) - 待验证的字符串
- * 输出参数：int - 1 表示合法，0 表示不合法
+ * 输出参数：bool - true 表示合法，false 表示不合法
  * 注：ax 字符串在运行时已保证 UTF-8 合法，此处通过 codepointAt 检查是否出现替换字符 U+FFFD
  */
-int valid(string s) {
-    for i in 0..s.len().step(1) {
+bool valid(string s) {
+    for i in 0..s.len() {
         int cp = s.codepointAt(i) ?? 0
         if cp == 0xFFFD {
-            return 0
+            return false
         }
     }
-    return 1
+    return true
 }
 
 /**
@@ -52,13 +52,13 @@ int decodeRune(string s, int start) {
  * 函数名：runeStart
  * 功能：判断码点索引 i 是否为有效的码点位置
  * 输入参数：s (string) - 主字符串；i (int) - 码点索引
- * 输出参数：int - 1 表示有效，0 表示无效
+ * 输出参数：bool - true 表示有效，false 表示无效
  */
-int runeStart(string s, int i) {
+bool runeStart(string s, int i) {
     if i < 0 || i >= s.len() {
-        return 0
+        return false
     }
-    return 1
+    return true
 }
 
 /**
@@ -103,78 +103,78 @@ int runeLen(int rune) {
  * 函数名：isDigit
  * 功能：判断字符 c 是否为数字字符（仅处理 ASCII 0-9）
  * 输入参数：c (int) - 待判断的字符码点
- * 输出参数：int - 1 表示是数字，0 表示不是
+ * 输出参数：bool - true 表示是数字，false 表示不是
  */
-int isDigit(int c) {
+bool isDigit(int c) {
     if c >= 48 && c <= 57 {
-        return 1
+        return true
     }
-    return 0
+    return false
 }
 
 /**
  * 函数名：isAlpha
  * 功能：判断字符 c 是否为字母字符（仅处理 ASCII a-zA-Z）
  * 输入参数：c (int) - 待判断的字符码点
- * 输出参数：int - 1 表示是字母，0 表示不是
+ * 输出参数：bool - true 表示是字母，false 表示不是
  */
-int isAlpha(int c) {
+bool isAlpha(int c) {
     if c >= 65 && c <= 90 || (c >= 97 && c <= 122) {
-        return 1
+        return true
     }
-    return 0
+    return false
 }
 
 /**
  * 函数名：isSpace
  * 功能：判断字符 c 是否为空白字符（仅处理 ASCII 空白：空格/制表/换行等）
  * 输入参数：c (int) - 待判断的字符码点
- * 输出参数：int - 1 表示是空白，0 表示不是
+ * 输出参数：bool - true 表示是空白，false 表示不是
  */
-int isSpace(int c) {
+bool isSpace(int c) {
     if c == 9 || c == 10 || c == 11 || c == 12 || c == 13 || c == 32 {
-        return 1
+        return true
     }
-    return 0
+    return false
 }
 
 /**
  * 函数名：isLower
  * 功能：判断字符 c 是否为小写字母（仅处理 ASCII a-z）
  * 输入参数：c (int) - 待判断的字符码点
- * 输出参数：int - 1 表示是小写，0 表示不是
+ * 输出参数：bool - true 表示是小写，false 表示不是
  */
-int isLower(int c) {
+bool isLower(int c) {
     if c >= 97 && c <= 122 {
-        return 1
+        return true
     }
-    return 0
+    return false
 }
 
 /**
  * 函数名：isUpper
  * 功能：判断字符 c 是否为大写字母（仅处理 ASCII A-Z）
  * 输入参数：c (int) - 待判断的字符码点
- * 输出参数：int - 1 表示是大写，0 表示不是
+ * 输出参数：bool - true 表示是大写，false 表示不是
  */
-int isUpper(int c) {
+bool isUpper(int c) {
     if c >= 65 && c <= 90 {
-        return 1
+        return true
     }
-    return 0
+    return false
 }
 
 /**
  * 函数名：isAlnum
  * 功能：判断字符 c 是否为字母或数字（仅处理 ASCII）
  * 输入参数：c (int) - 待判断的字符码点
- * 输出参数：int - 1 表示是字母或数字，0 表示不是
+ * 输出参数：bool - true 表示是字母或数字，false 表示不是
  */
-int isAlnum(int c) {
-    if isAlpha(c) == 1 || isDigit(c) == 1 {
-        return 1
+bool isAlnum(int c) {
+    if isAlpha(c) || isDigit(c) {
+        return true
     }
-    return 0
+    return false
 }
 
 /**
@@ -184,7 +184,7 @@ int isAlnum(int c) {
  * 输出参数：int - 转换后的字符码点
  */
 int toUpper(int c) {
-    if isLower(c) == 1 {
+    if isLower(c) {
         return c - 32
     }
     return c
@@ -197,7 +197,7 @@ int toUpper(int c) {
  * 输出参数：int - 转换后的字符码点
  */
 int toLower(int c) {
-    if isUpper(c) == 1 {
+    if isUpper(c) {
         return c + 32
     }
     return c

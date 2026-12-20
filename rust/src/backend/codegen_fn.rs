@@ -83,19 +83,16 @@ pub struct FnGen<'s, 'a, 'c> {
     /// 发布 `lv = f(t1, t2);` 后做别名空指针化，避免 t1/t2 与 lv 指向同一
     /// 堆块时的 double free。call_expr 起始处清零，var_decl 使用后清零。
     pub hoisted_call_args: Vec<String>,
-    /// P6-P2-T2：panic 恢复点标签，在 body() 中设置，block() 中用于在 defer
-    /// 前插入标签，以便 else 分支 goto 过去执行 defer。
-    pub panic_defer_label: Option<String>,
-    /// P1 叶子函数优化：true 时函数不发 setjmp/ax_panic_push，return_stmt
-    /// 也就不应发 ax_panic_pop，否则 panic 栈被损坏。
-    pub no_setjmp: bool,
-    /// B4 Phase 3：当前 arena 上下文。Some(arena 变量 C 名) 表示正在 arena 块内，
-    /// 代码生成器据此在容器构造时使用 arena 分配。
-    pub current_arena: Option<String>,
     /// 函数调用实参被 sema 标记为 move（take）的 Path 源变量：在语句生成完毕后
     /// 统一 emit_zero 置空，避免源变量与新所有者（如构造函数字段）在作用域退出时
     /// 各自 drop 同一堆块。call_expr 生成实参时填充，stmt() 末尾 flush。
     pub pending_move_zeros: Vec<(&'a ast::EPtr, Ty)>,
+    /// P6 异步编程：async 模式下，变量读写通过帧指针 `f->` 前缀访问，而非 C 局部变量。
+    pub async_mode: bool,
+    /// P6 异步编程：帧指针表达式（如 "f"），async 模式下生成 `f->var`。
+    pub frame_ptr: Option<String>,
+    /// P6 异步编程：await 处挂起后恢复的 stage 索引。为 0 表示不在 async 上下文中或不需挂起。
+    pub await_resume_stage: usize,
 }
 
 impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
@@ -126,11 +123,21 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             param_init: std::collections::HashMap::new(),
             pending_param_guards: Vec::new(),
             hoisted_call_args: Vec::new(),
-            panic_defer_label: None,
-            current_arena: None,
-            no_setjmp: false,
             pending_move_zeros: Vec::new(),
+            async_mode: false,
+            frame_ptr: None,
+            await_resume_stage: 0,
         }
+    }
+
+    /// P6 异步编程：开启 async 模式，变量读写通过帧指针 `f->` 前缀访问。
+    pub fn set_async_mode(&mut self, enabled: bool) {
+        self.async_mode = enabled;
+    }
+
+    /// P6 异步编程：设置帧指针表达式（如 "f"），async 模式下生成 `f->var`。
+    pub fn set_frame_ptr(&mut self, ptr: String) {
+        self.frame_ptr = Some(ptr);
     }
 
     // ---------- 语义槽快捷访问 ----------
@@ -268,16 +275,13 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         if ps.is_empty() {
             ps.push("void".to_string());
         }
-        // A3 函数属性前缀（AX_ATTR 宏守卫，gcc 下生效）；@weak 需要外部
-        // 链接才能被覆盖，强制取消 static
+        // @weak 需要外部链接才能被覆盖，强制取消 static
         let attr = crate::backend::fn_attr_prefix(self.f.fn_attrs.as_ref());
-        // @weak/@alias 都要求真身外部链接：weak 要可被覆盖，alias 的别名
-        // 符号目标必须是外部可见对象（gcc 对 static 目标报错）
         let needs_external = self
             .f
             .fn_attrs
             .as_ref()
-            .map_or(false, |a| a.weak || a.alias.is_some());
+            .map_or(false, |a| a.weak);
         let static_kw = if self.f.is_export || self.cg.compile_stdlib_mod.is_some() || needs_external { "" } else { "static" };
         let decl = if static_kw.is_empty() {
             format!("{}{} {}({});", attr, ret, self.cname, ps.join(", "))
@@ -345,7 +349,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             .f
             .fn_attrs
             .as_ref()
-            .map_or(false, |a| a.weak || a.alias.is_some());
+            .map_or(false, |a| a.weak);
         let static_kw = if self.f.is_export || self.cg.compile_stdlib_mod.is_some() || is_isr || needs_external { "" } else { "static" };
         let sig = if static_kw.is_empty() {
             format!("{}{} {}({}) {{", attr, ret, self.cname, ps.join(", "))
@@ -359,11 +363,21 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
     }
 
     pub fn pv(&self, name: &str) -> String {
-        self.cg.pv(name)
+        if self.async_mode {
+            let fp = self.frame_ptr.as_deref().unwrap_or("f");
+            format!("{}->p_{}", fp, san(name))
+        } else {
+            self.cg.pv(name)
+        }
     }
 
     pub fn lv(&self, name: &str) -> String {
-        self.cg.lv(name)
+        if self.async_mode {
+            let fp = self.frame_ptr.as_deref().unwrap_or("f");
+            format!("{}->v_{}", fp, san(name))
+        } else {
+            self.cg.lv(name)
+        }
     }
 
     pub fn body(&mut self, _want_ret: bool) -> String {
@@ -408,13 +422,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         self.emit(format!(
                             "{0} self = *({0}*)self_; (void)self;",
                             cn
-                        ));
-                    }
-                    "interface" => {
-                        let iface_name = format!("Iface_{}", self.cg.iface_base_name(od, &[]));
-                        self.emit(format!(
-                            "{0} self = *({0}*)self_; (void)self;",
-                            iface_name
                         ));
                     }
                     "enum" => {
@@ -487,81 +494,26 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             self.ind += 1;
         }
 
-        // P6-P2-T2：panic 恢复点。@inline 函数不设 setjmp（GCC 无法内联含 setjmp 的函数；
-        // panic 由调用方的 setjmp 捕获）。P1 叶子函数优化：不含任何函数调用的
-        // 纯叶子函数同样不设 setjmp，panic 由最近的祖先恢复点通过 longjmp 捕获。
-        let has_inline = self.f.fn_attrs.as_ref().map_or(false, |a| a.inline);
-        let is_leaf = !has_inline && self.is_leaf_function();
-        let no_setjmp = has_inline || is_leaf;
-        self.no_setjmp = no_setjmp;
-
-        if no_setjmp {
-            // 无 setjmp 路径：直接生成函数体，panic 由调用方恢复点捕获。
-            if !self.is_main && !is_void && !ends_with_return && last_is_value_stmt {
-                let tv = self.tmpn();
-                let tyc = self.cg.ct(ret_ty);
-                self.emit(format!("{} {};", tyc, tv));
-                self.block(body, Some(ret_ty), Some(&tv));
-                self.emit(format!("return {};", tv));
-            } else {
-                self.block(body, None, None);
-                // 只有 main 允许末尾省略 `return`（文稿 9.4）——等价 `return 0`。
-                if self.is_main && self.f.ret == t_int() {
-                    if !ends_with_return {
-                        self.emit("return 0;".to_string());
-                    }
-                }
-            }
+        // 函数体生成（不再设置 panic 恢复点 setjmp/longjmp，错误通过返回码/errors 模块处理）。
+        if !self.is_main && !is_void && !ends_with_return && last_is_value_stmt {
+            let tv = self.tmpn();
+            let tyc = self.cg.ct(ret_ty);
+            self.emit(format!("{} {};", tyc, tv));
+            self.block(body, Some(ret_ty), Some(&tv));
+            self.emit(format!("return {};", tv));
         } else {
-            // 有 setjmp 路径：每个入口设置恢复点。
-            let jmp_id = self.tmpn();
-            let jmp_var = format!("ax_panic_jmp_{}", jmp_id);
-            let defer_label = format!("L_defer_{}", jmp_id);
-            self.emit(format!("jmp_buf {};", jmp_var));
-            self.emit(format!("if (setjmp({}) == 0) {{", jmp_var));
-            self.ind += 1;
-            self.emit(format!("ax_panic_push(&{});", jmp_var));
-            self.panic_defer_label = Some(defer_label.clone());
-
-            if !self.is_main && !is_void && !ends_with_return && last_is_value_stmt {
-                let tv = self.tmpn();
-                let tyc = self.cg.ct(ret_ty);
-                self.emit(format!("{} {};", tyc, tv));
-                self.block(body, Some(ret_ty), Some(&tv));
-                // 正常返回位于 `if (setjmp==0)` 块内，必须先弹出 panic 栈帧，否则每函数泄漏一帧。
-                self.emit("ax_panic_pop();".to_string());
-                self.emit(format!("return {};", tv));
-            } else {
-                self.block(body, None, None);
-                // 只有 main 允许末尾省略 `return`（文稿 9.4）——等价 `return 0`。
-                if self.is_main && self.f.ret == t_int() {
-                    if !ends_with_return {
-                        self.emit("ax_panic_pop();".to_string());
-                        self.emit("return 0;".to_string());
-                    }
+            self.block(body, None, None);
+            // 只有 main 允许末尾省略 `return`（文稿 9.4）——等价 `return 0`。
+            if self.is_main && self.f.ret == t_int() {
+                if !ends_with_return {
+                    self.emit("return 0;".to_string());
                 }
             }
+        }
 
-            // 正常路径或 panic 路径（经 goto 到达）都会执行到这里：
-            // 先弹出当前 jmp_buf，再检查是否有未被 recover 消费的 panic 需要传播。
-            self.emit("ax_panic_pop();".to_string());
-            self.emit("if (ax_panic_active) {".to_string());
-            self.ind += 1;
-            self.emit("ax_panic_rethrow();".to_string());
+        if self.has_tail_recursion {
             self.ind -= 1;
             self.emit("}".to_string());
-
-            self.ind -= 1;
-            self.emit("} else {".to_string());
-            self.ind += 1;
-            self.emit(format!("goto {};", defer_label));
-            self.ind -= 1;
-            self.emit("}".to_string());
-
-            if self.has_tail_recursion {
-                self.ind -= 1;
-                self.emit("}".to_string());
-            }
         }
 
         self.raw("}");
@@ -684,11 +636,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             self.stmt(sp);
         }
         let frame: Vec<DeferAction<'a>> = self.defers.pop().unwrap_or_default();
-        // P6-P2-T2：若本层为函数体级 block 且设置了 panic 恢复标签，
-        // 在 defer 前插入标签，以便 panic 路径的 else 分支 goto 过来执行 defer。
-        if let Some(label) = self.panic_defer_label.take() {
-            self.emit(format!("{}:;", label));
-        }
         for act in frame.iter().rev() {
             self.emit_defer_action(act);
         }
@@ -743,63 +690,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             Stmt::Const { .. } => self.var_decl(s),
             // B2 编译期断言：sema 已求值校验，C 层不发射任何代码
             Stmt::StaticAssert { .. } => {}
-            // D 语言风格 `static if` 编译期条件编译（语句级）：
-            // sema 已评估条件并只检查选中分支，这里只需生成选中分支的 C 代码，
-            // 未选分支完全不发射。
-            Stmt::StaticIf { cond, then_stmts, else_stmts } => {
-                let take_true = self.s().eval_const(cond).map_or(false, |v| matches!(v, crate::sema::ConstVal::Bool(true)));
-                let selected = if take_true { then_stmts } else { else_stmts };
-                for sp in selected {
-                    self.stmt(sp);
-                }
-            }
-            // C# 风格 `lock(m) { body }`：生成
-            //   ax_std_mutex_lock(&m);
-            //   { ... body ... }
-            //   ax_std_mutex_unlock(&m);   // 由 defer 保证在块退出时执行
-            Stmt::Lock { expr, body } => {
-                let expr_val = self.gen(expr, None, false, false);
-                self.emit(format!("ax_std_mutex_lock(&{});", expr_val));
-                self.emit("{".to_string());
-                self.ind += 1;
-                self.defers.push(Vec::new());
-                for sp in &body.stmts {
-                    self.stmt(sp);
-                }
-                self.emit(format!("ax_std_mutex_unlock(&{});", expr_val));
-                let frame = self.defers.pop().unwrap_or_default();
-                for act in frame.iter().rev() {
-                    self.emit_defer_action(act);
-                }
-                self.ind -= 1;
-                self.emit("}".to_string());
-            }
-            // B4 Phase 3：@arena(ar) { ... } 块。将 current_arena 设为 arena 变量的 C 名，
-            // 代码生成块体（块内 map/slice 字面量将走 arena 分配路径），随后恢复。
-            // 块退出时自动 ax_arena_free，实现一次性回收，无需 hand-write free。
-            Stmt::Arena { arena_var, body } => {
-                let prev = self.current_arena.clone();
-                let arena_cname = self.lv(arena_var);
-                self.current_arena = Some(arena_cname.clone());
-                // 手动生成 C 块，确保 ax_arena_free 在块退出时执行
-                self.emit("{".to_string());
-                self.ind += 1;
-                self.defers.push(Vec::new());
-                for sp in &body.stmts {
-                    self.stmt(sp);
-                }
-                // 离开 arena 块时一次性释放 arena 内全部对象
-                self.emit(format!("ax_arena_free({});", arena_cname));
-                // 置 NULL，避免外层块 defer DropHelper 对已释放 arena 的 double free
-                self.emit(format!("{} = NULL;", arena_cname));
-                let frame = self.defers.pop().unwrap_or_default();
-                for act in frame.iter().rev() {
-                    self.emit_defer_action(act);
-                }
-                self.ind -= 1;
-                self.emit("}".to_string());
-                self.current_arena = prev;
-            }
             // `with expr as name { body }`：Python 风格上下文管理器。
             // 生成：t_ctx = expr; name = t_ctx.enter(); { body } t_ctx.exit();
             // 对象方法经 vtable 调用：((ClassName_VT*)t_ctx->vt)->method((void*)t_ctx)
@@ -890,6 +780,8 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         if names.is_empty() {
             return;
         }
+        // 从 sema 语义槽读取 auto_drop 标记（由 check_var_decl 设置，string / 动态数组类型为 true）
+        let auto_drop = self.slot(s.id).map_or(false, |sl| sl.auto_drop);
         // 逐个处理每个 (name, init) 对
         for (i, name) in names.iter().enumerate() {
             let init = inits.get(i).cloned().unwrap_or(None);
@@ -933,31 +825,28 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 self.emit(format!("static {}{}{} {} = {};", tl, vol, ct, lv, const_init));
             } else {
                 // 方案 B：无初值局部变量，C11 零初始化 = {0}，并按类型注册自动释放
-                // （string/array/map/result/autodrop/object/class/interface/句柄等）。
+                // （string/array/map/result/drop/object/class/interface/句柄等）。
                 // 无初值变量天然不持有外部缓冲，无需 init_is_param_view 豁免检查。
                 if init.is_none() {
-                    self.emit(format!("{}{} {} = {{0}};", vol, ct, lv));
-                    if tl.is_empty() && self.current_arena.is_none() {
-                        let is_class_iface = match &*ty {
-                            TyS::Named(DefId::Id(id), _) => self
-                                .cg
-                                .s
-                                .typedefs
-                                .get(*id as usize)
-                                .map_or(false, |d| d.kind == "class" || d.kind == "interface"),
-                            _ => false,
-                        };
+                    if self.async_mode {
+                        // 帧在 ax_future_create 中已 memset 为 0，无需额外代码；
+                        // 但仍需注册 drop defer（帧字段随 future 销毁，drop 由用户/运行时处理）。
+                    } else {
+                        self.emit(format!("{}{} {} = {{0}};", vol, ct, lv));
+                    }
+                    if tl.is_empty() {
                         let is_builtin_handle =
                             matches!(&*ty, TyS::Named(DefId::Name("Handle"), _));
                         let need_drop = matches!(&*ty, TyS::Object | TyS::Error | TyS::Slice(_))
-                            || is_class_iface
                             || is_builtin_handle;
                         match &*ty {
                             TyS::Str => {
-                                self.defers
-                                    .last_mut()
-                                    .unwrap()
-                                    .push(DeferAction::StrFree(lv.clone()));
+                                if auto_drop {
+                                    self.defers
+                                        .last_mut()
+                                        .unwrap()
+                                        .push(DeferAction::StrFree(lv.clone()));
+                                }
                             }
                             TyS::Nullable(_) => {
                                 if let Some(h) = self.cg.drop_helper(&ty) {
@@ -1018,7 +907,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                                         .push(DeferAction::DropHelper(h, lv.clone()));
                                 }
                             }
-                            TyS::Autodrop(_) => {
+                            TyS::Drop(_) => {
                                 if let Some(h) = self.cg.drop_helper(&ty) {
                                     self.defers
                                         .last_mut()
@@ -1060,7 +949,13 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 } else {
                     expr
                 };
-                self.emit(format!("{}{} {} = {};", vol, ct, lv, expr));
+                if self.async_mode {
+                    // 帧在 ax_future_create 中已 memset 为 0，字段以 f->v_x 访问，
+                    // 这里只做赋值，不做声明（C 结构体字段不可在函数体内重复声明）。
+                    self.emit(format!("{} = {};", lv, expr));
+                } else {
+                    self.emit(format!("{}{} {} = {};", vol, ct, lv, expr));
+                }
                 // 若初值是编译器生成的临时变量（tN，如 hoist 为 ax_box_new 等创建的），
                 // 声明后将其置 NULL，避免块退出时临时量的 DropHelper 与目标变量的
                 // DropHelper 双重释放同一堆块（switch_type.ax 的 object 变量双释放根因）。
@@ -1120,13 +1015,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     Some(crate::sema::Res::Local(v)) if v.borrow().is_param
                 )
             });
-            // B4 Phase 3：@arena(ar) {} 块内，arena 统一拥有所有容器/字符串内存，
-            // 由 arena_free() 一次性回收。此处不再注册任何 DropHelper/StrFree，
-            // 避免 ax_drop_N / ax_map_free 对 arena 内存的二次释放（double free）。
-            if tl.is_empty() && self.current_arena.is_none() {
+            if tl.is_empty() {
                 match &*ty {
                     TyS::Str => {
-                        if !init_is_param_view {
+                        if !init_is_param_view && auto_drop {
                             self.defers
                                 .last_mut()
                                 .unwrap()
@@ -1134,7 +1026,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         }
                     }
                     TyS::Nullable(_) => {
-                        if !init_is_param_view {
+                        if !init_is_param_view && auto_drop {
                             if let Some(h) = self.cg.drop_helper(&ty) {
                                 self.defers
                                     .last_mut()
@@ -1144,7 +1036,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         }
                     }
                     TyS::Array(..) if Self::array_drop_safe(&ty) => {
-                        if !init_is_param_view {
+                        if !init_is_param_view && auto_drop {
                             if let Some(h) = self.cg.drop_helper(&ty) {
                                 self.defers
                                     .last_mut()
@@ -1157,28 +1049,32 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     // 形参不经过 var_decl，天然豁免——形参 map 归调用方所有；
                     // move 进来的源变量已被 emit_zero 置零，drop 容空安全。
                     TyS::Map(..) => {
-                        if let Some(h) = self.cg.drop_helper(&ty) {
-                            self.defers
-                                .last_mut()
-                                .unwrap()
-                                .push(DeferAction::DropHelper(h, lv.clone()));
+                        if auto_drop {
+                            if let Some(h) = self.cg.drop_helper(&ty) {
+                                self.defers
+                                    .last_mut()
+                                    .unwrap()
+                                    .push(DeferAction::DropHelper(h, lv.clone()));
+                            }
                         }
                     }
                     // Stage 3：局部 result<T> 离开作用域整体释放。tag==AX_OK 时释放
                     // 内层值（若内层可释放）；tag==AX_FAIL 时释放错误消息字符串。
                     // Void/Never 内层的 Result 被 typedef 为 void，drop_helper 返回 None，安全无操作。
                     TyS::Result(..) => {
-                        if let Some(h) = self.cg.drop_helper(&ty) {
-                            self.defers
-                                .last_mut()
-                                .unwrap()
-                                .push(DeferAction::DropHelper(h, lv.clone()));
+                        if auto_drop {
+                            if let Some(h) = self.cg.drop_helper(&ty) {
+                                self.defers
+                                    .last_mut()
+                                    .unwrap()
+                                    .push(DeferAction::DropHelper(h, lv.clone()));
+                            }
                         }
                     }
-                    // `autodrop T*`：离开作用域自动 ax_free 所持堆指针，置 NULL，重复 drop 空操作。
-                    // autodrop 是显式标记的指针修饰符，只有用户主动标记的才会自动释放。
-                    TyS::Autodrop(_) => {
-                        if !init_is_param_view {
+                    // `drop T*`：离开作用域自动 ax_free 所持堆指针，置 NULL，重复 drop 空操作。
+                    // drop 是显式标记的指针修饰符，只有用户主动标记的才会自动释放。
+                    TyS::Drop(_) => {
+                        if !init_is_param_view && auto_drop {
                             if let Some(h) = self.cg.drop_helper(&ty) {
                                 self.defers
                                     .last_mut()
@@ -1201,10 +1097,26 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                                 .map_or(false, |d| d.kind == "class" || d.kind == "interface"),
                             _ => false,
                         };
-                        let is_builtin_handle = matches!(&*ty, TyS::Named(DefId::Name("Handle"), _));
-                        if matches!(&*ty, TyS::Object | TyS::Error | TyS::Slice(_))
-                            || is_class_iface
-                            || is_builtin_handle
+                        let is_builtin_handle =
+                            matches!(&*ty, TyS::Named(DefId::Name("Handle"), _));
+                        // class / interface：受 auto_drop 控制，避免 math_big 等带有
+                        // 自定义内存管理的 class 类型被误释放。sema 层不对 class/interface
+                        // 设置 auto_drop（sema/stmt.rs needs_auto_drop），因此这里不会
+                        // 为 class/interface 登记 DropHelper，由类自身管理生命周期。
+                        if is_class_iface && auto_drop {
+                            if let Some(h) = self.cg.drop_helper(&ty) {
+                                self.defers
+                                    .last_mut()
+                                    .unwrap()
+                                    .push(DeferAction::DropHelper(h, lv.clone()));
+                            }
+                        }
+                        // Object / Error / Slice / Handle：受 auto_drop 控制
+                        else if auto_drop
+                            && (matches!(
+                                &*ty,
+                                TyS::Object | TyS::Error | TyS::Slice(_)
+                            ) || is_builtin_handle)
                         {
                             if let Some(h) = self.cg.drop_helper(&ty) {
                                 // Object 装箱去双重释放：gen() 第 313-321 行在 want=Object 时
@@ -1252,7 +1164,11 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
     fn param_guard_release(&mut self, name: &str) {
         if let Some(init) = self.param_init.get(name).cloned() {
             self.emit(format!(
-                "if (ax_str_data({0}) != NULL && ax_str_data({0}) != {1}) {{ ax_str_free(&({0})); }}",
+                "if (ax_str_data({0}) != NULL && ax_str_data({0}) != {1}) {{ \
+                 ax_borrow_check(ax_str_data({0})); \
+                 ax_str_free(&({0})); \
+                 ax_borrow_release((void*)ax_str_data({0})); \
+                 }}",
                 name, init
             ));
         }
@@ -1276,7 +1192,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         if let Expr::Path { segs, .. } = &node.k {
             // 参数被 move 时置空要写参数名 p_x，不是局部变量名 v_x
             let (_, v) = self.var_c(node);
-            let is_param = v.map(|x| x.borrow().is_param).unwrap_or(false);
+            let is_param = v.as_ref().map(|x| x.borrow().is_param).unwrap_or(false);
+            let is_ref_param = is_param
+                && v.as_ref().map(|x| x.borrow().borrow.is_some()).unwrap_or(false);
             let name = if is_param {
                 self.pv(&segs[0])
             } else {
@@ -1297,10 +1215,19 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     self.emit(format!("{0} = ax_str_empty();", name));
                 }
                 TyS::Array(..) => {
-                    self.emit(format!(
-                        "{0}.len = 0; {0}.cap = 0; {0}.data = NULL;",
-                        name
-                    ));
+                    // 仅 ref 数组参数（borrow 为 Some）在 C 层为 ax_arr* 指针，需使用 -> 访问成员。
+                    // 非 ref 数组参数按值传递（C 层为 ax_arr 值），需使用 . 访问成员。
+                    if is_ref_param {
+                        self.emit(format!(
+                            "{0}->len = 0; {0}->cap = 0; {0}->data = NULL;",
+                            name
+                        ));
+                    } else {
+                        self.emit(format!(
+                            "{0}.len = 0; {0}.cap = 0; {0}.data = NULL;",
+                            name
+                        ));
+                    }
                 }
                 TyS::Map(..) => {
                     self.emit(format!(
@@ -1398,7 +1325,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 TyS::Str if self.str_temp_owned(lhs) => {
                     if !v.is_empty() && v != "0" {
                         let t = self.declare(&t_string(), &v);
+                        self.emit(format!("ax_borrow_check(ax_str_data({}));", t));
                         self.emit(format!("ax_str_free(&{});", t));
+                        self.emit(format!("ax_borrow_release((void*)ax_str_data({}));", t));
                     }
                 }
                 TyS::Array(..) | TyS::Map(..) => {
@@ -1493,7 +1422,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         let tv = self.declare(&lty, &assign_rhs);
                         match &*lty {
                             TyS::Str => {
-                                self.emit(format!("ax_str_free(&{});", gname))
+                                self.emit(format!("ax_borrow_check(ax_str_data({}));", gname));
+                                self.emit(format!("ax_str_free(&{});", gname));
+                                self.emit(format!("ax_borrow_release((void*)ax_str_data({}));", gname));
                             }
                             _ => {
                                 if let Some(h) = self.cg.drop_helper(&lty) {
@@ -1551,7 +1482,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         {
                             match &*lty {
                                 TyS::Str => {
-                                    self.emit(format!("ax_str_free(&{});", lv_c))
+                                    self.emit(format!("ax_borrow_check(ax_str_data({}));", lv_c));
+                                    self.emit(format!("ax_str_free(&{});", lv_c));
+                                    self.emit(format!("ax_borrow_release((void*)ax_str_data({}));", lv_c));
                                 }
                                 TyS::Array(..) => {
                                     if let Some(h) = self.cg.drop_helper(&lty) {
@@ -1604,7 +1537,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                             let lv_c = self.lv(&segs[0]);
                             match &*lty {
                                 TyS::Str => {
+                                    self.emit(format!("ax_borrow_check(ax_str_data({}));", lv_c));
                                     self.emit(format!("ax_str_free(&{});", lv_c));
+                                    self.emit(format!("ax_borrow_release((void*)ax_str_data({}));", lv_c));
                                 }
                                 _ => {
                                     if let Some(h) = self.cg.drop_helper(&lty) {
@@ -1639,7 +1574,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     let gname =
                         format!("{}__{}", self.cg.module_prefix, san(&segs[0]));
                     let t = self.declare(&t_string(), &concat);
+                    self.emit(format!("ax_borrow_check(ax_str_data({}));", gname));
                     self.emit(format!("ax_str_free(&{});", gname));
+                    self.emit(format!("ax_borrow_release((void*)ax_str_data({}));", gname));
                     self.emit(format!("{} = {};", gname, t));
                     return;
                 }
@@ -1659,7 +1596,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         self.emit(format!("{} = {};", pn, t));
                         return;
                     }
+                    self.emit(format!("ax_borrow_check(ax_str_data({}));", lv_c));
                     self.emit(format!("ax_str_free(&{});", lv_c));
+                    self.emit(format!("ax_borrow_release((void*)ax_str_data({}));", lv_c));
                     self.emit(format!("{} = {};", lv_c, t));
                     return;
                 }
@@ -1938,7 +1877,11 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     let rhs2 = dup.unwrap_or_else(|| rhs.to_string());
                     let tv = self.declare(&fty, &rhs2);
                     match &*fty {
-                        TyS::Str => self.emit(format!("ax_str_free(&{});", lv_expr)),
+                        TyS::Str => {
+                            self.emit(format!("ax_borrow_check(ax_str_data({}));", lv_expr));
+                            self.emit(format!("ax_str_free(&{});", lv_expr));
+                            self.emit(format!("ax_borrow_release((void*)ax_str_data({}));", lv_expr));
+                        }
                         _ => {
                             if let Some(h) = self.cg.drop_helper(&fty) {
                                 self.emit(format!("{}(&{});", h, lv_expr));
@@ -2451,6 +2394,36 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             _ => unreachable!(),
         };
 
+        // ---------- P6 async：async fn 中，return expr 将值存入 f->result，
+        // 调用 ax_future_complete，设置 f->stage = -1，然后从 resume 函数返回 ----------
+        if self.async_mode {
+            // 判断是否为 async fn void（Future<Void>）
+            let is_void_future = matches!(&*self.f.ret, crate::types::TyS::Future(inner)
+                if matches!(&**inner, TyS::Void));
+            match value {
+                Some(v) => {
+                    let vc = self.gen(v, None, false, false);
+                    self.emit(format!("f->result = {};", vc));
+                    // P6 修复：f->stage = -1 必须在 ax_future_complete 之前，
+                    // 因为 ax_future_complete 会把 f->result 拷贝到 fut->data（即帧 f 本身），
+                    // 若 stage 先被置 -1 会覆盖掉刚写入的结果字节，导致 ax_future_result 读回错误值。
+                    self.emit("f->stage = -1;".to_string());
+                    self.emit(format!("ax_future_complete(fut, &f->result, sizeof(f->result));"));
+                }
+                None => {
+                    // Future(Void)：result 字段不存在，只需 complete（无结果拷贝）
+                    self.emit("f->stage = -1;".to_string());
+                    if is_void_future {
+                        self.emit("ax_future_complete(fut, NULL, 0);".to_string());
+                    } else {
+                        self.emit(format!("ax_future_complete(fut, &f->result, sizeof(f->result));"));
+                    }
+                }
+            }
+            self.emit("return;".to_string());
+            return;
+        }
+
         // ---------- 直接尾递归优化 (TCO) ----------
         // 若函数被标记为含尾递归，且本条 return 的值直接是对当前函数自身的调用，
         // 则不生成 `return`，而是将新参数值绑定到临时变量、赋回参数、continue 跳回 while(1) 开头。
@@ -2478,12 +2451,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         //   已置零的局部。
         let saved: Option<String> = match value {
             Some(v) if !self.f.is_ref_return => {
-                let vt = if self.f.is_async {
-                    match &*ret {
-                        TyS::Future(inner) => inner.clone(),
-                        _ => ret.clone(),
-                    }
-                } else if matches!(&*ret, TyS::Void) {
+                let vt = if matches!(&*ret, TyS::Void) {
                     t_int()
                 } else {
                     ret.clone()
@@ -2521,83 +2489,21 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         self.emit_defers(None);
             if let Some(tmp) = saved {
             if self.f.is_ref_return {
-                if !self.no_setjmp {
-                    self.emit("ax_panic_pop();".to_string());
-                }
                 self.emit(format!("return {};", tmp));
             } else if self.is_main && ret != t_int() {
-                if !self.no_setjmp {
-                    self.emit("ax_panic_pop();".to_string());
-                }
                 self.emit(format!("return (int64_t)({});", tmp));
             } else if matches!(&*ret, TyS::Void) {
                 self.emit(format!("(void)({});", tmp));
-                if !self.no_setjmp {
-                    self.emit("ax_panic_pop();".to_string());
-                }
                 self.emit("return;".to_string());
-            } else if self.f.is_async {
-                // P6-P2-T1 async 函数：将返回值包装为 Future<T> 堆句柄
-                // C: { ax_future_<m>* __fut = malloc(sizeof(ax_future_<m>));
-                //      __fut->state = -1; __fut->done = 1; __fut->result = tmp;
-                //      return __fut; }
-                // P3：若在 @arena(ar){} 块内，Future 句柄在 arena 内 bump 分配，
-                // 由 arena_free 一次性回收，避免每次 async 返回触碰 malloc/free。
-                let fut_ptr_ty = self.cg.ct(&ret); // ax_future_<m>*
-                // 去掉末尾的 * 得到 struct 名：ax_future_<m>
-                let fut_struct_name = fut_ptr_ty.strip_suffix('*').unwrap_or(&fut_ptr_ty);
-                let inner_ty = match &*ret {
-                    TyS::Future(t) => t.clone(),
-                    _ => ret.clone(),
-                };
-                let result_ct = self.cg.ct(&inner_ty);
-                let n = format!("__fut_{}", self.tmpn());
-                if let Some(ar) = &self.current_arena {
-                    self.emit(format!("{} {} = ({})ax_arena_alloc({}, sizeof({}));", fut_ptr_ty, n, fut_ptr_ty, ar, fut_struct_name));
-                } else {
-                    self.emit(format!("{} {} = ({})malloc(sizeof({}));", fut_ptr_ty, n, fut_ptr_ty, fut_struct_name));
-                }
-                self.emit(format!("{}->state = -1;", n));
-                self.emit(format!("{}->done = 1;", n));
-                self.emit(format!("{}->result = {};", n, tmp));
-                if !self.no_setjmp {
-                    self.emit("ax_panic_pop();".to_string());
-                }
-                self.emit(format!("return {};", n));
             } else {
-                if !self.no_setjmp {
-                    self.emit("ax_panic_pop();".to_string());
-                }
                 self.emit(format!("return {};", tmp));
             }
             return;
         }
         if value.is_none() {
-            if self.f.is_async {
-                // P6-P2-T1 async 函数无返回值：返回完成的 Future<Void>
-                let fut_ptr_ty = self.cg.ct(&ret); // ax_future_void*
-                let fut_struct_name = fut_ptr_ty.strip_suffix('*').unwrap_or(&fut_ptr_ty);
-                let n = format!("__fut_{}", self.tmpn());
-                if let Some(ar) = &self.current_arena {
-                    self.emit(format!("{} {} = ({})ax_arena_alloc({}, sizeof({}));", fut_ptr_ty, n, fut_ptr_ty, ar, fut_struct_name));
-                } else {
-                    self.emit(format!("{} {} = ({})malloc(sizeof({}));", fut_ptr_ty, n, fut_ptr_ty, fut_struct_name));
-                }
-                self.emit(format!("{}->state = -1;", n));
-                self.emit(format!("{}->done = 1;", n));
-                if !self.no_setjmp {
-                    self.emit("ax_panic_pop();".to_string());
-                }
-                self.emit(format!("return {};", n));
-            } else if self.is_main {
-                if !self.no_setjmp {
-                    self.emit("ax_panic_pop();".to_string());
-                }
+            if self.is_main {
                 self.emit("return 0;".to_string());
             } else {
-                if !self.no_setjmp {
-                    self.emit("ax_panic_pop();".to_string());
-                }
                 self.emit("return;".to_string());
             }
             return;
@@ -2611,29 +2517,17 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             self.gen(value.as_ref().unwrap(), None, false, false)
         };
         if self.f.is_ref_return {
-            if !self.no_setjmp {
-                self.emit("ax_panic_pop();".to_string());
-            }
             self.emit(format!("return {};", v));
             return;
         }
         if self.is_main && ret != t_int() {
-            if !self.no_setjmp {
-                self.emit("ax_panic_pop();".to_string());
-            }
             self.emit(format!("return (int64_t)({});", v));
             return;
         }
         if matches!(&*ret, TyS::Void) {
             self.emit(format!("(void)({});", v));
-            if !self.no_setjmp {
-                self.emit("ax_panic_pop();".to_string());
-            }
             self.emit("return;".to_string());
             return;
-        }
-        if !self.no_setjmp {
-            self.emit("ax_panic_pop();".to_string());
         }
         self.emit(format!("return {};", v));
     }
@@ -2802,7 +2696,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             ast::Stmt::For { body, .. } => Self::block_needs_ax_scope_ok(body),
             ast::Stmt::While { body, .. } => Self::block_needs_ax_scope_ok(body),
             ast::Stmt::Unsafe { body } => Self::block_needs_ax_scope_ok(body),
-            ast::Stmt::Arena { body, .. } => Self::block_needs_ax_scope_ok(body),
             ast::Stmt::With { body, .. } => Self::block_needs_ax_scope_ok(body),
             _ => false,
         }
@@ -2842,14 +2735,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     || n.catches.iter().any(|c| Self::block_has_scope_defer(&c.body))
                     || n.finally.as_ref().map_or(false, |f| Self::block_has_scope_defer(f))
             }
-            ast::Stmt::StaticIf { then_stmts, else_stmts, .. } => {
-                then_stmts.iter().any(|sp| Self::stmt_has_scope_defer(sp))
-                    || else_stmts.iter().any(|sp| Self::stmt_has_scope_defer(sp))
-            }
             ast::Stmt::For { body, .. } => Self::block_has_scope_defer(body),
             ast::Stmt::While { body, .. } => Self::block_has_scope_defer(body),
             ast::Stmt::Unsafe { body } => Self::block_has_scope_defer(body),
-            ast::Stmt::Arena { body, .. } => Self::block_has_scope_defer(body),
             ast::Stmt::With { body, .. } => Self::block_has_scope_defer(body),
             _ => false,
         }
@@ -2923,18 +2811,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             ast::Stmt::Defer { scope: _, call } => self.expr_has_call(call),
             ast::Stmt::Break { .. } | ast::Stmt::Continue { .. } => false,
             ast::Stmt::Unsafe { body } => self.block_has_call(body),
-            ast::Stmt::Arena { body, .. } => self.block_has_call(body),
             ast::Stmt::With { expr, body, .. } => {
                 self.expr_has_call(expr) || self.block_has_call(body)
             }
-            ast::Stmt::Lock { expr, body } => {
-                self.expr_has_call(expr) || self.block_has_call(body)
-            }
             ast::Stmt::StaticAssert { cond, .. } => self.expr_has_call(cond),
-            ast::Stmt::StaticIf { then_stmts, else_stmts, .. } => {
-                then_stmts.iter().any(|sp| self.stmt_has_call(sp))
-                    || else_stmts.iter().any(|sp| self.stmt_has_call(sp))
-            }
             ast::Stmt::Go { call } => self.expr_has_call(call),
             ast::Stmt::ChanOp { lhs, rhs, .. } => {
                 self.expr_has_call(lhs) || self.expr_has_call(rhs)
@@ -3020,9 +2900,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             }),
             ast::Expr::TupleLit { elems } => elems.iter().any(|e| self.expr_has_call(e)),
             ast::Expr::ArrayLit { elems } => elems.iter().any(|e| self.expr_has_call(e)),
-            ast::Expr::ArrayComp { elem, iter, cond, .. } => {
-                self.expr_has_call(elem) || self.expr_has_call(iter) || cond.iter().any(|c| self.expr_has_call(c))
-            }
             ast::Expr::BraceLit { pairs } => pairs.iter().any(|(_, v)| self.expr_has_call(v)),
             ast::Expr::FieldAccess { recv, .. }
             | ast::Expr::SafeAccess { recv, .. }
@@ -3044,7 +2921,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             }
             ast::Expr::Range { lo, hi, .. } => self.expr_has_call(lo) || self.expr_has_call(hi),
             ast::Expr::Try { inner } => self.expr_has_call(inner),
-            ast::Expr::Await { inner } => self.expr_has_call(inner),
             ast::Expr::ChanRecv { chan } => self.expr_has_call(chan),
             ast::Expr::ChanSend { chan, value } => {
                 self.expr_has_call(chan) || self.expr_has_call(value)
@@ -3061,19 +2937,13 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             }
             ast::Expr::AnonFunc { body, .. } => self.block_has_call(body),
             ast::Expr::BlockLit { body } => self.block_has_call(body),
-            ast::Expr::InlineAsm { outputs, inputs, .. } => {
-                outputs.iter().any(|o| self.expr_has_call(&o.expr))
-                    || inputs.iter().any(|i| self.expr_has_call(&i.expr))
-            }
             ast::Expr::AlignOf { expr, .. } | ast::Expr::SizeOf { expr, .. } => {
                 expr.as_ref().map_or(false, |e| self.expr_has_call(e))
             }
             ast::Expr::OffsetOf { .. } => false,
             ast::Expr::IsType { expr, .. } => expr.as_ref().map_or(false, |e| self.expr_has_call(e)),
-            ast::Expr::Stringify { target } => self.expr_has_call(target),
-            ast::Expr::Concat { lhs, rhs } => {
-                self.expr_has_call(lhs) || self.expr_has_call(rhs)
-            }
+            /// P6 异步编程：`await expr` 传播到其操作数
+            ast::Expr::Await { operand } => self.expr_has_call(operand),
         }
     }
 
@@ -3284,14 +3154,32 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         match a {
             DeferAction::Call { call, scope } => self.emit_defer_call_with_scope(call, scope),
             DeferAction::StrFree(v) => {
+                // 运行期 borrow tracking：free 前检查是否有活跃借用 → R_BORROW_ACTIVE（113）
+                // ax_str_free 释放的是 string 结构体内部的堆缓冲区（ax_str_data(v)），
+                // 而非 string 变量本身（&v）。故 borrow check/release 应针对堆缓冲区地址，
+                // 避免与 &s 形式的变量地址借用产生误报（如 string* ps = &s 情形）。
+                self.emit(format!("ax_borrow_check(ax_str_data({}));", v));
                 self.emit(format!("ax_str_free(&{});", v));
+                // 配对 ax_borrow_release：free 后移除该变量的借用记录，避免 borrow table 只增不减。
+                self.emit(format!("ax_borrow_release((void*)ax_str_data({}));", v));
             }
             DeferAction::DropHelper(h, v) => {
+                // 运行期 borrow tracking：drop 前检查是否有活跃借用 → R_BORROW_ACTIVE（113）
+                self.emit(format!("ax_borrow_check(&{});", v));
                 self.emit(format!("{}(&{});", h, v));
+                // 配对 ax_borrow_release：drop 后移除该变量的借用记录，避免 borrow table 只增不减。
+                self.emit(format!("ax_borrow_release(&{});", v));
             }
             DeferAction::ParamGuard { name, init } => {
+                // ParamGuard 仅在形参被重赋值（ax_str_data 变化）时释放形参持有的堆缓冲区。
+                // ax_str_free 释放的是 ax_str_data(name) 指向的堆缓冲区，而非 string 变量本身（&name）。
+                // 故 borrow check/release 针对堆缓冲区地址，与 StrFree 语义一致。
                 self.emit(format!(
-                    "if (ax_str_data({0}) != NULL && ax_str_data({0}) != {1}) {{ ax_str_free(&({0})); }}",
+                    "if (ax_str_data({0}) != NULL && ax_str_data({0}) != {1}) {{ \
+                     ax_borrow_check(ax_str_data({0})); \
+                     ax_str_free(&({0})); \
+                     ax_borrow_release((void*)ax_str_data({0})); \
+                     }}",
                     name, init
                 ));
             }
@@ -3419,7 +3307,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                             let init_c = self.gen(expr, None, false, false);
                             self.emit(format!("{};", init_c));
                         }
-                        ast::ForInit::VarDecl { explicit_ty: _, is_var: _, names, inits } => {
+                        ast::ForInit::VarDecl { explicit_ty: _, is_var: _, names, inits, .. } => {
                             for (i, name) in names.iter().enumerate() {
                                 // 从符号表查找已解析的类型（sema 已在检查阶段完成类型解析）
                                 let var_ty = self.cg.s.lookup_var(name)

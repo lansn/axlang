@@ -5,35 +5,33 @@
 // 7
 // 3
 
-import std.strconv
-
-async int compute(int a, int b) {
+async fn int compute(int a, int b) {
     return a + b
 }
 
-async int get_value() {
+async fn int get_value() {
     return 42
 }
 
-async void noop() {
+async fn void noop() {
     return
 }
 
-async void run_tests() {
+async fn void run_tests() {
     // 调用 async 函数，await 结果
     var f = get_value()
     var v = await f
-    println(strconv.itoa(v))   // 42
+    println(v)   // 42
 
     // 多个 await
     var f2 = compute(3, 4)
     var v2 = await f2
-    println(strconv.itoa(v2))   // 7
+    println(v2)   // 7
 
     // async 无返回值（Future<Void>）
     var f3 = noop()
     await f3
-    println(strconv.itoa(3))   // 3
+    println(3)   // 3
     return
 }
 

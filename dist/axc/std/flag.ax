@@ -1,5 +1,5 @@
 // axc/std/flag.ax —— axlang 标准库 flag 模块（纯 ax 实现，无 extern "C"，无 unsafe）
-// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
+// [CORE] 核心标准库：必须扎实，E7013 零泄漏
 //
 // 对标 Go flag。在 ax 层实现标志注册表和命令行参数解析逻辑，
 // 命令行参数通过 import std.os 获取（std.os.args() 返回 argv[1..]）。
@@ -37,12 +37,10 @@ string[] positionalArgs = []
 // 查找标志索引，未找到返回 -1
 int findFlag(string name) {
     int n = flagNames.len()
-    int i = 0
-    while i < n {
+    for i in 0..n {
         if flagNames[i] == name {
             return i
         }
-        i = i + 1
     }
     return -1
 }
@@ -150,15 +148,13 @@ int defineString(string name, string def_val, string usage) {
  */
 int parse() {
     string[] args = std.os.args()
-    int i = 0
-    while i < args.len() {
+    for int i = 0; i < args.len(); i++ {
         string arg = args[i]
 
-        if std.string.startsWith(arg, "-") == 1 && arg != "-" {
+        if std.string.startsWith(arg, "-") && arg != "-" {
             int found = 0
             int n = flagNames.len()
-            int j = 0
-            while j < n {
+            for j in 0..n {
                 string flagName = flagNames[j]
                 string dashName = "-" + flagName
 
@@ -179,7 +175,7 @@ int parse() {
                 }
 
                 string dashEqName = "-" + flagName + "="
-                if std.string.startsWith(arg, dashEqName) == 1 {
+                if std.string.startsWith(arg, dashEqName) {
                     found = 1
                     string[] eqParts = arg.split("=")
                     string value = eqParts[1]
@@ -187,8 +183,6 @@ int parse() {
                     setFlagValue(j, value)
                     break
                 }
-
-                j = j + 1
             }
 
             if found == 0 {
@@ -197,8 +191,6 @@ int parse() {
         } else {
             positionalArgs.push(arg)
         }
-
-        i = i + 1
     }
     free(args)
     return 0
@@ -255,12 +247,10 @@ string getString(string name) {
 int nFlag() {
     int count = 0
     int n = flagIsSets.len()
-    int i = 0
-    while i < n {
+    for i in 0..n {
         if flagIsSets[i] == 1 {
             count = count + 1
         }
-        i = i + 1
     }
     return count
 }
@@ -297,11 +287,8 @@ int nArg() {
 string[] args() {
     string[] result = []
     int n = positionalArgs.len()
-    result.resize(n)
-    int i = 0
-    while i < n {
-        result[i] = positionalArgs[i]
-        i = i + 1
+    for i in 0..n {
+        result.push(positionalArgs[i])
     }
     return result
 }

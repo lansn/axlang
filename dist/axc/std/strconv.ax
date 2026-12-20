@@ -40,7 +40,7 @@ string formatUint(int v, int base) {
     int val = v
     if neg { val = -val }
     string result = ""
-    while val > 0 {
+    for val > 0 {
         int d = val % base
         result = (digits.at(d) ?? "") + result
         val = val / base
@@ -63,7 +63,7 @@ string formatInt(int v, int base) {
     int val = v
     if neg { val = -val }
     string result = ""
-    while val > 0 {
+    for val > 0 {
         int d = val % base
         result = (digits.at(d) ?? "") + result
         val = val / base
@@ -123,7 +123,7 @@ int parseInt(string s, int base) {
         neg = true
         i = i + 1
     }
-    while i < n {
+    for ; i < n; i++ {
         string ch = s.at(i) ?? ""
         int cp = int(ch.codepointAt(0) ?? 0)
         int d = 0
@@ -133,7 +133,6 @@ int parseInt(string s, int base) {
         else { break }
         if d >= base { break }
         val = val * base + d
-        i = i + 1
     }
     if neg { val = -val }
     return val
@@ -148,9 +147,8 @@ int parseInt(string s, int base) {
 int parseUint(string s, int base) {
     if base < 2 || base > 36 { return 0 }
     int n = s.len()
-    int i = 0
     int val = 0
-    while i < n {
+    for i in 0..n {
         string ch = s.at(i) ?? ""
         int cp = int(ch.codepointAt(0) ?? 0)
         int d = 0
@@ -160,7 +158,6 @@ int parseUint(string s, int base) {
         else { break }
         if d >= base { break }
         val = val * base + d
-        i = i + 1
     }
     return val
 }
@@ -173,14 +170,12 @@ int parseUint(string s, int base) {
  */
 int canBackquote(string s) {
     int n = s.len()
-    int i = 0
-    while i < n {
+    for i in 0..n {
         string ch = s.at(i) ?? ""
         int cp = int(ch.codepointAt(0) ?? 0)
         if cp == 0x60 || cp == 0x0A || cp == 0x0D {  // backquote, LF, CR
             return 0
         }
-        i = i + 1
     }
     return 1
 }
@@ -194,8 +189,7 @@ int canBackquote(string s) {
 string quote(string s) {
     string result = "\""
     int n = s.len()
-    int i = 0
-    while i < n {
+    for i in 0..n {
         string ch = s.at(i) ?? ""
         int cp = int(ch.codepointAt(0) ?? 0)
         if cp == 0x22 {           // "
@@ -219,7 +213,6 @@ string quote(string s) {
         } else {
             result = result + ch
         }
-        i = i + 1
     }
     result = result + "\""
     return result
@@ -239,8 +232,7 @@ string unquote(string s) {
     string last = s.at(n - 1) ?? ""
     if first != "\"" || last != "\"" { return s }
     string result = ""
-    int i = 1
-    while i < n - 1 {
+    for int i = 1; i < n - 1; i++ {
         string ch = s.at(i) ?? ""
         int cp = int(ch.codepointAt(0) ?? 0)
         if cp == 0x5C && i + 1 < n - 1 {  // \
@@ -269,7 +261,6 @@ string unquote(string s) {
         } else {
             result = result + ch
         }
-        i = i + 1
     }
     return result
 }
@@ -279,5 +270,41 @@ int hexVal(string c) {
     if cp >= 48 && cp <= 57 { return cp - 48 }
     if cp >= 97 && cp <= 102 { return cp - 97 + 10 }
     if cp >= 65 && cp <= 70 { return cp - 65 + 10 }
+    return 0
+}
+
+/**
+ * 函数名：atoi
+ * 功能：将字符串 s 按十进制解析为整数（对标 Go strconv.Atoi）
+ *       解析失败返回 0（无法区分“解析为 0”与“失败”，如需区分请使用 parseInt）
+ * 输入参数：s (string) - 待解析的字符串
+ * 输出参数：int - 解析后的整数值
+ * 修订日期：2026-12-20
+ */
+int atoi(string s) {
+    return parseInt(s, 10)
+}
+
+/**
+ * 函数名：isPrint
+ * 功能：判断字符 c 是否为可打印字符（空格 ~ tilde，0x20-0x7E）（对标 Go strconv.IsPrint）
+ * 输入参数：c (int) - 字符码点
+ * 输出参数：int - 1 表示可打印，0 表示不可打印
+ * 修订日期：2026-12-20
+ */
+int isPrint(int c) {
+    if c >= 0x20 && c <= 0x7E { return 1 }
+    return 0
+}
+
+/**
+ * 函数名：isGraphic
+ * 功能：判断字符 c 是否为图形字符（! ~ tilde，0x21-0x7E）（对标 Go strconv.IsGraphic）
+ * 输入参数：c (int) - 字符码点
+ * 输出参数：int - 1 表示是图形字符，0 表示不是
+ * 修订日期：2026-12-20
+ */
+int isGraphic(int c) {
+    if c >= 0x21 && c <= 0x7E { return 1 }
     return 0
 }

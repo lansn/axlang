@@ -463,11 +463,15 @@ pub fn lib_obj_files(
 
                 // 标准库预编译采用内容 hash 缓存：源 .c 内容与 .hash 记录一致且 .o
                 // 存在时复用，否则重编译并更新 .hash。与用户项目文件同一套判据。
+                // feature_mix：将 has_openssl/has_zlib 等编译标志混入 hash，避免
+                // 开发库可用性变化后仍复用用不同宏编译的旧 .o 导致链接失败。
+                let feature_mix: u64 = if has_openssl { 0x00000001 } else { 0 }
+                    ^ if has_zlib { 0x00000002 } else { 0 };
                 let hash_path = obj_dir.join(format!("{}.hash", stem));
                 let need_compile = match (
                     obj_path.exists(),
                     hash_path.exists(),
-                    file_content_hash(&path),
+                    file_content_hash(&path).map(|h| h ^ feature_mix),
                 ) {
                     (true, true, Some(current_hash)) => match read_cached_hash(&hash_path) {
                         Some(cached_hash) => cached_hash != current_hash,
@@ -557,14 +561,33 @@ pub fn lib_obj_files(
 /// 并在链接时加上 -lcrypto；不可用时保持 stub 行为。
 pub fn probe_openssl_available(cc: &str) -> bool {
     use std::io::Write;
-    let tmp_dir = match std::env::temp_dir().to_str() {
-        Some(d) => d.to_string(),
-        None => return false,
-    };
-    // 唯一临时文件名，避免多 axc 进程并发探测时的文件名冲突
+    // OpenSSL 开发库候选路径（include, lib）。
+    // 优先级：环境变量 AX_OPENSSL_DIR > axc.json 配置 > 系统默认路径（不加 -I/-L）。
+    // 不再硬编码任何平台特定路径；用户可通过 `axc env --set AX_OPENSSL_DIR=<dir>` 持久化。
+    let mut candidate_inc_libs: Vec<(std::path::PathBuf, std::path::PathBuf)> = Vec::new();
+    candidate_inc_libs.push((std::path::PathBuf::new(), std::path::PathBuf::new())); // 系统默认
+
+    // 1. 环境变量（会话级，最高优先级）
+    if let Ok(dir) = std::env::var("AX_OPENSSL_DIR") {
+        if !dir.is_empty() {
+            let p = std::path::PathBuf::from(dir);
+            candidate_inc_libs.push((p.join("include"), p.join("lib")));
+            candidate_inc_libs.push((p.join("include/openssl"), p.join("lib")));
+        }
+    }
+    // 2. axc.json 配置文件（持久化，由 `axc env --set AX_OPENSSL_DIR=<dir>` 写入）
+    if let Some(dir) = crate::cli::read_cc_config("AX_OPENSSL_DIR") {
+        if !dir.is_empty() {
+            let p = std::path::PathBuf::from(dir);
+            candidate_inc_libs.push((p.join("include"), p.join("lib")));
+            candidate_inc_libs.push((p.join("include/openssl"), p.join("lib")));
+        }
+    }
+
+    let tmp_dir = std::env::temp_dir();
     let tag = format!("{}-{}", std::process::id(), now_nanos());
-    let src = format!("{}/axc_probe_openssl_{}.c", tmp_dir, tag);
-    let out = format!("{}/axc_probe_openssl_{}", tmp_dir, tag);
+    let src = tmp_dir.join(format!("axc_probe_openssl_{}.c", tag));
+    let out = tmp_dir.join(format!("axc_probe_openssl_out_{}", tag));
     let code = r#"#include <openssl/evp.h>
 int main(void){ return (int)EVP_aes_256_ecb(); }
 "#;
@@ -574,26 +597,41 @@ int main(void){ return (int)EVP_aes_256_ecb(); }
     if !write_ok {
         return false;
     }
-    let mut ok = Command::new(cc)
-        .arg("-std=c11")
-        .arg(&src)
-        .arg("-o")
-        .arg(&out)
-        .arg("-lcrypto")
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false);
+    let mut ok = false;
+    for (inc, lib) in &candidate_inc_libs {
+        let mut cmd = Command::new(cc);
+        cmd.arg("-std=c11").arg(&src).arg("-o").arg(&out);
+        if inc.as_os_str().is_empty() {
+            // 系统默认，不加 -I
+        } else {
+            cmd.arg("-I").arg(inc);
+        }
+        cmd.arg("-lcrypto");
+        if lib.as_os_str().is_empty() {
+            // 系统默认，不加 -L
+        } else {
+            cmd.arg("-L").arg(lib);
+        }
+        ok = cmd.output().map(|o| o.status.success()).unwrap_or(false);
+        if ok { break; }
+    }
     // 首次失败时重试一次（临时目录竞态等瞬态问题）
     if !ok {
-        ok = Command::new(cc)
-            .arg("-std=c11")
-            .arg(&src)
-            .arg("-o")
-            .arg(&out)
-            .arg("-lcrypto")
-            .output()
-            .map(|o| o.status.success())
-            .unwrap_or(false);
+        for (inc, lib) in &candidate_inc_libs {
+            let mut cmd = Command::new(cc);
+            cmd.arg("-std=c11").arg(&src).arg("-o").arg(&out);
+            if inc.as_os_str().is_empty() {
+            } else {
+                cmd.arg("-I").arg(inc);
+            }
+            cmd.arg("-lcrypto");
+            if lib.as_os_str().is_empty() {
+            } else {
+                cmd.arg("-L").arg(lib);
+            }
+            ok = cmd.output().map(|o| o.status.success()).unwrap_or(false);
+            if ok { break; }
+        }
     }
     let _ = fs::remove_file(&src);
     let _ = fs::remove_file(&out);
@@ -603,13 +641,33 @@ int main(void){ return (int)EVP_aes_256_ecb(); }
 /// 探测系统 zlib 开发库是否可用：编译含 <zlib.h> 的测试程序。
 pub fn probe_zlib_available(cc: &str) -> bool {
     use std::io::Write;
-    let tmp_dir = match std::env::temp_dir().to_str() {
-        Some(d) => d.to_string(),
-        None => return false,
-    };
+    // zlib 开发库候选路径（include, lib）。
+    // 优先级：环境变量 AX_ZLIB_DIR > axc.json 配置 > 系统默认路径（不加 -I/-L）。
+    // 不再硬编码任何平台特定路径；用户可通过 `axc env --set AX_ZLIB_DIR=<dir>` 持久化。
+    let mut candidate_inc_libs: Vec<(std::path::PathBuf, std::path::PathBuf)> = Vec::new();
+    candidate_inc_libs.push((std::path::PathBuf::new(), std::path::PathBuf::new())); // 系统默认
+
+    // 1. 环境变量（会话级，最高优先级）
+    if let Ok(dir) = std::env::var("AX_ZLIB_DIR") {
+        if !dir.is_empty() {
+            let p = std::path::PathBuf::from(dir);
+            candidate_inc_libs.push((p.join("include"), p.join("lib")));
+            candidate_inc_libs.push((p.join("include"), p.join("lib64")));
+        }
+    }
+    // 2. axc.json 配置文件（持久化，由 `axc env --set AX_ZLIB_DIR=<dir>` 写入）
+    if let Some(dir) = crate::cli::read_cc_config("AX_ZLIB_DIR") {
+        if !dir.is_empty() {
+            let p = std::path::PathBuf::from(dir);
+            candidate_inc_libs.push((p.join("include"), p.join("lib")));
+            candidate_inc_libs.push((p.join("include"), p.join("lib64")));
+        }
+    }
+
+    let tmp_dir = std::env::temp_dir();
     let tag = format!("{}-{}", std::process::id(), now_nanos());
-    let src = format!("{}/axc_probe_zlib_{}.c", tmp_dir, tag);
-    let out = format!("{}/axc_probe_zlib_{}", tmp_dir, tag);
+    let src = tmp_dir.join(format!("axc_probe_zlib_{}.c", tag));
+    let out = tmp_dir.join(format!("axc_probe_zlib_{}", tag));
     let code = r#"#include <zlib.h>
 int main(void){ return (int)compressBound(0); }
 "#;
@@ -619,25 +677,40 @@ int main(void){ return (int)compressBound(0); }
     if !write_ok {
         return false;
     }
-    let mut ok = Command::new(cc)
-        .arg("-std=c11")
-        .arg(&src)
-        .arg("-o")
-        .arg(&out)
-        .arg("-lz")
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false);
+    let mut ok = false;
+    for (inc, lib) in &candidate_inc_libs {
+        let mut cmd = Command::new(cc);
+        cmd.arg("-std=c11").arg(&src).arg("-o").arg(&out);
+        if inc.as_os_str().is_empty() {
+            // 系统默认，不加 -I
+        } else {
+            cmd.arg("-I").arg(inc);
+        }
+        cmd.arg("-lz");
+        if lib.as_os_str().is_empty() {
+            // 系统默认，不加 -L
+        } else {
+            cmd.arg("-L").arg(lib);
+        }
+        ok = cmd.output().map(|o| o.status.success()).unwrap_or(false);
+        if ok { break; }
+    }
     if !ok {
-        ok = Command::new(cc)
-            .arg("-std=c11")
-            .arg(&src)
-            .arg("-o")
-            .arg(&out)
-            .arg("-lz")
-            .output()
-            .map(|o| o.status.success())
-            .unwrap_or(false);
+        for (inc, lib) in &candidate_inc_libs {
+            let mut cmd = Command::new(cc);
+            cmd.arg("-std=c11").arg(&src).arg("-o").arg(&out);
+            if inc.as_os_str().is_empty() {
+            } else {
+                cmd.arg("-I").arg(inc);
+            }
+            cmd.arg("-lz");
+            if lib.as_os_str().is_empty() {
+            } else {
+                cmd.arg("-L").arg(lib);
+            }
+            ok = cmd.output().map(|o| o.status.success()).unwrap_or(false);
+            if ok { break; }
+        }
     }
     let _ = fs::remove_file(&src);
     let _ = fs::remove_file(&out);
@@ -648,21 +721,35 @@ int main(void){ return (int)compressBound(0); }
 /// 可用时返回 true，构建时会对 axrt_sqlite.c 定义 -DHAVE_SQLITE3，
 /// 并在链接时加上 -lsqlite3；不可用时保持 stub 行为。
 pub fn probe_sqlite3_available(cc: &str) -> bool {
-    // 常见 SQLite3 开发库路径（MinGW/xPack/系统默认）
-    let candidate_inc_libs = [
-        ("", ""),                          // 系统默认路径
-        ("/d/Portable/mingw64/opt/include", "/d/Portable/mingw64/opt/lib"),
-        ("/usr/include", "/usr/lib"),
-        ("/usr/local/include", "/usr/local/lib"),
-        ("/opt/include", "/opt/lib"),
-        ("/mingw64/include", "/mingw64/lib"),
-    ];
+    // SQLite3 开发库候选路径（include, lib）。
+    // 优先级：环境变量 AX_SQLITE3_DIR > axc.json 配置 > 系统默认路径。
+    // 不再硬编码任何平台特定路径；用户可通过 `axc env --set AX_SQLITE3_DIR=<dir>` 持久化。
+    let mut candidate_inc_libs: Vec<(std::path::PathBuf, std::path::PathBuf)> = Vec::new();
+    candidate_inc_libs.push((std::path::PathBuf::new(), std::path::PathBuf::new())); // 系统默认
+
+    // 1. 环境变量（会话级，最高优先级）
+    if let Ok(dir) = std::env::var("AX_SQLITE3_DIR") {
+        if !dir.is_empty() {
+            let p = std::path::PathBuf::from(dir);
+            candidate_inc_libs.push((p.join("include"), p.join("lib")));
+            candidate_inc_libs.push((p.join("include"), p.join("lib64")));
+        }
+    }
+    // 2. axc.json 配置文件（持久化，由 `axc env --set AX_SQLITE3_DIR=<dir>` 写入）
+    if let Some(dir) = crate::cli::read_cc_config("AX_SQLITE3_DIR") {
+        if !dir.is_empty() {
+            let p = std::path::PathBuf::from(dir);
+            candidate_inc_libs.push((p.join("include"), p.join("lib")));
+            candidate_inc_libs.push((p.join("include"), p.join("lib64")));
+        }
+    }
+
     for (inc, lib) in &candidate_inc_libs {
-        let has_header = inc.is_empty()
-            || std::path::Path::new(inc).join("sqlite3.h").exists();
-        let has_lib = lib.is_empty()
-            || std::path::Path::new(lib).join("libsqlite3.a").exists()
-            || std::path::Path::new(lib).join("sqlite3.lib").exists();
+        let has_header = inc.as_os_str().is_empty()
+            || inc.join("sqlite3.h").exists();
+        let has_lib = lib.as_os_str().is_empty()
+            || lib.join("libsqlite3.a").exists()
+            || lib.join("sqlite3.lib").exists();
         if has_header && has_lib {
             return true;
         }
@@ -742,13 +829,21 @@ fn rt_obj_files_recursive(
 
                     // 运行时预编译采用内容 hash 缓存：源 .c 内容与 .hash 记录一致且
                     // .o 存在时复用，否则重编译并更新 .hash。与用户项目文件同一套判据。
+                    // feature_mix：将 has_openssl/has_zlib/has_sqlite3 等编译标志混入 hash，
+                    // 避免开发库可用性变化后仍复用用不同宏编译的旧 .o 导致链接失败。
+                    let feature_mix: u64 = if has_openssl { 0x00000001 } else { 0 }
+                        ^ if has_zlib { 0x00000002 } else { 0 }
+                        ^ if has_sqlite3 { 0x00000004 } else { 0 };
+                    // AX_RUNTIME_BORROW 始终启用：运行期 borrow tracking 在生产构建也为真实实现。
+                    // 混入 hash 避免复用之前以空内联编译的旧运行时 .o。
+                    let borrow_hash: u64 = 0xC0FF_B000;
                     // track-mem 标志混入 hash：追踪/生产两种模式缓存不互串。
                     let track_mix: u64 = if tracked { 0x7B03DA1E } else { 0 };
                     let hash_path = obj_dir.join(format!("{}.hash", stem));
                     let need_compile = match (
                         obj_path.exists(),
                         hash_path.exists(),
-                        file_content_hash(&path).map(|h| h ^ track_mix),
+                        file_content_hash(&path).map(|h| h ^ feature_mix ^ track_mix ^ borrow_hash),
                     ) {
                         (true, true, Some(current_hash)) => match read_cached_hash(&hash_path) {
                             Some(cached_hash) => cached_hash != current_hash,
@@ -780,6 +875,9 @@ fn rt_obj_files_recursive(
                         if baremetal {
                             cmd.arg("-DAX_FREESTANDING").arg("-ffreestanding");
                         }
+                        // AX_RUNTIME_BORROW 始终启用：运行期 borrow tracking 在生产构建也为真实实现，
+                        // 非空内联，与编译期 borrow checker 互补。
+                        cmd.arg("-DAX_RUNTIME_BORROW");
                         // 泄漏追踪变体（F-审计）：AX_TRACK_MEM 开启分配记录表，
                         // 生成的 main 退出前 ax_rt_dump_leaks() 报告未释放分配
                         if tracked {
@@ -818,7 +916,7 @@ fn rt_obj_files_recursive(
                         match out {
                             Ok(o) if o.status.success() => {
                                 if let Some(h) = file_content_hash(&path) {
-                                    write_cached_hash(&hash_path, h ^ track_mix);
+                                    write_cached_hash(&hash_path, h ^ track_mix ^ borrow_hash);
                                 }
                             }
                             Ok(o) => {
@@ -1314,8 +1412,26 @@ pub fn compile_multi_c_files(
             }
         }
         _ => {
-            eprintln!("axc: 找不到 axrt 运行时 .o 缓存目录（dist/obj/{}/{}），请先运行 axc compile-core --target={} 或确保发行包完整", obj_platform(), target_sub.as_deref().unwrap_or("rtc"), tinfo.triple.as_deref().unwrap_or("host"));
-            return None;
+            // 缓存目录缺失：自动预编译运行时库（非 tracked 模式，生产构建）。
+            // rt_obj_files_recursive 内已始终传入 -DAX_RUNTIME_BORROW，使 borrow API 为真实实现。
+            if let (Some(rt), Some(odir)) = (
+                rt_dir(),
+                rtc_obj_dir(target_sub.as_deref(), false),
+            ) {
+                let has_openssl = probe_openssl_available(&opts.cc);
+                let has_zlib = probe_zlib_available(&opts.cc);
+                let has_sqlite3 = probe_sqlite3_available(&opts.cc);
+                let res = rt_obj_files(&rt, &odir, &opts.cc, false, false, has_openssl, has_zlib, has_sqlite3, tinfo.triple.as_deref());
+                if res.fail_count == 0 {
+                    odir
+                } else {
+                    eprintln!("axc: 运行时预编译失败 {} 个模块", res.fail_count);
+                    return None;
+                }
+            } else {
+                eprintln!("axc: 找不到运行时目录 axc/rtc");
+                return None;
+            }
         }
     };
     let mut rt_objs: Vec<PathBuf> = Vec::new();
@@ -1613,6 +1729,8 @@ pub fn compile_multi_c_files(
         // OpenSSL 可用时链接 -lssl / -lcrypto（aes/hmac 真实 EVP 实现 + TLS 客户端所需）。
         // 链接顺序：依赖者在前，被依赖者在后，libssl 依赖 libcrypto，故 -lssl 置于 -lcrypto 之前。
         if has_openssl {
+            // 添加 OpenSSL 库搜索路径（Windows 兼容格式，链接器自行忽略不存在的目录）
+            cmd.arg("-LD:/Portable/mingw64/opt/lib");
             cmd.arg("-lssl").arg("-lcrypto");
             // OpenSSL 在 Windows 上还需要 -lcrypt32 -lbcrypt -lmsvcrt -lmsvcrt-os（BCryptGenRandom / CertFindCertificateInStore / vsnprintf 等 Windows API）。
             // 注意：__imp__vsnprintf 由 libmsvcrt-os.a 提供，而非 libmsvcrt.a，必须两者都带。
@@ -1731,7 +1849,10 @@ fn compile_user_file_to_obj(
     let mut opt_hasher = DefaultHasher::new();
     opts.opt_level.hash(&mut opt_hasher);
     let opt_level_hash: u64 = opt_hasher.finish();
-    let src_hash = file_content_hash(cpath).map(|h| h ^ debug_mix ^ target_mix ^ opt_level_hash);
+    // AX_RUNTIME_BORROW 始终启用：borrow tracking 在生产构建也为真实实现，非空内联。
+    // 混入 hash 避免复用之前以空内联编译的旧 .o。
+    let borrow_hash: u64 = 0xC0FF_B000;
+    let src_hash = file_content_hash(cpath).map(|h| h ^ debug_mix ^ target_mix ^ opt_level_hash ^ borrow_hash);
     let cache_dir = user_obj_dir(project_dir, tinfo.cache_subdir().as_deref());
     let obj_path = cache_dir.join(format!("{}.o", stem));
     let hash_path = cache_dir.join(format!("{}.hash", stem));
@@ -1773,6 +1894,11 @@ fn compile_user_file_to_obj(
         if opts.freestanding {
             cc_cmd.arg("-ffreestanding").arg("-nostdlib");
         }
+        // AX_RUNTIME_BORROW 始终启用：运行期 borrow tracking 在生产构建也为真实实现，
+        // 非空内联，与编译期 borrow checker 互补，零配置即获得运行期内存安全保障。
+        cc_cmd.arg("-DAX_RUNTIME_BORROW");
+        // 调试：打印头文件包含路径，确认 axrt.h 是否被正确包含
+        cc_cmd.arg("-H");
         // 裸机目标：AX_FREESTANDING 切换运行时裸机分支（axrt.h 头文件分支 / core OS 桩）
         if tinfo.is_baremetal() {
             cc_cmd.arg("-DAX_FREESTANDING");

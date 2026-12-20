@@ -103,7 +103,7 @@ axlang bare-metal kernel OK\r\n
 |------|-----------|------|
 | 直接物理内存访问 | `@mmio(0xB8000) uint16 VGA_COL_0` → `*(volatile uint16_t*)(0xB8000u)` | ✓ 已验证 |
 | 多地址 MMIO 访问 | 10 个 `@mmio` 变量映射 VGA 不同列（0xB8000~0xB8012） | ✓ 已验证 |
-| 内联汇编 | `asm volatile("hlt")` 空闲；`asm volatile("outb ...")` 串口 I/O | ✓ 已验证 |
+| 内联汇编 | 已移除（axlang 不再内置 inline asm），改用独立 `.c`/`.S` 文件 + `extern "C"` 链接 | 已移除 |
 | 无运行时/GC | `--freestanding` 子集，无 std.io/线程/文件系统 | ✓ 已验证 |
 | 指针运算 | `*(ptr + offset)` 对数组指针（ptr_arith_test.ax 验证通过） | ✓ 已验证 |
 | 从地址构造指针 | `ptr_cast<uint16*>(0xB8000)` → `((uint16_t*)(uintptr_t)0xB8000u)`，需 `unsafe` 块 | ✓ P0 已落地 |

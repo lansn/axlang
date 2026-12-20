@@ -51,6 +51,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self._send(200, f"{method.lower()}ed".encode("utf-8"), extra)
 
     def do_GET(self):
+        if self.path == "/setcookie":
+            self._send(200, b"cookie set", {"Set-Cookie": "session=abc123; Path=/; HttpOnly"})
+            return
+        if self.path == "/redirect":
+            self.send_response(302)
+            self.send_header("Location", "/api/test")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         self._common("GET")
 
     def do_HEAD(self):

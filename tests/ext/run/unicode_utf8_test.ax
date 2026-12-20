@@ -1,64 +1,63 @@
 // tests/run/unicode_utf8_test.ax —— 标准库 std.unicode.utf8 测试用例
 // 对标 Go unicode/utf8，C ctype.h
 
-import std.strconv
 import std.unicode.utf8
 
 int main() {
     // ---------- valid ----------
     println("=== valid ===");
     println("valid('hello')=");
-    println(strconv.itoa(std.unicode.utf8.valid("hello")));
+    println(std.unicode.utf8.valid("hello"));
     // 期望: 1
 
     println("valid('中文')=");
-    println(strconv.itoa(std.unicode.utf8.valid("中文")));
+    println(std.unicode.utf8.valid("中文"));
     // 期望: 1
 
     println("valid('')=");
-    println(strconv.itoa(std.unicode.utf8.valid("")));
+    println(std.unicode.utf8.valid(""));
     // 期望: 1
 
     // ---------- runeCount ----------
     println("=== runeCount ===");
     println("runeCount('hello')=");
-    println(strconv.itoa(std.unicode.utf8.runeCount("hello")));
+    println(std.unicode.utf8.runeCount("hello"));
     // 期望: 5
 
     println("runeCount('中文')=");
-    println(strconv.itoa(std.unicode.utf8.runeCount("中文")));
+    println(std.unicode.utf8.runeCount("中文"));
     // 期望: 2
 
     println("runeCount('a中b')=");
-    println(strconv.itoa(std.unicode.utf8.runeCount("a中b")));
+    println(std.unicode.utf8.runeCount("a中b"));
     // 期望: 3
 
     // ---------- decodeRune ----------
     println("=== decodeRune ===");
     println("decodeRune('hello', 0)=");
-    println(strconv.itoa(std.unicode.utf8.decodeRune("hello", 0)));
+    println(std.unicode.utf8.decodeRune("hello", 0));
     // 期望: 104 ('h')
 
     println("decodeRune('中文', 0)=");
-    println(strconv.itoa(std.unicode.utf8.decodeRune("中文", 0)));
+    println(std.unicode.utf8.decodeRune("中文", 0));
     // 期望: 20013 ('中')
 
     println("decodeRune('中文', 3)=");
-    println(strconv.itoa(std.unicode.utf8.decodeRune("中文", 3)));
+    println(std.unicode.utf8.decodeRune("中文", 3));
     // 期望: 25991 ('文')
 
     // ---------- runeStart ----------
     println("=== runeStart ===");
     println("runeStart('中文', 0)=");
-    println(strconv.itoa(std.unicode.utf8.runeStart("中文", 0)));
+    println(std.unicode.utf8.runeStart("中文", 0));
     // 期望: 1
 
     println("runeStart('中文', 1)=");
-    println(strconv.itoa(std.unicode.utf8.runeStart("中文", 1)));
+    println(std.unicode.utf8.runeStart("中文", 1));
     // 期望: 0
 
     println("runeStart('中文', 3)=");
-    println(strconv.itoa(std.unicode.utf8.runeStart("中文", 3)));
+    println(std.unicode.utf8.runeStart("中文", 3));
     // 期望: 1
 
     // ---------- encodeRune ----------
@@ -76,95 +75,95 @@ int main() {
     // ---------- runeLen ----------
     println("=== runeLen ===");
     println("runeLen(104)=");
-    println(strconv.itoa(std.unicode.utf8.runeLen(104)));
+    println(std.unicode.utf8.runeLen(104));
     // 期望: 1
 
     println("runeLen(20013)=");
-    println(strconv.itoa(std.unicode.utf8.runeLen(20013)));
+    println(std.unicode.utf8.runeLen(20013));
     // 期望: 3
 
     println("runeLen(0x1F600)=");
-    println(strconv.itoa(std.unicode.utf8.runeLen(0x1F600)));
+    println(std.unicode.utf8.runeLen(0x1F600));
     // 期望: 4
 
     // ---------- isDigit ----------
     println("=== isDigit ===");
     println("isDigit('5')=");
-    println(strconv.itoa(std.unicode.utf8.isDigit(53)));
+    println(std.unicode.utf8.isDigit(53));
     // 期望: 1
 
     println("isDigit('a')=");
-    println(strconv.itoa(std.unicode.utf8.isDigit(97)));
+    println(std.unicode.utf8.isDigit(97));
     // 期望: 0
 
     // ---------- isAlpha ----------
     println("=== isAlpha ===");
     println("isAlpha('a')=");
-    println(strconv.itoa(std.unicode.utf8.isAlpha(97)));
+    println(std.unicode.utf8.isAlpha(97));
     // 期望: 1
 
     println("isAlpha('5')=");
-    println(strconv.itoa(std.unicode.utf8.isAlpha(53)));
+    println(std.unicode.utf8.isAlpha(53));
     // 期望: 0
 
     // ---------- isSpace ----------
     println("=== isSpace ===");
     println("isSpace(' ')=");
-    println(strconv.itoa(std.unicode.utf8.isSpace(32)));
+    println(std.unicode.utf8.isSpace(32));
     // 期望: 1
 
     println("isSpace('\\t')=");
-    println(strconv.itoa(std.unicode.utf8.isSpace(9)));
+    println(std.unicode.utf8.isSpace(9));
     // 期望: 1
 
     println("isSpace('a')=");
-    println(strconv.itoa(std.unicode.utf8.isSpace(97)));
+    println(std.unicode.utf8.isSpace(97));
     // 期望: 0
 
     // ---------- isLower / isUpper ----------
     println("=== isLower / isUpper ===");
     println("isLower('a')=");
-    println(strconv.itoa(std.unicode.utf8.isLower(97)));
+    println(std.unicode.utf8.isLower(97));
     // 期望: 1
 
     println("isUpper('A')=");
-    println(strconv.itoa(std.unicode.utf8.isUpper(65)));
+    println(std.unicode.utf8.isUpper(65));
     // 期望: 1
 
     println("isLower('A')=");
-    println(strconv.itoa(std.unicode.utf8.isLower(65)));
+    println(std.unicode.utf8.isLower(65));
     // 期望: 0
 
     println("isUpper('a')=");
-    println(strconv.itoa(std.unicode.utf8.isUpper(97)));
+    println(std.unicode.utf8.isUpper(97));
     // 期望: 0
 
     // ---------- isAlnum ----------
     println("=== isAlnum ===");
     println("isAlnum('a')=");
-    println(strconv.itoa(std.unicode.utf8.isAlnum(97)));
+    println(std.unicode.utf8.isAlnum(97));
     // 期望: 1
 
     println("isAlnum('5')=");
-    println(strconv.itoa(std.unicode.utf8.isAlnum(53)));
+    println(std.unicode.utf8.isAlnum(53));
     // 期望: 1
 
     println("isAlnum(' ')=");
-    println(strconv.itoa(std.unicode.utf8.isAlnum(32)));
+    println(std.unicode.utf8.isAlnum(32));
     // 期望: 0
 
     // ---------- toUpper / toLower ----------
     println("=== toUpper / toLower ===");
     println("toUpper('a')=");
-    println(strconv.itoa(std.unicode.utf8.toUpper(97)));
+    println(std.unicode.utf8.toUpper(97));
     // 期望: 65 ('A')
 
     println("toLower('A')=");
-    println(strconv.itoa(std.unicode.utf8.toLower(65)));
+    println(std.unicode.utf8.toLower(65));
     // 期望: 97 ('a')
 
     println("toUpper('5')=");
-    println(strconv.itoa(std.unicode.utf8.toUpper(53)));
+    println(std.unicode.utf8.toUpper(53));
     // 期望: 53
 
     return 0;

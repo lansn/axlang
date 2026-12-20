@@ -71,7 +71,7 @@ defer ax_arena_free(arena)
 | Panic/recover | ✅ | `setjmp`/`longjmp` recovery point stack; `recover()` legal inside `defer`; unrecovered falls back to `ax_trap(R_PANIC)` exit(2) |
 | SIMD | ✅ | Vector types `vector<T, N>` / `TyS::Vector(Ty, i64)`; `splat`/`extract`/`insert`/`len` intrinsics; `ax_simd_*` helpers; `@simd` attribute |
 | Link control | ✅ | `-l` / `-L` / `--link-arg`; Windows links `-lcrypt32 -lbcrypt -lmsvcrt -lmsvcrt-os` |
-| C.header binding | ✅ | `C.header` declaration authority rules; `is_extern_c_lib` guard for `ax_*` runtime functions |
+| C.header binding | ❌ (removed) | 已移除，用户改用手写 `extern "C" { ... }`；`is_extern_c_lib` 守卫保留 |
 | Memory tracking | ✅ | `AXC_TRACK_MEM=1` → `-DAX_TRACK_MEM`; `ax_alloc → ax_alloc_tracked`; leak scan via `tests/leak_scan.sh` |
 | Cross-compile | ✅ | host mingw64 16.2.0; ARM / RISC-V / AArch64 / LoongArch toolchains (PATH export per session) |
 | OpenSSL + zlib | ✅ | `axrt_aes.c` / `axrt_hmac.c` (OpenSSL EVP/HMAC, `#ifdef HAVE_OPENSSL`); `axrt_gzip.c` / `axrt_zlib.c` / `axrt_flate.c` (zlib, `#ifdef HAVE_ZLIB_H`); compile-time probing `probe_openssl_available()` / `probe_zlib_available()` |

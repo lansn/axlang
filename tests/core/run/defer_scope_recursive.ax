@@ -5,7 +5,6 @@
 //   path_fail:  defer(ok) 不执行，defer(fail) 执行  → ok=0, fail=1
 //   nested:     内层抛错，内层 defer(fail) 执行，外层 defer(ok) 不执行 → ok=0, fail=1
 //   path_catch: catch 后 ax_scope_ok 恢复为 true，后续 defer(ok) 执行 → ok=1, fail=0
-import std.strconv
 
 bool g_ok = false
 bool g_fail = false

@@ -1,6 +1,5 @@
 // tests/run/macro_concat_test.ax —— C 预处理器 ## token 拼接运算符
 // 验证：param##suffix 在宏体内拼接为一个标识符（语句宏位置）
-import std.strconv
 
 macro set_var(name, val) {
     name##_v = val
@@ -10,6 +9,6 @@ int main() {
     int foo = 0
     int foo_v = 0
     set_var(foo, 42)
-    println(strconv.itoa(foo_v))
+    println(foo_v)
     return 0
 }

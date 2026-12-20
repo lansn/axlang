@@ -16,7 +16,6 @@
 mod codegen_expr;
 mod codegen_fn;
 
-use crate::binding::cheader;
 use crate::frontend::ast;
 use crate::sema::{
     ConstVal, MultiRecTransform, MutualRecTransform, Sema, TypeDef, STDLIB_MODULES,
@@ -43,7 +42,6 @@ pub fn kind_name(e: &ast::Expr) -> &'static str {
         ast::Expr::ScopeRes { .. } => "ScopeRes",
         ast::Expr::TupleLit { .. } => "TupleLit",
         ast::Expr::ArrayLit { .. } => "ArrayLit",
-        ast::Expr::ArrayComp { .. } => "ArrayComp",
         ast::Expr::BraceLit { .. } => "BraceLit",
         ast::Expr::Call { .. } => "Call",
         ast::Expr::MethodCall { .. } => "MethodCall",
@@ -65,18 +63,15 @@ pub fn kind_name(e: &ast::Expr) -> &'static str {
         ast::Expr::AnonFunc { .. } => "AnonFunc",
         ast::Expr::IsType { .. } => "IsType",
         ast::Expr::GlobalRef { .. } => "GlobalRef",
-        ast::Expr::InlineAsm { .. } => "InlineAsm",
         ast::Expr::AlignOf { .. } => "AlignOf",
         ast::Expr::SizeOf { .. } => "SizeOf",
         ast::Expr::OffsetOf { .. } => "OffsetOf",
         ast::Expr::BlockLit { .. } => "BlockLit",
-        /// P6-P2-T1 `await expr`
-        ast::Expr::Await { .. } => "Await",
         ast::Expr::ChanRecv { .. } => "ChanRecv",
         ast::Expr::ChanSend { .. } => "ChanSend",
+        /// P6 异步编程：`await expr`
+        ast::Expr::Await { .. } => "Await",
         ast::Expr::StaticAssert { .. } => "StaticAssert",
-        ast::Expr::Stringify { .. } => "Stringify",
-        ast::Expr::Concat { .. } => "Concat",
     }
 }
 
@@ -289,22 +284,12 @@ pub struct CodeGen<'s, 'a> {
     pub kind: String,
     pub emitted: HashSet<Ty>,
     pub emitted_defs: HashSet<u32>,
-    /// 已生成 per-instantiation 接口胖指针类型与 vtable 结构体类型的集合，
-    /// 键为 (interface typedef id, 类型实参)，避免同一接口实例被重复生成。
-    pub emitted_iface_inst: HashSet<(u32, Vec<Ty>)>,
-    /// 已 emit 到 type_defs 的接口 C 类型名（如 `Iface_Shape`）。
-    /// `need_iface_inst` 与 `need_typedef` 的 interface 分支是两条独立路径、
-    /// 各自用不同粒度去重，同一 `iname` 可能被 emit 两次导致 C 层
-    /// `redefinition of 'struct Iface_X_VT'`。此处按最终 C 名做最后一道去重。
-    pub emitted_iface_defs: HashSet<String>,
     pub type_defs: Vec<String>,
     pub forward: Vec<String>,
     pub fn_decls: Vec<String>,
     /// 函数体生成期间临时派生的文件级定义（如 `Sort(cmp)` 的 qsort 适配器），
     /// 拼接时排在 fns 之后（其引用的 axfn_/元素类型定义在 type_defs，先于此处）。
     pub extra_fns: Vec<String>,
-    /// B3 显式 SIMD 向量助手函数缓存：`ax_simd_<op>_<ctype>_<lanes>` → 已生成，避免重复 emit。
-    pub vector_simd_cache: HashSet<String>,
     /// `free(x)` 的类型专用释放函数：类型键（TyS 的 Debug 形式）→ C 函数名。
     /// 同名函数只生成一次，供同一 TU 内多处 free 复用。
     pub drop_names: HashMap<String, String>,
@@ -363,13 +348,10 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             cur_inst: 0,
             emitted: HashSet::new(),
             emitted_defs: HashSet::new(),
-            emitted_iface_inst: HashSet::new(),
-            emitted_iface_defs: HashSet::new(),
             type_defs: Vec::new(),
             forward: Vec::new(),
             fn_decls: Vec::new(),
             extra_fns: Vec::new(),
-            vector_simd_cache: HashSet::new(),
             drop_names: HashMap::new(),
             drop_fns: Vec::new(),
             tmp_n: 0,
@@ -406,7 +388,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
     /// ax_file_close_ref，释放后置 NULL，重复 drop 退化为空操作。
     pub fn drop_supported(&self, ty: &Ty) -> bool {
         match &**ty {
-            TyS::Str | TyS::Nullable(_) | TyS::Array(..) | TyS::Slice(_) | TyS::Map(..) | TyS::Object | TyS::Error | TyS::Result(_) | TyS::Autodrop(_) | TyS::Union(_) => true,
+            TyS::Str | TyS::Nullable(_) | TyS::Array(..) | TyS::Slice(_) | TyS::Map(..) | TyS::Object | TyS::Error | TyS::Result(_) | TyS::Drop(_) | TyS::Union(_) => true,
             TyS::Named(DefId::Name(n), _) => match *n {
                 "queue" | "thread" | "File" | "Handle" => true,
                 _ => false,
@@ -557,8 +539,8 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                 s
             }
             TyS::Object => "  if (*v) { ax_box_free(*v); *v = NULL; }\n".to_string(),
-            // autodrop T*：离开作用域自动 ax_free 所持堆指针，置 NULL，重复 drop 空操作。
-            TyS::Autodrop(_) => "  if (*v) { ax_free(*v); *v = NULL; }\n".to_string(),
+            // drop T*：离开作用域自动 ax_free 所持堆指针，置 NULL，重复 drop 空操作。
+            TyS::Drop(_) => "  if (*v) { ax_free(*v); *v = NULL; }\n".to_string(),
             // 内建句柄类型（queue/thread/File）：C 层均为指针，drop 时调用
             // 对应的运行时释放函数并置 NULL，重复 drop 退化为空操作。
             TyS::Named(DefId::Name(n), _) => match *n {
@@ -795,16 +777,6 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                     format!("axfix_{}", self.cn(ty))
                 }
             },
-            /// B3 SIMD 向量类型 `vector<T, N>`：C 层为 struct { T data[N]; }，typedef 名 `axvec_<elem>_<N>`。
-            TyS::Vector(elem, lanes) => {
-                let _ = elem;
-                format!("axvec_{}_{}", self.cn(elem), lanes)
-            }
-            /// P6-P2-T1 `Future<T>`：C 层为堆分配句柄 `ax_future_<mangle>*`。
-            TyS::Future(inner) => {
-                let _ = inner;
-                format!("ax_future_{}*", self.cn(ty))
-            }
             /// P4-C：Slice<T> 在 C 层与 T[] 相同，均为 ax_arr（视图，不拥有底层数据）
             TyS::Slice(_) => "ax_arr".to_string(),
             /// 指针类型 `T*` 映射为 C 层 `T*`，如 `int64_t*`、`ax_str*`、`ax_box**`
@@ -821,8 +793,10 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             // ArenaRef<T> 的 C 类型就是 T 的指针形态：class 实例本来就是
             // 指针（Node*），区域收养的正是这个指针；不再额外加 *。
             TyS::ArenaRef(inner) => self.ct(inner),
-            // autodrop T* 的 C 类型就是 T* 本身（autodrop 是修饰符，不改变指针表示）。
-            TyS::Autodrop(inner) => self.ct(inner),
+            // drop T* 的 C 类型就是 T* 本身（drop 是修饰符，不改变指针表示）。
+            TyS::Drop(inner) => self.ct(inner),
+            /// P6 异步编程：`Future<T>` 在 C 层映射为 `ax_future*`（opaque 句柄，定义在 axrt.h）。
+            TyS::Future(_) => "ax_future*".to_string(),
             TyS::Enum(_) => "uint32_t".to_string(),
             TyS::Param(_) => "int64_t".to_string(),
             TyS::Meta(_) | TyS::ModuleT(_) => "int64_t".to_string(),
@@ -860,10 +834,6 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                         }
                         if d.kind == "class" {
                             format!("{}*", self.class_name(&d))
-                        } else if d.kind == "interface" {
-                            // interface 是胖指针 { obj, vt }（GAP #13）；泛型实例按类型实参单态化
-                            //（如 `Iface_I_g_int`，与 `build_iface_vtables` 的结构体类名保持一致）
-                            format!("Iface_{}", self.iface_base_name(&d, args))
                         } else if d.kind == "enum" {
                             // enum 在 C 层为 uint32_t，无 typedef
                             "uint32_t".to_string()
@@ -874,19 +844,6 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                 }
             }
             _ => "int64_t".to_string(),
-        }
-    }
-
-    /// 将接口 typedef 及其类型实参映射为 C 层的“接口基名”（不含 `Iface_` 前缀和 `_VT` 后缀）。
-    /// 无实参时返回 `I`；有实参时返回 `I_g_int` / `I_g_Str` 等（与 `cn` 的具名类型规则一致），
-    /// 确保 ct()、胖指针组装、vtable 结构体类型与实例名完全对齐（GAP #13 泛型接口单态化）。
-    fn iface_base_name(&self, d: &TypeDef, args: &[Ty]) -> String {
-        let base = san(&d.name);
-        if args.is_empty() {
-            base
-        } else {
-            let parts: Vec<String> = args.iter().map(|a| self.cn(a)).collect();
-            format!("{}_g_{}", base, parts.join("_"))
         }
     }
 
@@ -915,8 +872,6 @@ impl<'s, 'a> CodeGen<'s, 'a> {
         let k: &TyS = ty;
         self.emitted.insert(ty.clone());
         match k {
-            // B1：const 泛型实参仅存在于类型层，不生成 C 类型定义
-            TyS::ConstArg(_) => {}
             TyS::Bool
             | TyS::Int(..)
             | TyS::Float
@@ -936,6 +891,10 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             | TyS::Null
             | TyS::Enum(_)
             | TyS::Unknown => {}
+            /// P6 异步编程：`Future<T>` 需要递归处理内层类型
+            TyS::Future(inner) => {
+                self.need(inner);
+            }
             TyS::Ptr(inner) => {
                 self.need(inner);
             }
@@ -951,31 +910,8 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             TyS::Slice(elem) => {
                 self.need(elem);
             } // P4-C：Slice 无 C 结构体定义（复用 ax_arr），仅确保元素类型被发射
-            /// B3：`vector<T, N>` → `typedef struct { T data[N]; } axvec_<elem>_<N>;`
-            TyS::Vector(elem, lanes) => {
-                self.need(elem);
-                let name = format!("axvec_{}_{}", self.cn(elem), lanes);
-                let et = self.ct(elem);
-                self.type_defs
-                    .push(format!("typedef struct {{ {} data[{}]; }} {};", et, lanes, name));
-            }
-            /// P6-P2-T1：`Future<T}` → `typedef struct { int state; int done; T result; } ax_future_<mangle>;`
-            TyS::Future(inner) => {
-                self.need(inner);
-                let name = format!("ax_future_{}", self.cn(ty));
-                // Void 内层类型不能生成 `void result` 字段（非法 C），用 int 占位
-                let it = if matches!(&**inner, TyS::Void) {
-                    "int".to_string()
-                } else {
-                    self.ct(inner)
-                };
-                self.type_defs.push(format!(
-                    "typedef struct {{ int state; int done; {} result; }} {};",
-                    it, name
-                ));
-            }
-            // autodrop 仅为指针修饰符，C 层复用内层类型，无需额外 typedef；仅确保内层类型被发射
-            TyS::Autodrop(inner) => {
+            // drop 仅为指针修饰符，C 层复用内层类型，无需额外 typedef；仅确保内层类型被发射
+            TyS::Drop(inner) => {
                 self.need(inner);
             }
             TyS::Map(k2, v2) => {
@@ -1097,115 +1033,10 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                 }
                 if let Some(d) = self.def_of(nm) {
                     let d = d.clone();
-                    // 泛型接口实例化（如 `I<int>`）：按 (接口, 实参) 生成胖指针类型与
-                    // vtable 结构体类型，字段按类型实参替换后的接口方法签名生成，
-                    // 避免把 `ax_str` 等非标量类型擦除为 `int64_t`（GAP #13）。
-                    if d.kind == "interface" && !args.is_empty() {
-                        self.need_iface_inst(&d, args);
-                    }
                     self.need_typedef(&d);
                 }
             }
         }
-    }
-
-    /// 为泛型接口的某个实例化（如 `I<int>`）生成胖指针类型与 vtable 结构体类型：
-    ///
-    ///   typedef struct Iface_I_g_int { void* obj; Iface_I_g_int_VT* vt; } Iface_I_g_int;
-    ///   typedef struct Iface_I_g_int_VT {
-    ///       int64_t (*getValue)(void*);
-    ///       void (*setValue)(void*, int64_t);
-    ///   } Iface_I_g_int_VT;
-    ///
-    /// 字段类型按类型实参替换后的接口方法签名生成，避免把 `ax_str` 等非标量类型
-    /// 擦除为 `int64_t`，从而与实现类的真实函数指针类型匹配（GAP #13）。
-    fn need_iface_inst(&mut self, d: &TypeDef, args: &[Ty]) {
-        let base = self.iface_base_name(d, args);
-        let iname = format!("Iface_{}", base);
-        // 按最终 C 类型名去重：与 need_typedef 的 interface 分支共用同一集合，
-        // 避免同名 Iface_X / Iface_X_VT 被 typedef 两次（C 层 redefinition）。
-        if !self.emitted_iface_defs.insert(iname.clone()) {
-            return;
-        }
-        let inst_key = (d.id, args.to_vec());
-        if self.emitted_iface_inst.contains(&inst_key) {
-            return;
-        }
-        self.emitted_iface_inst.insert(inst_key);
-
-        // 接口类型形参 -> 类型实参替换映射（如 `I<T>` 中 T → int / string）
-        let mut subst: HashMap<String, Ty> = HashMap::new();
-        for ((gname, _), arg) in d.generics.iter().zip(args.iter()) {
-            subst.insert(gname.clone(), arg.clone());
-        }
-
-        let entries = self.iface_entries(d);
-        let mut fields = Vec::new();
-        for (name, ret, ptys, _) in &entries {
-            let sub_ret = self.s.subst_ty(ret, &subst);
-            let sub_params: Vec<Ty> = ptys
-                .iter()
-                .map(|p| self.s.subst_ty(p, &subst))
-                .collect();
-            let mut ps = vec!["void*".to_string()];
-            ps.extend(sub_params.iter().map(|p| self.ct_conv(p, false)));
-            fields.push(format!(
-                "  {} (*{})({});",
-                self.ct(&sub_ret),
-                san(name),
-                ps.join(", ")
-            ));
-        }
-        if fields.is_empty() {
-            fields.push("  uint8_t _empty;".to_string());
-        }
-        self.type_defs.push(format!(
-            "typedef struct {0}_VT {{\n{1}\n}} {0}_VT;",
-            iname,
-            fields.join("\n")
-        ));
-        self.type_defs.push(format!(
-            "typedef struct {0} {{\n  void* obj;\n  {0}_VT* vt;\n}} {0};",
-            iname
-        ));
-    }
-
-    /// B3 生成显式 SIMD 向量算术助手函数，缓存后追加到 `extra_fns`。
-    /// 生成形如：
-    ///   static axvec_int64_t_4 ax_simd_add_int64_t_4(const axvec_int64_t_4* a, const axvec_int64_t_4* b) {
-    ///       axvec_int64_t_4 r;
-    ///       r.data[0] = a->data[0] + b->data[0]; ...
-    ///       return r;
-    ///   }
-    pub fn need_vector_simd(&mut self, op: &str, elem_ty: &Ty, lanes: i64) -> String {
-        let etc = self.ct(elem_ty);
-        let vname = format!("axvec_{}_{}", etc, lanes);
-        let key = format!("{}_{}_{}", op, etc, lanes);
-        if self.vector_simd_cache.contains(&key) {
-            return key.clone();
-        }
-        self.vector_simd_cache.insert(key.clone());
-        let mut body = String::new();
-        body.push_str(&format!("static {} {}(const {}* a, const {}* b) {{\n", vname, key, vname, vname));
-        body.push_str(&format!("    {} r;\n", vname));
-        for i in 0..lanes {
-            let c_op = match op {
-                "+" => "+",
-                "-" => "-",
-                "*" => "*",
-                "/" => "/",
-                "%" => "%",
-                _ => op,
-            };
-            body.push_str(&format!(
-                "    r.data[{}] = a->data[{}] {} b->data[{}];\n",
-                i, i, c_op, i
-            ));
-        }
-        body.push_str("    return r;\n");
-        body.push_str("}\n");
-        self.extra_fns.push(body);
-        key
     }
 
     /// 继承链上的字段按「父类在前」拉平（C 布局前缀兼容）。
@@ -1333,62 +1164,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             }
         } else if d.kind == "enum" {
             // enum 落成 uint32_t，无 typedef
-        } else if d.kind == "interface" {
-            // interface 落成胖指针：obj 指向实现类实例，vt 指向该 (类, interface)
-            // 组合专属的 shim 虚表（GAP #13）。方法序 = all_iface_methods（自身在前、
-            // extend 的追加在后），与 shim 初始化、调用点按字段名访问保持一致。
-            let entries = self.iface_entries(&d);
-            for (_, ret, ptys, _) in &entries {
-                self.need(ret);
-                for p in ptys {
-                    self.need(p);
-                }
-            }
-            let iname = format!("Iface_{}", san(&d.name));
-            let mut lines: Vec<String> = Vec::new();
-            for (name, ret, ptys, _) in &entries {
-                let mut ps = vec!["void*".to_string()];
-                ps.extend(ptys.iter().map(|p| self.ct_conv(p, false)));
-                lines.push(format!(
-                    "  {} (*{})({});",
-                    self.ct_conv(ret, false),
-                    san(name),
-                    ps.join(", ")
-                ));
-            }
-            if lines.is_empty() {
-                lines.push("  uint8_t _empty;".to_string());
-            }
-            // 与 need_iface_inst 共用同一去重集合，避免同一接口 C 类型被 emit 两次。
-            if self.emitted_iface_defs.insert(iname.clone()) {
-                self.type_defs.push(format!(
-                    "typedef struct {0}_VT {{\n{1}\n}} {0}_VT;",
-                    iname,
-                    lines.join("\n")
-                ));
-                self.type_defs.push(format!(
-                    "typedef struct {0} {{\n  void* obj;\n  {0}_VT* vt;\n}} {0};",
-                    iname
-                ));
-            }
         }
-    }
-
-    /// interface 的虚表条目（拉平 extends 链）：方法名 → (返回类型，参数类型，签名 fid)。
-    pub fn iface_entries(&self, d: &TypeDef) -> Vec<(String, Ty, Vec<Ty>, usize)> {
-        self.s
-            .all_iface_methods(d.id)
-            .into_iter()
-            .map(|(name, fid)| {
-                let f = &self.s.funcs[fid];
-                (
-                    name,
-                    f.ret.clone(),
-                    f.params.iter().map(|p| p.1.clone()).collect(),
-                    fid,
-                )
-            })
-            .collect()
     }
 
     // ------------------------------------------------------------ 入口
@@ -1412,11 +1188,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             // axrt.h/axc_stdlib.h 的桥接声明，而 ax 层签名与库头存在系统性
             // 差异（int→int64_t、float→double、ref→按值），发射原型必与库头
             // 冲突。gen/*.c 已 include 两个库头，声明由库头提供，整体跳过。
-            // B5：TU 含 C.header 时同上——声明由所 include 的 C 头文件提供，
-            // ax 层签名可能与库头不一致，整体跳过发射避免冲突。
-            // X-P1-4：TU 含 C.bind 时同上——声明由解析后的 C 头文件提供，
-            // 整体跳过发射避免冲突。
-            .filter(|_| self.compile_stdlib_mod.is_none() && s.c_headers.is_empty() && s.c_bind_headers.is_empty())
+            .filter(|_| self.compile_stdlib_mod.is_none())
             .collect();
         for fid in extern_ids {
             let f = &s.funcs[fid];
@@ -1603,6 +1375,13 @@ impl<'s, 'a> CodeGen<'s, 'a> {
         // 扩展方法在 gen_type_methods 中单独生成独立 C 函数，此处需跳过以避免重复定义。
         for d in &s.typedefs {
             if d.kind == "interface" {
+                // 标准库预编译时跳过接口默认方法生成：Comparable__compare、
+                // Hashable__hash、Printable__toString 等在每个 stdlib 模块中都会
+                // 生成相同签名的全局函数，全部链接时 multiple definition。
+                // 这些默认实现仅在用户入口模块生成（static 链接，无冲突）。
+                if self.compile_stdlib_mod.is_some() {
+                    continue;
+                }
                 let d = d.clone();
                 for (_, fid) in &d.methods {
                     if self.s.funcs[*fid].is_extension {
@@ -1627,43 +1406,8 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                 }
             }
         }
-        // vtable 定义（含 (类, interface) shim 虚表）
+        // vtable 定义
         let mut vts = self.build_vtables();
-        vts.extend(self.build_iface_vtables());
-        // A3 @alias：别名符号声明。GCC 的 alias 属性只能出现在声明上，
-        // 且别名声明必须位于目标定义之后——统一追加在 fns 尾部。
-        let mut alias_decls: Vec<String> = Vec::new();
-        for i in 0..s.funcs.len() {
-            let f = &s.funcs[i];
-            if f.owner.is_some() || f.is_extern {
-                continue;
-            }
-            let Some(fa) = &f.fn_attrs else { continue };
-            let Some(alias_name) = &fa.alias else { continue };
-            // 别名若含非 C 标识符字符（如 operator+ / operator==），跳过别名声明；
-            // C 层符号由 fn_name_idx 基于 f.name 生成，func_by_name 仅用于语义查找。
-            if san(alias_name) != alias_name.as_str() {
-                continue;
-            }
-            if self.skip_stdlib && !self.should_gen_func(i) {
-                continue;
-            }
-            let real = self.fn_name_idx(i);
-            let ret = self.ct(&f.ret);
-            let params: Vec<String> = f.params.iter().map(|(_, ty, _)| self.ct(ty)).collect();
-            let ps = if params.is_empty() {
-                "void".to_string()
-            } else {
-                params.join(", ")
-            };
-            alias_decls.push(format!(
-                "AX_ATTR((alias(\"{}\"))) {} {}({});",
-                real.replace('\\', "\\\\").replace('"', "\\\""),
-                ret,
-                alias_name,
-                ps
-            ));
-        }
         let base = std::path::Path::new(&self.path)
             .file_name()
             .map(|x| x.to_string_lossy().to_string())
@@ -1676,33 +1420,6 @@ impl<'s, 'a> CodeGen<'s, 'a> {
         ));
         body.push("#include \"axrt.h\"".to_string());
         body.push("#include \"axc_stdlib.h\"".to_string());
-        // B5：`import C.header("h")` 声明式透传（去重在 sema 完成）
-        for h in &s.c_headers {
-            body.push(format!("#include <{}>", h));
-        }
-        // X-P1-4：`import C.bind("h")` 自动绑定——读取头文件、解析结构体/常量/函数原型，
-        // 并发射为 C 声明插入生成的 C 源码，供 C 编译器使用。
-        for h in &s.c_bind_headers {
-            if let Some(header_path) = find_bound_header(h, &self.path) {
-                if let Ok(content) = std::fs::read_to_string(&header_path) {
-                    let decl = cheader::parse_header(&content);
-                    body.push(cheader::emit_c_decls(&decl, h));
-                    // 同时发射 ax extern 声明（作为 C 注释），供 ax 用户参考绑定的 C 函数签名
-                    body.push(cheader::emit_ax_extern_decls(&decl, h));
-                } else {
-                    body.push(format!(
-                        "/* X-P1-4: 无法读取 C.bind 头文件 `{}`（路径：{}） */\n",
-                        h,
-                        header_path.display()
-                    ));
-                }
-            } else {
-                body.push(format!(
-                    "/* X-P1-4: 未找到 C.bind 头文件 `{}` */\n",
-                    h
-                ));
-            }
-        }
         body.push(String::new());
         // --debug-info：锚定 ax 源码文件，后续 #line 指令在此基础上映射行号
         if self.debug_info {
@@ -1730,11 +1447,6 @@ impl<'s, 'a> CodeGen<'s, 'a> {
         body.extend(fns);
         body.extend(self.extra_fns.iter().cloned());
         body.extend(self.drop_fns.iter().cloned());
-        if !alias_decls.is_empty() {
-            body.push(String::new());
-            body.push("/* ===== A3 函数属性：@alias 别名符号（指向上方真实定义）===== */".to_string());
-            body.extend(alias_decls);
-        }
         body.push(String::new());
         // 共享库模式不生成 main 包装器；freestanding 模式生成复位入口+中断向量表
         if self.kind != "shared" {
@@ -2249,6 +1961,12 @@ void Reset_Handler(void) {
             return self.gen_func_with_acc(fid, cname, owner, acc);
         }
 
+        // P6 异步编程：async fn 生成协程状态机（帧结构体 + entry + resume 函数）。
+        // 返回类型已由 sema 包装为 Future<T>，C 层映射为 ax_future_t*。
+        if f.is_async {
+            return self.gen_async_func(fid, cname, owner);
+        }
+
         // P1：非尾递归自动转迭代（Scheme B）——多递归显式栈转换，
         // 将函数体重写为 while(1)+switch(stage) 状态机，使用显式栈模拟调用栈。
         if let Some(mrt) = &f.multi_rec_transform {
@@ -2273,6 +1991,432 @@ void Reset_Handler(void) {
         let body = fg.body(true);
         self.fn_decls.push(decl);
         body
+    }
+    // ------------------------------------------------------------ async fn 协程状态机
+
+    /// 为 `async fn` 生成 C 协程状态机。产出两部分：
+    /// 1. 帧结构体 `async_<cname>_frame_t`（推入 type_defs）
+    /// 2. Entry + Resume 函数定义（作为返回字符串，由调用者推入 fns）
+    /// 声明（entry + resume）推入 fn_decls。
+    fn gen_async_func(&mut self, fid: usize, cname: String, owner: Option<u32>) -> String {
+        let s = self.s;
+        let f = &s.funcs[fid];
+        let body = f.body.as_ref().expect("async fn requires function body");
+        let ret_ty = &f.ret; // 已是 Future<T>（sema 已包装）
+        // 剥离 Future<T> 获取内层类型 T
+        let inner_ty = match &**ret_ty {
+            crate::types::TyS::Future(inner) => inner.clone(),
+            _ => ret_ty.clone(),
+        };
+        let inner_ct = self.ct(&inner_ty);
+        let frame_name = format!("{}_frame", cname);
+        let resume_cname = format!("{}__resume", cname);
+
+        // ---------- 1. 帧结构体字段 ----------
+        let mut frame_fields: Vec<String> = Vec::new();
+        frame_fields.push("int stage;".to_string());                      // 0=开始，-1=完成，N>0=第 N 个 await 恢复点
+        frame_fields.push("ax_future* await_child;".to_string());          // 当前 await 的子 future
+        // 参数
+        for (name, ty, _borrow) in &f.params {
+            let ct = self.ct(ty);
+            frame_fields.push(format!("{} {};", ct, self.pv(name)));
+        }
+        // 局部变量：从 body 中扫描 VarDecl 名称，类型从 sema 槽表查找
+        let local_names = self.collect_async_locals(body);
+        for name in &local_names {
+            let ty = self.lookup_async_local_ty(s, body, name);
+            let ct = self.ct(&ty);
+            frame_fields.push(format!("{} {};", ct, self.lv(name)));
+        }
+        // 结果：Future(Void) 时不生成 result 字段（void 字段非法 C 语法）
+        if !matches!(&*inner_ty, TyS::Void) {
+            frame_fields.push(format!("{} result;", inner_ct));
+        }
+
+        let frame_def = format!(
+            "typedef struct {{\n{}\n}} {};",
+            frame_fields
+                .iter()
+                .map(|fld| format!("    {}", fld))
+                .collect::<Vec<_>>()
+                .join("\n"),
+            frame_name
+        );
+        self.type_defs.push(frame_def);
+
+        // ---------- 2. Entry 函数 ----------
+        let entry_params: Vec<String> = f
+            .params
+            .iter()
+            .map(|(name, ty, borrow)| {
+                let ct = if borrow.is_some() {
+                    match borrow.as_deref() {
+                        Some("const") => format!("const {}*", self.ct(ty)),
+                        _ => format!("{}*", self.ct(ty)),
+                    }
+                } else {
+                    self.ct(ty)
+                };
+                format!("{} {}", ct, self.pv(name))
+            })
+            .collect();
+        let entry_params_str = if entry_params.is_empty() {
+            "void".to_string()
+        } else {
+            entry_params.join(", ")
+        };
+        let ret_ct = self.ct(ret_ty); // ax_future_t*
+        let static_kw = if f.is_export || self.compile_stdlib_mod.is_some() {
+            ""
+        } else {
+            "static"
+        };
+
+        let mut entry_body_lines: Vec<String> = Vec::new();
+        entry_body_lines.push(format!(
+            "{} fut = ax_future_create(sizeof({}));",
+            ret_ct, frame_name
+        ));
+        entry_body_lines.push(format!("ax_future_set_resume(fut, {}__resume);", cname));
+        entry_body_lines.push(format!("{}* f = ({}*)fut->data;", frame_name, frame_name));
+        entry_body_lines.push("f->stage = 0;".to_string());
+        entry_body_lines.push("f->await_child = NULL;".to_string());
+        for (name, _, _) in &f.params {
+            entry_body_lines.push(format!(
+                "f->{} = {};",
+                self.pv(name),
+                self.pv(name)
+            ));
+        }
+        entry_body_lines.push(format!("{}__resume(fut);", cname));
+        entry_body_lines.push("return fut;".to_string());
+
+        let entry_fn = format!(
+            "{static_kw} {ret_ct} {cname}({entry_params_str}) {{\n{entry_body}\n}}",
+            static_kw = static_kw,
+            ret_ct = ret_ct,
+            cname = cname,
+            entry_params_str = entry_params_str,
+            entry_body = entry_body_lines
+                .iter()
+                .map(|l| format!("    {}", l))
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
+
+        // ---------- 3. Resume 函数声明 ----------
+        self.fn_decls.push(format!(
+            "static void {}(ax_future* fut);",
+            resume_cname
+        ));
+        self.fn_decls.push(format!(
+            "{static_kw} {ret_ct} {cname}({entry_params_str});",
+            static_kw = static_kw,
+            ret_ct = ret_ct,
+            cname = cname,
+            entry_params_str = entry_params_str
+        ));
+
+        // ---------- 4. Resume 函数体 ----------
+        // 按 await 拆分函数体为多个 stage
+        let stages = self.split_async_body_by_await(body);
+        let mut resume_body_lines: Vec<String> = Vec::new();
+        resume_body_lines.push(format!("{}* f = ({}*)fut->data;", frame_name, frame_name));
+
+        let num_stages = stages.len();
+        for (stage_idx, stage_stmts) in stages.iter().enumerate() {
+            resume_body_lines.push(format!("if (f->stage == {}) {{", stage_idx));
+            // 为该 stage 创建一个独立的 FnGen（生成 C 代码行）
+            let mut fg = crate::backend::codegen_fn::FnGen::new(
+                self, f, format!("{}_s{}", resume_cname, stage_idx), owner, false,
+            );
+            fg.ind = 2;
+            fg.set_async_mode(true);
+            fg.set_frame_ptr("f".to_string());
+            fg.await_resume_stage = stage_idx + 1;
+            for sp in stage_stmts {
+                let saved_lines = std::mem::take(&mut fg.lines);
+                fg.stmt(sp);
+                let stage_lines = std::mem::replace(&mut fg.lines, saved_lines);
+                for line in &stage_lines {
+                    resume_body_lines.push(line.clone());
+                }
+            }
+            // 若本 stage 内所有 await 均已完成（同步路径），则推进到下一 stage，
+            // 避免同步完成时阶段不前移导致后续 stage 代码永远不执行。
+            if stage_idx + 1 < num_stages {
+                resume_body_lines.push(format!("f->stage = {};", stage_idx + 1));
+            }
+            resume_body_lines.push("}".to_string());
+        }
+
+        // 最后标记完成
+        resume_body_lines.push("f->stage = -1;".to_string());
+        if matches!(&*inner_ty, TyS::Void) {
+            resume_body_lines.push("ax_future_complete(fut, NULL, 0);".to_string());
+        } else {
+            resume_body_lines.push(format!(
+                "ax_future_complete(fut, &f->result, sizeof(f->result));"
+            ));
+        }
+
+        let resume_fn = format!(
+            "static void {resume_cname}(ax_future* fut) {{\n{resume_body}\n}}",
+            resume_cname = resume_cname,
+            resume_body = resume_body_lines
+                .iter()
+                .map(|l| format!("    {}", l))
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
+
+        format!("{entry_fn}\n\n{resume_fn}")
+    }
+
+    /// 扫描函数体中的 VarDecl 语句，收集局部变量名称（用于 async 帧结构体字段）。
+    fn collect_async_locals(&self, body: &crate::frontend::ast::Block) -> Vec<String> {
+        let mut names: Vec<String> = Vec::new();
+        self.collect_locals_from_stmts(&body.stmts, &mut names);
+        names
+    }
+
+    fn collect_locals_from_stmts(
+        &self,
+        stmts: &[std::boxed::Box<crate::frontend::ast::N<crate::frontend::ast::Stmt>>],
+        names: &mut Vec<String>,
+    ) {
+        for sp in stmts {
+            match &sp.k {
+                crate::frontend::ast::Stmt::VarDecl { names: vn, .. } => {
+                    for n in vn {
+                        if !names.contains(n) {
+                            names.push(n.clone());
+                        }
+                    }
+                }
+                crate::frontend::ast::Stmt::Const { name, .. } => {
+                    if !names.contains(name) {
+                        names.push(name.clone());
+                    }
+                }
+                crate::frontend::ast::Stmt::Block(b) => {
+                    self.collect_locals_from_stmts(&b.stmts, names);
+                }
+                crate::frontend::ast::Stmt::If(n) => {
+                    self.collect_locals_from_stmts(&n.then_.stmts, names);
+                    if let Some(els) = &n.els {
+                        match els {
+                            crate::frontend::ast::IfTail::Block(bb) => {
+                                self.collect_locals_from_stmts(&bb.stmts, names);
+                            }
+                            crate::frontend::ast::IfTail::If(inner) => {
+                                self.collect_locals_from_stmts(&inner.k.then_.stmts, names);
+                            }
+                        }
+                    }
+                }
+                crate::frontend::ast::Stmt::Match(_) => {}
+                crate::frontend::ast::Stmt::For { body, .. } => {
+                    self.collect_locals_from_stmts(&body.stmts, names);
+                }
+                crate::frontend::ast::Stmt::While { body, .. } => {
+                    self.collect_locals_from_stmts(&body.stmts, names);
+                }
+                crate::frontend::ast::Stmt::TryCatch(_) => {}
+                crate::frontend::ast::Stmt::Unsafe { body } => {
+                    self.collect_locals_from_stmts(&body.stmts, names);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// 查找局部变量类型（从 sema 槽表或符号表）。
+    /// 使用 `self.cur_inst`（CodeGen 的实例号）计算槽键，确保与 sema 阶段写入时的键一致。
+    fn lookup_async_local_ty(
+        &self,
+        s: &crate::sema::Sema,
+        body: &crate::frontend::ast::Block,
+        name: &str,
+    ) -> crate::types::Ty {
+        // 遍历 body 中的 VarDecl，匹配名称并从槽表读取类型
+        if let Some(ty) = self.find_local_ty_in_stmts(s, &body.stmts, name) {
+            return ty;
+        }
+        // 回退：从对应 VarDecl 的初值表达式推断类型（如 var f = get_value() → Future<int>）
+        for sp in &body.stmts {
+            if let crate::frontend::ast::Stmt::VarDecl { names, inits, .. } = &sp.k {
+                for (i, n) in names.iter().enumerate() {
+                    if n == name {
+                        if let Some(init) = inits.get(i) {
+                            // 从初值表达式的 sema 槽读取类型（使用 CodeGen.cur_inst 计算键）
+                            let key = ((self.cur_inst as u64) << 32) | init.id as u64;
+                            if let Some(slot) = s.slots.get(&key) {
+                                if let Some(ty) = &slot.ty {
+                                    return ty.clone();
+                                }
+                            }
+                            // 再兜底：从 sema 查找变量声明的类型
+                            if let Some(v) = s.lookup_var(n) {
+                                return v.borrow().ty.clone();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        crate::types::t_int()
+    }
+
+    fn find_local_ty_in_stmts(
+        &self,
+        s: &crate::sema::Sema,
+        stmts: &[std::boxed::Box<crate::frontend::ast::N<crate::frontend::ast::Stmt>>],
+        name: &str,
+    ) -> Option<crate::types::Ty> {
+        for sp in stmts {
+            match &sp.k {
+                crate::frontend::ast::Stmt::VarDecl { names, inits, .. } => {
+                    for (i, n) in names.iter().enumerate() {
+                        if n == name {
+                            // 使用 CodeGen.cur_inst 计算槽键，与 sema 阶段一致
+                            let key = ((self.cur_inst as u64) << 32) | sp.id as u64;
+                            return s
+                                .slots.get(&key)
+                                .and_then(|sl| {
+                                    sl.varinfos.get(i).cloned().or_else(|| sl.varinfo.clone())
+                                })
+                                .map(|v| v.borrow().ty.clone());
+                        }
+                    }
+                }
+                crate::frontend::ast::Stmt::Const { name: n, .. } => {
+                    if n == name {
+                        return s
+                            .slot(&sp.id)
+                            .and_then(|sl| sl.varinfo.clone())
+                            .map(|v| v.borrow().ty.clone());
+                    }
+                }
+                crate::frontend::ast::Stmt::Block(b) => {
+                    if let Some(t) = self.find_local_ty_in_stmts(s, &b.stmts, name) {
+                        return Some(t);
+                    }
+                }
+                crate::frontend::ast::Stmt::If(n) => {
+                    if let Some(t) =
+                        self.find_local_ty_in_stmts(s, &n.then_.stmts, name)
+                    {
+                        return Some(t);
+                    }
+                    if let Some(els) = &n.els {
+                        match els {
+                            crate::frontend::ast::IfTail::Block(bb) => {
+                                if let Some(t) =
+                                    self.find_local_ty_in_stmts(s, &bb.stmts, name)
+                                {
+                                    return Some(t);
+                                }
+                            }
+                            crate::frontend::ast::IfTail::If(inner) => {
+                                if let Some(t) =
+                                    self.find_local_ty_in_stmts(s, &inner.k.then_.stmts, name)
+                                {
+                                    return Some(t);
+                                }
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+
+    /// 按 await 表达式拆分函数体语句为多个 stage。每个 await 后的语句进入下一个 stage。
+    fn split_async_body_by_await(
+        &self,
+        body: &'a crate::frontend::ast::Block,
+    ) -> Vec<Vec<&'a crate::frontend::ast::N<crate::frontend::ast::Stmt>>> {
+        let mut stages: Vec<Vec<&'a crate::frontend::ast::N<crate::frontend::ast::Stmt>>> =
+            Vec::new();
+        let mut current: Vec<&'a crate::frontend::ast::N<crate::frontend::ast::Stmt>> = Vec::new();
+
+        for sp in &body.stmts {
+            let has_await = self.stmt_contains_await(sp);
+            current.push(sp);
+            if has_await {
+                stages.push(std::mem::take(&mut current));
+            }
+        }
+        if !current.is_empty() {
+            stages.push(current);
+        }
+        stages
+    }
+
+    /// 判断语句（或其子表达式）是否包含 await。
+    fn stmt_contains_await(&self, sp: &crate::frontend::ast::N<crate::frontend::ast::Stmt>) -> bool {
+        match &sp.k {
+            crate::frontend::ast::Stmt::Simple { lhs, rhs, .. } => {
+                self.expr_contains_await(lhs)
+                    || rhs.as_ref().map_or(false, |e| self.expr_contains_await(e))
+            }
+            crate::frontend::ast::Stmt::Return { value, .. } => {
+                value.as_ref().map_or(false, |e| self.expr_contains_await(e))
+            }
+            crate::frontend::ast::Stmt::If(n) => {
+                self.if_node_contains_await(n)
+            }
+            crate::frontend::ast::Stmt::For { body, .. } => self.stmts_contain_await(&body.stmts),
+            crate::frontend::ast::Stmt::While { body, .. } => self.stmts_contain_await(&body.stmts),
+            crate::frontend::ast::Stmt::Unsafe { body } => self.stmts_contain_await(&body.stmts),
+            crate::frontend::ast::Stmt::VarDecl { inits, .. } => {
+                inits.iter().any(|e| self.expr_contains_await(e))
+            }
+            _ => false,
+        }
+    }
+
+    fn stmts_contain_await(
+        &self,
+        stmts: &[std::boxed::Box<crate::frontend::ast::N<crate::frontend::ast::Stmt>>],
+    ) -> bool {
+        stmts.iter().any(|sp| self.stmt_contains_await(sp))
+    }
+
+    /// 递归检查 IfNode 链（包含 else-if）是否包含 await。
+    fn if_node_contains_await(
+        &self,
+        node: &crate::frontend::ast::IfNode,
+    ) -> bool {
+        self.expr_contains_await(&node.cond)
+            || self.stmts_contain_await(&node.then_.stmts)
+            || match &node.els {
+                Some(crate::frontend::ast::IfTail::Block(bb)) => {
+                    self.stmts_contain_await(&bb.stmts)
+                }
+                Some(crate::frontend::ast::IfTail::If(inner)) => {
+                    self.if_node_contains_await(&inner.k)
+                }
+                None => false,
+            }
+    }
+
+    fn expr_contains_await(&self, e: &crate::frontend::ast::EPtr) -> bool {
+        match &e.k {
+            crate::frontend::ast::Expr::Await { .. } => true,
+            crate::frontend::ast::Expr::Binary { lhs, rhs, .. } => {
+                self.expr_contains_await(lhs) || self.expr_contains_await(rhs)
+            }
+            crate::frontend::ast::Expr::Unary { operand, .. } => self.expr_contains_await(operand),
+            crate::frontend::ast::Expr::Call { callee, args, .. } => {
+                self.expr_contains_await(callee)
+                    || args.iter().any(|a| self.expr_contains_await(&a.k.expr))
+            }
+            _ => false,
+        }
     }
 
     /// 为带有 `acc_transform` 的函数生成 C 代码：
@@ -3150,7 +3294,6 @@ void Reset_Handler(void) {
     fn gen_data_class_method_body(&mut self, d: &TypeDef, f: &crate::sema::FuncInfo<'a>, cname: &str) -> String {
         let is_class = d.kind == "class";
         let is_struct = d.kind == "struct";
-        let is_interface = d.kind == "interface";
         let is_enum = d.kind == "enum";
         let ret_c = self.ct(&f.ret);
         let fields: &[(String, Ty, Option<String>, u32)] = &d.fields;
@@ -3188,12 +3331,6 @@ void Reset_Handler(void) {
                     self_decl = "uint32_t* self = (uint32_t*)self_;".to_string();
                     other_decl = "uint32_t o = p_other;".to_string();
                     cmp_body = "return *self == o;".to_string();
-                } else if is_interface {
-                    // interface：胖指针 { void* obj; Iface_Xxx_VT* vt; }，按值传递
-                    let iface_name = format!("Iface_{}", self.iface_base_name(d, &[]));
-                    self_decl = format!("{}* self = ({}*)self_;", iface_name, iface_name);
-                    other_decl = format!("{} o = p_other;", iface_name);
-                    cmp_body = "return self->obj == o.obj && self->vt == o.vt;".to_string();
                 } else if is_struct {
                     // struct：按值传递 other，通过 .f_x 访问字段
                     let cn = self.class_name(d);
@@ -3247,12 +3384,6 @@ void Reset_Handler(void) {
                 if is_enum {
                     self_decl = "uint32_t* self = (uint32_t*)self_;".to_string();
                     body = "return (int64_t)*self;".to_string();
-                } else if is_interface {
-                    let iface_name = format!("Iface_{}", self.iface_base_name(d, &[]));
-                    self_decl = format!("{}* self = ({}*)self_;", iface_name, iface_name);
-                    body = format!(
-                        "return (int64_t)(uintptr_t)self->obj ^ (int64_t)(uintptr_t)self->vt;"
-                    );
                 } else {
                     let cn = self.class_name(d);
                     self_decl = format!("{}* self = ({}*)self_;", cn, cn);
@@ -3285,18 +3416,6 @@ void Reset_Handler(void) {
                     self_decl = "uint32_t* self = (uint32_t*)self_;".to_string();
                     body_lines = vec![
                         "ax_sb_push_int(&sb, (int64_t)*self);".to_string(),
-                        "return ax_sb_finish(&sb);".to_string(),
-                    ];
-                } else if is_interface {
-                    let iface_name = format!("Iface_{}", self.iface_base_name(d, &[]));
-                    self_decl = format!("{}* self = ({}*)self_;", iface_name, iface_name);
-                    body_lines = vec![
-                        format!("ax_sb_push(&sb, AX_S(\"{}{{\"));", iface_name),
-                        "ax_sb_push_cstr(&sb, \"obj=\");".to_string(),
-                        format!("ax_sb_push_int(&sb, (int64_t)(uintptr_t)self->obj);"),
-                        "ax_sb_push(&sb, AX_S(\", vt=\"));".to_string(),
-                        format!("ax_sb_push_int(&sb, (int64_t)(uintptr_t)self->vt);"),
-                        format!("ax_sb_push(&sb, AX_S(\"}}\"));"),
                         "return ax_sb_finish(&sb);".to_string(),
                     ];
                 } else {
@@ -3447,211 +3566,6 @@ void Reset_Handler(void) {
     }
 
     /// (类, interface) shim 虚表：把实现类的方法（沿继承链找 override）按
-    /// interface 方法序填进 `Iface_X_VT`。interface 接收者调用时经
-    /// `tv.vt` 走到这里，实现动态派发（GAP #13）。
-    pub fn build_iface_vtables(&mut self) -> Vec<String> {
-        let mut out = Vec::new();
-        for d in &self.s.typedefs {
-            if d.kind != "class" || !d.generics.is_empty() {
-                continue;
-            }
-            let d = d.clone();
-            // 本类 + 各级父类直接 implement 的 interface 全集
-            let mut ifaces: Vec<u32> = Vec::new();
-            let mut cur = Some(d.id);
-            while let Some(c) = cur {
-                let cd = &self.s.typedefs[c as usize];
-                for &(i, _) in &cd.impls {
-                    ifaces.push(i);
-                }
-                cur = cd.parent;
-            }
-            ifaces.sort();
-            ifaces.dedup();
-            // implement Pet 蕴含也实现 Pet extends 链上的所有父 interface，
-            // 每个都要有 shim（`Animal a = new Dog()` 用的是 Dog__Animal__VT_）
-            let mut expanded: Vec<u32> = Vec::new();
-            for i in ifaces {
-                let mut stack = vec![i];
-                while let Some(x) = stack.pop() {
-                    if expanded.contains(&x) {
-                        continue;
-                    }
-                    expanded.push(x);
-                    if let Some(td) = self.s.typedefs.get(x as usize) {
-                        for &e in &td.extends {
-                            stack.push(e);
-                        }
-                    }
-                }
-            }
-            expanded.sort();
-            expanded.dedup();
-            // interface id → 类型实参映射（用于泛型接口单态化：Box$int64 : I<int>）
-            let impl_args_map: HashMap<u32, Vec<Ty>> = d
-                .impls
-                .iter()
-                .map(|&(iface_id, ref args)| (iface_id, args.clone()))
-                .collect();
-
-            for i in expanded {
-                let id = self.s.typedefs[i as usize].clone();
-                let entries = self.iface_entries(&id);
-                let args = impl_args_map
-                    .get(&i)
-                    .cloned()
-                    .unwrap_or_default();
-                // 确保 per-instantiation 接口胖指针类型与 vtable 结构体类型已生成
-                //（如 `Iface_I_g_int` / `Iface_I_g_int_VT`），字段按实参替换后的签名定型。
-                self.need_iface_inst(&id, &args);
-                let base = self.iface_base_name(&id, &args);
-                let iname = format!("Iface_{}", base);
-                let vt_name = format!("{}__{}__VT_", self.class_name(&d), base);
-                let mut lines = vec![format!(
-                    "static {}_VT {} = {{",
-                    iname, vt_name
-                )];
-
-                // 构建 interface 类型参数 → 实参替换映射（如 `I<int>` 中 T → int）
-                let subst: Option<HashMap<String, Ty>> = impl_args_map
-                    .get(&i)
-                    .and_then(|args| {
-                        let id_td = &self.s.typedefs[i as usize];
-                        if args.len() != id_td.generics.len() {
-                            return None;
-                        }
-                        let mut map = HashMap::new();
-                        for ((gname, _), arg) in id_td.generics.iter().zip(args.iter()) {
-                            map.insert(gname.clone(), arg.clone());
-                        }
-                        Some(map)
-                    });
-
-                for (k, (mname, sig_ret, sig_params, sig_fid)) in entries.iter().enumerate() {
-                    let sep = if k + 1 < entries.len() { "," } else { "" };
-
-                    // 对接口方法签名应用类型实参替换（如 `I<int>::getValue()` 返回 int 而非 T）
-                    let (sub_ret, sub_params) = match &subst {
-                        Some(s) => (
-                            self.s.subst_ty(sig_ret, s),
-                            sig_params
-                                .iter()
-                                .map(|p| self.s.subst_ty(p, s))
-                                .collect::<Vec<_>>(),
-                        ),
-                        None => (sig_ret.clone(), sig_params.clone()),
-                    };
-
-                    let entry = match self.class_impl_owner(&d, mname) {
-                        Some(owner) => {
-                            let od = self.s.typedefs[owner as usize].clone();
-                            let impl_fid = match od.methods.get(mname) {
-                                Some(&f) => f,
-                                None => usize::MAX,
-                            };
-                            let direct = format!(
-                                "{}__{}",
-                                self.class_name(&od),
-                                san(mname)
-                            );
-                            // Self 适配（文稿 7.1）：签名参数声明为 interface
-                            // （Self），实现参数是实现类——C 函数指针类型不同，
-                            // 生成转换 thunk（取胖指针 obj 落到实现类指针）。
-                            let adapter = match (impl_fid != usize::MAX)
-                                .then(|| ())
-                                .map(|_| {
-                                    let impl_f = &self.s.funcs[impl_fid];
-                                    (
-                                        impl_f.params.iter().map(|p| p.1.clone()).collect::<Vec<_>>(),
-                                        sub_params.clone(),
-                                        sub_ret.clone(),
-                                    )
-                                }) {
-                                Some((ipts, spts, ret)) if ipts != spts => {
-                                    let ad = format!(
-                                        "{}__{}__ad",
-                                        self.class_name(&od),
-                                        san(mname)
-                                    );
-                                    let erase = self.is_erased_class(od.id);
-                                    let ret_c = self.ct_conv(&ret, erase);
-                                    let mut ps_decl = vec!["void* self_".to_string()];
-                                    let mut args = vec!["self_".to_string()];
-                                    for (j, (sp, ip)) in spts.iter().zip(ipts.iter()).enumerate() {
-                                        let pn = format!("p{}_{}", j, k);
-                                        ps_decl.push(format!("{} {}", self.ct_conv(sp, erase), pn));
-                                        let conv = match (&**sp, &**ip) {
-                                            (
-                                                TyS::Named(DefId::Id(i), _),
-                                                TyS::Named(DefId::Id(c), _),
-                                            ) => {
-                                                let is_iface = self
-                                                    .s
-                                                    .typedefs
-                                                    .get(*i as usize)
-                                                    .map_or(false, |td| td.kind == "interface");
-                                                let is_class = self
-                                                    .s
-                                                    .typedefs
-                                                    .get(*c as usize)
-                                                    .map_or(false, |td| td.kind == "class");
-                                                if is_iface && is_class {
-                                                    format!("({}){}.obj", self.ct(ip), pn)
-                                                } else {
-                                                    pn.clone()
-                                                }
-                                            }
-                                            _ => pn.clone(),
-                                        };
-                                        args.push(conv);
-                                    }
-                                    let proto = format!(
-                                        "static {} {}(void*, {});",
-                                        ret_c,
-                                        ad,
-                                        spts
-                                            .iter()
-                                            .map(|p| self.ct_conv(p, erase))
-                                            .collect::<Vec<_>>()
-                                            .join(", ")
-                                    );
-                                    let def = format!(
-                                        "static {} {}({}) {{\n  return {}({});\n}}",
-                                        ret_c,
-                                        ad,
-                                        ps_decl.join(", "),
-                                        direct,
-                                        args.join(", ")
-                                    );
-                                    self.fn_decls.push(proto);
-                                    self.extra_fns.push(def);
-                                    ad
-                                }
-                                _ => direct,
-                            };
-                            adapter
-                        }
-                        None => {
-                            // 类链上没有实现：用 interface 默认方法体
-                            format!(
-                                "{}__{}",
-                                self.class_name(&id),
-                                san(mname)
-                            )
-                        }
-                    };
-                    lines.push(format!("  {}{}", entry, sep));
-                }
-                if entries.is_empty() {
-                    lines.push("  0".to_string());
-                }
-                lines.push("};".to_string());
-                out.push(lines.join("\n"));
-            }
-        }
-        out
-    }
-
     /// 实现方法在继承链上的落点（不含 interface 默认）；没有则 None。
     fn class_impl_owner(&self, d: &TypeDef, name: &str) -> Option<u32> {
         let mut cur = Some(d.id);
@@ -4061,28 +3975,3 @@ SECTIONS
     }
 }
 
-/// X-P1-4：查找 C.bind 头文件。
-/// 搜索顺序：入口文件所在目录 → 当前工作目录 → axc 同目录的 axc/ 标准库目录。
-fn find_bound_header(header_name: &str, entry_path: &str) -> Option<std::path::PathBuf> {
-    let candidates: Vec<std::path::PathBuf> = vec![
-        // 入口文件所在目录
-        std::path::Path::new(entry_path)
-            .parent()
-            .unwrap_or(std::path::Path::new("."))
-            .join(header_name),
-        // 当前工作目录
-        std::path::Path::new(".").join(header_name),
-        // axc 同目录的 axc/ 标准库目录（如 dist/axc/xxx.h，虽然标准库通常不放 C 头，但兜底）
-        {
-            let mut p = std::env::current_exe().ok()?;
-            p.pop(); // exe 所在目录
-            p.join("axc").join(header_name)
-        },
-    ];
-    for cand in candidates {
-        if cand.is_file() {
-            return Some(cand);
-        }
-    }
-    None
-}

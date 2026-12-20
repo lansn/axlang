@@ -64,7 +64,7 @@ impl<'a> Sema<'a> {
         // 探测模式（循环首遍）不产出诊断；参数、const、`_` 前缀变量不作要求。
         // arena 块内由 arena 统一管理内存，变量无需单独 free，故跳过 E7013。
         // 先采集再上报，避免在持有 VarInfo 借用时可变借用 self（E0502）。
-        if !self.probe && self.current_arena.is_none() {
+        if !self.probe {
             let mut undropped: Vec<(String, u32, Ty)> = Vec::new();
             if let Some(s) = &self.scope {
                 let names: Vec<String> = s.borrow().names.keys().cloned().collect();
@@ -74,8 +74,8 @@ impl<'a> Sema<'a> {
                         if vi.is_param || vi.is_const || vi.name.starts_with('_') {
                             continue;
                         }
-                        // autodrop 指针由后端在作用域退出时自动 ax_free，不触发 E7013。
-                        // Object/Map/Str/Array/class/interface 等 backend 已在 var_decl
+                        // drop 指针由后端在作用域退出时自动 ax_free，不触发 E7013。
+                        // Object/Map/Str/Array/class 等 backend 已在 var_decl
                         // 注册 DropHelper/StrFree，作用域退出自动释放，也不触发 E7013。
                         // 固定长度数组 [N]T 数据内嵌、无独立堆缓冲，无需释放，亦豁免。
                         if self.moves(&vi.ty) && vi.state == VarState::Live
@@ -171,7 +171,6 @@ impl<'a> Sema<'a> {
                 is_used: false,
                 borrow: None,
                 idx: 0,
-                arena_region: None,
                 auto_counter: false,
                 known_len: None,
             }));
@@ -189,7 +188,6 @@ impl<'a> Sema<'a> {
             is_used: false,
             borrow: None,
             idx: 0,
-            arena_region: None,
             auto_counter: false,
             known_len: None,
         }));
@@ -317,12 +315,6 @@ impl<'a> Sema<'a> {
                     None => false,
                 }
             }
-            Stmt::StaticIf { then_stmts, else_stmts, .. } => {
-                // static if 两个分支均可能被选中，只有两边都离开循环才算
-                let then_ok = then_stmts.iter().all(|sp| self.stmt_leaves_loop(sp));
-                let else_ok = else_stmts.iter().all(|sp| self.stmt_leaves_loop(sp));
-                then_ok && else_ok
-            }
             _ => false,
         }
     }
@@ -356,12 +348,6 @@ impl<'a> Sema<'a> {
             Stmt::Return { .. } | Stmt::Throw { .. } => true,
             Stmt::Block(b) => self.block_leaves_func(b),
             Stmt::If(n) => self.ifnode_leaves_func(n),
-            Stmt::StaticIf { then_stmts, else_stmts, .. } => {
-                // static if 两个分支均可能被选中，只有两边都离开函数才算
-                let then_ok = then_stmts.iter().all(|sp| self.stmt_leaves_func(sp));
-                let else_ok = else_stmts.iter().all(|sp| self.stmt_leaves_func(sp));
-                then_ok && else_ok
-            }
             Stmt::TryCatch(n) => {
                 if let Some(f) = &n.finally {
                     if self.block_leaves_func(f) {
@@ -476,34 +462,6 @@ impl<'a> Sema<'a> {
                     self.active_borrows.remove(&k);
                 }
             }
-            Stmt::Arena { arena_var, body } => {
-                // B4 Phase 3：arena 块。检查 arena 变量是否为 Arena 类型，
-                // 并将 current_arena 设置为该变量名，供代码生成器在容器构造
-                // 时使用 arena 分配。
-                let arena_ok = match self.lookup_var(arena_var) {
-                    Some(vi) => {
-                        let b = vi.borrow();
-                        matches!(&*b.ty, crate::types::TyS::Named(crate::types::DefId::Name("Arena"), _))
-                    }
-                    None => false,
-                };
-                if !arena_ok {
-                    let ty_str = self.lookup_var(arena_var)
-                        .map(|vi| format!("{:?}", &*vi.borrow().ty))
-                        .unwrap_or_else(|| format!("未定义的变量 `{arena_var}`"));
-                self.err(
-                    "E7016",
-                    &s.tok,
-                    "B4-P3",
-                    "`@arena` 块的变量 `{0}` 必须是 Arena 类型，得到 {1}",
-                    &[arena_var, &ty_str],
-                );
-                }
-                let prev = self.current_arena.clone();
-                self.current_arena = Some(arena_var.clone());
-                self.check_block(body, true);
-                self.current_arena = prev;
-            }
             Stmt::With { expr, name, body } => {
                 // `with expr as name { body }`：Python 风格上下文管理器。
                 // 1. 求值 expr，获得上下文对象；
@@ -530,11 +488,9 @@ impl<'a> Sema<'a> {
                         vi.borrow_mut().is_used = true;
                         // 将 name 变量的类型注册到 slot，供 codegen 读取（lookup_var 在 codegen 阶段作用域已退栈）
                         self.sl(s.id).varinfo = Some(vi.clone());
-                        let prev_arena = self.current_arena.clone();
                         self.push_scope();
                         self.check_block(body, true);
                         self.pop_scope();
-                        self.current_arena = prev_arena;
                     }
                     None => {
                         self.err(
@@ -576,29 +532,6 @@ impl<'a> Sema<'a> {
             Stmt::Const { .. } => self.check_local_const(s),
             Stmt::StaticAssert { cond, msg } => {
                 self.check_static_assert(cond, msg.as_deref(), &s.tok);
-            }
-            Stmt::StaticIf { cond, then_stmts, else_stmts } => {
-                self.check_static_if_stmt(s.id, &s.tok, cond, then_stmts, else_stmts);
-            }
-            Stmt::Lock { expr, body } => {
-                // C# 风格 `lock(m) { body }`：expr 必须是 Mutex 类型，
-                // body 在独立作用域中检查。
-                let expr_ty = self.check_expr(expr, None);
-                match &*expr_ty {
-                    crate::types::TyS::Named(crate::types::DefId::Name("Mutex"), _) => {
-                        // Mutex 内建类型，lock/unlock 方法已在 member.rs 注册
-                    }
-                    _ => {
-                        self.err(
-                            "E7018",
-                            &s.tok,
-                            "P1",
-                            "`lock()` 的表达式必须是 Mutex 类型，得到 {0}",
-                            &[&self.ts(&expr_ty)],
-                        );
-                    }
-                }
-                self.check_block(body, true);
             }
         }
         self.scan_stmt_uses();
@@ -648,7 +581,7 @@ impl<'a> Sema<'a> {
 
     fn check_var_decl(&mut self, s: &ast::SPtr) {
         let (explicit_ty, is_var, names, inits, attrs) = match &s.k {
-            Stmt::VarDecl { explicit_ty, is_var, names, inits, attrs } => (explicit_ty, is_var, names, inits, attrs),
+            Stmt::VarDecl { explicit_ty, is_var, names, inits, attrs, .. } => (explicit_ty, is_var, names, inits, attrs),
             _ => return,
         };
         if names.is_empty() {
@@ -703,6 +636,7 @@ impl<'a> Sema<'a> {
                 void_bad = true;
             }
         }
+        // 指针类型变量声明在 safe 模式下允许，由 borrow checker 检查借用生命周期。
         if *is_var && self.current_func.is_none() {
             self.err("E3006", &s.tok, "T-13", "`var` 只能用于局部变量", &[]);
         }
@@ -774,7 +708,7 @@ impl<'a> Sema<'a> {
             if matches!(&*init_ty, TyS::Null) {
                 let dst_is_nullable = matches!(&*dst, TyS::Nullable(_));
                 let dst_is_object = matches!(&*dst, TyS::Object);
-                let dst_is_autodrop = matches!(&*dst, TyS::Autodrop(_));
+                let dst_is_drop = matches!(&*dst, TyS::Drop(_));
                 let dst_is_struct = if let TyS::Named(DefId::Name(dn), _) = &*dst {
                     self.types
                         .get(&**dn)
@@ -783,7 +717,7 @@ impl<'a> Sema<'a> {
                 } else {
                     false
                 };
-                if !dst_is_nullable && !dst_is_object && !dst_is_autodrop && !dst_is_struct {
+                if !dst_is_nullable && !dst_is_object && !dst_is_drop && !dst_is_struct {
                     self.err("E4001", &init.tok, "T-5", "null 只能赋给可空类型、object 或结构体类型，得到 {0}", &[&self.ts(&dst)]);
                 }
             } else if matches!(&*init_ty, TyS::Void) {
@@ -799,6 +733,20 @@ impl<'a> Sema<'a> {
             }
 
             let final_ty = if void_bad { t_object() } else { dst.clone() };
+
+            // 阶段 2：由 sema 层控制 auto_drop。Object / Error / Slice / Handle 等兜底类型
+            // 设置 Slot.auto_drop = true，由 codegen 在 var_decl() 中读取该标记，仅在 true 时
+            // push DropHelper。class / interface 类型保留 codegen 侧原有的无条件 drop 行为，
+            // 避免 math_big 等带有自定义内存管理的 class 类型被误释放。
+            let needs_auto_drop = match &*final_ty {
+                TyS::Str | TyS::Object | TyS::Error | TyS::Drop(_) => true,
+                TyS::Array(_, _) | TyS::Nullable(_) | TyS::Map(..) | TyS::Result(..) | TyS::Slice(_) => true,
+                TyS::Named(DefId::Name(name), _) => name.to_string() == "Handle",
+                _ => false,
+            };
+            if needs_auto_drop {
+                self.sl(s.id).auto_drop = true;
+            }
 
             // @threadLocal 常量检查
             if is_tl {
@@ -820,9 +768,6 @@ impl<'a> Sema<'a> {
             self.sl(s.id).varinfos.push(v.clone());
             if self.moves(&final_ty) {
                 self.take(init);
-            }
-            if let Some(r) = self.slot(&init.id).and_then(|sl| sl.arena_region) {
-                v.borrow_mut().arena_region = Some(r);
             }
             // 数组字面量初始化动态数组：记录已知长度，供编译期常量下标越界检查（E4005）
             if let ast::Expr::ArrayLit { elems } = &init.k {
@@ -1113,77 +1058,6 @@ impl<'a> Sema<'a> {
                         kind: UseKind::Write,
                         tok: lhs.tok.clone(),
                     });
-                }
-            }
-            // O-18：ArenaRef 赋值的 region 绑定与逃逸检测
-            if matches!(&*t, TyS::ArenaRef(_)) {
-                let rr = self.slot(&rhs.id).and_then(|sl| sl.arena_region);
-                match &lhs.k {
-                    Expr::Path { segs, .. } => {
-                        if let Some(v) = self.lookup_var(&segs[0]) {
-                            let lvr = v.borrow().arena_region;
-                            match (lvr, rr) {
-                                (Some(r2), Some(r)) if r2 == r => {} // 同区域别名，合法
-                                (Some(_), Some(_)) => {
-                                    self.err(
-                                        "E7006",
-                                        &rhs.tok,
-                                        "O-18",
-                                        "`ArenaRef` 不能逃出 arena 的作用域（{0}）",
-                                        &[&"两个变量来自不同的 arena"],
-                                    );
-                                }
-                                (None, Some(r)) => {
-                                    if self.region_in_scope(r) {
-                                        // 赋值点在区域内：绑定来源 region，之后
-                                        // 在块外的使用点会触发 E7006
-                                        v.borrow_mut().arena_region = Some(r);
-                                    } else {
-                                        let vn = v.borrow().name.clone();
-                                        let detail =
-                                            format!("赋给 arena 块外的变量 `{0}`", vn);
-                                        self.err(
-                                            "E7006",
-                                            &rhs.tok,
-                                            "O-18",
-                                            "`ArenaRef` 不能逃出 arena 的作用域（{0}）",
-                                            &[&detail],
-                                        );
-                                    }
-                                }
-                                _ => {}
-                            }
-                        }
-                    }
-                    Expr::FieldAccess { recv, .. } => {
-                        // 存进"区域内对象"（ArenaRef 解引用后的字段）合法——
-                        // 这是图/双向链表的写法（文稿 8.4）；存进普通对象
-                        // 字段 → 逃逸。
-                        let rt = self.ty_of(recv.id);
-                        let in_region = matches!(
-                            rt.as_deref(),
-                            Some(TyS::ArenaRef(_))
-                        );
-                        if !in_region {
-                            self.err(
-                                "E7006",
-                                &rhs.tok,
-                                "O-18",
-                                "`ArenaRef` 不能逃出 arena 的作用域（{0}）",
-                                &[&"存进 arena 区域外的对象字段"],
-                            );
-                        }
-                    }
-                    Expr::Index { .. } => {
-                        self.err(
-                            "E7006",
-                            &rhs.tok,
-                            "O-18",
-                            "`ArenaRef` 不能逃出 arena 的作用域（{0}）",
-                            &[&"存进容器（数组/map）"],
-                        );
-                    }
-                    _ => {}
                 }
             }
             if let Expr::Path { segs, .. } = &lhs.k {
@@ -1691,7 +1565,7 @@ impl<'a> Sema<'a> {
                     }
                 }
             }
-            Expr::Unary { op, operand } if op == "!" => {
+            Expr::Unary { op, operand, .. } if op == "!" => {
                 return self.cond_narrow(operand, !truth);
             }
             _ => {}
@@ -1769,7 +1643,7 @@ impl<'a> Sema<'a> {
                             // 表达式形式的 init（如 `j`、`i = 0`），仅做类型检查
                             self.check_expr(expr, None);
                         }
-                        ast::ForInit::VarDecl { explicit_ty, is_var, names, inits } => {
+                        ast::ForInit::VarDecl { explicit_ty, is_var, names, inits, .. } => {
                             if names.is_empty() {
                                 self.err("E3002", &s.tok, "文稿 3.3", "变量声明至少需要一个变量名", &[]);
                             } else if !inits.is_empty() && inits.len() != names.len() {
@@ -2007,14 +1881,18 @@ impl<'a> Sema<'a> {
             Some(f) => self.funcs[f].ret.clone(),
             None => t_void(),
         };
-        let is_async_func = self.current_func.map_or(false, |f| self.funcs[f].is_async);
 
-        // P6-P2-T1：async 函数的 `return expr` 检查 expr 与 Future 内层类型匹配，
-        // 由 codegen 负责将值包装为 Future 堆句柄；`return;` 在 async void 中合法。
-        let (check_ty, skip_coerce) = if is_async_func {
-            match &*ret {
-                TyS::Future(inner) => (Some(inner.clone()), true),
-                _ => (Some(ret.clone()), false),
+        // P6 async：async fn 的返回类型是 Future<T>，return expr 的 expr 类型应为 T；
+        // bare return 仅在 Future(Void) 时合法。
+        let (check_ty, _skip_coerce) = if self.in_async {
+            let inner = match &*ret {
+                TyS::Future(inner) => inner.clone(),
+                _ => ret.clone(),
+            };
+            if matches!(&*inner, TyS::Void) {
+                (None, false)
+            } else {
+                (Some(inner), false)
             }
         } else if matches!(&*ret, TyS::Void) {
             (None, false)
@@ -2024,13 +1902,16 @@ impl<'a> Sema<'a> {
 
         let value = match value {
             None => {
-                if !matches!(&*ret, TyS::Void) && !self.in_main {
-                    // async void 函数的 `return;` 是合法的（Future<Void> 不需要值）
-                    let ok_empty = is_async_func
-                        && matches!(&*ret, TyS::Future(inner) if matches!(&**inner, TyS::Void));
-                    if !ok_empty {
-                        self.err("E4001", &s.tok, "T-5", "函数需要返回 {0}，但 `return` 没有值", &[&self.ts(&ret)]);
+                let needs_value = if self.in_async {
+                    match &*ret {
+                        TyS::Future(inner) => !matches!(&**inner, TyS::Void),
+                        _ => true,
                     }
+                } else {
+                    !matches!(&*ret, TyS::Void)
+                };
+                if needs_value && !self.in_main {
+                    self.err("E4001", &s.tok, "T-5", "函数需要返回 {0}，但 `return` 没有值", &[&self.ts(&ret)]);
                 }
                 return;
             }
@@ -2071,17 +1952,17 @@ impl<'a> Sema<'a> {
                 }
             }
         }
-        // O-18：ArenaRef 不能作为返回值逃出函数
-        if matches!(&*t, TyS::ArenaRef(_)) {
-            self.err(
-                "E7006",
-                &value.tok,
-                "O-18",
-                "`ArenaRef` 不能逃出 arena 的作用域（{0}）",
-                &[&"作为返回值"],
-            );
-        }
-        if matches!(&*ret, TyS::Void) {
+        // P6 async：async fn 的 ret 是 Future<T>，return expr 的实际类型应为 T
+        let actual_ret_ty = if self.in_async {
+            match &*ret {
+                TyS::Future(inner) => inner.clone(),
+                _ => ret.clone(),
+            }
+        } else {
+            ret.clone()
+        };
+
+        if matches!(&*actual_ret_ty, TyS::Void) {
             if self.in_main {
                 if t != t_int() {
                     self.coerce(value, &t_int(), "main 返回值");
@@ -2091,15 +1972,11 @@ impl<'a> Sema<'a> {
             }
             return;
         }
-        // P6-P2-T1：async 函数由 codegen 将返回值包装为 Future，此处跳过 coercion
-        if skip_coerce {
+        if self.in_main && actual_ret_ty != t_int() && t == t_int() {
             return;
         }
-        if self.in_main && ret != t_int() && t == t_int() {
-            return;
-        }
-        self.coerce(value, &ret, "return");
-        if self.moves(&ret) {
+        self.coerce(value, &actual_ret_ty, "return");
+        if self.moves(&actual_ret_ty) {
             self.take(value);
         }
     }
@@ -2366,7 +2243,6 @@ impl<'a> Sema<'a> {
                                 is_ref_return: self.funcs[f].is_ref_return,
                                 is_nogc: is_nogc,
                                 is_deprecated: is_deprecated,
-                                is_async: self.funcs[f].is_async,
                                 body,
                                     implicit: false,
                                     gdepth: depth,
@@ -2374,6 +2250,7 @@ impl<'a> Sema<'a> {
                                     is_extension: self.funcs[f].is_extension,
                                     is_extern: false,
                                     is_export: false,
+                                    is_async: false,
                                     parent,
                                     nested: BTreeMap::new(),
                                     varargs: false,
@@ -2498,7 +2375,7 @@ impl<'a> Sema<'a> {
         // Nullable(inner) 的载荷仍是引用型时同样必须 move：例如 User(Profile? p)
         // 把 Profile* 存进堆对象字段，若源变量不 move，退出作用域时局部变量与
         // 对象字段会各自 drop 同一指针（nullsafe_test.ax double free 根因）。
-        matches!(&**t, TyS::Object | TyS::Map(..) | TyS::Autodrop(_))
+        matches!(&**t, TyS::Object | TyS::Map(..) | TyS::Drop(_))
             || self.is_ref(t)
             || match &**t {
                 TyS::Nullable(inner) => self.moves(inner),
@@ -2519,13 +2396,13 @@ impl<'a> Sema<'a> {
 
     /// 后端 var_decl 已为该类型注册 DropHelper/StrFree，作用域退出自动释放，
     /// 无需用户手写 free/defer free，故不触发 E7013。
-    /// 覆盖：Object、Map、Autodrop、Str、所有 Array（固定数组无堆缓冲也无需释放）、
-    /// class/interface 类型、以及 is_ref 为 true 的引用类型。
+    /// 覆盖：Object、Map、Drop、Str、所有 Array（固定数组无堆缓冲也无需释放）、
+    /// class 类型、以及 is_ref 为 true 的引用类型。
     pub fn ty_auto_drop_backend(&self, t: &Ty) -> bool {
         // Nullable(_) 在 backend var_decl 中同样注册 DropHelper（ax_drop_N 递归
         // 释放 has 时的载荷），作用域退出即自动释放，不触发 E7013。
         matches!(&**t,
-            TyS::Object | TyS::Map(..) | TyS::Autodrop(_) | TyS::Str | TyS::Nullable(_)
+            TyS::Object | TyS::Map(..) | TyS::Drop(_) | TyS::Str | TyS::Nullable(_)
         ) || self.is_ref(t)
     }
 }

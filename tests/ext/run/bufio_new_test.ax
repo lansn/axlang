@@ -1,0 +1,45 @@
+// tests/ext/run/bufio_new_test.ax —— 测试 std.bufio 的 readLine / write / writeLine / scan / close
+import std.file
+import std.bufio
+
+int main() {
+    // 创建并写入测试文件（使用 bufio.write / bufio.writeLine）
+    File f = file.create("bufio_new_tmp.txt")
+    bufio.writeLine(f, "hello")
+    bufio.writeLine(f, "world")
+    bufio.write(f, "foo")
+    bufio.writeLine(f, "bar")
+    bufio.close(f)
+
+    // 重新打开并逐行读取（使用 bufio.readLine / bufio.scan）
+    File r = file.open("bufio_new_tmp.txt")
+
+    string line1 = bufio.readLine(r)
+    println("line1=")
+    println(line1)
+
+    string line2 = bufio.readLine(r)
+    println("line2=")
+    println(line2)
+
+    string line3 = bufio.scan(r)
+    println("line3=")
+    println(line3)
+
+    string line4 = bufio.scan(r)
+    println("line4=")
+    println(line4)
+
+    // 再读应该是空串（EOF）
+    string line5 = bufio.readLine(r)
+    println("line5=")
+    println(line5)
+
+    bufio.close(r)
+
+    // 清理临时文件
+    file.remove("bufio_new_tmp.txt")
+
+    println("ok")
+    return 0
+}

@@ -12,7 +12,7 @@
 
 extern "C" {
     int ax_str_cmp(string a, string b);
-    int ax_str_contains(string s, string sub);
+    int32 ax_str_contains(string s, string sub);
     int ax_str_index_of(string s, string sub);
     int ax_str_last_index_of(string s, string sub);
     int ax_str_count(string s, string substr);
@@ -21,19 +21,19 @@ extern "C" {
     string ax_str_to_lower(string s);
     string ax_str_repeat(string s, int n);
     string ax_str_replace(string s, string old, string replacement);
-    int ax_str_starts_with(string s, string prefix);
-    int ax_str_ends_with(string s, string suffix);
-    int ax_str_is_digit(string s);
-    int ax_str_is_alpha(string s);
-    int ax_str_is_space(string s);
-    int ax_str_is_lower(string s);
-    int ax_str_is_upper(string s);
-    int ax_str_is_alnum(string s);
+    int32 ax_str_starts_with(string s, string prefix);
+    int32 ax_str_ends_with(string s, string suffix);
+    int32 ax_str_is_digit(string s);
+    int32 ax_str_is_alpha(string s);
+    int32 ax_str_is_space(string s);
+    int32 ax_str_is_lower(string s);
+    int32 ax_str_is_upper(string s);
+    int32 ax_str_is_alnum(string s);
 
     /* 扩展：按 UTF-8 码点判断是否包含指定码点（对标 Go strings.ContainsRune） */
-    int ax_str_contains_rune(string s, int cp);
+    int32 ax_str_contains_rune(string s, int cp);
     /* 字符集查找：s 是否包含 chars 中任意字符（对标 Go strings.ContainsAny） */
-    int ax_str_contains_any(string s, string chars);
+    int32 ax_str_contains_any(string s, string chars);
     /* 字符集查找：首次出现 chars 中任意字符的码点索引，未找到返回 -1（对标 Go strings.IndexAny） */
     int ax_str_index_any(string s, string chars);
     /* 字符集查找：最后出现 chars 中任意字符的码点索引，未找到返回 -1（对标 Go strings.LastIndexAny） */
@@ -67,12 +67,12 @@ int compare(string a, string b) {
  * 函数名：contains
  * 功能：判断 s 是否包含子串 sub
  * 输入参数：s (string) - 主字符串；sub (string) - 子串
- * 输出参数：int - 1 表示包含，0 表示不包含
+ * 输出参数：bool - true 表示包含，false 表示不包含
  * 修订日期：2026-11-27
  */
-int contains(string s, string sub) {
+bool contains(string s, string sub) {
     unsafe {
-        return ax_str_contains(s, sub)
+        return ax_str_contains(s, sub) != 0
     }
 }
 
@@ -184,12 +184,12 @@ string replace(string s, string old, string replacement) {
  * 函数名：startsWith
  * 功能：判断 s 是否以 prefix 开头
  * 输入参数：s (string) - 主字符串；prefix (string) - 前缀
- * 输出参数：int - 1 表示是，0 表示否
+ * 输出参数：bool - true 表示是，false 表示否
  * 修订日期：2026-11-27
  */
-int startsWith(string s, string prefix) {
+bool startsWith(string s, string prefix) {
     unsafe {
-        return ax_str_starts_with(s, prefix)
+        return ax_str_starts_with(s, prefix) != 0
     }
 }
 
@@ -197,12 +197,12 @@ int startsWith(string s, string prefix) {
  * 函数名：endsWith
  * 功能：判断 s 是否以 suffix 结尾
  * 输入参数：s (string) - 主字符串；suffix (string) - 后缀
- * 输出参数：int - 1 表示是，0 表示否
+ * 输出参数：bool - true 表示是，false 表示否
  * 修订日期：2026-11-27
  */
-int endsWith(string s, string suffix) {
+bool endsWith(string s, string suffix) {
     unsafe {
-        return ax_str_ends_with(s, suffix)
+        return ax_str_ends_with(s, suffix) != 0
     }
 }
 
@@ -210,12 +210,12 @@ int endsWith(string s, string suffix) {
  * 函数名：isDigit
  * 功能：判断 s 是否全为数字字符
  * 输入参数：s (string) - 待判断的字符串
- * 输出参数：int - 1 表示全为数字，0 表示不是
+ * 输出参数：bool - true 表示全为数字，false 表示不是
  * 修订日期：2026-11-27
  */
-int isDigit(string s) {
+bool isDigit(string s) {
     unsafe {
-        return ax_str_is_digit(s)
+        return ax_str_is_digit(s) != 0
     }
 }
 
@@ -223,12 +223,12 @@ int isDigit(string s) {
  * 函数名：isAlpha
  * 功能：判断 s 是否全为字母字符
  * 输入参数：s (string) - 待判断的字符串
- * 输出参数：int - 1 表示全为字母，0 表示不是
+ * 输出参数：bool - true 表示全为字母，false 表示不是
  * 修订日期：2026-11-27
  */
-int isAlpha(string s) {
+bool isAlpha(string s) {
     unsafe {
-        return ax_str_is_alpha(s)
+        return ax_str_is_alpha(s) != 0
     }
 }
 
@@ -236,12 +236,12 @@ int isAlpha(string s) {
  * 函数名：isSpace
  * 功能：判断 s 是否全为空白字符
  * 输入参数：s (string) - 待判断的字符串
- * 输出参数：int - 1 表示全为空白，0 表示不是
+ * 输出参数：bool - true 表示全为空白，false 表示不是
  * 修订日期：2026-11-27
  */
-int isSpace(string s) {
+bool isSpace(string s) {
     unsafe {
-        return ax_str_is_space(s)
+        return ax_str_is_space(s) != 0
     }
 }
 
@@ -249,12 +249,12 @@ int isSpace(string s) {
  * 函数名：isLower
  * 功能：判断 s 是否全为小写字母
  * 输入参数：s (string) - 待判断的字符串
- * 输出参数：int - 1 表示全为小写字母，0 表示不是
+ * 输出参数：bool - true 表示全为小写字母，false 表示不是
  * 修订日期：2026-11-27
  */
-int isLower(string s) {
+bool isLower(string s) {
     unsafe {
-        return ax_str_is_lower(s)
+        return ax_str_is_lower(s) != 0
     }
 }
 
@@ -262,12 +262,12 @@ int isLower(string s) {
  * 函数名：isUpper
  * 功能：判断 s 是否全为大写字母
  * 输入参数：s (string) - 待判断的字符串
- * 输出参数：int - 1 表示全为大写字母，0 表示不是
+ * 输出参数：bool - true 表示全为大写字母，false 表示不是
  * 修订日期：2026-11-27
  */
-int isUpper(string s) {
+bool isUpper(string s) {
     unsafe {
-        return ax_str_is_upper(s)
+        return ax_str_is_upper(s) != 0
     }
 }
 
@@ -275,12 +275,12 @@ int isUpper(string s) {
  * 函数名：isAlnum
  * 功能：判断 s 是否全为字母或数字
  * 输入参数：s (string) - 待判断的字符串
- * 输出参数：int - 1 表示全为字母或数字，0 表示不是
+ * 输出参数：bool - true 表示全为字母或数字，false 表示不是
  * 修订日期：2026-11-27
  */
-int isAlnum(string s) {
+bool isAlnum(string s) {
     unsafe {
-        return ax_str_is_alnum(s)
+        return ax_str_is_alnum(s) != 0
     }
 }
 
@@ -288,12 +288,12 @@ int isAlnum(string s) {
  * 函数名：containsRune
  * 功能：判断字符串 s 是否包含指定的 UTF-8 码点 cp
  * 输入参数：s (string) - 主字符串；cp (int) - 待查找的 Unicode 码点
- * 输出参数：int - 1 表示包含，0 表示不包含
+ * 输出参数：bool - true 表示包含，false 表示不包含
  * 修订日期：2026-11-30
  */
-int containsRune(string s, int cp) {
+bool containsRune(string s, int cp) {
     unsafe {
-        return ax_str_contains_rune(s, cp)
+        return ax_str_contains_rune(s, cp) != 0
     }
 }
 
@@ -301,12 +301,12 @@ int containsRune(string s, int cp) {
  * 函数名：containsAny
  * 功能：判断 s 是否包含 chars 中的任意字符
  * 输入参数：s (string) - 主字符串；chars (string) - 字符集
- * 输出参数：int - 1 表示包含任意字符，0 表示不包含
+ * 输出参数：bool - true 表示包含任意字符，false 表示不包含
  * 修订日期：2026-11-30
  */
-int containsAny(string s, string chars) {
+bool containsAny(string s, string chars) {
     unsafe {
-        return ax_str_contains_any(s, chars)
+        return ax_str_contains_any(s, chars) != 0
     }
 }
 
@@ -353,12 +353,12 @@ string title(string s) {
  * 函数名：equalFold
  * 功能：忽略大小写比较两个字符串是否相等（仅处理 ASCII 大小写）
  * 输入参数：a (string) - 第一个字符串；b (string) - 第二个字符串
- * 输出参数：int - 1 表示相等，0 表示不相等
+ * 输出参数：bool - true 表示相等，false 表示不相等
  * 修订日期：2026-11-30
  */
-int equalFold(string a, string b) {
+bool equalFold(string a, string b) {
     unsafe {
-        return ax_str_equal_fold(a, b)
+        return ax_str_equal_fold(a, b) != 0
     }
 }
 
@@ -386,4 +386,257 @@ int toLowerRune(int c) {
     unsafe {
         return ax_str_to_lower_rune(c)
     }
+}
+
+/**
+ * 函数名：at
+ * 功能：按索引获取字符串 s 中的单个字符，越界返回空串 ""（对标 Go 切片索引安全访问）
+ * 输入参数：s (string) - 主字符串；i (int) - 字符索引
+ * 输出参数：string - 索引处的字符，越界返回 ""
+ * 修订日期：2026-12-20
+ */
+string at(string s, int i) {
+    if i < 0 || i >= s.len() {
+        return ""
+    }
+    return s.at(i) ?? ""
+}
+
+/**
+ * 函数名：split
+ * 功能：按分隔符 sep 分割字符串 s，返回子字符串数组
+ * 输入参数：s (string) - 待分割的字符串；sep (string) - 分隔符
+ * 输出参数：string[] - 分割后的子字符串数组；若 sep 为空，按单字符分割
+ * 修订日期：2026-12-20
+ */
+string[] split(string s, string sep) {
+    if sep.len() == 0 {
+        string[] result = []
+        int n = s.len()
+        for i in 0..n {
+            string ch = s.at(i) ?? ""
+            result.push(ch)
+        }
+        return result
+    }
+    return s.split(sep)
+}
+
+/**
+ * 函数名：fields
+ * 功能：按空白字符分割字符串 s，返回非空字段数组（对标 Go strings.Fields）
+ * 输入参数：s (string) - 待分割的字符串
+ * 输出参数：string[] - 非空字段数组
+ * 修订日期：2026-12-20
+ */
+string[] fields(string s) {
+    string[] result = []
+    int n = s.len()
+    int i = 0
+    for i < n {
+        string ch = s.at(i) ?? ""
+        int cp = int(ch.codepointAt(0) ?? 0)
+        // 跳过空白字符（空格、制表符、换行、回车、垂直制表、换页）
+        if cp == 0x09 || cp == 0x0A || cp == 0x0B || cp == 0x0C || cp == 0x0D || cp == 0x20 {
+            i = i + 1
+            continue
+        }
+        // 收集一个非空白字段
+        string field = ""
+        for i < n {
+            string ch2 = s.at(i) ?? ""
+            int cp2 = int(ch2.codepointAt(0) ?? 0)
+            if cp2 == 0x09 || cp2 == 0x0A || cp2 == 0x0B || cp2 == 0x0C || cp2 == 0x0D || cp2 == 0x20 {
+                break
+            }
+            field = field + ch2
+            i = i + 1
+        }
+        result.push(field)
+    }
+    return result
+}
+
+/**
+ * 函数名：trimPrefix
+ * 功能：若字符串 s 以 prefix 开头，去掉前缀并返回剩余部分；否则返回 s 原样
+ * 输入参数：s (string) - 待处理的字符串；prefix (string) - 前缀
+ * 输出参数：string - 去掉前缀后的字符串，或原字符串
+ * 修订日期：2026-12-20
+ */
+string trimPrefix(string s, string prefix) {
+    if startsWith(s, prefix) {
+        string result = ""
+        int n = s.len()
+        int pLen = prefix.len()
+        for i in pLen..n {
+            string ch = s.at(i) ?? ""
+            result = result + ch
+        }
+        return result
+    }
+    return s
+}
+
+/**
+ * 函数名：trimSuffix
+ * 功能：若字符串 s 以 suffix 结尾，去掉后缀并返回剩余部分；否则返回 s 原样
+ * 输入参数：s (string) - 待处理的字符串；suffix (string) - 后缀
+ * 输出参数：string - 去掉后缀后的字符串，或原字符串
+ * 修订日期：2026-12-20
+ */
+string trimSuffix(string s, string suffix) {
+    if endsWith(s, suffix) {
+        string result = ""
+        int n = s.len()
+        int sufLen = suffix.len()
+        for i in 0..(n - sufLen) {
+            string ch = s.at(i) ?? ""
+            result = result + ch
+        }
+        return result
+    }
+    return s
+}
+
+/**
+ * 函数名：trimLeft
+ * 功能：去掉字符串 s 左侧所有在 cutset 中的字符（对标 Go strings.TrimLeft）
+ * 输入参数：s (string) - 待处理的字符串；cutset (string) - 字符集
+ * 输出参数：string - 去掉左侧字符后的字符串
+ * 修订日期：2026-12-20
+ */
+string trimLeft(string s, string cutset) {
+    int n = s.len()
+    int i = 0
+    for i < n {
+        string ch = s.at(i) ?? ""
+        int cp = int(ch.codepointAt(0) ?? 0)
+        int found = 0
+        int j = 0
+        int m = cutset.len()
+        for j < m {
+            string c2 = cutset.at(j) ?? ""
+            int cp2 = int(c2.codepointAt(0) ?? 0)
+            if cp == cp2 {
+                found = 1
+                break
+            }
+            j = j + 1
+        }
+        if found == 0 {
+            break
+        }
+        i = i + 1
+    }
+    string result = ""
+    for i < n {
+        string ch = s.at(i) ?? ""
+        result = result + ch
+        i = i + 1
+    }
+    return result
+}
+
+/**
+ * 函数名：trimRight
+ * 功能：去掉字符串 s 右侧所有在 cutset 中的字符（对标 Go strings.TrimRight）
+ * 输入参数：s (string) - 待处理的字符串；cutset (string) - 字符集
+ * 输出参数：string - 去掉右侧字符后的字符串
+ * 修订日期：2026-12-20
+ */
+string trimRight(string s, string cutset) {
+    int n = s.len()
+    int i = n - 1
+    for i >= 0 {
+        string ch = s.at(i) ?? ""
+        int cp = int(ch.codepointAt(0) ?? 0)
+        int found = 0
+        int j = 0
+        int m = cutset.len()
+        for j < m {
+            string c2 = cutset.at(j) ?? ""
+            int cp2 = int(c2.codepointAt(0) ?? 0)
+            if cp == cp2 {
+                found = 1
+                break
+            }
+            j = j + 1
+        }
+        if found == 0 {
+            break
+        }
+        i = i - 1
+    }
+    string result = ""
+    int k = 0
+    for k <= i {
+        string ch = s.at(k) ?? ""
+        result = result + ch
+        k = k + 1
+    }
+    return result
+}
+
+/**
+ * 函数名：join
+ * 功能：用 sep 连接字符串数组 parts，返回连接后的字符串（对标 Go strings.Join）
+ * 输入参数：parts (string[]) - 字符串数组；sep (string) - 分隔符
+ * 输出参数：string - 连接后的字符串
+ * 修订日期：2026-12-20
+ */
+string join(string[] parts, string sep) {
+    string result = ""
+    int n = parts.len()
+    int i = 0
+    for i < n {
+        if i > 0 {
+            result = result + sep
+        }
+        result = result + parts[i]
+        i = i + 1
+    }
+    return result
+}
+
+/**
+ * 函数名：indexRune
+ * 功能：返回码点 cp 在字符串 s 中首次出现的索引（对标 Go strings.IndexRune）
+ * 输入参数：s (string) - 主字符串；cp (int) - 待查找的 Unicode 码点
+ * 输出参数：int - 首次出现的索引，未找到返回 -1
+ * 修订日期：2026-12-20
+ */
+int indexRune(string s, int cp) {
+    int n = s.len()
+    int i = 0
+    for i < n {
+        string ch = s.at(i) ?? ""
+        int c = int(ch.codepointAt(0) ?? 0)
+        if c == cp {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+/**
+ * 函数名：lastIndexRune
+ * 功能：返回码点 cp 在字符串 s 中最后出现的索引（对标 Go strings.LastIndexRune）
+ * 输入参数：s (string) - 主字符串；cp (int) - 待查找的 Unicode 码点
+ * 输出参数：int - 最后出现的索引，未找到返回 -1
+ * 修订日期：2026-12-20
+ */
+int lastIndexRune(string s, int cp) {
+    int n = s.len()
+    int i = n - 1
+    for i >= 0 {
+        string ch = s.at(i) ?? ""
+        int c = int(ch.codepointAt(0) ?? 0)
+        if c == cp {
+            return i
+        }
+        i = i - 1
+    }
+    return -1
 }

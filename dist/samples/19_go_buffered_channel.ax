@@ -4,22 +4,23 @@
 
 import std.strconv
 import std.sync
+import std.chan
 
 Channel ch
 WaitGroup wg
 
 void sender(object ctx) {
     // 缓冲容量为 3，连续发送 3 个值不会阻塞
-    ch <- 10
-    ch <- 20
-    ch <- 30
+    std.chan.channelSend(&mut ch, 10)
+    std.chan.channelSend(&mut ch, 20)
+    std.chan.channelSend(&mut ch, 30)
     std.sync.waitgroupDone(&mut wg)
 }
 
 void receiver(object ctx) {
-    int v1 <- ch
-    int v2 <- ch
-    int v3 <- ch
+    int v1 = std.chan.channelReceive(&mut ch)
+    int v2 = std.chan.channelReceive(&mut ch)
+    int v3 = std.chan.channelReceive(&mut ch)
     int total = v1 + v2 + v3
     println("buffered values: ")
     println(strconv.itoa(v1))
@@ -32,7 +33,7 @@ void receiver(object ctx) {
 
 int main() {
     // 初始化容量为 3 的缓冲通道
-    std.sync.channelInit(&mut ch, 3)
+    std.chan.channelInit(&mut ch, 3)
 
     std.sync.waitgroupAdd(&mut wg, 2)
     go sender(0)
@@ -40,6 +41,6 @@ int main() {
 
     std.sync.waitgroupWait(&mut wg)
 
-    std.sync.channelDestroy(&mut ch)
+    std.chan.channelDestroy(&mut ch)
     return 0
 }

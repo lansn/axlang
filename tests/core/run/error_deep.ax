@@ -5,7 +5,6 @@
 //   3. throw 不同类型的错误（在 result 函数中）
 //   4. 捕获后继续执行
 // 注意：throw 只能在返回 result<...> 的函数中使用；error 变体：NotFound/Invalid/Money/IO
-import std.strconv
 
 result<int> divide(int a, int b) {
     if b == 0 {
@@ -26,7 +25,7 @@ int main() {
     try {
         int r = divide(10, 2)
         println("div10_2=")
-        println(strconv.itoa(r))   // 5
+        println(r)   // 5
     } catch error e {
         println("caught error")
     }

@@ -1,0 +1,11 @@
+// 测试顶层 switch（入口文件语法，自动包成隐式 main）
+int c = 0
+switch (10 + 5) {
+    case 15: {
+        c = 15
+    }
+    default: {
+        c = 0
+    }
+}
+print("top_switch_paren c=", c, "\n")

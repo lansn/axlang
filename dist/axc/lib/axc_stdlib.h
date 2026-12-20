@@ -10,6 +10,10 @@
 
 #include "axrt.h"
 
+/* AX_S(s)：从 C 字符串字面量创建 ax_str（不拥有缓冲，ax_str_free 空操作）。
+ * 短串（≤15 字节）走 SSO 内嵌，长串指向静态常量区，不登记 owned 表。 */
+#define AX_S(s) ax_str_make_lit((const uint8_t*)(s), (int64_t)(sizeof(s) - 1))
+
 /* ================================================================
  * sync 模块（对标 Go sync）
  * ax_std_* 函数由 axrt 原语包装

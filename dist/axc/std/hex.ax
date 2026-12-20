@@ -26,8 +26,8 @@ int[] decode(string input) {
     while i + 1 < input.len() {
         string c1 = input.at(i) ?? ""
         string c2 = input.at(i + 1) ?? ""
-        int v1 = hexVal(c1)
-        int v2 = hexVal(c2)
+        int v1 = val(c1)
+        int v2 = val(c2)
         if v1 < 0 || v2 < 0 {
             break
         }
@@ -37,7 +37,7 @@ int[] decode(string input) {
     return result
 }
 
-int hexVal(string c) {
+int val(string c) {
     int cp = c.codepointAt(0) ?? 0
     if cp >= 48 && cp <= 57 { return cp - 48 }
     if cp >= 97 && cp <= 102 { return cp - 97 + 10 }

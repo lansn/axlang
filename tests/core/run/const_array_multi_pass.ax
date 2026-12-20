@@ -4,28 +4,27 @@
 // 字面量写法：[[1,2],[3,4],[5,6]]（3 个数组，每个 2 个元素）
 // 预期输出：见 const_array_multi_pass.out
 
-import std.strconv
 
 int main() {
     // ---------- 二维 int 数组 ----------
     // int[2][3] = 3 个 int[2]
     const int[2][3] m2 = [[1, 2], [3, 4], [5, 6]]
-    println(strconv.itoa(m2[0][0]))   // 1
-    println(strconv.itoa(m2[1][1]))   // 4
-    println(strconv.itoa(m2[2][1]))   // 6
-    println(strconv.itoa(m2.len()))   // 3（外层长度）
+    println(m2[0][0])   // 1
+    println(m2[1][1])   // 4
+    println(m2[2][1])   // 6
+    println(m2.len())   // 3（外层长度）
 
     // ---------- 三维 int 数组 ----------
     // int[2][2][2] = 2 个 (2 个 int[2])
     const int[2][2][2] c3 = [[[1, 2], [3, 4]], [[5, 6], [7, 8]]]
-    println(strconv.itoa(c3[0][0][0]))  // 1
-    println(strconv.itoa(c3[1][1][1]))  // 8
+    println(c3[0][0][0])  // 1
+    println(c3[1][1][1])  // 8
 
     // ---------- 非 const 多维数组（可读写） ----------
     int[2][2] mm = [[10, 20], [30, 40]]
-    println(strconv.itoa(mm[0][1]))   // 20
+    println(mm[0][1])   // 20
     mm[1][0] = 99
-    println(strconv.itoa(mm[1][0]))   // 99
+    println(mm[1][0])   // 99
     free(mm)
 
     // ---------- 二维 string 数组 ----------

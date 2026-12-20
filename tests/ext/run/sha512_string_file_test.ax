@@ -1,6 +1,5 @@
 // tests/run/sha512_string_file_test.ax —— 测试 std.crypto.sha512 的 sumString 和 sumFile
 // 对标 Go crypto/sha512（FIPS 180-4）。所有函数采用 camelCase 命名。
-import std.strconv
 import std.crypto.sha512
 import std.file
 
@@ -10,7 +9,7 @@ int main() {
     int[] d1 = std.crypto.sha512.sumString("")
     int i1 = 0
     for i1 < 64 {
-        println(strconv.itoa(d1[i1]))
+        println(d1[i1])
         i1 = i1 + 1
     }
 
@@ -19,7 +18,7 @@ int main() {
     int[] d2 = std.crypto.sha512.sumString("a")
     int i2 = 0
     for i2 < 64 {
-        println(strconv.itoa(d2[i2]))
+        println(d2[i2])
         i2 = i2 + 1
     }
 
@@ -28,7 +27,7 @@ int main() {
     int[] d3 = std.crypto.sha512.sumString("abc")
     int i3 = 0
     for i3 < 64 {
-        println(strconv.itoa(d3[i3]))
+        println(d3[i3])
         i3 = i3 + 1
     }
 
@@ -37,7 +36,7 @@ int main() {
     int[] d4 = std.crypto.sha512.sumString("message digest")
     int i4 = 0
     for i4 < 64 {
-        println(strconv.itoa(d4[i4]))
+        println(d4[i4])
         i4 = i4 + 1
     }
 
@@ -47,7 +46,7 @@ int main() {
     int[] d5 = std.crypto.sha512.sumFile("sha512_tmp_test.txt")
     int i5 = 0
     for i5 < 64 {
-        println(strconv.itoa(d5[i5]))
+        println(d5[i5])
         i5 = i5 + 1
     }
     int r = std.file.remove("sha512_tmp_test.txt")

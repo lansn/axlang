@@ -1,4 +1,3 @@
-import std.strconv
 
 int main() {
     // object 判断表达式：运行时携带类型 tag
@@ -10,7 +9,7 @@ int main() {
         }
         case int x: {
             println("int")
-            println(strconv.itoa(x))
+            println(x)
         }
         default: {
             println("other")
@@ -21,7 +20,7 @@ int main() {
     switch n {
         case int x: {
             println("int42")
-            println(strconv.itoa(x))
+            println(x)
         }
         case string s: {
             println("string")

@@ -2,7 +2,6 @@
 // 验证 std.encoding.xml.marshal 标量路径（string/int/float/bool）、数组、map，
 // 以及 unmarshal 一层级对象
 
-import std.strconv
 import std.encoding.xml
 
 int main() {
@@ -39,8 +38,10 @@ int main() {
 
     // ---------- 4. unmarshal 一层级对象，rc 应为 0（C 层已支持嵌套子元素） ----------
     object v = null
-    int rc = xml.unmarshal("<root><name>hello</name><age>42</age></root>", &mut v)
-    println(strconv.itoa(rc))
+    unsafe {
+        int rc = xml.unmarshal("<root><name>hello</name><age>42</age></root>", &mut v)
+        println(rc)
+    }
 
     // ---------- 5. 嵌套复合类型 marshal ----------
     // int[][]：数组元素是 ax_arr（int[]）

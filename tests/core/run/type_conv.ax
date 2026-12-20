@@ -11,7 +11,7 @@ int main() {
     float f2 = 3.75
     int i2 = int(f2)
     println("float->int=")
-    println(strconv.itoa(i2))
+    println(i2)
 
     // int <-> string 通过 strconv
     string s1 = strconv.itoa(i)
@@ -21,7 +21,7 @@ int main() {
     string s2 = "123"
     int i3 = strconv.parseInt(s2, 10)
     println("string->int=")
-    println(strconv.itoa(i3))
+    println(i3)
 
     // bool <-> string 通过 strconv
     bool b = true
@@ -32,7 +32,7 @@ int main() {
     string s4 = "true"
     int b2 = strconv.parseBool(s4)
     println("string->bool=")
-    println(strconv.itoa(b2))
+    println(b2)
 
     // float <-> string 通过 strconv
     float f3 = 3.14
@@ -46,13 +46,13 @@ int main() {
     int32 i32 = int32(i16)
     int64 i64 = int64(i32)
     println("int8->int16->int32->int64=")
-    println(strconv.itoa(int(i64)))
+    println(int(i64))
 
     // byte <-> uint8
     byte by = 200
     uint8 u8 = uint8(by)
     println("byte->uint8=")
-    println(strconv.itoa(int(u8)))
+    println(int(u8))
 
     // decimal 与 int/float 的混合运算（用 println 多参数插值输出 decimal）
     decimal d = 10.5d

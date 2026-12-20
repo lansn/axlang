@@ -3,17 +3,18 @@
 
 import std.strconv
 import std.sync
+import std.chan
 
 Channel ch
 WaitGroup wg
 
 void sender(object ctx) {
-    ch <- 100
+    std.chan.channelSend(&mut ch, 100)
     std.sync.waitgroupDone(&mut wg)
 }
 
 void receiver(object ctx) {
-    int v <- ch
+    int v = std.chan.channelReceive(&mut ch)
     println("received=")
     println(strconv.itoa(v))  // 预期 100
     std.sync.waitgroupDone(&mut wg)
@@ -21,7 +22,7 @@ void receiver(object ctx) {
 
 int main() {
     // 初始化无缓冲通道（cap=0，rendezvous 模式）
-    std.sync.channelInit(&mut ch, 0)
+    std.chan.channelInit(&mut ch, 0)
 
     std.sync.waitgroupAdd(&mut wg, 2)
     go sender(0)
@@ -29,7 +30,7 @@ int main() {
 
     std.sync.waitgroupWait(&mut wg)
 
-    std.sync.channelDestroy(&mut ch)
+    std.chan.channelDestroy(&mut ch)
     println("rendezvous: PASS")
     return 0
 }

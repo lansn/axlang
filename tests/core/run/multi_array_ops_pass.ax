@@ -2,7 +2,6 @@
 // 验证：多维数组读取不再 hoist 中间层，直接生成嵌套 .v[idx] 表达式
 // 预期输出：见 multi_array_ops_pass.out
 
-import std.strconv
 
 // ---------- 累加二维数组所有元素（数组在函数内定义，避免移动所有权） ----------
 int sum2d_fixed() {
@@ -27,24 +26,24 @@ int get3d_fixed(int x, int y, int z) {
 int main() {
     // ========== 二维 int 数组（函数内） ==========
     println("sum2d=")
-    println(strconv.itoa(sum2d_fixed()))   // 1+2+3+4+5+6 = 21
+    println(sum2d_fixed())   // 1+2+3+4+5+6 = 21
 
     // ========== 可读写二维数组 ==========
     int[2][2] mm = [[10, 20], [30, 40]]
     println("mm_init_00=")
-    println(strconv.itoa(mm[0][0]))    // 10
+    println(mm[0][0])    // 10
     println("mm_init_11=")
-    println(strconv.itoa(mm[1][1]))    // 40
+    println(mm[1][1])    // 40
 
     mm[0][1] = 99                          // 多维数组写入，应直接生成 mm.v[0].v[1] = 99
     println("mm_after_set_01=")
-    println(strconv.itoa(mm[0][1]))    // 99
+    println(mm[0][1])    // 99
 
     // ========== 三维 int 数组 ==========
     println("c3_000=")
-    println(strconv.itoa(get3d_fixed(0, 0, 0)))  // 1
+    println(get3d_fixed(0, 0, 0))  // 1
     println("c3_111=")
-    println(strconv.itoa(get3d_fixed(1, 1, 1)))  // 8
+    println(get3d_fixed(1, 1, 1))  // 8
 
     // ========== 循环中反复读取多维数组（验证无 hoist 开销）==========
     int[3][3] grid = [[1, 2, 3], [4, 5, 6], [7, 8, 9]]
@@ -57,7 +56,7 @@ int main() {
         }
     }
     println("grid_total=")
-    println(strconv.itoa(total))      // 45
+    println(total)      // 45
     free(mm)
     free(grid)
 

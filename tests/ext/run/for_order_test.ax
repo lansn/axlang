@@ -1,0 +1,8 @@
+int n = 3
+int p = 0
+for p < n + 1 {
+    print(p)
+    print(" ")
+    p = p + 1
+}
+print("\n")

@@ -12,7 +12,7 @@ float32 add(float32 a, float32 b) {
 
 int main() {
     // int 重载：add(1, 2) -> 3
-    println(strconv.itoa(add(1, 2)))
+    println(add(1, 2))
     // float32 重载：add(1.5f32, 2.5f32) -> 4.0f32，通过 formatFloat(float)=Float32 输出
     println(strconv.formatFloat(add(1.5f32, 2.5f32)))
     return 0

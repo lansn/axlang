@@ -1,9 +1,8 @@
-import std.strconv
 
 int main() {
-    println(strconv.itoa(103547413))
-    println(strconv.itoa(0))
-    println(strconv.itoa(42))
-    println(strconv.itoa(-7))
+    println(103547413)
+    println(0)
+    println(42)
+    println(-7)
     return 0
 }

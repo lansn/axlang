@@ -1,6 +1,5 @@
 // tests/run/sha1_test.ax —— 标准库 std.sha1（对应 stdlib-plan.json 中 std.crypto.sha1）
 // 对标 Go crypto/sha1（RFC 3174）。所有函数采用 camelCase 命名。
-import std.strconv
 import std.crypto.sha1
 
 int main() {
@@ -11,7 +10,7 @@ int main() {
     int[] d1 = std.crypto.sha1.sum([])
     int i1 = 0
     for i1 < 20 {
-        println(strconv.itoa(d1[i1]))
+        println(d1[i1])
         i1 = i1 + 1
     }
 
@@ -20,7 +19,7 @@ int main() {
     int[] d2 = std.crypto.sha1.sum([97])
     int i2 = 0
     for i2 < 20 {
-        println(strconv.itoa(d2[i2]))
+        println(d2[i2])
         i2 = i2 + 1
     }
 
@@ -29,7 +28,7 @@ int main() {
     int[] d3 = std.crypto.sha1.sum([97, 98, 99])
     int i3 = 0
     for i3 < 20 {
-        println(strconv.itoa(d3[i3]))
+        println(d3[i3])
         i3 = i3 + 1
     }
 
@@ -38,7 +37,7 @@ int main() {
     int[] d4 = std.crypto.sha1.sum([109, 101, 115, 115, 97, 103, 101, 32, 100, 105, 103, 101, 115, 116])
     int i4 = 0
     for i4 < 20 {
-        println(strconv.itoa(d4[i4]))
+        println(d4[i4])
         i4 = i4 + 1
     }
 

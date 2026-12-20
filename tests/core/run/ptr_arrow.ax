@@ -4,7 +4,6 @@
 //   2. 多个字段均可通过 -> 访问
 //   3. 通过 -> 读取的值与直接访问结构体字段一致（共享内存）
 // 预期输出：见 ptr_arrow.out
-import std.strconv
 
 struct Pair {
     int a
@@ -17,24 +16,24 @@ int main() {
 
     // ---------- 1. -> 读取字段 ----------
     println("arrow_a=")
-    println(strconv.itoa(pp->a))   // 期望 10
+    println(pp->a)   // 期望 10
     println("arrow_b=")
-    println(strconv.itoa(pp->b))   // 期望 20
+    println(pp->b)   // 期望 20
 
     // ---------- 2. -> 与 (*ptr).field 等价 ----------
     println("deref_a=")
-    println(strconv.itoa((*pp).a))  // 期望 10
+    println((*pp).a)  // 期望 10
     println("deref_b=")
-    println(strconv.itoa((*pp).b))  // 期望 20
+    println((*pp).b)  // 期望 20
 
     // ---------- 3. 通过 -> 读取反映直接修改 ----------
     p.a = 100
     println("after_direct_write_a=")
-    println(strconv.itoa(pp->a))   // 期望 100
+    println(pp->a)   // 期望 100
 
     p.b = 200
     println("after_direct_write_b=")
-    println(strconv.itoa(pp->b))   // 期望 200
+    println(pp->b)   // 期望 200
 
     return 0
 }

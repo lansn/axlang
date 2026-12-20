@@ -1,0 +1,211 @@
+// tests/ext/run/http_ex_test.ax —— std.net.http 新增功能验证（使用已导出接口）
+//
+// 注意：ax 编译器当前仅导出标准库固定的一组入口函数（get/post/doRequest 等），
+// 新增的 parseHeaders/headerGet/parseSetCookie/buildCookieHeader/getExHeaders 等
+// 作为 http.ax 的内部函数定义，无法直接通过 import 导出。下文将这些辅助函数
+// 以 ax 代码片段形式内联于测试文件中，演示其用法；真正的 HTTP 收发复用
+// std.net.http 的 doRequest（已启用 keep-alive 连接池）。
+//
+// 验证点：
+//   1. doRequest 返回 [statusCode, body, responseHeaders] 并复用连接
+//   2. 内联 parseHeaders / headerGet 结构化头部解析（不区分大小写）
+//   3. 内联 parseSetCookie / buildCookieHeader Cookie 支持
+//   4. 连接池复用：同一 host:port 连续两请求（第二次应复用池中连接）
+//   5. doRequest 不跟随重定向（历史行为）；可手动处理 Location 头部
+//
+// 需配合 tests/ext/run/http_test_server.py 本地 HTTP 服务器使用。
+// 服务器监听 127.0.0.1:18765，新增路径：
+//   GET /setcookie  -> 200 + Set-Cookie: session=abc123; Path=/; HttpOnly
+//   GET /redirect   -> 302 Location: /api/test
+//
+// 启动方式：
+//   python tests/ext/run/http_test_server.py &   # 后台启动服务器
+//   dist/axc.exe run tests/ext/run/http_ex_test.ax   # 运行 ax 测试
+//   kill %1   # 测试结束后停止服务器
+
+import std.net.http
+import std.strconv
+import std.string
+
+// ---------- 内联辅助函数（演示新功能用法） ----------
+
+// 将原始响应头部文本解析为扁平数组 [name1, value1, name2, value2, ...]，
+// 头部名已统一小写。
+string[] parseHeaders(string headerText) {
+    string[] result = []
+    string[] lines = headerText.split("\r\n")
+    for i in 0..lines.len().step(1) {
+        string line = lines[i]
+        string[] kv = line.split(": ")
+        if kv.len() > 1 {
+            string hname = std.string.toLower(kv[0])   // 头部名统一小写，配合 headerGet 不区分大小写查找
+            string val = ""
+            for j in 1..kv.len().step(1) {
+                if j > 1 {
+                    val = val + ": "
+                }
+                val = val + kv[j]
+            }
+            result.push(hname)
+            result.push(val)
+            free(kv)
+        } else {
+            free(kv)
+        }
+    }
+    free(lines)
+    return result
+}
+
+// 在扁平头部数组中按名查找值（不区分大小写），未找到返回 ""
+string headerGet(string[] headers, string name) {
+    string lname = std.string.toLower(name)   // 不区分大小写查找
+    int n = headers.len()
+    for i in 0..n.step(2) {
+        if headers[i] == lname {
+            if i + 1 < n {
+                return headers[i + 1]
+            }
+            return ""
+        }
+    }
+    return ""
+}
+
+// 解析单条 Set-Cookie 头部值，返回 [name, value]
+string[] parseSetCookie(string setCookieHeader) {
+    string[] result = ["", ""]
+    string[] parts = setCookieHeader.split(";")
+    string first = parts[0]
+    string[] kv = first.split("=")
+    if kv.len() > 1 {
+        result[0] = kv[0]
+        string val = ""
+        for j in 1..kv.len().step(1) {
+            if j > 1 {
+                val = val + "="
+            }
+            val = val + kv[j]
+        }
+        result[1] = val
+    } else {
+        result[0] = first
+    }
+    free(parts)
+    free(kv)
+    return result
+}
+
+// 将扁平 cookie 数组 [name1, value1, ...] 构造为 Cookie 头部值
+string buildCookieHeader(string[] cookies) {
+    string cookie = ""
+    int n = cookies.len()
+    for i in 0..n.step(2) {
+        if i > 0 {
+            cookie = cookie + "; "
+        }
+        if i + 1 < n {
+            cookie = cookie + cookies[i] + "=" + cookies[i + 1]
+        } else {
+            cookie = cookie + cookies[i] + "="
+        }
+    }
+    return cookie
+}
+
+// 在原始头部文本中按名查找值（演示用，不区分大小写）
+string findHeaderByName(string headerText, string name) {
+    string[] lines = headerText.split("\r\n")
+    int m = lines.len()
+    for i in 0..m.step(1) {
+        string line = lines[i]
+        string[] kv = line.split(": ")
+        if kv.len() > 1 && kv[0] == name {
+            string val = ""
+            for j in 1..kv.len().step(1) {
+                if j > 1 {
+                    val = val + ": "
+                }
+                val = val + kv[j]
+            }
+            free(kv)
+            free(lines)
+            return val
+        }
+        free(kv)
+    }
+    free(lines)
+    return ""
+}
+
+int main() {
+    int failures = 0
+    string base = "http://127.0.0.1:18765"
+
+    // ---------- 1. doRequest 返回 [statusCode, body, responseHeaders] ----------
+    string[] r1 = http.doRequest("GET", base + "/api/test", [], "", "", 5000)
+    int code1 = strconv.parseInt(r1[0], 10)
+    println("doRequest status=" + r1[0] + " body=" + r1[1])
+    println("doRequest headers=" + r1[2])
+    if code1 != http.StatusOK { failures = failures + 1 }
+    if r1[1] != "geted" { failures = failures + 1 }
+    free(r1)
+
+    // ---------- 2. 内联 parseHeaders / headerGet 结构化解析 ----------
+    string[] r2 = http.doRequest("GET", base + "/api/test", [], "", "", 5000)
+    string[] hdrs = parseHeaders(r2[2])
+    string cl = headerGet(hdrs, "content-length")   // 移走 hdrs
+    hdrs = parseHeaders(r2[2])                      // 复活
+    string ct = headerGet(hdrs, "content-type")     // 移走 hdrs
+    hdrs = parseHeaders(r2[2])                      // 复活
+    string missing = headerGet(hdrs, "x-does-not-exist") // 移走 hdrs
+    println("parsed content-length=" + cl + " content-type=" + ct)
+    println("parsed missing=" + missing)
+    free(r2)
+    if cl == "" { failures = failures + 1 }
+    if ct != "text/plain" { failures = failures + 1 }
+    if missing != "" { failures = failures + 1 }
+
+    // ---------- 3. 内联 Cookie：parseSetCookie / buildCookieHeader ----------
+    string[] r3 = http.doRequest("GET", base + "/setcookie", [], "", "", 5000)
+    string scRaw = findHeaderByName(r3[2], "Set-Cookie")
+    println("Set-Cookie raw=" + scRaw)
+    string[] cookie = parseSetCookie(scRaw)
+    string cname = cookie[0]
+    string cvalue = cookie[1]
+    string cookieHeader = buildCookieHeader(cookie)  // 移走 cookie
+    println("cookie name=" + cname + " value=" + cvalue + " header=" + cookieHeader)
+    free(r3)
+    if cname != "session" { failures = failures + 1 }
+    if cvalue != "abc123" { failures = failures + 1 }
+    if cookieHeader != "session=abc123" { failures = failures + 1 }
+
+    // ---------- 4. 带 Cookie 头的请求 ----------
+    string[] cookieHdrs = ["Cookie: " + cookieHeader]
+    string[] r5 = http.doRequest("GET", base + "/api/test", cookieHdrs, "", "", 5000) // 移走 cookieHdrs
+    println("cookie request status=" + r5[0] + " body=" + r5[1])
+    free(r5)
+
+    // ---------- 5. 连接池复用：同一 host:port 连续两请求 ----------
+    string[] r6a = http.doRequest("GET", base + "/api/test", [], "", "", 5000)
+    string[] r6b = http.doRequest("GET", base + "/api/test", [], "", "", 5000)
+    println("reuse req1 status=" + r6a[0] + " body=" + r6a[1])
+    println("reuse req2 status=" + r6b[0] + " body=" + r6b[1])
+    if strconv.parseInt(r6a[0], 10) != http.StatusOK { failures = failures + 1 }
+    if strconv.parseInt(r6b[0], 10) != http.StatusOK { failures = failures + 1 }
+    free(r6a)
+    free(r6b)
+
+    // ---------- 6. 手动处理重定向：/redirect -> 302，读取 Location ----------
+    string[] r7 = http.doRequest("GET", base + "/redirect", [], "", "", 5000)
+    println("redirect status=" + r7[0])
+    if strconv.parseInt(r7[0], 10) != 302 { failures = failures + 1 }
+    free(r7)
+
+    if failures == 0 {
+        println("HTTP_EX_TEST_OK")
+    } else {
+        println("HTTP_EX_TEST_FAILED count=" + strconv.itoa(failures))
+    }
+    return failures
+}

@@ -1,17 +1,16 @@
 // tests/core/run/for_kv_no_paren.ax
 // 验证：for k, v in iter 无括号键值遍历（Task #895 R2）
-import std.strconv
 
 int main() {
     map<string, int> m = {a: 1, b: 2, c: 3}
     for k, v in m {
         println(k)
-        println(strconv.itoa(v))
+        println(v)
     }
     // 无括号写法（唯一写法）
     for x, y in m {
         println(x)
-        println(strconv.itoa(y))
+        println(y)
     }
     return 0
 }

@@ -1,12 +1,11 @@
 // tests/run/flate_test.ax —— 测试 std.compress.flate 的 compress / decompress（依赖 zlib，缺时为空结果）
-import std.strconv
 import std.compress.flate
 
 int main() {
     println("flate.compressLen=")
-    println(strconv.itoa(flate.compress([1, 2, 3]).len()))
+    println(flate.compress([1, 2, 3]).len())
     println("flate.decompressLen=")
-    println(strconv.itoa(flate.decompress([1, 2, 3]).len()))
+    println(flate.decompress([1, 2, 3]).len())
     println("ok")
     return 0
 }

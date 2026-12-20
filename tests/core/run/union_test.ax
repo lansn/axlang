@@ -5,14 +5,13 @@
 //   3. match 对联合类型的穷举分支（Pat::Type，每个成员对应一个分支）
 //   4. is x as Type 对联合类型的运行时窄化（then/else 分支内类型收窄）
 
-import std.strconv
 
 int main() {
     // ---------- 1. 单类型 -> Union 隐式转换 ----------
     int|string u = 42
     int v = int(u)
     println("v=")
-    println(strconv.itoa(v))  // 42
+    println(v)  // 42
 
     u = "hello"
     string s = string(u)
@@ -26,7 +25,7 @@ int main() {
         string b => 1,
     }
     println("match_int=")
-    println(strconv.itoa(sum))  // 100
+    println(sum)  // 100
 
     w = "x"
     sum = match w {
@@ -34,14 +33,14 @@ int main() {
         string b => 1,
     }
     println("match_str=")
-    println(strconv.itoa(sum))  // 1
+    println(sum)  // 1
 
     // ---------- 3. is x as Type 运行时窄化 ----------
     int|string z = 200
     if is z as int {
         int narrowed = z
         println("narrowed_int=")
-        println(strconv.itoa(narrowed))  // 200
+        println(narrowed)  // 200
     } else {
         println("not_int")
     }

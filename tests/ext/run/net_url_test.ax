@@ -1,6 +1,5 @@
 // tests/run/net_url_test.ax —— 验证 std.net.url：parseUrl / urlEncode
 import std.net.url
-import std.strconv
 
 int main() {
     // ---------- parseUrl：基本 URL ----------

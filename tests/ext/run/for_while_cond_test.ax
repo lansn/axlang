@@ -1,0 +1,116 @@
+// for / while / if / match / switch 条件表达式综合回归测试
+// 覆盖：&&、||、复合条件、子表达式括号
+//
+// 复合条件预期（优先级：先算位运算/算术，再比较，最后逻辑 &&/||）：
+//   C1: 1 & 2 == 0 || 3 > 2   -> (0==0) || true  -> true  || true  -> true
+//   C2: 1 | 2 == 3 && 4 > 2   -> (3==3)  && true -> true  && true  -> true
+//   C3: 5 ^ 6 == 3 || 1 > 2   -> (3==3)  || false-> true  || false -> true
+//   C4: ~1 == -2 && 2 < 3     -> (-2==-2)&& true -> true  && true  -> true
+//   C5: 10 / 2 == 5 || 7 % 3 == 1  -> (5==5) || (1==1) -> true || true -> true
+//   C6: 1 == 2 || 3 == 4      -> false || false -> false
+//   C7: (1 & 2) == 0 && (3 > 2 || 4 < 1)  -> true && (true || false) -> true
+//
+// true 的条件：for/while 循环体执行（加 break 避免无限），if 进入分支
+// false 的条件（C6）：for/while 循环体不执行，if 不进入分支
+
+int main() {
+    // ============ if：全部复合条件 ============
+
+    int r1 = 0
+    if 1 & 2 == 0 || 3 > 2 {
+        r1 = 1
+    }
+    print("if_C1=", r1, "\n")
+
+    int r2 = 0
+    if 1 | 2 == 3 && 4 > 2 {
+        r2 = 2
+    }
+    print("if_C2=", r2, "\n")
+
+    int r3 = 0
+    if 5 ^ 6 == 3 || 1 > 2 {
+        r3 = 3
+    }
+    print("if_C3=", r3, "\n")
+
+    int r4 = 0
+    if ~1 == -2 && 2 < 3 {
+        r4 = 4
+    }
+    print("if_C4=", r4, "\n")
+
+    int r5 = 0
+    if 10 / 2 == 5 || 7 % 3 == 1 {
+        r5 = 5
+    }
+    print("if_C5=", r5, "\n")
+
+    int r6 = 0
+    if 1 == 2 || 3 == 4 {
+        r6 = 6
+    } else {
+        r6 = -6
+    }
+    print("if_C6=", r6, "\n")
+
+    int r7 = 0
+    if (1 & 2) == 0 && (3 > 2 || 4 < 1) {
+        r7 = 7
+    }
+    print("if_C7=", r7, "\n")
+
+    // ============ for：C1(true) 和 C6(false) ============
+
+    int f1 = 0
+    for 1 & 2 == 0 || 3 > 2 {
+        f1 = f1 + 1
+        if f1 > 2 { break }
+    }
+    print("for_C1 f1=", f1, "\n")
+
+    int f6 = 0
+    for 1 == 2 || 3 == 4 {
+        f6 = 99
+    }
+    print("for_C6 f6=", f6, "\n")
+
+    // ============ while：C1(true) 和 C6(false) ============
+
+    int w1 = 0
+    while 1 & 2 == 0 || 3 > 2 {
+        w1 = w1 + 1
+        if w1 > 2 { break }
+    }
+    print("while_C1 w1=", w1, "\n")
+
+    int w6 = 0
+    while 1 == 2 || 3 == 4 {
+        w6 = 99
+    }
+    print("while_C6 w6=", w6, "\n")
+
+    // ============ match：C1(true) ============
+    // match arm body 是表达式，用三元表达式体现复合条件
+    int m1 = match 42 {
+        _ => (1 & 2 == 0 || 3 > 2) ? 71 : 0
+    }
+    print("match_C1 m1=", m1, "\n")
+
+    // ============ switch：C1(true) ============
+    int s1 = 0
+    switch 5 {
+        case 5: {
+            if 1 & 2 == 0 || 3 > 2 {
+                s1 = 51
+            }
+        }
+        default: {
+            s1 = 0
+        }
+    }
+    print("switch_C1 s1=", s1, "\n")
+
+    print("all done\n")
+    return 0
+}

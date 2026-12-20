@@ -1,11 +1,10 @@
 // tests/run/os_test.ax —— 标准库 std.os
 import std.os
-import std.strconv
 
 int main() {
     int pid = int(os.getpid())
     println("pid=")
-    println(strconv.itoa(pid))
+    println(pid)
     string home = os.userHomeDir()
     println("home=")
     println(home)

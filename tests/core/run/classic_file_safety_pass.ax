@@ -2,16 +2,15 @@
 // 测试方法：等价类划分（文件存在/不存在）、边界值分析（空文件）
 // 验证点：文件存在性检查、打开不存在的文件、读取空文件
 // 预期：不存在的文件返回 false，空文件读取为空字符串
-import std.strconv
 import std.file
 
 int main() {
     // ---------- 文件存在性检查 ----------
     println("file_exists_current_dir=")
-    println(strconv.itoa(std.file.exists(".")))
+    println(std.file.exists("."))
 
     println("file_exists_nonexistent=")
-    println(strconv.itoa(std.file.exists("nonexistent_file_xyz.txt")))
+    println(std.file.exists("nonexistent_file_xyz.txt"))
 
     // ---------- 打开不存在的文件 ----------
     // std.file.open 对不存在的文件可能返回空句柄或触发错误
@@ -19,7 +18,9 @@ int main() {
     File f = std.file.open("nonexistent_file_xyz.txt")
     println("file_open_nonexistent_done")
 
-    std.file.close(&f)
+    unsafe {
+        std.file.close(&f)
+    }
 
     println("file_safety_ok")
     return 0

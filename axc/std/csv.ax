@@ -25,7 +25,7 @@ string[][] readAll(File r) {
     int n = lines.len()
     string[][] records = []
     records.resize(n)
-    for i in 0..n.step(1) {
+    for i in 0..n {
         records[i] = lines[i].split(",")
     }
     free(lines)
@@ -42,7 +42,7 @@ string[][] readAll(File r) {
 int write(File w, string[] record) {
     int n = record.len()
     string line = ""
-    for i in 0..n.step(1) {
+    for i in 0..n {
         if i > 0 {
             line = line + ","
         }

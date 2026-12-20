@@ -2,7 +2,6 @@
 // 测试方法：边界值分析（索引 0 / len-1 / len / -1）
 // 验证点：数组合法访问、越界访问、负索引
 // 预期：合法访问正常，越界访问触发 R_INDEX trap
-import std.strconv
 
 int main() {
     var arr = [100, 200, 300, 400, 500]
@@ -11,16 +10,16 @@ int main() {
     // ---------- 合法边界访问 ----------
     // 下边界：索引 0
     println("arr[0]=")
-    println(strconv.itoa(arr[0]))
+    println(arr[0])
 
     // 上边界：索引 len-1 = 4
     println("arr[4]=")
-    println(strconv.itoa(arr[4]))
+    println(arr[4])
 
     // ---------- 越界访问（预期触发 R_INDEX trap）----------
     // 索引等于长度 len
     println("arr[5]=")
-    println(strconv.itoa(arr[len]))
+    println(arr[len])
 
     free(arr)
     println("array_safety_ok")  // 不会到达

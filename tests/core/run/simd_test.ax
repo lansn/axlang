@@ -3,7 +3,6 @@
 // 使定长数组循环可被 GCC -O2 自动向量化（x86 SSE / ARM NEON / LSX）。
 // 语义取舍：@simd 函数内算术不产生溢出陷阱。
 // 期望输出：187 / 12（两行）
-import std.strconv
 
 type Vec16 = int[16]
 
@@ -38,7 +37,7 @@ float vscale(int n) {
 }
 
 int main() {
-    println(strconv.itoa(vadd(16)))          // 11 + 176 = 187
-    println(strconv.itoa(int(vscale(4))))    // 3.0 + 9.0 = 12.0 → 12
+    println(vadd(16))          // 11 + 176 = 187
+    println(int(vscale(4)))    // 3.0 + 9.0 = 12.0 → 12
     return 0
 }

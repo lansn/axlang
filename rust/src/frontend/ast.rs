@@ -32,12 +32,6 @@ pub enum Item {
         path: Vec<String>,
         alias: Option<String>,
         names: Option<Vec<String>>,
-        /// B5：`import C.header("stdio.h")` 的 C 头文件名；普通模块导入为 None。
-        /// sema 不解析该导入（无 ax 模块），backend 发射 `#include <header>`。
-        c_header: Option<String>,
-        /// X-P1-4：`import C.bind("foo.h")` 的 C 头文件名；自动绑定模式。
-        /// sema 收集后由 backend 解析头文件并发射 C 结构体/常量/函数原型声明。
-        c_bind: Option<String>,
     },
     ConstDecl {
         vis: Option<String>,
@@ -71,20 +65,22 @@ pub enum Item {
         is_pure: bool,
         /// D 语言风格属性：nothrow 函数不抛出错误，不调用可能 throw 的函数
         is_nothrow: bool,
-        /// P6-P2-T1：异步函数标记，调用点需用 await 获取结果，返回类型自动包装为 Future<T>
-        is_async: bool,
         /// D 语言风格：ref 返回值，按引用返回
         is_ref_return: bool,
-        /// 导出符号：shared library 模式下会被放进导出列表（def/version script）
-        is_export: bool,
-    },
+    /// 导出符号：shared library 模式下会被放进导出列表（def/version script）
+    is_export: bool,
+    /// P6 异步编程：async 函数，返回类型会被自动包装为 Future<T>
+    is_async: bool,
+},
     ClassDecl {
         vis: Option<String>,
         is_abstract: bool,
         is_final: bool,
         name: String,
         generics: Vec<TypeParam>,
-        impls: Vec<TPtr>,
+        /// 单一父类（单继承 `class Dog : Animal`）。None 表示无父类。
+        /// 多重继承与接口已砍掉，`:` 后只允许一个 class 类型，由 sema 填入 parent。
+        parent: Option<TPtr>,
         members: Vec<N<Member>>,
         /// 顶层 @attr（P0-5：仅占位透传；@packed/@align 仅 struct 支持）
         attrs: Vec<Attr>,
@@ -98,15 +94,6 @@ pub enum Item {
         attrs: Vec<Attr>,
         /// P0-7：true 表示这是 `union` 声明（成员共享同一存储），kind 仍为 "struct"
         is_union: bool,
-    },
-    InterfaceDecl {
-        vis: Option<String>,
-        name: String,
-        generics: Vec<TypeParam>,
-        extends: Vec<TPtr>,
-        methods: Vec<N<MethodSig>>,
-        /// 顶层属性（如 #[cfg(target = "arm")] 条件编译）
-        attrs: Vec<Attr>,
     },
     EnumDecl {
         vis: Option<String>,
@@ -126,7 +113,6 @@ pub enum Item {
         attrs: Vec<Attr>,
     },
     /// `extern "C" { ... }`：模块级外部 C 函数声明块（FFI）。
-    /// 每个元素为 `Item::FuncDecl`（body 为空，implicit=false）。
     /// attrs：顶层属性（如 #[cfg(target = "arm")] 条件编译）
     ExternBlock {
         funcs: Vec<N<Item>>,
@@ -153,34 +139,6 @@ pub enum Item {
         params: Vec<String>,
         body: MacroBody,
     },
-    /// `macro_rules! name { ($pat) => $body; ... }`：模式匹配宏（Rust 风格，P2）。
-    /// 与 `macro` 简单替换宏不同，macro_rules! 按 token 树模式匹配调用点，
-    /// 支持 `$变量:spec` 片段捕获和 `$(...)*` 重复展开。
-    MacroRulesDecl {
-        name: String,
-        rules: Vec<MacroRule>,
-    },
-    /// D 语言风格 `static if` 编译期条件编译。
-    /// `static if (cond) { items } else { items }`，cond 必须是编译期常量布尔表达式。
-    /// sema 只检查选中分支的 items，未选分支完全跳过（不注册符号、不报错、不生成代码）。
-    /// backend 只发射选中分支的 C 代码。
-    StaticIf {
-        cond: EPtr,
-        then_items: Vec<N<Item>>,
-        else_items: Vec<N<Item>>,
-    },
-    /// Kotlin/Swift 风格扩展方法：`extension String { fun ext() { ... } }`。
-    /// 为已存在的目标类型追加方法，不修改原类定义。ex methods 注册到
-    /// 目标 typedef 的 methods 表中，由 find_method 查找；不进入 vtable，
-    /// 后端生成独立 C 函数 `{TypeName}__{methodName}`，首参为接收者 `void* self_`。
-    ExtensionDecl {
-        /// 被扩展的目标类型（如 `String`、`Point`）
-        target_ty: TPtr,
-        /// 扩展方法列表（均为 Member::Method 实例方法，不含 static/override/abstract）
-        methods: Vec<N<Member>>,
-        /// 顶层属性
-        attrs: Vec<Attr>,
-    },
 }
 
 /// 宏体形态（P1 宏系统 v2）：表达式宏 or 语句块宏。
@@ -190,88 +148,6 @@ pub enum MacroBody {
     Expr(EPtr),
     /// 语句块宏体：`macro swap(a, b) { int t = a; a = b; b = t; }`
     Block(Block),
-}
-
-// ------------------------------------------------------------------ macro_rules!（P2 模式匹配宏）
-
-/// macro_rules! 的 token 树节点。调用点的 token 流先被解析为 TokenTree 序列，
-/// 再与规则的 matcher 逐节点匹配；展开时按 body 重建 token 流。
-#[derive(Clone, Debug)]
-pub enum TokenTree {
-    /// 单个词法 token
-    Token(Tok),
-    /// 分隔符包裹的子树：`(...)`, `[...]`, `{...}`
-    Group {
-        delim: Delimiter,
-        tts: Vec<TokenTree>,
-    },
-    /// 宏变量引用：`$name` 或 `$name:spec`
-    Var {
-        name: String,
-        spec: FragmentSpec,
-    },
-    /// 重复：`$(...)*` 或 `$(...),+` / `$(...)+`
-    Repeat {
-        separator: bool,
-        kind: RepeatKind,
-        tts: Vec<TokenTree>,
-    },
-}
-
-/// 重复种类
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RepeatKind {
-    /// 零次或多次：`$(...)*`
-    Star,
-    /// 一次或多次：`$(...)+`
-    Plus,
-}
-
-/// 分隔符种类
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Delimiter {
-    Paren,   // ( )
-    Bracket, // [ ]
-    Brace,   // { }
-}
-
-/// macro_rules! 片段说明符：决定如何从调用点捕获实参。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FragmentSpec {
-    /// 无说明符，默认按 expr 捕获（`$x`）
-    None,
-    /// 表达式片段（`$x:expr`）
-    Expr,
-    /// 语句片段（`$x:stmt`）
-    Stmt,
-    /// 标识符片段（`$x:ident`）
-    Ident,
-    /// 类型片段（`$x:ty`）
-    Ty,
-    /// 块片段（`$x:block`）
-    Block,
-}
-
-/// macro_rules! 单条规则：matcher + body。
-/// matcher 中 `$name:spec` 或 `$name` 为占位符，body 中 `$name` 为引用。
-/// `$(...)*` / `$(...),+` 重复在 matcher 和 body 中用 `Repeat` 标记节点表示。
-#[derive(Clone, Debug)]
-pub struct MacroRule {
-    /// 匹配模式 token 树序列（含 $name:spec 占位符）
-    pub matcher: Vec<TokenTree>,
-    /// 展开体 token 树序列（含 $name 引用和 $(...)* 重复）
-    pub body: Vec<TokenTree>,
-}
-
-/// `macro_rules! name { ... }`：编译期模式匹配宏（Rust 风格）。
-/// 文件内有效、先声明后使用；调用点在 expand 阶段按规则逐条尝试匹配，
-/// 匹配成功后展开为对应的 token 序列，再重新解析为 AST。
-///
-/// 调用形式：`name!(arg1, arg2)`（表达式位置）或 `name!(...);`（语句位置）。
-#[derive(Clone, Debug)]
-pub struct MacroRulesDecl {
-    pub name: String,
-    pub rules: Vec<MacroRule>,
 }
 
 #[derive(Clone, Debug)]
@@ -322,8 +198,6 @@ pub struct TypeParam {
     pub tok: Tok,
     pub name: String,
     pub constraints: Vec<String>,
-    /// B1：const 泛型参数（如 `const N`），其值由实例化时的整数实参给出
-    pub is_const: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -395,6 +269,9 @@ pub enum Stmt {
         inits: Vec<EPtr>,
         /// A4 语句级变量属性（如 @volatile）；顶层/局部共用。
         attrs: Vec<Attr>,
+        /// 阶段 1 自动释放：若类型为 string/bytes/数组等需释放类型，作用域退出时自动调用对应释放函数。
+        /// 由 sema 在 check_var_decl 中根据类型自动设置，用户无需手动写 defer free()。
+        auto_drop: bool,
     },
     VarTuple {
         names: Vec<String>,
@@ -482,13 +359,6 @@ pub enum Stmt {
     Unsafe {
         body: Block,
     },
-    /// `@arena(ar) { ... }`：arena 块，块内容器（map/slice）构造使用指定 arena 分配，
-    /// 内存由 arena_free 一次性释放（B4 Phase 3：按容器指定 arena）。
-    /// arena 从关键字移出，改为 `@arena` 属性语法。
-    Arena {
-        arena_var: String,
-        body: Block,
-    },
     /// `with expr as name { body }`：Python 风格上下文管理器。
     /// 求值 expr，调用其 `enter()` 方法将结果绑定给 name，
     /// 执行 body，无论正常结束还是异常都调用 `exit()`。
@@ -501,25 +371,6 @@ pub enum Stmt {
     StaticAssert {
         cond: EPtr,
         msg: Option<String>,
-    },
-    /// D 语言风格 `static if` 编译期条件编译（语句级）。
-    /// `static if <编译期常量布尔表达式> { stmts } else { stmts }`，可用于函数体内、
-    /// 类/struct 方法体内等任意语句作用域。cond 必须是编译期常量布尔表达式。
-    /// sema 只检查选中分支的语句，未选分支完全跳过（不注册符号、不报错、不生成代码）。
-    /// backend 只发射选中分支的 C 代码。
-    StaticIf {
-        cond: EPtr,
-        then_stmts: Vec<SPtr>,
-        else_stmts: Vec<SPtr>,
-    },
-    /// C# 风格 `lock(m) { body }` 互斥锁语句（P1 并发基础）。
-    /// 在 body 执行前对 mutex 加锁，body 执行后（含正常退出、return/break/continue
-    /// 等）均自动解锁。C 层生成 `ax_std_mutex_lock(&m)` / `ax_std_mutex_unlock(&m)`，
-    /// 中间用 defer 保证解锁总被执行。
-    /// expr 必须是 Mutex 类型（或实现 lock/unlock 的对象）。
-    Lock {
-        expr: EPtr,
-        body: Block,
     },
 }
 
@@ -626,7 +477,7 @@ pub enum ForKind {
 #[derive(Clone, Debug)]
 pub enum ForInit {
     Expr { expr: EPtr },
-    VarDecl { explicit_ty: Option<TPtr>, is_var: bool, names: Vec<String>, inits: Vec<EPtr> },
+    VarDecl { explicit_ty: Option<TPtr>, is_var: bool, names: Vec<String>, inits: Vec<EPtr>, auto_drop: bool },
 }
 
 /// for 的 step 部分：支持 `i++` / `i--` 以及普通表达式（如 `i = i + 1`）。
@@ -642,15 +493,6 @@ pub enum ForStep {
 pub enum SPart {
     Text(String),
     Interp { expr: EPtr, fmt: Option<u32> },
-}
-
-/// 内联汇编操作数（P1-5）：`"约束"(表达式)` 或旧形式裸标识符
-#[derive(Clone, Debug)]
-pub struct AsmOperand {
-    /// 约束串（如 "=r"、"r"）；None 表示旧形式裸标识符
-    pub constraint: Option<String>,
-    /// 操作数表达式（旧形式为单段 Path 标识符）
-    pub expr: EPtr,
 }
 
 #[derive(Clone, Debug)]
@@ -688,14 +530,14 @@ pub enum Expr {
     Deref { operand: EPtr },
     /// 模块级全局变量引用：读取全局变量的值
     GlobalRef { name: String },
-    Unary { op: String, operand: EPtr },
+    /// `++x` / `--x`（前置，postfix=false）或 `x++` / `x--`（后置，postfix=true）。
+    /// 前置返回递增/递减后的新值；后置返回递增/递减前的旧值。
+    Unary { op: String, operand: EPtr, postfix: bool },
     Binary { op: String, lhs: EPtr, rhs: EPtr },
     Ternary { cond: EPtr, then_: EPtr, els: EPtr },
     Coalesce { lhs: EPtr, rhs: EPtr },
     Range { lo: EPtr, hi: EPtr, inclusive: bool },
     Try { inner: EPtr },
-    /// `await expr`：在 async 函数内等待异步结果，仅限 async 函数体内出现（sema 校验）
-    Await { inner: EPtr },
     /// `new T(...)` / `new T<args>(...)`（P1 泛型特化：显式类型实参）
     New { path: Vec<String>, targs: Vec<TPtr>, args: Vec<N<Arg>> },
     If(Box<IfNode>),
@@ -718,17 +560,6 @@ pub enum Expr {
         expr: Option<EPtr>,
         /// 接口名（用于 impl）
         interface: Option<Vec<String>>,
-    },
-    /// 内联汇编 `asm [volatile] "模板" : 输出操作数 : 输入操作数 : clobber`
-    /// 操作数两种形式（P1-5）：
-    ///   新形式：`"约束"(表达式)`，constraint 为 Some
-    ///   旧形式：裸标识符，constraint 为 None（输出推断 "=r"，输入推断 "r"）
-    InlineAsm {
-        asm_str: String,
-        volatile: bool,
-        outputs: Vec<AsmOperand>,
-        inputs: Vec<AsmOperand>,
-        clobbers: Vec<String>,
     },
     /// `alignof(T)`：编译期求类型对齐，返回 usize（C11 `_Alignof(T)`）。
     /// 双形式（P1 收尾）：类型形式 `alignof(int)`（ty），或表达式形式
@@ -755,48 +586,34 @@ pub enum Expr {
     /// `chan` 必须是 Channel 类型，`value` 必须是 int（或可强制转为 int）。
     /// 返回 int（发送结果码，0 表示成功）。
     ChanSend { chan: EPtr, value: EPtr },
+    /// P6 异步编程：`await expr` 表达式。await 只能出现在 async 函数体内，
+    /// 对 Future<T> 求值并解包为 T，挂起当前协程直到 Future 完成。
+    Await { operand: EPtr },
     /// B2 `static_assert(cond, "msg")` 作为表达式：编译期断言，cond 必须是编译期常量表达式。
     /// 返回 int（断言通过为 1，失败为 0，且会产生编译错误）。
     StaticAssert { cond: EPtr, msg: Option<String> },
-    /// Python 列表推导式：`[expr for var in range [if cond]]`
-    /// iter 期望为 Expr::Range，cond 可选。var 作用域限制在推导式内部。
-    ArrayComp {
-        elem: EPtr,   // 推导式产出的元素表达式
-        var: String,  // 循环变量名
-        iter: EPtr,   // 迭代源（Expr::Range）
-        cond: Option<EPtr>, // 可选过滤条件
-    },
-    /// C 预处理器 `#` 字符串化运算符（宏展开时使用）：`#param` 将形参值转为字符串字面量。
-    /// 仅在宏体内合法，由 parse_macro_decl 的宏体解析阶段识别并生成。
-    Stringify { target: EPtr },
-    /// C 预处理器 `##` token 拼接运算符（宏展开时使用）：`lhs##rhs` 将两个 token 拼接。
-    /// 仅在宏体内合法，由 parse_macro_decl 的宏体解析阶段识别并生成。
-    Concat { lhs: EPtr, rhs: EPtr },
 }
+
+// C 预处理器 `#` / `##` 运算符已砍掉，ax 不保留任何宏操作，
+// 需要时内嵌 C 代码实现字符串化或 token 拼接。
 
 // ---------------------------------------------------------------- 类型
 
 #[derive(Clone, Debug)]
 pub enum Ty {
     Named { path: Vec<String>, args: Vec<TPtr> },
-    /// B1 const 泛型实参：类型参数位置的整数常量（如 `Buffer<int, 4>` 的 4）
-    ConstArg { value: i128 },
     Array { elem: TPtr, len: Option<EPtr> },
     Nullable { inner: TPtr },
     Func { params: Vec<TPtr>, ret: TPtr },
+    /// P6 异步编程：`Future<T>` 类型，表示一个异步计算的句柄
+    Future { inner: TPtr },
     /// 指针类型 `T*`
     Ptr { inner: TPtr },
     /// P4-C 切片类型 `Slice<T>`：数组/动态数组的视图（指针+长度，不拥有底层数据）
     Slice { elem: TPtr },
-    /// B3 显式 SIMD 向量类型 `vector<T, N>`：N 路相同元素类型的向量（完整档）。
-    /// C 层按 struct { T data[N]; } 表示，运算由 ax_simd_* 运行期原语或裸 C 运算符实现。
-    Vector { elem: TPtr, lanes: i64 },
-    /// P6-P2-T1：`Future<T>` 异步句柄类型，表示一个将产生 T 类型结果的异步计算。
-    /// C 层按 `typedef struct { int state; int done; T result; } ax_future_<T>;` 表示。
-    Future { inner: TPtr },
-    /// `autodrop T*`：带作用域自动释放的指针。离开作用域时由编译器自动生成
+    /// `drop T*`：带作用域自动释放的指针。离开作用域时由编译器自动生成
     /// `ax_free(*ptr)`，用户无需手动 `free`。仅对显式标记的指针生效。
-    Autodrop { inner: TPtr },
+    Drop { inner: TPtr },
     /// Map 类型 `map<K, V>`，如 `map<string, int>`、`map<int, string[]>`
     Map { k: TPtr, v: TPtr },
     Tuple { elems: Vec<TPtr> },
@@ -887,16 +704,13 @@ fn dump_item(it: &Item, tok: &Tok, ind: usize, out: &mut Vec<String>) {
         Item::ClassDecl {
             vis,
             name,
-            impls,
+            parent,
             members,
             ..
         } => {
             let mut s = format!("CLASS {} vis={}", name, vis_s(vis));
-            if !impls.is_empty() {
-                s += &format!(
-                    " : {}",
-                    impls.iter().map(ex_ty).collect::<Vec<_>>().join(",")
-                );
+            if let Some(p) = &parent {
+                s += &format!(" : {}", ex_ty(p));
             }
             w(out, ind, s);
             for m in members {
@@ -908,34 +722,6 @@ fn dump_item(it: &Item, tok: &Tok, ind: usize, out: &mut Vec<String>) {
             w(out, ind, format!("{} {}", kw, name));
             for m in members {
                 dump_member(&m.k, ind + 1, out);
-            }
-        }
-        Item::InterfaceDecl {
-            name,
-            extends,
-            methods,
-            ..
-        } => {
-            w(
-                out,
-                ind,
-                format!(
-                    "INTERFACE {} :={}",
-                    name,
-                    extends.iter().map(ex_ty).collect::<Vec<_>>().join(",")
-                ),
-            );
-            for m in methods {
-                w(
-                    out,
-                    ind + 1,
-                    format!(
-                        "SIG {}{} ret={}",
-                        m.k.name,
-                        dump_params(&m.k.params),
-                        ex_ty(&m.k.ret)
-                    ),
-                );
             }
         }
         Item::EnumDecl { name, variants, variant_vals, .. } => {
@@ -982,94 +768,8 @@ fn dump_item(it: &Item, tok: &Tok, ind: usize, out: &mut Vec<String>) {
                 }
             }
         }
-        Item::MacroRulesDecl { name, rules } => {
-            w(out, ind, format!("MACRO_RULES {} rules={}", name, rules.len()));
-            for r in rules {
-                w(out, ind + 1, "RULE:".to_string());
-                w(out, ind + 2, format!("matcher={}", dump_tts(&r.matcher)));
-                w(out, ind + 2, format!("body={}", dump_tts(&r.body)));
-            }
-        }
-        Item::StaticIf { cond, then_items, else_items } => {
-            w(out, ind, format!("STATIC_IF {}", ex(cond)));
-            w(out, ind + 1, "THEN:".to_string());
-            for it in then_items {
-                dump_item(&it.k, &it.tok, ind + 2, out);
-            }
-            if !else_items.is_empty() {
-                w(out, ind + 1, "ELSE:".to_string());
-                for it in else_items {
-                    dump_item(&it.k, &it.tok, ind + 2, out);
-                }
-            }
-        }
-        Item::ExtensionDecl { target_ty, methods, .. } => {
-            w(out, ind, format!("EXTENSION {} methods={}", ex_ty(target_ty), methods.len()));
-            for m in methods {
-                dump_member(&m.k, ind + 1, out);
-            }
-        }
     }
     let _ = tok;
-}
-
-/// 将 TokenTree 序列格式化为字符串（用于 dump）。
-pub fn dump_tts(tts: &[TokenTree]) -> String {
-    tts.iter().map(dump_tt).collect::<Vec<_>>().join(" ")
-}
-
-/// 将单个 TokenTree 格式化为字符串（用于 dump）。
-fn dump_tt(tt: &TokenTree) -> String {
-    match tt {
-        TokenTree::Token(tok) => {
-            // kind 为 "IDENT"/"IntLit"/"FloatLit"/"StrLit" 时用 text()，其余直接用 kind
-            match tok.kind.as_str() {
-                "IDENT" => tok.text().to_string(),
-                "IntLit" => tok.text().to_string(),
-                "FloatLit" => tok.text().to_string(),
-                "StrLit" => {
-                    match &tok.val {
-                        crate::frontend::lexer::TokVal::Str(parts) => {
-                    let s: String = parts.iter().cloned().map(|p| match p {
-                        crate::frontend::lexer::StrPart::Text(t) => t.to_string(),
-                        crate::frontend::lexer::StrPart::Interp { .. } => "{...}".to_string(),
-                    }).collect();
-                            format!("\"{}\"", s)
-                        }
-                        _ => tok.text().to_string(),
-                    }
-                }
-                _ => tok.kind.clone(),
-            }
-        }
-        TokenTree::Group { delim, tts } => {
-            let (open, close) = match delim {
-                Delimiter::Paren => ("(", ")"),
-                Delimiter::Bracket => ("[", "]"),
-                Delimiter::Brace => ("{", "}"),
-            };
-            format!("{}{}{}", open, dump_tts(tts), close)
-        }
-        TokenTree::Var { name, spec } => {
-            let s = match spec {
-                FragmentSpec::None => format!("${}", name),
-                FragmentSpec::Expr => format!("${}:expr", name),
-                FragmentSpec::Stmt => format!("${}:stmt", name),
-                FragmentSpec::Ident => format!("${}:ident", name),
-                FragmentSpec::Ty => format!("${}:ty", name),
-                FragmentSpec::Block => format!("${}:block", name),
-            };
-            s
-        }
-        TokenTree::Repeat { separator, kind, tts } => {
-            let rep = match kind {
-                RepeatKind::Star => "*",
-                RepeatKind::Plus => "+",
-            };
-            let sep = if *separator { "," } else { "" };
-            format!("$({}{}{})", dump_tts(tts), sep, rep)
-        }
-    }
 }
 
 fn dump_member(m: &Member, ind: usize, out: &mut Vec<String>) {
@@ -1282,11 +982,6 @@ fn dump_stmt(s: &Stmt, tok: &Tok, ind: usize, out: &mut Vec<String>) {
             w(out, ind, "UNSAFE".to_string());
             dump_block(body, ind + 1, out);
         }
-        Stmt::Arena { arena_var, body } => {
-            w(out, ind, format!("ARENA {} {{", arena_var));
-            dump_block(body, ind + 1, out);
-            w(out, ind, "}".to_string());
-        }
         Stmt::With { expr, name, body } => {
             w(out, ind, format!("WITH {} AS {} {{", ex(expr), name));
             dump_block(body, ind + 1, out);
@@ -1317,21 +1012,6 @@ fn dump_stmt(s: &Stmt, tok: &Tok, ind: usize, out: &mut Vec<String>) {
                 msg.as_deref().unwrap_or("<none>")
             ),
         ),
-        Stmt::StaticIf { cond, then_stmts, else_stmts, .. } => {
-            w(out, ind, format!("STATIC_IF cond={}", ex(cond)));
-            for sp in then_stmts.iter() {
-                dump_stmt(&sp.k, &sp.tok, ind + 1, out);
-            }
-            w(out, ind, "ELSE".to_string());
-            for sp in else_stmts.iter() {
-                dump_stmt(&sp.k, &sp.tok, ind + 1, out);
-            }
-        }
-        Stmt::Lock { expr, body } => {
-            w(out, ind, format!("LOCK {} {{", ex(expr)));
-            dump_block(body, ind + 1, out);
-            w(out, ind, "}".to_string());
-        }
     }
     let _ = tok;
 }
@@ -1381,7 +1061,7 @@ fn dump_for_kind(s: &ForKind) -> String {
         ForKind::CStyle { init, cond, step } => {
             let init_s = init.as_ref().map_or_else(|| "".to_string(), |i| match i {
                 ForInit::Expr { expr } => ex(expr),
-                ForInit::VarDecl { explicit_ty, is_var, names, inits } => {
+                ForInit::VarDecl { explicit_ty, is_var, names, inits, .. } => {
                     let ty_s = explicit_ty.as_ref().map_or_else(|| "".to_string(), |t| format!("{} ", ex_ty(t)));
                     let var_kw = if *is_var { "var " } else { "" };
                     let ns = names.join(", ");
@@ -1463,7 +1143,6 @@ pub fn ex_ty(t: &TPtr) -> String {
             }
             s
         }
-        Ty::ConstArg { value } => value.to_string(),
         Ty::Array { elem, len } => match len {
             None => format!("{}[]", ex_ty(elem)),
             Some(e) => format!("{}[{}]", ex_ty(elem), ex(e)),
@@ -1474,13 +1153,11 @@ pub fn ex_ty(t: &TPtr) -> String {
             params.iter().map(ex_ty).collect::<Vec<_>>().join(","),
             ex_ty(ret)
         ),
+        /// P6 异步编程：`Future<T>`
+        Ty::Future { inner } => format!("Future<{}>", ex_ty(inner)),
         Ty::Ptr { inner } => format!("{}*", ex_ty(inner)),
         Ty::Slice { elem } => format!("slice<{}>", ex_ty(elem)),
-        /// B3 显式 SIMD 向量类型 `vector<T, N>`
-        Ty::Vector { elem, lanes } => format!("vector<{}, {}>", ex_ty(elem), lanes),
-        /// P6-P2-T1 `Future<T>`
-        Ty::Future { inner } => format!("future<{}>", ex_ty(inner)),
-        Ty::Autodrop { inner } => format!("autodrop<{}>", ex_ty(inner)),
+        Ty::Drop { inner } => format!("drop<{}>", ex_ty(inner)),
         /// Map 类型 `map<K, V>`
         Ty::Map { k, v } => format!("map<{}, {}>", ex_ty(k), ex_ty(v)),
         Ty::Tuple { elems } => format!(
@@ -1536,13 +1213,6 @@ pub fn ex(e: &EPtr) -> String {
             "[{}]",
             elems.iter().map(ex).collect::<Vec<_>>().join(",")
         ),
-        Expr::ArrayComp { elem, var, iter, cond } => format!(
-            "[{} for {} in {}{}]",
-            ex(elem),
-            var,
-            ex(iter),
-            cond.as_ref().map_or_else(String::new, |c| format!(" if {}", ex(c)))
-        ),
         Expr::BraceLit { pairs } => format!(
             "{{{}}}",
             pairs
@@ -1582,7 +1252,13 @@ pub fn ex(e: &EPtr) -> String {
         Expr::AddrOf { operand, .. } => format!("&{}", ex(operand)),
         Expr::Deref { operand } => format!("*{}", ex(operand)),
         Expr::GlobalRef { name } => format!("GLOBAL({})", name),
-        Expr::Unary { op, operand } => format!("({}{})", op, ex(operand)),
+        Expr::Unary { op, operand, postfix } => {
+            if *postfix {
+                format!("({}{})", ex(operand), op)
+            } else {
+                format!("({}{})", op, ex(operand))
+            }
+        }
         Expr::Binary { op, lhs, rhs } => format!("({} {} {})", ex(lhs), op, ex(rhs)),
         Expr::Ternary { cond, then_, els } => {
             format!("({} ? {} : {})", ex(cond), ex(then_), ex(els))
@@ -1608,12 +1284,11 @@ pub fn ex(e: &EPtr) -> String {
                 args.iter().map(|a| ex(&a.k.expr)).collect::<Vec<_>>().join(",")
             )
         }
-        /// P6-P2-T1 `await expr`
-        Expr::Await { inner } => format!("AWAIT({})", ex(inner)),
-        /// `<-ch`：从通道接收一个值
         Expr::ChanRecv { chan } => format!("RECV({})", ex(chan)),
         /// `ch <- v`：向通道发送一个值
         Expr::ChanSend { chan, value } => format!("SEND({}, {})", ex(chan), ex(value)),
+        /// P6 异步编程：`await expr`
+        Expr::Await { operand } => format!("AWAIT({})", ex(operand)),
         /// `static_assert(cond, "msg")` 作为表达式
         Expr::StaticAssert { cond, msg } => {
             let m = msg.as_deref().unwrap_or("");
@@ -1624,26 +1299,6 @@ pub fn ex(e: &EPtr) -> String {
         Expr::AnonFunc { params, .. } => format!("ANON{}", dump_params(params)),
         Expr::BlockLit { .. } => "BLOCK-LIT".to_string(),
         Expr::IsType { kind, .. } => format!("is({})", kind),
-        Expr::InlineAsm { asm_str, volatile, outputs, inputs, clobbers } => {
-            let vol = if *volatile { "volatile " } else { "" };
-            let fmt_ops = |ops: &[AsmOperand]| {
-                ops.iter()
-                    .map(|o| match &o.constraint {
-                        Some(c) => format!("\"{}\"({})", c, ex(&o.expr)),
-                        None => ex(&o.expr),
-                    })
-                    .collect::<Vec<_>>()
-                    .join(",")
-            };
-            format!(
-                "asm {}@\"{}\" : {} : {} : {}",
-                vol,
-                asm_str,
-                fmt_ops(outputs),
-                fmt_ops(inputs),
-                clobbers.join(",")
-            )
-        }
         Expr::AlignOf { ty, expr } => match (ty, expr) {
             (Some(t), _) => format!("alignof({})", ex_ty(t)),
             (_, Some(x)) => format!("alignof({})", ex(x)),
@@ -1660,7 +1315,5 @@ pub fn ex(e: &EPtr) -> String {
             (None, Some(f)) => format!("offsetof(<type>, {})", f),
             _ => "offsetof()".to_string(),
         },
-        Expr::Stringify { target } => format!("#{}", ex(target)),
-        Expr::Concat { lhs, rhs } => format!("({}##{})", ex(lhs), ex(rhs)),
     }
 }

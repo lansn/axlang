@@ -1,6 +1,5 @@
 // tests/run/mutual_recursion_mixed_pass.ax —— 互递归中混合自递归和互递归测试
 // 验证点：环中某函数既调用自身（自递归）又调用环内其他函数（互递归）。
-import std.strconv
 
 // ---------- 案例：f1 既自递归又互递归，f2 互递归 ----------
 // int f1(int n) { if (n <= 0) return 1; return f1(n - 1) + f2(n - 1) }
@@ -18,35 +17,35 @@ int f2(int n) {
 int main() {
     // f1(0) = 1
     println("f1_0=")
-    println(strconv.itoa(f1(0)))
+    println(f1(0))
 
     // f1(1) = f1(0) + f2(0) = 1 + 0 = 1
     println("f1_1=")
-    println(strconv.itoa(f1(1)))
+    println(f1(1))
 
     // f1(2) = f1(1) + f2(1) = 1 + f1(0) = 1 + 1 = 2
     println("f1_2=")
-    println(strconv.itoa(f1(2)))
+    println(f1(2))
 
     // f1(3) = f1(2) + f2(2) = 2 + f1(1) = 2 + 1 = 3
     println("f1_3=")
-    println(strconv.itoa(f1(3)))
+    println(f1(3))
 
     // f2(0) = 0
     println("f2_0=")
-    println(strconv.itoa(f2(0)))
+    println(f2(0))
 
     // f2(1) = f1(0) = 1
     println("f2_1=")
-    println(strconv.itoa(f2(1)))
+    println(f2(1))
 
     // f2(2) = f1(1) = 1
     println("f2_2=")
-    println(strconv.itoa(f2(2)))
+    println(f2(2))
 
     // f2(3) = f1(2) = 2
     println("f2_3=")
-    println(strconv.itoa(f2(3)))
+    println(f2(3))
 
     return 0
 }

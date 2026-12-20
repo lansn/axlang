@@ -1,5 +1,4 @@
 // tests/run/test_defer_free_comprehensive.ax —— 综合验证 defer free(x) 不触发 E7013
-import std.strconv
 
 class Box<T> {
     T v

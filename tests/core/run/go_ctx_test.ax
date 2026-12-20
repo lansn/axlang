@@ -1,0 +1,21 @@
+// tests/core/run/go_ctx_test.ax
+// 验证 `go f()` / `go f` 的 ctx 参数可选，不传时默认 NULL（0）
+import std.chan
+
+Channel unbuf
+
+void worker(object ctx) {
+    unbuf <- 42
+}
+
+int main() {
+    unsafe {
+        chan.channelInit(&mut unbuf, 0)
+        go worker()        // 带括号，不传 ctx
+        int v <- unbuf
+        println("v=")
+        println(v)
+        chan.channelDestroy(&mut unbuf)
+    }
+    return 0
+}

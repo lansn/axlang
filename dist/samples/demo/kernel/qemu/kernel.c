@@ -41,10 +41,11 @@ static void kernel__vga_putc_at(int64_t p_index, int64_t p_ch, int64_t p_attr) {
 
 /* 向串口 COM1 写入一个字符（端口 I/O，outb 指令）
  * outb 要求 8-bit 源值在 AL，16-bit 端口在 DX；ch 用 uint8_t、port 用 uint16_t
- * 避免 GCC 报 "inconsistent operand constraints" / "operand type mismatch for `out'" */
+ * [已移除内联 asm] outb 改由独立 .S/.c 文件实现，通过 extern "C" 链接调用
+ */
 static void kernel__serial_putc(uint8_t ch) {
     uint16_t port = (uint16_t)SERIAL_DATA;
-    asm volatile("outb %0, %1" : : "a"(ch), "d"(port));
+    /* arch_outb(port, ch); */  // 需在独立 C/汇编文件中实现
 }
 
 /* 向串口 COM1 写入以 NUL 结尾的字符串 */
@@ -103,9 +104,11 @@ int64_t kernel__kernel_main(void) {
     /* 串口输出启动信息（可在 QEMU -nographic -serial stdio 中看到） */
     kernel__serial_puts("axlang bare-metal kernel OK\r\n");
 
-    /* 空闲循环：hlt 等待中断 */
+    /* 空闲循环：hlt 等待中断
+ * [已移除内联 asm] hlt 改由独立 .S/.c 文件实现，通过 extern "C" 链接调用
+ */
     while (1) {
-        asm volatile("hlt");
+        /* arch_hlt(); */  // 需在独立 C/汇编文件中实现
     }
     return 0LL;
 }

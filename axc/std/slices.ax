@@ -1,5 +1,5 @@
 // axc/std/slices.ax —— axlang 标准库 slices 模块（ax 语法源码）
-// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
+// [CORE] 核心标准库：必须扎实，E7013 零泄漏
 //
 // 与用户库一样，由 ax 编译器直接解析，生成对应的 C 源码供 gcc 编译。
 //
@@ -22,34 +22,34 @@ import std.math
  * 函数名：containsInt
  * 功能：判断 int[] 是否包含指定值
  * 输入参数：s (int[]) - 整数数组；x (int) - 待查找的值
- * 输出参数：int - 1 表示包含，0 表示不包含
+ * 输出参数：bool - true 表示包含，false 表示不包含
  * 修订日期：2026-12-01
  */
-int containsInt(int[] s, int x) {
+bool containsInt(int[] s, int x) {
     int n = s.len()
-    for i in 0..n.step(1) {
+    for i in 0..n {
         if s[i] == x {
-            return 1
+            return true
         }
     }
-    return 0
+    return false
 }
 
 /**
  * 函数名：containsString
  * 功能：判断 string[] 是否包含指定值
  * 输入参数：s (string[]) - 字符串数组；x (string) - 待查找的值
- * 输出参数：int - 1 表示包含，0 表示不包含
+ * 输出参数：bool - true 表示包含，false 表示不包含
  * 修订日期：2026-12-01
  */
-int containsString(string[] s, string x) {
+bool containsString(string[] s, string x) {
     int n = s.len()
-    for i in 0..n.step(1) {
+    for i in 0..n {
         if s[i] == x {
-            return 1
+            return true
         }
     }
-    return 0
+    return false
 }
 
 /**
@@ -61,7 +61,7 @@ int containsString(string[] s, string x) {
  */
 int indexInt(int[] s, int x) {
     int n = s.len()
-    for i in 0..n.step(1) {
+    for i in 0..n {
         if s[i] == x {
             return i
         }
@@ -78,7 +78,7 @@ int indexInt(int[] s, int x) {
  */
 int indexString(string[] s, string x) {
     int n = s.len()
-    for i in 0..n.step(1) {
+    for i in 0..n {
         if s[i] == x {
             return i
         }
@@ -137,7 +137,7 @@ int[] cloneInt(int[] s) {
     int n = s.len()
     int[] result = []
     result.resize(n)
-    for i in 0..n.step(1) {
+    for i in 0..n {
         result[i] = s[i]
     }
     return result
@@ -154,7 +154,7 @@ string[] cloneStr(string[] s) {
     int n = s.len()
     string[] result = []
     result.resize(n)
-    for i in 0..n.step(1) {
+    for i in 0..n {
         result[i] = s[i]
     }
     return result
@@ -169,7 +169,7 @@ string[] cloneStr(string[] s) {
  */
 void fillInt(ref int[] s, int v) {
     int n = s.len()
-    for i in 0..n.step(1) {
+    for i in 0..n {
         s[i] = v
     }
 }
@@ -183,7 +183,7 @@ void fillInt(ref int[] s, int v) {
  */
 void fillStr(ref string[] s, string v) {
     int n = s.len()
-    for i in 0..n.step(1) {
+    for i in 0..n {
         s[i] = v
     }
 }
@@ -234,7 +234,7 @@ void insertStr(ref string[] s, int i, string v) {
 void deleteRangeInt(ref int[] s, int i, int j) {
     int n = s.len()
     int removed = j - i
-    for k in j..n.step(1) {
+    for k in j..n {
         s[k - removed] = s[k]
     }
     s.resize(n - removed)
@@ -250,7 +250,7 @@ void deleteRangeInt(ref int[] s, int i, int j) {
 void deleteRangeStr(ref string[] s, int i, int j) {
     int n = s.len()
     int removed = j - i
-    for k in j..n.step(1) {
+    for k in j..n {
         s[k - removed] = s[k]
     }
     s.resize(n - removed)
@@ -269,7 +269,7 @@ int minInt(int[] s) {
         return 0
     }
     int m = s[0]
-    for i in 1..n.step(1) {
+    for i in 1..n {
         if s[i] < m {
             m = s[i]
         }
@@ -290,7 +290,7 @@ int maxInt(int[] s) {
         return 0
     }
     int m = s[0]
-    for i in 1..n.step(1) {
+    for i in 1..n {
         if s[i] > m {
             m = s[i]
         }
@@ -308,7 +308,7 @@ int maxInt(int[] s) {
 int sumInt(int[] s) {
     int n = s.len()
     int total = 0
-    for i in 0..n.step(1) {
+    for i in 0..n {
         total = total + s[i]
     }
     return total
@@ -327,7 +327,7 @@ float minFloat(float[] s) {
         return float(0)
     }
     float m = s[0]
-    for i in 1..n.step(1) {
+    for i in 1..n {
         if std.math.compare(s[i], m) < int32(0) {
             m = s[i]
         }
@@ -348,7 +348,7 @@ float maxFloat(float[] s) {
         return float(0)
     }
     float m = s[0]
-    for i in 1..n.step(1) {
+    for i in 1..n {
         if std.math.compare(s[i], m) > int32(0) {
             m = s[i]
         }
@@ -366,8 +366,50 @@ float maxFloat(float[] s) {
 float sumFloat(float[] s) {
     int n = s.len()
     float total = 0.0
-    for i in 0..n.step(1) {
+    for i in 0..n {
         total = total + s[i]
     }
     return total
+}
+
+/**
+ * 函数名：concatInt
+ * 功能：连接两个 int[] 数组，返回新数组（对标 Go slices.Concat）
+ * 输入参数：a (int[]) - 第一个数组；b (int[]) - 第二个数组
+ * 输出参数：int[] - 连接后的数组
+ * 修订日期：2026-12-20
+ */
+int[] concatInt(int[] a, int[] b) {
+    int na = a.len()
+    int nb = b.len()
+    int[] result = []
+    result.resize(na + nb)
+    for i in 0..na {
+        result[i] = a[i]
+    }
+    for j in 0..nb {
+        result[na + j] = b[j]
+    }
+    return result
+}
+
+/**
+ * 函数名：concatStr
+ * 功能：连接两个 string[] 数组，返回新数组（对标 Go slices.Concat）
+ * 输入参数：a (string[]) - 第一个数组；b (string[]) - 第二个数组
+ * 输出参数：string[] - 连接后的数组
+ * 修订日期：2026-12-20
+ */
+string[] concatStr(string[] a, string[] b) {
+    int na = a.len()
+    int nb = b.len()
+    string[] result = []
+    result.resize(na + nb)
+    for i in 0..na {
+        result[i] = a[i]
+    }
+    for j in 0..nb {
+        result[na + j] = b[j]
+    }
+    return result
 }

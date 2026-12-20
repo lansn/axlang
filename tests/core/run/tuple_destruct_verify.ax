@@ -25,33 +25,33 @@ import std.strconv
 int main() {
     // 1. 直接从元组字面量解构
     var (a, b) = (10, 20)
-    println(strconv.itoa(a))
-    println(strconv.itoa(b))
+    println(a)
+    println(b)
 
     // 2. 从元组类型变量解构
     var p = (100, 200)
     var (c, d) = p
-    println(strconv.itoa(c))
-    println(strconv.itoa(d))
+    println(c)
+    println(d)
 
     // 3. 从函数返回值解构
     var (n, s) = get_pair()
-    println(strconv.itoa(n))
+    println(n)
     println(s)
 
     // 4. _ 占位符
     var (x, _) = (7, 8)
-    println(strconv.itoa(x))
+    println(x)
 
     // 5. 变量数 < 元素数，多余被忽略
     var (u, v) = (100, 200, 300)
-    println(strconv.itoa(u))
-    println(strconv.itoa(v))
+    println(u)
+    println(v)
 
     // 6. t.0 / t.1 直接元素访问
     var t = (50, 60)
-    println(strconv.itoa(t.0))
-    println(strconv.itoa(t.1))
+    println(t.0)
+    println(t.1)
 
     // 7. 元组比较
     var p1 = (1, 2)
@@ -65,10 +65,10 @@ int main() {
     var (p1_, p2_) = nn
     var (a1, b1) = p1_
     var (c1, d1) = p2_
-    println(strconv.itoa(a1))
-    println(strconv.itoa(b1))
-    println(strconv.itoa(c1))
-    println(strconv.itoa(d1))
+    println(a1)
+    println(b1)
+    println(c1)
+    println(d1)
 
     // 9. 三元素解构（来自函数返回值）
     var (_, s2, f) = get_triple_and_str()

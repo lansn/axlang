@@ -1,24 +1,33 @@
 // axc/std/bufio.ax —— axlang 标准库 bufio 模块（ax 语法源码）
-// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
+// [CORE] 核心标准库：必须扎实，E7013 零泄漏
 // 与用户库一样，由 ax 编译器直接解析，生成对应的 C 源码供 gcc 编译。
 //
 // 对标 Go bufio。ax 层仅包装 axrt C 原语，
-// 通过 extern "C" 声明 + unsafe 块调用，不引入 ax 编译器内建能力。
+// 通过 extern "C" 声明 + unsafe 块调用，不引入 ax 编译器内建能力.
 //
-// 导出函数命名采用 camelCase 风格，如 newReader / newWriter / scanner。
+// 注意：axlang 不支持 .Read() / .Write() 等方法语法，此处以函数式 API 提供，
+// 以 File 句柄作为首个参数，对标 Go bufio.Reader / bufio.Writer / bufio.Scanner.
+//
+// 导出函数命名采用 camelCase 风格，如 newReader / readLine / writeLine / scan。
 // ax 代码中通过 std.bufio.newReader(...) 调用模块级函数。
 
 extern "C" {
     File ax_file_buf_reader(File f);
     File ax_file_buf_writer(File f);
     File ax_file_buf_scanner(File f);
+
+    /* axrt_file.c 原语，供 bufio 层调用 */
+    string ax_file_read_line_val(File f);
+    int ax_file_write(File f, string s);
+    int ax_file_write_line(File f, string s);
+    void ax_file_close_ref(File f);
 }
 
-// ---------- 模块级函数（camelCase 命名） ----------
+// ---------- 构造函数（camelCase 命名） ----------
 
 /**
  * 函数名：newReader
- * 功能：为文件 r 创建带缓冲的读取器
+ * 功能：为文件 r 创建带缓冲的读取器（对标 Go bufio.NewReader）
  * 输入参数：r (File) - 要包装的文件句柄
  * 输出参数：File - 带缓冲的读取器句柄
  * 修订日期：2026-11-27
@@ -31,7 +40,7 @@ File newReader(File r) {
 
 /**
  * 函数名：newWriter
- * 功能：为文件 w 创建带缓冲的写入器
+ * 功能：为文件 w 创建带缓冲的写入器（对标 Go bufio.NewWriter）
  * 输入参数：w (File) - 要包装的文件句柄
  * 输出参数：File - 带缓冲的写入器句柄
  * 修订日期：2026-11-27
@@ -44,7 +53,7 @@ File newWriter(File w) {
 
 /**
  * 函数名：scanner
- * 功能：为文件 r 创建扫描器
+ * 功能：为文件 r 创建扫描器（对标 Go bufio.NewScanner）
  * 输入参数：r (File) - 要扫描的文件句柄
  * 输出参数：File - 扫描器句柄
  * 修订日期：2026-11-27
@@ -52,5 +61,78 @@ File newWriter(File w) {
 File scanner(File r) {
     unsafe {
         return ax_file_buf_scanner(r)
+    }
+}
+
+// ---------- Reader 操作（以 File 作为首个参数） ----------
+
+/**
+ * 函数名：readLine
+ * 功能：从文件 f 读取一行（不含换行符），对标 Go bufio.Reader.ReadString('\n') 去掉结尾换行
+ * 输入参数：f (File) - 文件句柄
+ * 输出参数：string - 读取到的一行内容；EOF 或失败返回空字符串
+ * 修订日期：2026-12-19
+ */
+string readLine(File f) {
+    unsafe {
+        return ax_file_read_line_val(f)
+    }
+}
+
+// ---------- Writer 操作（以 File 作为首个参数） ----------
+
+/**
+ * 函数名：write
+ * 功能：将字符串 s 写入文件 f，对标 Go bufio.Writer.WriteString
+ * 输入参数：f (File) - 文件句柄；s (string) - 要写入的字符串
+ * 输出参数：int - 写入的字节数（>=0 表示成功，<0 表示失败）
+ * 修订日期：2026-12-19
+ */
+int write(File f, string s) {
+    unsafe {
+        return ax_file_write(f, s)
+    }
+}
+
+/**
+ * 函数名：writeLine
+ * 功能：将字符串 s 换行写入文件 f，对标 Go bufio.Writer.WriteString + 写 '\n'
+ * 输入参数：f (File) - 文件句柄；s (string) - 要写入的字符串
+ * 输出参数：int - 写入的字节数（>=0 表示成功，<0 表示失败）
+ * 修订日期：2026-12-19
+ */
+int writeLine(File f, string s) {
+    unsafe {
+        return ax_file_write_line(f, s)
+    }
+}
+
+// ---------- Scanner 操作（以 File 作为首个参数） ----------
+
+/**
+ * 函数名：scan
+ * 功能：从文件 f 扫描读取一行（不含换行符），对标 Go bufio.Scanner.Scan()+Text()
+ * 输入参数：f (File) - 文件句柄
+ * 输出参数：string - 扫描到的一行内容；EOF 或失败返回空字符串
+ * 修订日期：2026-12-19
+ */
+string scan(File f) {
+    unsafe {
+        return ax_file_read_line_val(f)
+    }
+}
+
+// ---------- 关闭 ----------
+
+/**
+ * 函数名：close
+ * 功能：关闭文件 f，释放句柄
+ * 输入参数：f (File) - 文件句柄
+ * 输出参数：无
+ * 修订日期：2026-12-19
+ */
+void close(File f) {
+    unsafe {
+        ax_file_close_ref(f)
     }
 }

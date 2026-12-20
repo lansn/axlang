@@ -1,0 +1,27 @@
+// 测试顶层 switch 无括号 + 与其他顶层语句混合
+int x = 0
+switch 42 {
+    case 42: {
+        x = 42
+    }
+    default: {
+        x = 0
+    }
+}
+print("top_switch_no_paren x=", x, "\n")
+
+// 顶层 for 和 switch 混合
+int y = 0
+for y < 3 {
+    y = y + 1
+}
+print("top_for y=", y, "\n")
+
+// 顶层 if
+int z = 0
+if 1 & 2 == 0 || 3 > 2 {
+    z = 99
+}
+print("top_if z=", z, "\n")
+
+print("all top-level done\n")

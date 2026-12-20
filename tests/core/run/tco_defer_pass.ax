@@ -3,7 +3,6 @@
 //         函数回退到常规递归，小输入应正常工作。
 // 预期：fact_defer(5,1) = 120
 
-import std.strconv
 
 void cleanup() {
     // 占位清理函数，defer 调用目标
@@ -20,8 +19,8 @@ int fact_defer(int n, int acc) {
 
 int main() {
     println("fact_defer(5,1)=")
-    println(strconv.itoa(fact_defer(5, 1)))   // 120
+    println(fact_defer(5, 1))   // 120
     println("fact_defer(0,1)=")
-    println(strconv.itoa(fact_defer(0, 1)))   // 1
+    println(fact_defer(0, 1))   // 1
     return 0
 }

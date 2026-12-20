@@ -1,0 +1,6 @@
+at(s,0)= h
+at(s,4)= o
+at(s,-1)=
+at(s,10)=
+at("",0)=
+joined= hello

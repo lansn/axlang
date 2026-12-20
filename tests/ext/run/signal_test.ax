@@ -1,21 +1,20 @@
 // tests/run/signal_test.ax —— 标准库 std.signal（Windows 为存根，全部返回 -1）
-import std.strconv
 import std.signal
 
 int main() {
     println("signal=")
-    println(strconv.itoa(signal.signal(1, 0)))
+    println(signal.handle(1, 0))
     println("ignore=")
-    println(strconv.itoa(signal.ignore(1)))
+    println(signal.ignore(1))
     println("reset=")
-    println(strconv.itoa(signal.reset(1)))
+    println(signal.reset(1))
     println("raise=")
-    println(strconv.itoa(signal.raise(1)))
+    println(signal.raise(1))
     println("kill=")
-    println(strconv.itoa(signal.kill(1, 1)))
+    println(signal.kill(1, 1))
     println("sigprocmask=")
     var set = [1]
     var old = [0, 0]
-    println(strconv.itoa(signal.sigprocmask(0, set, old)))
+    println(signal.sigprocmask(0, set, old))
     return 0
 }

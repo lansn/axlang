@@ -2,7 +2,6 @@
 // 验证 axlang 编译器是否对直接尾递归进行 while 循环优化
 // 预期输出：见 tco_pass.out
 
-import std.strconv
 
 // ---------- 普通递归阶乘（非尾递归，作为对照） ----------
 int fact(int n) {
@@ -46,36 +45,36 @@ int deep_sum(int n, int acc) {
 int main() {
     // ========== 普通递归阶乘 ==========
     println("fact(0)=")
-    println(strconv.itoa(fact(0)))   // 1
+    println(fact(0))   // 1
     println("fact(5)=")
-    println(strconv.itoa(fact(5)))   // 120
+    println(fact(5))   // 120
     println("fact(10)=")
-    println(strconv.itoa(fact(10)))  // 3628800
+    println(fact(10))  // 3628800
 
     // ========== 尾递归阶乘 ==========
     println("fact_tail(0,1)=")
-    println(strconv.itoa(fact_tail(0, 1)))   // 1
+    println(fact_tail(0, 1))   // 1
     println("fact_tail(1,1)=")
-    println(strconv.itoa(fact_tail(1, 1)))   // 1
+    println(fact_tail(1, 1))   // 1
     println("fact_tail(5,1)=")
-    println(strconv.itoa(fact_tail(5, 1)))   // 120
+    println(fact_tail(5, 1))   // 120
     println("fact_tail(10,1)=")
-    println(strconv.itoa(fact_tail(10, 1)))  // 3628800
+    println(fact_tail(10, 1))  // 3628800
 
     // ========== 尾递归斐波那契 ==========
     println("fib(0)=")
-    println(strconv.itoa(fib(0)))    // 0
+    println(fib(0))    // 0
     println("fib(1)=")
-    println(strconv.itoa(fib(1)))    // 1
+    println(fib(1))    // 1
     println("fib(5)=")
-    println(strconv.itoa(fib(5)))    // 5
+    println(fib(5))    // 5
     println("fib(10)=")
-    println(strconv.itoa(fib(10)))   // 55
+    println(fib(10))   // 55
 
     // ========== 深度递归（验证 TCO 不栈溢出）==========
     // 100000 层递归，若无 TCO 会栈溢出
     println("deep_sum(100000,0)=")
-    println(strconv.itoa(deep_sum(100000, 0)))  // 5000050000
+    println(deep_sum(100000, 0))  // 5000050000
 
     return 0
 }

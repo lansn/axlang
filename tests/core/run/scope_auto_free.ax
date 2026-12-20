@@ -2,7 +2,6 @@
 // 验证点：var b = Holder(100) 在作用域 } 处自动 ax_drop_Holder(&v_b)，
 // 无需手写 defer free(b) 或 free(b)
 
-import std.strconv
 
 class Holder {
     int v
@@ -14,7 +13,7 @@ int main() {
     // b 在 main 作用域 } 处自动 free，无需 hand-write free(b)
     var b = Holder(100)
     println("b_get=")
-    println(strconv.itoa(b.get()))
+    println(b.get())
     // b 在这里离开作用域，自动调用 ax_drop_Holder(&v_b)
     println("scope_auto_free: ok")
     return 0

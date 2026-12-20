@@ -8,7 +8,6 @@
 // 预期输出：
 //   mmio codegen ok
 //
-import std.strconv
 
 @mmio(0x40020000) uint32 GPIO_ODR
 @mmio(0x40020004) uint16 GPIO_CFG

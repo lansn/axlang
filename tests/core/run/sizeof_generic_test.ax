@@ -6,7 +6,6 @@
 //   alignof(泛型实例)
 //   变量优先消歧：`sizeof(x)`（x 是变量）仍按变量类型取大小
 //   表达式形式回归：`sizeof(expr)`、`sizeof(数组变量)`
-import std.strconv
 
 class Box<T> {
     T v
@@ -19,20 +18,20 @@ struct Pair<T> {
 }
 
 int main() {
-    println(strconv.itoa(sizeof(Box<int>)))
-    println(strconv.itoa(sizeof(Box<string>)))
-    println(strconv.itoa(sizeof(Pair<int>)))
-    println(strconv.itoa(sizeof(Pair<decimal>)))
-    println(strconv.itoa(alignof(Box<int>)))
-    println(strconv.itoa(alignof(Pair<int>)))
+    println(sizeof(Box<int>))
+    println(sizeof(Box<string>))
+    println(sizeof(Pair<int>))
+    println(sizeof(Pair<decimal>))
+    println(alignof(Box<int>))
+    println(alignof(Pair<int>))
     Box<int> b = Box<int>(11)
-    println(strconv.itoa(sizeof(b)))
-    println(strconv.itoa(sizeof(Pair<int>)))
+    println(sizeof(b))
+    println(sizeof(Pair<int>))
     int x = 5
-    println(strconv.itoa(sizeof(x)))
-    println(strconv.itoa(sizeof(x + 1)))
+    println(sizeof(x))
+    println(sizeof(x + 1))
     var arr = [0, 0, 0, 0]
-    println(strconv.itoa(sizeof(arr)))
+    println(sizeof(arr))
     free(b)
     free(arr)
     return 0

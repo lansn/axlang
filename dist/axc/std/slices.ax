@@ -403,3 +403,53 @@ float sumFloat(float[] s) {
     }
     return total
 }
+
+/**
+ * 函数名：concatInt
+ * 功能：连接两个 int[] 数组，返回新数组（对标 Go slices.Concat）
+ * 输入参数：a (int[]) - 第一个数组；b (int[]) - 第二个数组
+ * 输出参数：int[] - 连接后的数组
+ * 修订日期：2026-12-20
+ */
+int[] concatInt(int[] a, int[] b) {
+    int na = a.len()
+    int nb = b.len()
+    int[] result = []
+    result.resize(na + nb)
+    int i = 0
+    while i < na {
+        result[i] = a[i]
+        i = i + 1
+    }
+    int j = 0
+    while j < nb {
+        result[na + j] = b[j]
+        j = j + 1
+    }
+    return result
+}
+
+/**
+ * 函数名：concatStr
+ * 功能：连接两个 string[] 数组，返回新数组（对标 Go slices.Concat）
+ * 输入参数：a (string[]) - 第一个数组；b (string[]) - 第二个数组
+ * 输出参数：string[] - 连接后的数组
+ * 修订日期：2026-12-20
+ */
+string[] concatStr(string[] a, string[] b) {
+    int na = a.len()
+    int nb = b.len()
+    string[] result = []
+    result.resize(na + nb)
+    int i = 0
+    while i < na {
+        result[i] = a[i]
+        i = i + 1
+    }
+    int j = 0
+    while j < nb {
+        result[na + j] = b[j]
+        j = j + 1
+    }
+    return result
+}

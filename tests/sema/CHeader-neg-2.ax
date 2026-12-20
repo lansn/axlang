@@ -1,5 +1,0 @@
-// EXPECT: E3063
-import C.header("bad<h>.h")
-int main() {
-    return 0
-}

@@ -12,15 +12,15 @@ int main() {
     decimal qty = 3d
     decimal total = price * qty
     println("total_cents=")
-    println(strconv.itoa(int(total * 100d)))
+    println(int(total * 100d))
 
     decimal tax = total * 0.13d
     println("tax_cents=")
-    println(strconv.itoa(int(tax * 100d)))
+    println(int(tax * 100d))
 
     decimal grand = total + tax
     println("grand_cents=")
-    println(strconv.itoa(int(grand * 100d)))
+    println(int(grand * 100d))
 
     bool gt = grand > 20.00d
     println("grand>20=")
@@ -29,12 +29,12 @@ int main() {
     // decimal 与 int 显式转换（以分为单位）
     int cents = int(grand * 100d)
     println("cents=")
-    println(strconv.itoa(cents))
+    println(cents)
 
     // decimal 除法
     decimal half = grand / 2d
     println("half_cents=")
-    println(strconv.itoa(int(half * 100d)))
+    println(int(half * 100d))
 
     return 0
 }

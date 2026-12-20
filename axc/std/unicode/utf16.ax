@@ -20,7 +20,7 @@ import std.unicode.utf8
  */
 int[] encode(string s) {
     int[] result = []
-    for i in 0..s.len().step(1) {
+    for i in 0..s.len() {
         int cp = s.codepointAt(i) ?? 0
         if cp <= 0xFFFF {
             result.push(cp)
@@ -44,7 +44,7 @@ int[] encode(string s) {
  */
 string decode(int[] s) {
     string result = ""
-    for int i = 0; i < s.len(); i = i + 1 {
+    for int i = 0; i < s.len(); i++ {
         int cu = s.at(i) ?? 0
         if cu >= 0xD800 && cu <= 0xDBFF && i + 1 < s.len() {
             int next = s.at(i + 1) ?? 0
@@ -71,7 +71,7 @@ string decode(int[] s) {
  */
 int runeCount(string s) {
     int count = 0
-    for i in 0..s.len().step(1) {
+    for i in 0..s.len() {
         int cp = s.codepointAt(i) ?? 0
         if cp <= 0xFFFF {
             count = count + 1

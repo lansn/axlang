@@ -1,24 +1,53 @@
-// tests/run/sort_test.ax —— 内建模块 sort
+// tests/core/run/sort_test.ax —— 标准库 std.sort（纯 ax 排序 + 二分查找）
+// 验证：ints/strings/float64s 原地排序、intsAreSorted/stringsAreSorted、searchInts/searchStrings
 import std.strconv
+import std.sort
 
 int main() {
+    // ---------- int[] 排序 ----------
     var arr = [0, 0, 0, 0]
     arr[0] = 3
     arr[1] = 1
     arr[2] = 4
     arr[3] = 2
-    sort.ints(arr)
-    println("sorted=")
-    println(strconv.itoa(arr[0]))
-    println(strconv.itoa(arr[1]))
-    println(strconv.itoa(arr[2]))
-    println(strconv.itoa(arr[3]))
-    bool sorted = sort.intsAreSorted(arr)
-    println("isSorted=")
-    println(strconv.formatBool(sorted))
-    int idx = sort.searchInts(arr, 3)
-    println("search(3)=")
-    println(strconv.itoa(idx))
-    free(arr)
+    std.sort.ints(&mut arr)
+    println("sorted_int=")
+    println(arr[0])
+    println(arr[1])
+    println(arr[2])
+    println(arr[3])
+    int idx = std.sort.searchInts(arr, 3)
+    println("search_int(3)=")
+    println(idx)
+
+    // ---------- string[] 排序 ----------
+    var sarr = ["", "", "", ""]
+    sarr[0] = "banana"
+    sarr[1] = "apple"
+    sarr[2] = "cherry"
+    sarr[3] = "date"
+    std.sort.strings(&mut sarr)
+    println("sorted_str=")
+    println(sarr[0])
+    println(sarr[1])
+    println(sarr[2])
+    println(sarr[3])
+    int sidx = std.sort.searchStrings(sarr, "cherry")
+    println("search_str(cherry)=")
+    println(sidx)
+
+    // ---------- float64[] 排序 ----------
+    var farr = [0.0, 0.0, 0.0, 0.0]
+    farr[0] = 3.5
+    farr[1] = 1.2
+    farr[2] = 4.8
+    farr[3] = 2.1
+    std.sort.float64s(&mut farr)
+    println("sorted_float=")
+    println(farr[0])
+    println(farr[1])
+    println(farr[2])
+    println(farr[3])
+
     return 0
 }

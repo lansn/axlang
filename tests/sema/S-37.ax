@@ -4,7 +4,9 @@ import std.io
 
 int* bad() {
     int x = 10
-    return &x  // 返回指向局部变量 x 的指针，x 随函数结束而释放
+    unsafe {
+        return &x  // 返回指向局部变量 x 的指针，x 随函数结束而释放
+    }
 }
 
 int main() {

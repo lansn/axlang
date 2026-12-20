@@ -2,7 +2,6 @@
 // 验证点：尾递归调用位于 if-else 链的分支中，TCO 应仍然生效。
 // 预期：digit_sum(12345) = 15, digit_sum(0) = 0
 
-import std.strconv
 
 // 尾递归数字求和，递归调用在 if-else 分支中
 int digit_sum(int n, int acc) {
@@ -17,10 +16,10 @@ int digit_sum(int n, int acc) {
 
 int main() {
     println("digit_sum(12345,0)=")
-    println(strconv.itoa(digit_sum(12345, 0)))   // 15
+    println(digit_sum(12345, 0))   // 15
     println("digit_sum(0,0)=")
-    println(strconv.itoa(digit_sum(0, 0)))       // 0
+    println(digit_sum(0, 0))       // 0
     println("digit_sum(999,0)=")
-    println(strconv.itoa(digit_sum(999, 0)))     // 27
+    println(digit_sum(999, 0))     // 27
     return 0
 }

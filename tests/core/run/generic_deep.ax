@@ -7,7 +7,6 @@
 //   5. 多类型泛型（Pair2<T, U>）
 //   6. 泛型递归函数
 //   7. 泛型类 + 泛型方法叠加
-import std.strconv
 
 // ---------- 泛型结构体 ----------
 struct Pair2<T, U> {
@@ -63,29 +62,29 @@ int main() {
     // 1. 泛型结构体
     Pair2<int, string> p1 = make_pair<int, string>(42, "answer")
     println("pair.first=")
-    println(strconv.itoa(p1.first))
+    println(p1.first)
     println("pair.second=")
     println(p1.second)
 
     // 2. 泛型类
     Box<int> b1 = Box<int>(100)
     println("box.get=")
-    println(strconv.itoa(b1.get()))
+    println(b1.get())
     b1.set(200)
     println("box.get after set=")
-    println(strconv.itoa(b1.get()))
+    println(b1.get())
     free(b1)
 
     // 3. 泛型约束 maxOf（ia/ib 传入时所有权转移，maxOf 返回其中一个，由 im 持有）
     IntBox im = maxOf<IntBox>(IntBox(10), IntBox(20))
     println("maxOf IntBox=")
-    println(strconv.itoa(im.get()))
+    println(im.get())
     free(im)
 
     // 7. 泛型递归
     int r = recId<int>(99, 3)
     println("recId=")
-    println(strconv.itoa(r))   // 99
+    println(r)   // 99
 
     return 0
 }

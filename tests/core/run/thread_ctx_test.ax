@@ -1,0 +1,23 @@
+// tests/core/run/thread_ctx_test.ax
+// 验证 `thread(func)` 的 ctx 参数可选，不传时默认 NULL（0）
+import std.sync
+
+int result = 0
+Mutex mu
+
+void worker(object ctx) {
+    unsafe {
+        sync.mutexLock(&mut mu)
+        result = 42
+        sync.mutexUnlock(&mut mu)
+    }
+}
+
+int main() {
+    unsafe {
+        var t = thread(worker)   // 不传 ctx，默认 NULL
+        t.join()
+        println(result)
+    }
+    return 0
+}

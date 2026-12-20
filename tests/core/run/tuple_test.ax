@@ -14,23 +14,23 @@ void tuple_pair_test() {
     var p = (10, 20)
     var (a, b) = p
     println("pair=")
-    println(strconv.itoa(a))
-    println(strconv.itoa(b))
+    println(a)
+    println(b)
 }
 
 // 元组解构（直接从字面量）
 void tuple_destruct_test() {
     var (x, y) = (100, 200)
     println("destruct=")
-    println(strconv.itoa(x))
-    println(strconv.itoa(y))
+    println(x)
+    println(y)
 }
 
 // 三元素元组
 void tuple_triple_test() {
     var (i, s, f) = (7, "hello", float32(3.14))
     println("triple=")
-    println(strconv.itoa(i))
+    println(i)
     println(s)
     println(strconv.formatFloat(f))
 }
@@ -39,7 +39,7 @@ void tuple_triple_test() {
 void tuple_return_test() {
     var (a, b) = get_pair()
     println("return=")
-    println(strconv.itoa(a))
+    println(a)
     println(b)
 }
 
@@ -47,7 +47,7 @@ void tuple_return_test() {
 void tuple_param_test((int, string) pair) {
     var (n, s) = pair
     println("param=")
-    println(strconv.itoa(n))
+    println(n)
     println(s)
 }
 
@@ -58,10 +58,10 @@ void tuple_nested_test() {
     var (a, b) = p1
     var (c, d) = p2
     println("nested=")
-    println(strconv.itoa(a))
-    println(strconv.itoa(b))
-    println(strconv.itoa(c))
-    println(strconv.itoa(d))
+    println(a)
+    println(b)
+    println(c)
+    println(d)
 }
 
 // 返回 (int, string) 元组
@@ -90,8 +90,8 @@ int main() {
     // t.0 直接元素访问
     var t = (10, 20)
     println("t0=")
-    println(strconv.itoa(t.0))
-    println(strconv.itoa(t.1))
+    println(t.0)
+    println(t.1)
 
     // 元组比较 p == q / p != q
     var p = (1, 2)
@@ -113,8 +113,8 @@ int main() {
     // 解构多余元素被忽略：变量数 < 元素数
     var (u, v) = (100, 200, 300)
     println("extra=")
-    println(strconv.itoa(u))
-    println(strconv.itoa(v))
+    println(u)
+    println(v)
 
     return 0
 }

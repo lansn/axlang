@@ -19,12 +19,12 @@ int main() {
     // 长度
     int len = std.string.len(name)
     println("len=")
-    println(strconv.itoa(len))
+    println(len)
 
     // at(i) 安全访问（返回字节码点，越界返回 -1）
     int ch = std.string.at(name, 0)
     println("at0=")
-    println(strconv.itoa(ch))
+    println(ch)
 
     // 拼接
     string joined = name + " " + "v" + strconv.itoa(ver)
@@ -34,12 +34,12 @@ int main() {
     // 比较
     int c = std.string.compare(name, "axlang")
     println("compare=")
-    println(strconv.itoa(c))
+    println(c)
 
     // contains
     int has = std.string.contains("axlang is great", "lang")
     println("contains=")
-    println(strconv.itoa(has))
+    println(has)
 
     return 0
 }

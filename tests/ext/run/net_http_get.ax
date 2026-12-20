@@ -2,7 +2,6 @@
 // 验证 std.net.http.get / post / getStatus / postStatus 的编译通过
 
 import std.net.http
-import std.strconv
 
 int main() {
     string url = "http://example.com/api/data"
@@ -18,9 +17,9 @@ int main() {
     println(body)
     println(postResp)
     println("status=")
-    println(strconv.itoa(status))
+    println(status)
     println("postStatus=")
-    println(strconv.itoa(postStatus))
+    println(postStatus)
     
     return 0
 }

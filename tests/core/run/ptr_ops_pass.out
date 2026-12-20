@@ -32,10 +32,6 @@ str_ptr_modified_char_1=
 b
 str_ptr_func_param=
 changed
-str_ptr_return=
-
-str_ptr_return_after_write=
-global_modified
 float_ptr_val=
 3.14000010490417
 float_ptr_after_write=

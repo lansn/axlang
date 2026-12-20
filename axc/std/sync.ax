@@ -8,6 +8,40 @@
 //
 // 导出函数命名采用 camelCase 风格，如 mutexLock / waitgroupAdd。
 // ax 代码中通过 std.sync.mutexLock(m) 调用。
+//
+// 【模块职责与 Go 标准库对齐】
+//   - std.sync：同步原语（Mutex/RWMutex/WaitGroup/Once/Semaphore），对标 Go sync 包。
+//   - std.chan：通道原语（Channel 收发/关闭/查询），对标 Go 语言内置 chan。
+//     通道函数（channelInit/Send/Receive/Close/...）在此模块中作为兼容保留，
+//     新代码推荐优先使用 std.chan。两模块函数签名完全一致，可无缝切换。
+//
+// ============================================================================
+// 【&mut 噪音说明与调用形式选择】
+// ============================================================================
+// axlang 的同步原语提供两种调用形式：
+//
+//   A. 方法调用形式（推荐，无 &mut 噪音）：
+//      m.lock()              // 不需要 &mut，由 member.rs 内建方法处理
+//      ch.send(i)
+//      wg.add(1)
+//      o.do()
+//
+//   B. 函数式 API 形式（需要 &mut）：
+//      std.sync.mutexLock(&mut m)
+//      std.chan.channelSend(&mut ch, i)
+//      std.sync.waitgroupAdd(&mut wg, 1)
+//
+// Go 只是传指针，axlang 要求函数式 API 显式写 &mut，这是 axlang 所有权
+// 模型的设计决定（ref 参数在调用点必须显式取可变引用），核心语法 &mut
+// 短期内难以消除。为减少代码噪音，新代码推荐优先使用【方法调用形式 A】，
+// 它在语义上与函数式 API 完全等价，但无需书写 &mut。
+//
+// 两种形式对照（以 Mutex 为例）：
+//   方法形式（无 &mut）：        函数式形式（需 &mut）：
+//   m.lock()                     std.sync.mutexLock(&mut m)
+//   m.unlock()                   std.sync.mutexUnlock(&mut m)
+//
+// 两种形式输出的 C 代码完全相同，性能无差异，可任意混用。
 
 extern "C" {
     void ax_mutex_lock(ref Mutex m);
@@ -32,6 +66,7 @@ extern "C" {
  * 输入参数：m (ref Mutex) - 互斥锁引用
  * 输出参数：无
  * 修订日期：2026-11-27
+ * 【无 &mut 替代】等价方法形式：m.lock() —— 无需书写 &mut
  */
 void mutexLock(ref Mutex m) {
     unsafe {
@@ -45,6 +80,7 @@ void mutexLock(ref Mutex m) {
  * 输入参数：m (ref Mutex) - 互斥锁引用
  * 输出参数：无
  * 修订日期：2026-11-27
+ * 【无 &mut 替代】等价方法形式：m.unlock() —— 无需书写 &mut
  */
 void mutexUnlock(ref Mutex m) {
     unsafe {
@@ -58,6 +94,7 @@ void mutexUnlock(ref Mutex m) {
  * 输入参数：rw (ref RWMutex) - 读写锁引用
  * 输出参数：无
  * 修订日期：2026-11-27
+ * 【无 &mut 替代】等价方法形式：rw.lock() —— 无需书写 &mut
  */
 void rwmutexLock(ref RWMutex rw) {
     unsafe {
@@ -71,6 +108,7 @@ void rwmutexLock(ref RWMutex rw) {
  * 输入参数：rw (ref RWMutex) - 读写锁引用
  * 输出参数：无
  * 修订日期：2026-11-27
+ * 【无 &mut 替代】等价方法形式：rw.unlock() —— 无需书写 &mut
  */
 void rwmutexUnlock(ref RWMutex rw) {
     unsafe {
@@ -84,6 +122,7 @@ void rwmutexUnlock(ref RWMutex rw) {
  * 输入参数：rw (ref RWMutex) - 读写锁引用
  * 输出参数：无
  * 修订日期：2026-11-27
+ * 【无 &mut 替代】等价方法形式：rw.rLock() —— 无需书写 &mut
  */
 void rwmutexRLock(ref RWMutex rw) {
     unsafe {
@@ -97,6 +136,7 @@ void rwmutexRLock(ref RWMutex rw) {
  * 输入参数：rw (ref RWMutex) - 读写锁引用
  * 输出参数：无
  * 修订日期：2026-11-27
+ * 【无 &mut 替代】等价方法形式：rw.runlock() —— 无需书写 &mut
  */
 void rwmutexRunlock(ref RWMutex rw) {
     unsafe {
@@ -110,6 +150,7 @@ void rwmutexRunlock(ref RWMutex rw) {
  * 输入参数：wg (ref WaitGroup) - 等待组引用；delta (int) - 增加的计数值
  * 输出参数：无
  * 修订日期：2026-11-27
+ * 【无 &mut 替代】等价方法形式：wg.add(delta) —— 无需书写 &mut
  */
 void waitgroupAdd(ref WaitGroup wg, int delta) {
     unsafe {
@@ -123,6 +164,7 @@ void waitgroupAdd(ref WaitGroup wg, int delta) {
  * 输入参数：wg (ref WaitGroup) - 等待组引用
  * 输出参数：无
  * 修订日期：2026-11-27
+ * 【无 &mut 替代】等价方法形式：wg.done() —— 无需书写 &mut
  */
 void waitgroupDone(ref WaitGroup wg) {
     unsafe {
@@ -136,6 +178,7 @@ void waitgroupDone(ref WaitGroup wg) {
  * 输入参数：wg (ref WaitGroup) - 等待组引用
  * 输出参数：无
  * 修订日期：2026-11-27
+ * 【无 &mut 替代】等价方法形式：wg.wait() —— 无需书写 &mut
  */
 void waitgroupWait(ref WaitGroup wg) {
     unsafe {
@@ -149,6 +192,7 @@ void waitgroupWait(ref WaitGroup wg) {
  * 输入参数：o (ref Once) - Once 控制引用
  * 输出参数：无
  * 修订日期：2026-11-27
+ * 【无 &mut 替代】等价方法形式：o.do() —— 无需书写 &mut
  */
 void onceDo(ref Once o) {
     unsafe {
@@ -162,6 +206,7 @@ void onceDo(ref Once o) {
  * 输入参数：s (ref Semaphore) - 信号量引用；initialCount (int) - 初始计数（资源数）
  * 输出参数：无
  * 修订日期：2026-12-04
+ * 【无 &mut 替代】等价方法形式：s.init(initialCount) —— 无需书写 &mut
  */
 void semaphoreInit(ref Semaphore s, int initialCount) {
     unsafe {
@@ -175,6 +220,7 @@ void semaphoreInit(ref Semaphore s, int initialCount) {
  * 输入参数：s (ref Semaphore) - 信号量引用
  * 输出参数：无
  * 修订日期：2026-12-04
+ * 【无 &mut 替代】等价方法形式：s.acquire() —— 无需书写 &mut
  */
 void semaphoreAcquire(ref Semaphore s) {
     unsafe {
@@ -188,6 +234,7 @@ void semaphoreAcquire(ref Semaphore s) {
  * 输入参数：s (ref Semaphore) - 信号量引用
  * 输出参数：bool - true 表示获取成功
  * 修订日期：2026-12-04
+ * 【无 &mut 替代】等价方法形式：s.tryAcquire() —— 无需书写 &mut
  */
 bool semaphoreTryAcquire(ref Semaphore s) {
     unsafe {
@@ -201,6 +248,7 @@ bool semaphoreTryAcquire(ref Semaphore s) {
  * 输入参数：s (ref Semaphore) - 信号量引用
  * 输出参数：无
  * 修订日期：2026-12-04
+ * 【无 &mut 替代】等价方法形式：s.release() —— 无需书写 &mut
  */
 void semaphoreRelease(ref Semaphore s) {
     unsafe {
@@ -229,6 +277,7 @@ extern "C" {
  * 输入参数：ch (ref Channel) - 通道引用；cap (int) - 容量（>=0）
  * 输出参数：无
  * 修订日期：2026-12-03
+ * 【无 &mut 替代】等价方法形式：ch.init(cap) —— 无需书写 &mut
  */
 void channelInit(ref Channel ch, int cap) {
     unsafe {
@@ -242,6 +291,7 @@ void channelInit(ref Channel ch, int cap) {
  * 输入参数：ch (ref Channel) - 通道引用
  * 输出参数：无
  * 修订日期：2026-12-05
+ * 【无 &mut 替代】等价方法形式：无（channelDestroy 仅函数式 API，需 &mut）
  */
 void channelDestroy(ref Channel ch) {
     unsafe {
@@ -255,6 +305,7 @@ void channelDestroy(ref Channel ch) {
  * 输入参数：ch (ref Channel) - 通道引用；v (int) - 发送的标量值
  * 输出参数：bool - false 表示通道已关闭（值未发送）
  * 修订日期：2026-12-03
+ * 【无 &mut 替代】等价方法形式：ch.send(v) —— 无需书写 &mut
  */
 bool channelSend(ref Channel ch, int v) {
     unsafe {
@@ -268,6 +319,7 @@ bool channelSend(ref Channel ch, int v) {
  * 输入参数：ch (ref Channel) - 通道引用；v (int) - 发送的标量值
  * 输出参数：bool - true 表示发送成功
  * 修订日期：2026-12-03
+ * 【无 &mut 替代】等价方法形式：ch.trySend(v) —— 无需书写 &mut
  */
 bool channelTrySend(ref Channel ch, int v) {
     unsafe {
@@ -282,6 +334,7 @@ bool channelTrySend(ref Channel ch, int v) {
  * 输入参数：ch (ref Channel) - 通道引用
  * 输出参数：int - 接收到的值
  * 修订日期：2026-12-03
+ * 【无 &mut 替代】等价方法形式：ch.receive() —— 无需书写 &mut
  */
 int channelReceive(ref Channel ch) {
     unsafe {
@@ -295,6 +348,7 @@ int channelReceive(ref Channel ch) {
  * 输入参数：ch (ref Channel) - 通道引用；out (ref int) - 接收值写入的目标变量
  * 输出参数：bool - true 表示接收到值
  * 修订日期：2026-12-03
+ * 【无 &mut 替代】等价方法形式：无（channelTryReceive 需 ref int out，需 &mut）
  */
 bool channelTryReceive(ref Channel ch, ref int out) {
     unsafe {
@@ -308,6 +362,7 @@ bool channelTryReceive(ref Channel ch, ref int out) {
  * 输入参数：ch (ref Channel) - 通道引用
  * 输出参数：无
  * 修订日期：2026-12-03
+ * 【无 &mut 替代】等价方法形式：ch.close() —— 无需书写 &mut
  */
 void channelClose(ref Channel ch) {
     unsafe {
@@ -321,6 +376,7 @@ void channelClose(ref Channel ch) {
  * 输入参数：ch (ref Channel) - 通道引用
  * 输出参数：bool - true 表示已关闭
  * 修订日期：2026-12-03
+ * 【无 &mut 替代】等价方法形式：ch.closed() —— 无需书写 &mut
  */
 bool channelClosed(ref Channel ch) {
     unsafe {
@@ -334,6 +390,7 @@ bool channelClosed(ref Channel ch) {
  * 输入参数：ch (ref Channel) - 通道引用
  * 输出参数：int - 当前元素个数
  * 修订日期：2026-12-03
+ * 【无 &mut 替代】等价方法形式：ch.len() —— 无需书写 &mut
  */
 int channelLen(ref Channel ch) {
     unsafe {
@@ -347,6 +404,7 @@ int channelLen(ref Channel ch) {
  * 输入参数：ch (ref Channel) - 通道引用
  * 输出参数：int - 声明容量
  * 修订日期：2026-12-03
+ * 【无 &mut 替代】等价方法形式：ch.cap() —— 无需书写 &mut
  */
 int channelCap(ref Channel ch) {
     unsafe {

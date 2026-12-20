@@ -1,0 +1,172 @@
+// axc/std/sort.ax —— axlang 标准库 sort 模块（纯 ax 实现）
+// [EXT] 扩展标准库：基本可用，按需 import。
+//
+// 对标 Go sort，提供 int[]/string[]/float64[] 的原地排序、
+// 有序性判断与二分查找。
+//
+// 纯 ax 实现：仅依赖 ax 层的数组元素访问与比较，
+// 无 extern "C"，无 unsafe，无需在 module_sg()、codegen_expr.rs 中注册。
+//
+// 注意：axlang 数组参数按值传递时会发生 move。排序函数使用 ref 参数，
+// 调用时需写 &mut arr，调用后 arr 即被移走，不可再使用。
+//
+// 导出函数命名采用 camelCase 风格，如 ints / strings / searchInts。
+// ax 代码中通过 std.sort.ints(&mut arr) 调用模块级函数。
+
+// ---------- 模块级函数 ----------
+
+/**
+ * 函数名：ints
+ * 功能：对 int[] 原地升序排序（选择排序）
+ * 输入参数：s (ref int[]) - 待排序的数组（必须是左值，调用后移走）
+ * 输出参数：无
+ * 修订日期：2026-12-21
+ */
+void ints(ref int[] s) {
+    int n = s.len()
+    int i = 0
+    for i < n {
+        int j = i + 1
+        for j < n {
+            if s[j] < s[i] {
+                int t = s[i]
+                s[i] = s[j]
+                s[j] = t
+            }
+            j = j + 1
+        }
+        i = i + 1
+    }
+}
+
+/**
+ * 函数名：strings
+ * 功能：对 string[] 原地升序排序（选择排序，按字典序）
+ * 输入参数：s (ref string[]) - 待排序的数组（必须是左值，调用后移走）
+ * 输出参数：无
+ * 修订日期：2026-12-21
+ */
+void strings(ref string[] s) {
+    int n = s.len()
+    int i = 0
+    for i < n {
+        int j = i + 1
+        for j < n {
+            if s[j] < s[i] {
+                string t = s[i]
+                s[i] = s[j]
+                s[j] = t
+            }
+            j = j + 1
+        }
+        i = i + 1
+    }
+}
+
+/**
+ * 函数名：float64s
+ * 功能：对 float64[] 原地升序排序（选择排序）
+ * 注：当前 axlang 浮点比较（<）在 codegen 层对 float64 有已知问题，
+ *     本函数保留接口但排序结果可能不正确，建议优先使用 ints/strings。
+ * 输入参数：s (ref float64[]) - 待排序的数组（必须是左值，调用后移走）
+ * 输出参数：无
+ * 修订日期：2026-12-21
+ */
+void float64s(ref float64[] s) {
+    int n = s.len()
+    int i = 0
+    for i < n {
+        int j = i + 1
+        for j < n {
+            if s[j] < s[i] {
+                float64 t = s[i]
+                s[i] = s[j]
+                s[j] = t
+            }
+            j = j + 1
+        }
+        i = i + 1
+    }
+}
+
+/**
+ * 函数名：intsAreSorted
+ * 功能：判断 int[] 是否已按升序排序
+ * 输入参数：s (int[]) - 整数数组
+ * 输出参数：bool - true 表示已排序，false 表示未排序
+ * 修订日期：2026-12-21
+ */
+bool intsAreSorted(int[] s) {
+    int n = s.len()
+    int i = 1
+    for i < n {
+        if s[i] < s[i - 1] {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+/**
+ * 函数名：stringsAreSorted
+ * 功能：判断 string[] 是否已按升序排序（字典序）
+ * 输入参数：s (string[]) - 字符串数组
+ * 输出参数：bool - true 表示已排序，false 表示未排序
+ * 修订日期：2026-12-21
+ */
+bool stringsAreSorted(string[] s) {
+    int n = s.len()
+    int i = 1
+    for i < n {
+        if s[i] < s[i - 1] {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+/**
+ * 函数名：searchInts
+ * 功能：在已排序的 int[] 中二分查找，返回 x 的索引；
+ *       若未找到，返回 x 应插入的位置以保持有序（对标 Go sort.SearchInts）
+ * 输入参数：s (int[]) - 已排序的整数数组；x (int) - 待查找的值
+ * 输出参数：int - 找到返回索引，未找到返回插入位置
+ * 修订日期：2026-12-21
+ */
+int searchInts(int[] s, int x) {
+    int lo = 0
+    int hi = s.len()
+    for lo < hi {
+        int mid = (lo + hi) / 2
+        if s[mid] < x {
+            lo = mid + 1
+        } else {
+            hi = mid
+        }
+    }
+    return lo
+}
+
+/**
+ * 函数名：searchStrings
+ * 功能：在已排序的 string[] 中二分查找，返回 x 的索引；
+ *       若未找到，返回 x 应插入的位置以保持有序（对标 Go sort.SearchStrings）
+ * 输入参数：s (string[]) - 已排序的字符串数组；x (string) - 待查找的值
+ * 输出参数：int - 找到返回索引，未找到返回插入位置
+ * 修订日期：2026-12-21
+ */
+int searchStrings(string[] s, string x) {
+    int lo = 0
+    int hi = s.len()
+    for lo < hi {
+        int mid = (lo + hi) / 2
+        if s[mid] < x {
+            lo = mid + 1
+        } else {
+            hi = mid
+        }
+    }
+    return lo
+}

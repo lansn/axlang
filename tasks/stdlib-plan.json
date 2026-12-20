@@ -140,7 +140,7 @@
         },
         {
           "name": "contains",
-          "sig": "contains(s: string, sub: string) -> int",
+          "sig": "contains(s: string, sub: string) -> bool",
           "desc": "判断 s 是否包含子串 sub",
           "status": "implemented",
           "ref": "libc:strstr / go:strings.Contains"
@@ -203,70 +203,70 @@
         },
         {
           "name": "startsWith",
-          "sig": "startsWith(s: string, prefix: string) -> int",
+          "sig": "startsWith(s: string, prefix: string) -> bool",
           "desc": "判断是否以 prefix 开头",
           "status": "implemented",
           "ref": "go:strings.HasPrefix"
         },
         {
           "name": "endsWith",
-          "sig": "endsWith(s: string, suffix: string) -> int",
+          "sig": "endsWith(s: string, suffix: string) -> bool",
           "desc": "判断是否以 suffix 结尾",
           "status": "implemented",
           "ref": "go:strings.HasSuffix"
         },
         {
           "name": "isDigit",
-          "sig": "isDigit(s: string) -> int",
+          "sig": "isDigit(s: string) -> bool",
           "desc": "判断是否全为数字字符",
           "status": "implemented",
           "ref": "libc:isdigit"
         },
         {
           "name": "isAlpha",
-          "sig": "isAlpha(s: string) -> int",
+          "sig": "isAlpha(s: string) -> bool",
           "desc": "判断是否全为字母字符",
           "status": "implemented",
           "ref": "libc:isalpha"
         },
         {
           "name": "isSpace",
-          "sig": "isSpace(s: string) -> int",
+          "sig": "isSpace(s: string) -> bool",
           "desc": "判断是否全为空白字符",
           "status": "implemented",
           "ref": "libc:isspace"
         },
         {
           "name": "isLower",
-          "sig": "isLower(s: string) -> int",
+          "sig": "isLower(s: string) -> bool",
           "desc": "判断是否全为小写字母",
           "status": "implemented",
           "ref": "libc:islower"
         },
         {
           "name": "isUpper",
-          "sig": "isUpper(s: string) -> int",
+          "sig": "isUpper(s: string) -> bool",
           "desc": "判断是否全为大写字母",
           "status": "implemented",
           "ref": "libc:isupper"
         },
         {
           "name": "isAlnum",
-          "sig": "isAlnum(s: string) -> int",
+          "sig": "isAlnum(s: string) -> bool",
           "desc": "判断是否全为字母或数字",
           "status": "implemented",
           "ref": "libc:isalnum"
         },
         {
           "name": "containsRune",
-          "sig": "containsRune(s: string, cp: int) -> int",
+          "sig": "containsRune(s: string, cp: int) -> bool",
           "desc": "判断是否包含指定 Unicode 码点",
           "status": "implemented",
           "ref": "go:strings.ContainsRune"
         },
         {
           "name": "containsAny",
-          "sig": "containsAny(s: string, chars: string) -> int",
+          "sig": "containsAny(s: string, chars: string) -> bool",
           "desc": "判断是否包含 chars 中任意字符",
           "status": "implemented",
           "ref": "go:strings.ContainsAny"
@@ -294,7 +294,7 @@
         },
         {
           "name": "equalFold",
-          "sig": "equalFold(a: string, b: string) -> int",
+          "sig": "equalFold(a: string, b: string) -> bool",
           "desc": "忽略大小写比较（ASCII）",
           "status": "implemented",
           "ref": "go:strings.EqualFold"
@@ -1143,7 +1143,7 @@
       "functions": [
         {
           "name": "valid",
-          "sig": "valid(s: string) -> int",
+          "sig": "valid(s: string) -> bool",
           "desc": "判断是否为合法 UTF-8",
           "status": "implemented",
           "ref": "go:unicode/utf8.Valid"
@@ -1164,7 +1164,7 @@
         },
         {
           "name": "runeStart",
-          "sig": "runeStart(s: string, i: int) -> int",
+          "sig": "runeStart(s: string, i: int) -> bool",
           "desc": "判断位置是否为码点起始",
           "status": "implemented",
           "ref": "go:unicode/utf8.RuneStart"
@@ -1185,42 +1185,42 @@
         },
         {
           "name": "isDigit",
-          "sig": "isDigit(cp: int) -> int",
+          "sig": "isDigit(cp: int) -> bool",
           "desc": "判断是否为数字字符",
           "status": "implemented",
           "ref": "libc:isdigit / go:unicode.IsDigit"
         },
         {
           "name": "isAlpha",
-          "sig": "isAlpha(cp: int) -> int",
+          "sig": "isAlpha(cp: int) -> bool",
           "desc": "判断是否为字母字符",
           "status": "implemented",
           "ref": "libc:isalpha / go:unicode.IsLetter"
         },
         {
           "name": "isSpace",
-          "sig": "isSpace(cp: int) -> int",
+          "sig": "isSpace(cp: int) -> bool",
           "desc": "判断是否为空白字符",
           "status": "implemented",
           "ref": "libc:isspace / go:unicode.IsSpace"
         },
         {
           "name": "isLower",
-          "sig": "isLower(cp: int) -> int",
+          "sig": "isLower(cp: int) -> bool",
           "desc": "判断是否为小写字母",
           "status": "implemented",
           "ref": "libc:islower / go:unicode.IsLower"
         },
         {
           "name": "isUpper",
-          "sig": "isUpper(cp: int) -> int",
+          "sig": "isUpper(cp: int) -> bool",
           "desc": "判断是否为大写字母",
           "status": "implemented",
           "ref": "libc:isupper / go:unicode.IsUpper"
         },
         {
           "name": "isAlnum",
-          "sig": "isAlnum(cp: int) -> int",
+          "sig": "isAlnum(cp: int) -> bool",
           "desc": "判断是否为字母或数字",
           "status": "implemented",
           "ref": "libc:isalnum / go:unicode.IsAlnum"
@@ -3405,6 +3405,69 @@
       ]
     },
     {
+      "id": "std.sort",
+      "category": "data",
+      "sourceFile": "axc/std/sort.ax",
+      "status": "implemented",
+      "progress": 100,
+      "impl": "pure_ax",
+      "reference": [
+        "go:sort"
+      ],
+      "description": "排序与二分查找（int[]/string[]/float[]），纯 ax 实现，无 extern C",
+      "functions": [
+        {
+          "name": "ints",
+          "sig": "ints(s: ref int[]) -> void",
+      "desc": "对 int[] 原地升序排序（选择排序；ref 参数，调用时需 &mut，调用后数组被移走不可再用）",
+      "status": "implemented",
+      "ref": "go:sort.Ints"
+        },
+        {
+          "name": "strings",
+          "sig": "strings(s: ref string[]) -> void",
+      "desc": "对 string[] 原地升序排序（字典序，选择排序；ref 参数，调用时需 &mut，调用后数组被移走不可再用）",
+      "status": "implemented",
+      "ref": "go:sort.Strings"
+        },
+        {
+          "name": "float64s",
+          "sig": "float64s(s: ref float64[]) -> void",
+          "desc": "对 float64[] 原地升序排序（选择排序；ref 参数，调用时需 &mut，调用后数组被移走不可再用。⚠️ 已知问题：axlang 代码生成层对 float64 数组元素的读取/比较存在缺陷，排序结果可能不正确，建议优先使用 ints/strings。）",
+          "status": "implemented",
+          "ref": "go:sort.Float64s"
+        },
+        {
+          "name": "intsAreSorted",
+          "sig": "intsAreSorted(s: int[]) -> bool",
+          "desc": "判断 int[] 是否已升序排序",
+          "status": "implemented",
+          "ref": "go:sort.IntsAreSorted"
+        },
+        {
+          "name": "stringsAreSorted",
+          "sig": "stringsAreSorted(s: string[]) -> bool",
+          "desc": "判断 string[] 是否已升序排序（字典序）",
+          "status": "implemented",
+          "ref": "go:sort.StringsAreSorted"
+        },
+        {
+          "name": "searchInts",
+          "sig": "searchInts(s: int[], x: int) -> int",
+          "desc": "已排序 int[] 二分查找，未找到返回插入位置",
+          "status": "implemented",
+          "ref": "go:sort.SearchInts"
+        },
+        {
+          "name": "searchStrings",
+          "sig": "searchStrings(s: string[], x: string) -> int",
+          "desc": "已排序 string[] 二分查找，未找到返回插入位置",
+          "status": "implemented",
+          "ref": "go:sort.SearchStrings"
+        }
+      ]
+    },
+    {
       "id": "std.net.socket",
       "category": "net",
       "sourceFile": "axc/std/net/socket.ax",
@@ -3525,11 +3588,11 @@
     }
   ],
   "summary": {
-    "totalModules": 51,
-    "implementedModules": 51,
+    "totalModules": 52,
+    "implementedModules": 52,
     "plannedModules": 0,
-    "totalFunctions": 335,
-    "implementedFunctions": 335,
+    "totalFunctions": 342,
+    "implementedFunctions": 342,
     "plannedFunctions": 0
   }
 }

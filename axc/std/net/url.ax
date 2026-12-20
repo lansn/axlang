@@ -1,5 +1,5 @@
 // axc/std/net/url.ax —— axlang 标准库 net.url 子模块（纯 ax 实现，无 extern "C"，无 unsafe）
-// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
+// [CORE] 核心标准库：必须扎实，E7013 零泄漏
 //
 // 对标 Go net/url，提供 URL 解析与编码能力。
 // 纯 ax 实现：仅依赖 string/int 类型、strconv.itoa/parseInt、
@@ -16,7 +16,7 @@ import std.strconv
 // 将单个字符按百分比编码（%HH），保留字母、数字及 -_.~ 等不编码字符。
 string pctEncodeChar(string ch) {
     string unreserved = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~"
-    for i in 0..unreserved.len().step(1) {
+    for i in 0..unreserved.len() {
         string c = unreserved.at(i) ?? ""
         if c == ch {
             return ch
@@ -40,8 +40,6 @@ string pctEncodeChar(string ch) {
  * 修订日期：2026-12-03
  */
 string[] parseUrl(string url) {
-    string[] result = []
-
     // 分离 scheme 和其余部分：url.split("://") -> ["http", "host:port/path"]
     string[] schemeParts = url.split("://")
     string rest = schemeParts[1]
@@ -54,7 +52,7 @@ string[] parseUrl(string url) {
     // 重建 path（确保以 "/" 开头，无路径时默认 "/")
     string path = ""
     int n = pathParts.len()
-    for i in 1..n.step(1) {
+    for i in 1..n {
         path = path + "/"
         path = path + pathParts[i]
     }
@@ -72,9 +70,7 @@ string[] parseUrl(string url) {
     }
     free(hostParts)
 
-    result.push(host)
-    result.push(portStr)
-    result.push(path)
+    string[] result = [host, portStr, path]
     return result
 }
 
@@ -87,7 +83,7 @@ string[] parseUrl(string url) {
  */
 string urlEncode(string s) {
     string result = ""
-    for i in 0..s.len().step(1) {
+    for i in 0..s.len() {
         string ch = s.at(i) ?? ""
         if ch == " " {
             result = result + "%20"

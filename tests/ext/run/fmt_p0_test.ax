@@ -16,7 +16,9 @@ int main() {
     File f = file.create("fmt_p0_test_out.txt")
     int n = fmt.fprintf(f, "line %d: %s\n", 1, "hello")
     println("fprintf wrote=" + strconv.itoa(n))
-    file.close(&f)
+    unsafe {
+        file.close(&f)
+    }
 
     // ---------- fmt.errorf：返回 error（仅验证可编译/可调用，不打印 error 值） ----------
     fmt.errorf("bad value: %d", -1)

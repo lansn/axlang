@@ -1,7 +1,6 @@
 // tests/run/mutual_recursion_pass.ax —— 互递归显式栈转换（Scheme B 扩展）测试
 // 验证点：互递归（如 even/odd）自动转为显式栈 while(1)+switch(stage) 状态机，
 // 避免栈溢出。
-import std.strconv
 
 // ---------- 案例 1：even/odd 互递归（应自动转显式栈） ----------
 // int even(int n) { if (n <= 0) return 1; return odd(n - 1) }
@@ -19,35 +18,35 @@ int odd(int n) {
 int main() {
     // even(0) = 1
     println("even0=")
-    println(strconv.itoa(even(0)))
+    println(even(0))
 
     // even(1) = odd(0) = 0
     println("even1=")
-    println(strconv.itoa(even(1)))
+    println(even(1))
 
     // even(2) = odd(1) = even(0) = 1
     println("even2=")
-    println(strconv.itoa(even(2)))
+    println(even(2))
 
     // even(3) = odd(2) = even(1) = odd(0) = 0
     println("even3=")
-    println(strconv.itoa(even(3)))
+    println(even(3))
 
     // odd(0) = 0
     println("odd0=")
-    println(strconv.itoa(odd(0)))
+    println(odd(0))
 
     // odd(1) = even(0) = 1
     println("odd1=")
-    println(strconv.itoa(odd(1)))
+    println(odd(1))
 
     // odd(2) = even(1) = odd(0) = 0
     println("odd2=")
-    println(strconv.itoa(odd(2)))
+    println(odd(2))
 
     // odd(3) = even(2) = odd(1) = 1
     println("odd3=")
-    println(strconv.itoa(odd(3)))
+    println(odd(3))
 
     return 0
 }

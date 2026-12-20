@@ -6,7 +6,6 @@
 //   count=
 //   4
 //
-import std.strconv
 import std.sync
 
 int count = 0
@@ -30,6 +29,6 @@ int main() {
     t3.join()
 
     println("count=")
-    println(strconv.itoa(count))
+    println(count)
     return 0
 }

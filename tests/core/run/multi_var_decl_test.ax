@@ -5,34 +5,33 @@
 //   3. 混合：int e=5, f=6（单初值，单变量退化）
 //   4. 不同类型的多变量：int g=10, h=20
 
-import std.strconv
 
 int main() {
     // 显式类型多变量声明：int a,b=1,2
     int a, b = 1, 2
     println("int a,b=1,2 → a=")
-    println(strconv.itoa(a))
+    println(a)
     println("int a,b=1,2 → b=")
-    println(strconv.itoa(b))
+    println(b)
 
     // var 类型推断多变量声明：var c,d=3,4
     var c, d = 3, 4
     println("var c,d=3,4 → c=")
-    println(strconv.itoa(c))
+    println(c)
     println("var c,d=3,4 → d=")
-    println(strconv.itoa(d))
+    println(d)
 
     // 单变量退化：int e=5
     int e = 5
     println("int e=5 → e=")
-    println(strconv.itoa(e))
+    println(e)
 
     // 不同初值的多变量：int g=10, h=20
     int g, h = 10, 20
     println("int g,h=10,20 → g=")
-    println(strconv.itoa(g))
+    println(g)
     println("int g,h=10,20 → h=")
-    println(strconv.itoa(h))
+    println(h)
 
     return 0
 }

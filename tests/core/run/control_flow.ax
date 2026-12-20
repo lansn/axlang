@@ -1,5 +1,4 @@
 // tests/run/control_flow.ax —— if/else/for
-import std.strconv
 
 int main() {
     int x = 5
@@ -13,11 +12,11 @@ int main() {
         sum = sum + i
     }
     println("sum=")
-    println(strconv.itoa(sum))
+    println(sum)
     int j = 0
     for ; j < 3; j = j + 1 {
         println("j=")
-        println(strconv.itoa(j))
+        println(j)
     }
     return 0
 }

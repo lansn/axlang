@@ -1,5 +1,4 @@
 // tests/run/ptr_return_pass.ax —— 指针返回类型：int* 可作参数与返回类型
-import std.strconv
 
 int global_val = 42
 
@@ -15,9 +14,9 @@ int* pass_through(int* p) {
 
 int main() {
     int* gp = get_global_ptr()
-    println(strconv.itoa(*gp))   // 42
+    println(*gp)   // 42
     int local = 7
     int* lp = pass_through(&mut local)    // &x 作为实参传递
-    println(strconv.itoa(*lp))   // 7
+    println(*lp)   // 7
     return 0
 }

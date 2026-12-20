@@ -6,19 +6,18 @@
 // 1
 // 0
 
-import std.strconv
 
 int main() {
     vector<int, 4> x = [1, 2, 3, 4];
     vector<int, 4> y = [1, 2, 3, 4];
     vector<int, 4> z = [1, 2, 3, 9];
-    println(strconv.itoa(x[0]));                              // 1
-    println(strconv.itoa(x[3]));                              // 4
+    println(x[0]);                              // 1
+    println(x[3]);                              // 4
     int r1 = 0;
     if x == y { r1 = 1 } else { r1 = 0 }
-    println(strconv.itoa(r1));                                // 1 (相等)
+    println(r1);                                // 1 (相等)
     int r2 = 0;
     if x == z { r2 = 1 } else { r2 = 0 }
-    println(strconv.itoa(r2));                                // 0 (不相等)
+    println(r2);                                // 0 (不相等)
     return 0
 }

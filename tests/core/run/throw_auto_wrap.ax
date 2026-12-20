@@ -1,7 +1,6 @@
 // tests/core/run/throw_auto_wrap.ax
 // 验证 `throw "msg"` Swift/Kotlin 风格自动包装为 result<T> 失败值
 
-import std.strconv
 
 result<int> risky_auto() {
     throw "auto fail"

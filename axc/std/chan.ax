@@ -1,0 +1,195 @@
+// axc/std/chan.ax —— axlang 标准库 chan 模块（ax 语法源码）
+// [EXT] 扩展标准库：通道 Channel 原语，对标 Go chan
+// 与用户库一样，由 ax 编译器直接解析，生成对应的 C 源码供 gcc 编译。
+//
+// 本文件仅在 ax 层包装 axrt C 原语（ax_channel_*），通过 extern "C" 声明 + unsafe 块调用。
+// Channel 类型为 axlang 内建句柄类型，零初始化后需先调用 init 方可使用。
+//
+// 导出函数命名采用 camelCase 风格，如 channelInit / channelSend / channelReceive。
+// ax 代码中通过 std.chan.channelInit(ch, cap) 调用。
+//
+// 注：axc/std/sync.ax 中同样包含通道函数，两者可并存。chan 模块专注通道原语，
+// sync 模块专注同步原语（Mutex/RWMutex/WaitGroup/Once/Semaphore）。
+//
+// ============================================================================
+// 【&mut 噪音说明与调用形式选择】
+// ============================================================================
+// axlang 的通道原语提供两种调用形式：
+//
+//   A. 方法调用形式（推荐，无 &mut 噪音）：
+//      ch.init(0)            // 不需要 &mut，由 member.rs 内建方法处理
+//      ch.send(i)
+//      ch.receive()
+//      ch.close()
+//
+//   B. 函数式 API 形式（需要 &mut）：
+//      std.chan.channelInit(&mut ch, 0)
+//      std.chan.channelSend(&mut ch, i)
+//      std.chan.channelReceive(&mut ch)
+//
+// Go 只是传指针，axlang 要求函数式 API 显式写 &mut，这是 axlang 所有权
+// 模型的设计决定（ref 参数在调用点必须显式取可变引用），核心语法 &mut
+// 短期内难以消除。为减少代码噪音，新代码推荐优先使用【方法调用形式 A】，
+// 它在语义上与函数式 API 完全等价，但无需书写 &mut。
+//
+// 两种形式对照（以 Channel 为例）：
+//   方法形式（无 &mut）：        函数式形式（需 &mut）：
+//   ch.init(0)                   std.chan.channelInit(&mut ch, 0)
+//   ch.send(i)                   std.chan.channelSend(&mut ch, i)
+//   ch.receive()                 std.chan.channelReceive(&mut ch)
+//
+// 两种形式输出的 C 代码完全相同，性能无差异，可任意混用。
+
+extern "C" {
+    void ax_channel_init(ref Channel ch, int cap);
+    void ax_channel_destroy(ref Channel ch);
+    bool ax_channel_send(ref Channel ch, int v);
+    bool ax_channel_try_send(ref Channel ch, int v);
+    int ax_channel_receive(ref Channel ch);
+    bool ax_channel_try_receive(ref Channel ch, ref int out);
+    void ax_channel_close(ref Channel ch);
+    bool ax_channel_closed(ref Channel ch);
+    int ax_channel_len(ref Channel ch);
+    int ax_channel_cap(ref Channel ch);
+}
+
+/**
+ * 函数名：channelInit
+ * 功能：初始化通道并分配容量为 cap 的环形缓冲（cap=0 为无缓冲 rendezvous 通道）
+ * 输入参数：ch (ref Channel) - 通道引用；cap (int) - 容量（>=0）
+ * 输出参数：无
+ * 修订日期：2026-12-19
+ * 【无 &mut 替代】等价方法形式：ch.init(cap) —— 无需书写 &mut
+ */
+void channelInit(ref Channel ch, int cap) {
+    unsafe {
+        ax_channel_init(ch, cap)
+    }
+}
+
+/**
+ * 函数名：channelDestroy
+ * 功能：释放通道缓冲与平台原语（仅限无并发使用方时调用，如进程收尾/测试清理）；幂等
+ * 输入参数：ch (ref Channel) - 通道引用
+ * 输出参数：无
+ * 修订日期：2026-12-19
+ * 【无 &mut 替代】等价方法形式：无（channelDestroy 仅函数式 API，需 &mut）
+ */
+void channelDestroy(ref Channel ch) {
+    unsafe {
+        ax_channel_destroy(ch)
+    }
+}
+
+/**
+ * 函数名：channelSend
+ * 功能：向通道发送值；缓冲满时阻塞（无缓冲通道阻塞到接收方取走）
+ * 输入参数：ch (ref Channel) - 通道引用；v (int) - 发送的标量值
+ * 输出参数：bool - false 表示通道已关闭（值未发送）
+ * 修订日期：2026-12-19
+ * 【无 &mut 替代】等价方法形式：ch.send(v) —— 无需书写 &mut
+ */
+bool channelSend(ref Channel ch, int v) {
+    unsafe {
+        ax_channel_send(ch, v)
+    }
+}
+
+/**
+ * 函数名：channelTrySend
+ * 功能：尝试非阻塞发送；缓冲满或已关闭时立即返回 false
+ * 输入参数：ch (ref Channel) - 通道引用；v (int) - 发送的标量值
+ * 输出参数：bool - true 表示发送成功
+ * 修订日期：2026-12-19
+ * 【无 &mut 替代】等价方法形式：ch.trySend(v) —— 无需书写 &mut
+ */
+bool channelTrySend(ref Channel ch, int v) {
+    unsafe {
+        ax_channel_try_send(ch, v)
+    }
+}
+
+/**
+ * 函数名：channelReceive
+ * 功能：从通道接收值；缓冲空且未关闭时阻塞；已关闭且为空时返回 0（零值，
+ *       配合 channelClosed 判断通道耗尽）
+ * 输入参数：ch (ref Channel) - 通道引用
+ * 输出参数：int - 接收到的值
+ * 修订日期：2026-12-19
+ * 【无 &mut 替代】等价方法形式：ch.receive() —— 无需书写 &mut
+ */
+int channelReceive(ref Channel ch) {
+    unsafe {
+        ax_channel_receive(ch)
+    }
+}
+
+/**
+ * 函数名：channelTryReceive
+ * 功能：尝试非阻塞接收；缓冲空（无论是否已关闭）时立即返回 false
+ * 输入参数：ch (ref Channel) - 通道引用；out (ref int) - 接收值写入的目标变量
+ * 输出参数：bool - true 表示接收到值
+ * 修订日期：2026-12-19
+ * 【无 &mut 替代】等价方法形式：无（channelTryReceive 需 ref int out，需 &mut）
+ */
+bool channelTryReceive(ref Channel ch, ref int out) {
+    unsafe {
+        ax_channel_try_receive(ch, out)
+    }
+}
+
+/**
+ * 函数名：channelClose
+ * 功能：关闭通道，唤醒所有等待的发送/接收方；不可重复发送
+ * 输入参数：ch (ref Channel) - 通道引用
+ * 输出参数：无
+ * 修订日期：2026-12-19
+ * 【无 &mut 替代】等价方法形式：ch.close() —— 无需书写 &mut
+ */
+void channelClose(ref Channel ch) {
+    unsafe {
+        ax_channel_close(ch)
+    }
+}
+
+/**
+ * 函数名：channelClosed
+ * 功能：查询通道是否已关闭
+ * 输入参数：ch (ref Channel) - 通道引用
+ * 输出参数：bool - true 表示已关闭
+ * 修订日期：2026-12-19
+ * 【无 &mut 替代】等价方法形式：ch.closed() —— 无需书写 &mut
+ */
+bool channelClosed(ref Channel ch) {
+    unsafe {
+        ax_channel_closed(ch)
+    }
+}
+
+/**
+ * 函数名：channelLen
+ * 功能：查询通道当前缓冲的元素个数
+ * 输入参数：ch (ref Channel) - 通道引用
+ * 输出参数：int - 当前元素个数
+ * 修订日期：2026-12-19
+ * 【无 &mut 替代】等价方法形式：ch.len() —— 无需书写 &mut
+ */
+int channelLen(ref Channel ch) {
+    unsafe {
+        ax_channel_len(ch)
+    }
+}
+
+/**
+ * 函数名：channelCap
+ * 功能：查询通道声明的容量（0 表示无缓冲）
+ * 输入参数：ch (ref Channel) - 通道引用
+ * 输出参数：int - 声明容量
+ * 修订日期：2026-12-19
+ * 【无 &mut 替代】等价方法形式：ch.cap() —— 无需书写 &mut
+ */
+int channelCap(ref Channel ch) {
+    unsafe {
+        ax_channel_cap(ch)
+    }
+}

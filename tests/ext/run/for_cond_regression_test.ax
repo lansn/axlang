@@ -1,0 +1,57 @@
+// for cond { } 各关系运算符全覆盖回归测试（E3062 移除后）
+// 预期：> >= < <= != == 均可编译通过，作为条件循环等价于 while
+//
+// 注意：自动自动计数器写法已取消，循环体内必须显式写 i = i + 1 / i = i - 1
+//（> >= < <= != == 一视同仁，不再区别对待）
+
+import std.base64
+
+// > —— base64.ax decode 中实际使用的形式
+int p = 8
+for p > 0 {
+    int cp = "SGVsbG8=".codepointAt(p - 1) ?? 0
+    if cp == 61 { p = p - 1 } else { break }
+}
+print("for_gt p=", p)
+
+// >=
+int a = 0
+for a >= -2 {
+    a = a - 1
+    if a < -5 { break }
+}
+print("for_ge a=", a)
+
+// < —— 之前报 E3062，现在应通过（循环体内显式 b = b + 1）
+int b = 0
+for b < 3 {
+    b = b + 1
+}
+print("for_lt b=", b)
+
+// <= —— 之前报 E3062，现在应通过（循环体内显式 c = c + 1）
+int c = 0
+for c <= 3 {
+    c = c + 1
+}
+print("for_le c=", c)
+
+// !=
+int e = 0
+for e != 5 {
+    e = e + 1
+    if e > 10 { break }
+}
+print("for_ne e=", e)
+
+// == （对照）
+int q = 0
+for q == 0 {
+    q = 1
+}
+print("for_eq q=", q)
+
+// base64 往返（确认 decode 里的 codepointAt 组合无误）
+string enc = base64.encode([72, 101, 108, 108, 111])
+int[] dec = base64.decode(enc)
+print("base64 enc=", enc, " dec.len=", dec.len())

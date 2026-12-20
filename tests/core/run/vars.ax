@@ -32,7 +32,7 @@ int main() {
 
     // 基本类型输出
     println("int=")
-    println(strconv.itoa(i))
+    println(i)
     println("string=")
     println(s)
     println("float=")
@@ -42,21 +42,21 @@ int main() {
 
     // 不同宽度整数输出（需先转 int 再 itoa）
     println("int8=")
-    println(strconv.itoa(int(i8)))
+    println(int(i8))
     println("int16=")
-    println(strconv.itoa(int(i16)))
+    println(int(i16))
     println("int32=")
-    println(strconv.itoa(int(i32)))
+    println(int(i32))
     println("int64=")
-    println(strconv.itoa(int(i64)))
+    println(int(i64))
     println("byte=")
-    println(strconv.itoa(int(by)))
+    println(int(by))
     println("uint8=")
-    println(strconv.itoa(int(u8)))
+    println(int(u8))
     println("uint16=")
-    println(strconv.itoa(int(u16)))
+    println(int(u16))
     println("uint32=")
-    println(strconv.itoa(int(u32)))
+    println(int(u32))
 
     // float32 输出
     println("float32=")

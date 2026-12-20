@@ -29,7 +29,6 @@ impl<'a> Sema<'a> {
             Expr::MethodCall { recv, .. } => recv,
             _ => unreachable!(),
         };
-        let region = self.slot(&recv.id).and_then(|s| s.arena_region);
         if args.len() != 1 {
             self.err(
                 "E4031",
@@ -59,7 +58,6 @@ impl<'a> Sema<'a> {
         self.take(&args[0].k.expr);
         let s = self.sl(e.id);
         s.mkind = Some("arena_alloc");
-        s.arena_region = region;
         Rc::new(TyS::ArenaRef(t))
     }
 
@@ -173,17 +171,9 @@ impl<'a> Sema<'a> {
                     self.check_field_vis(d.id, &name, &e.tok);
                     let owner = self.find_field_owner(d.id, &name);
                     let idx = self.field_index(owner, &name);
-                    // O-18：经区域内对象读出的 ArenaRef 继承来源 region，
-                    // 之后的使用点照样受逃逸检查约束
-                    let rr = if matches!(&*fty, TyS::ArenaRef(_)) {
-                        self.slot(&recv.id).and_then(|x| x.arena_region)
-                    } else {
-                        None
-                    };
                     let s = self.sl(e.id);
                     s.field_owner = Some(owner);
                     s.field_idx = idx;
-                    s.arena_region = rr;
                     fty
                 }
             }
@@ -510,18 +500,6 @@ impl<'a> Sema<'a> {
                     et.clone()
                 }
             }
-        } else if let TyS::Vector(et, _lanes) = &*rt {
-            // B3：显式 SIMD 向量下标访问 v[i] → 返回元素类型
-            let it = self.check_expr(index, Some(&t_int()));
-            if !is_int(&it) {
-                self.err("E4009", &index.tok, "文稿 3.3", "向量下标必须是 int，得到 {0}", &[&self.ts(&it)]);
-            }
-            if let Expr::IntLit { value, .. } = &index.k {
-                if *value < 0 || *value >= (*_lanes as i128) {
-                    self.err("E4005", &index.tok, "S-1", "向量长度为 {0}，常量下标 {1} 越界（合法范围 0..{2}）", &[_lanes, &value, &(_lanes - 1)]);
-                }
-            }
-            et.clone()
         } else if let TyS::Slice(et) = &*rt {
             // P4-C：Slice<T> 下标访问 / 再切片
             match &index.k {
@@ -540,20 +518,17 @@ impl<'a> Sema<'a> {
                 }
             }
         } else if let TyS::Ptr(inner) = &*rt {
-            // 指针下标 ptr[i]：语法糖，等价 *(ptr + i)，需在 unsafe 块中使用
-            if self.unsafe_depth == 0 {
-                self.err("E7013", &e.tok, "文稿 5.1", "`ptr[i]` 只能在 `unsafe` 块中使用", &[]);
-                return inner.clone();
-            }
+            // 指针下标 ptr[i]：语法糖，等价 *(ptr + i)，在 safe 模式下允许，
+            // 由 borrow checker 检查借用生命周期，不再由 unsafe_depth 粗暴禁止。
             let it = self.check_expr(index, Some(&t_int()));
             if !is_int(&it) {
                 self.err("E4009", &index.tok, "文稿 3.3", "指针下标必须是 int，得到 {0}", &[&self.ts(&it)]);
             }
             inner.clone()
         } else if matches!(&*rt, TyS::Str) {
-            // s[i] → string?（单字符字符串，越界返回 null）。
+            // s[i] → string（单字符字符串，越界返回 ""，无需 ?? ""）。
             // 编译期：负数下标直接拒绝；字符串字面量 + 常量下标做 UTF-8 码点越界检查，
-            // 扼杀在编译前期，不等运行期才返回 null。
+            // 扼杀在编译前期。运行期 ax_str_at 越界时兜底返回空串。
             let it = self.check_expr(index, Some(&t_int()));
             if !is_int(&it) {
                 self.err("E4009", &index.tok, "文稿 3.3", "string 下标必须是 int，得到 {0}", &[&self.ts(&it)]);
@@ -562,7 +537,7 @@ impl<'a> Sema<'a> {
             let lit_value = match &index.k {
                 Expr::IntLit { value, .. } => Some(*value),
                 // `-1` 解析为 Unary("-", IntLit(1))，需统一处理
-                Expr::Unary { op, operand } if op == "-" => {
+                Expr::Unary { op, operand, .. } if op == "-" => {
                     if let Expr::IntLit { value, .. } = &operand.k {
                         Some(-(*value))
                     } else {
@@ -580,7 +555,7 @@ impl<'a> Sema<'a> {
                     }
                 }
             }
-            t_nullable(t_string())
+            t_string()
         } else if matches!(&*rt, TyS::Object) {
             self.err("E4028", &e.tok, "文稿 6.7", "`object` 不能下标访问；先解箱到具体类型", &[]);
             t_object()
@@ -963,13 +938,6 @@ impl<'a> Sema<'a> {
             }
         };
         let mut m = self.typedefs[d as usize].methods.get(&name).copied();
-        if m.is_none() && self.typedefs[d as usize].kind == "interface" {
-            m = self
-                .all_iface_methods(d)
-                .into_iter()
-                .find(|(n, _)| *n == name)
-                .map(|(_, m)| m);
-        }
         let m = match m {
             None => {
                 self.err("E3003", &e.tok, "N-7", "`{0}` 没有方法 `{1}`", &[&type_name, &name]);
@@ -1598,7 +1566,7 @@ impl<'a> Sema<'a> {
                     return t_int();
                 }
             };
-            let specs = match crate::fmt_spec::parse(&fmt_str) {
+            let specs = match fmt_spec::parse(&fmt_str) {
                 Ok(s) => s,
                 Err((pos, ch)) => {
                     self.err(
@@ -1613,7 +1581,7 @@ impl<'a> Sema<'a> {
             };
             let need = specs
                 .iter()
-                .filter(|s| matches!(s, crate::fmt_spec::FmtPart::Arg { .. }))
+                .filter(|s| matches!(s, fmt_spec::FmtPart::Arg { .. }))
                 .count();
             let have = args.len() - 2; // 不含 Writer 和格式串本身
             if need != have {
@@ -1627,7 +1595,7 @@ impl<'a> Sema<'a> {
             }
             let mut ai = 2;
             for sp in &specs {
-                if let crate::fmt_spec::FmtPart::Arg { spec, prec } = sp {
+                if let fmt_spec::FmtPart::Arg { spec, prec } = sp {
                     if ai >= args.len() {
                         break;
                     }
@@ -1703,7 +1671,7 @@ impl<'a> Sema<'a> {
                     return t_error();
                 }
             };
-            let specs = match crate::fmt_spec::parse(&fmt_str) {
+            let specs = match fmt_spec::parse(&fmt_str) {
                 Ok(s) => s,
                 Err((pos, ch)) => {
                     self.err(
@@ -1718,7 +1686,7 @@ impl<'a> Sema<'a> {
             };
             let need = specs
                 .iter()
-                .filter(|s| matches!(s, crate::fmt_spec::FmtPart::Arg { .. }))
+                .filter(|s| matches!(s, fmt_spec::FmtPart::Arg { .. }))
                 .count();
             let have = args.len() - 1; // 不含格式串本身
             if need != have {
@@ -1732,7 +1700,7 @@ impl<'a> Sema<'a> {
             }
             let mut ai = 1;
             for sp in &specs {
-                if let crate::fmt_spec::FmtPart::Arg { spec, prec } = sp {
+                if let fmt_spec::FmtPart::Arg { spec, prec } = sp {
                     if ai >= args.len() {
                         break;
                     }
@@ -1857,7 +1825,7 @@ impl<'a> Sema<'a> {
                 return if name == "sprintf" { t_string() } else { t_void() };
             }
         };
-        let specs = match crate::fmt_spec::parse(&fmt_str) {
+        let specs = match fmt_spec::parse(&fmt_str) {
             Ok(s) => s,
             Err((pos, ch)) => {
                 self.err(
@@ -1872,7 +1840,7 @@ impl<'a> Sema<'a> {
         };
         let need = specs
             .iter()
-            .filter(|s| matches!(s, crate::fmt_spec::FmtPart::Arg { .. }))
+            .filter(|s| matches!(s, fmt_spec::FmtPart::Arg { .. }))
             .count();
         let have = args.len() - 1;
         if need != have {
@@ -1886,7 +1854,7 @@ impl<'a> Sema<'a> {
         }
         let mut ai = 1;
         for sp in &specs {
-            if let crate::fmt_spec::FmtPart::Arg { spec, prec } = sp {
+            if let fmt_spec::FmtPart::Arg { spec, prec } = sp {
                 if ai >= args.len() {
                     break;
                 }
@@ -2147,21 +2115,6 @@ impl<'a> Sema<'a> {
                     /* int[]/float[] 聚合：求和 */
                     ("sum",  vec![], el.clone()),
                     ("toString",  vec![], t_string()),
-                ])
-            }
-            /// B3 显式 SIMD 向量类型 `vector<T, N>` 的内建方法（intrinsic）。
-            TyS::Vector(elem, lanes) => {
-                let el = elem.clone();
-                let n = *lanes;
-                Some(vec![
-                    /* 向量长度（车道数） */
-                    ("len",  vec![], t_int()),
-                    /* 将标量广播到所有车道：v.splat(x) → {x, x, ..., x} */
-                    ("splat",  vec![el.clone()], t_vector(elem.clone(), n)),
-                    /* 提取第 i 个车道：v.extract(i) → T */
-                    ("extract",  vec![t_int()], el.clone()),
-                    /* 设置第 i 个车道并返回新向量：v.insert(i, x) → vector<T, N> */
-                    ("insert",  vec![t_int(), el.clone()], t_vector(elem.clone(), n)),
                 ])
             }
             TyS::Map(k, v) => {
@@ -2895,13 +2848,6 @@ impl<'a> Sema<'a> {
             }
             Expr::NullLit => Some(ConstVal::Null),
             Expr::Path { segs, .. } => {
-                // B1 const 泛型参数：在类型别名展开/实例化期间，N 的值存于
-                // generic_env（TyS::ConstArg），可直接作为数组长度等常量表达式
-                if segs.len() == 1 {
-                    if let Some(TyS::ConstArg(n)) = self.generic_env.get(&segs[0]).map(|t| &**t) {
-                        return Some(ConstVal::Int(*n));
-                    }
-                }
                 // 优先用 res_of（sema 已通过 check_expr 解析）
                 if let Some(Res::Const(c)) = self.res_of(e.id) {
                     return c.value.borrow().clone();
@@ -3080,7 +3026,6 @@ impl<'a> Sema<'a> {
 /// 仅处理标量类型和指针；复合类型返回 None（需结构体布局信息，留给后续完善）。
 fn ast_align_of(ast_ty: &ast::TPtr) -> Option<ConstVal> {
     match &ast_ty.k {
-        ast::Ty::ConstArg { .. } => None, // B1：const 泛型实参无类型对齐
         ast::Ty::Named { path, args } => {
             if !args.is_empty() {
                 return None; // 泛型实例化类型，暂不支持
@@ -3099,13 +3044,11 @@ fn ast_align_of(ast_ty: &ast::TPtr) -> Option<ConstVal> {
         ast::Ty::Ptr { .. } => Some(ConstVal::Int(8)), // 指针对齐为 8（64 位平台）
         ast::Ty::Array { .. } => None, // 数组对齐=元素对齐，需递归，暂不支持
         ast::Ty::Slice { .. } => None, // P4-C：切片对齐需布局信息，暂不支持
-        /// B3：向量对齐=元素对齐，需布局信息，暂不支持
-        ast::Ty::Vector { .. } => None,
         ast::Ty::Nullable { .. } => None, // 可空类型对齐=内层对齐，暂不支持
         ast::Ty::Func { .. } | ast::Ty::Tuple { .. } => None,
-        /// P6-P2-T1：Future 对齐需布局信息，暂不支持
+        /// P6 异步编程：`Future<T>` 对齐需运行时布局信息，暂不支持
         ast::Ty::Future { .. } => None,
-        ast::Ty::Autodrop { inner } => ast_align_of(inner),
+        ast::Ty::Drop { inner } => ast_align_of(inner),
         /// Map 对齐需布局信息，暂不支持
         ast::Ty::Map { .. } => None,
         /// P7 联合类型：对齐需运行时布局信息，暂不支持
@@ -3147,14 +3090,13 @@ fn ty_size_of(t: &Ty) -> Option<ConstVal> {
         }
         TyS::Ptr(_) => Some(ConstVal::Int(8)), // 指针大小为 8（64 位平台）
         TyS::Nullable(inner) | TyS::Result(inner) => ty_size_of(inner),
-        TyS::Autodrop(inner) => ty_size_of(inner),
+        TyS::Drop(inner) => ty_size_of(inner),
         TyS::Enum(_) => Some(ConstVal::Int(4)), // 枚举判别值为 int32
         TyS::Record(_) => None,                 // 记录类型需布局信息
         TyS::Named { .. }
         |         TyS::Map { .. }
         | TyS::Tuple { .. }
         | TyS::Func { .. }
-        | TyS::ConstArg { .. }
         | TyS::Param { .. }
         | TyS::ArenaRef { .. }
         | TyS::Meta { .. }
@@ -3162,19 +3104,10 @@ fn ty_size_of(t: &Ty) -> Option<ConstVal> {
         | TyS::BuiltinT { .. }
         | TyS::SuperT
         | TyS::Slice(_) => None, // 需布局信息或无固定大小（切片为视图，sizeof 不适用）
-        /// B3：显式 SIMD 向量类型 `vector<T, N>` 的大小 = 元素大小 × 车道数
-        TyS::Vector(elem, lanes) => {
-            let es = ty_size_of(elem)?;
-            if let ConstVal::Int(es) = es {
-                Some(ConstVal::Int(es * lanes))
-            } else {
-                None
-            }
-        }
-        /// P6-P2-T1：`Future<T}` 大小需布局信息，暂不支持
-        TyS::Future(_) => None,
         /// P7 联合类型：大小需运行时布局信息，暂不支持
         TyS::Union(_) => None,
+        /// P6 异步编程：`Future<T>` 大小需运行时布局信息，暂不支持
+        TyS::Future(_) => None,
     }
 }
 

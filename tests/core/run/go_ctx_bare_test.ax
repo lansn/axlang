@@ -1,0 +1,21 @@
+// tests/core/run/go_ctx_bare_test.ax
+// 验证 `go worker` 裸函数名（无括号）自动补括号，ctx 默认 NULL
+import std.chan
+
+Channel unbuf
+
+void worker(object ctx) {
+    unbuf <- 42
+}
+
+int main() {
+    unsafe {
+        chan.channelInit(&mut unbuf, 0)
+        go worker        // 裸函数名，无括号，不传 ctx
+        int v <- unbuf
+        println("v=")
+        println(v)
+        chan.channelDestroy(&mut unbuf)
+    }
+    return 0
+}

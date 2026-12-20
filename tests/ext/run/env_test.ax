@@ -1,23 +1,22 @@
 // tests/run/env_test.ax —— 标准库 std.env
 import std.env
 import std.os
-import std.strconv
 
 int main() {
     // 设置测试环境变量
     int setR = int(os.setenv("AX_TEST_FOO", "bar"))
     println("setenv(AX_TEST_FOO)=")
-    println(strconv.itoa(setR))
+    println(setR)
 
     // exists：存在
     int ex1 = env.exists("AX_TEST_FOO")
     println("exists(AX_TEST_FOO)=")
-    println(strconv.itoa(ex1))
+    println(ex1)
 
     // exists：不存在
     int ex2 = env.exists("AX_TEST_DOES_NOT_EXIST_XYZ")
     println("exists(AX_TEST_DOES_NOT_EXIST_XYZ)=")
-    println(strconv.itoa(ex2))
+    println(ex2)
 
     // expand：$VAR 形式
     string e1 = env.expand("value=$AX_TEST_FOO")
@@ -35,7 +34,7 @@ int main() {
     string[] allEnv = env.all()
     int n = allEnv.len()
     println("all() count=")
-    println(strconv.itoa(n))
+    println(n)
 
     // 打印前 5 个（避免输出过多）
     int limit = 5
@@ -45,7 +44,7 @@ int main() {
     int i = 0
     for ; i < limit; i = i + 1 {
         println("  env[")
-        println(strconv.itoa(i))
+        println(i)
         println("]=")
         println(allEnv[i])
     }
@@ -53,12 +52,12 @@ int main() {
     // clearenv：清除所有环境变量
     int clr = int(env.clearenv())
     println("clearenv()=")
-    println(strconv.itoa(clr))
+    println(clr)
 
     // clearenv 后 exists 应返回 0
     int ex3 = env.exists("AX_TEST_FOO")
     println("exists(AX_TEST_FOO) after clearenv=")
-    println(strconv.itoa(ex3))
+    println(ex3)
     free(allEnv)
 
     return 0

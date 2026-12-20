@@ -2,7 +2,6 @@
 // 验证：显式/推断类型实参下的约束检查、多约束 T: A + B、
 //       类实现 Comparable 接口后作为类型实参（a > b 按 compare 派发）、
 //       标量约束满足规则（int/string 满足 Comparable + Printable）
-import std.strconv
 
 class Point : Comparable {
     int x
@@ -22,12 +21,12 @@ T maxOf<T: Comparable>(T a, T b) {
 T id2<T: Comparable + Printable>(T a) { return a }
 
 int main() {
-    println(strconv.itoa(maxOf<int>(3, 9)))
-    println(strconv.itoa(maxOf(4, 2)))
+    println(maxOf<int>(3, 9))
+    println(maxOf(4, 2))
     println(maxOf<string>("apple", "pear"))
-    println(strconv.itoa(id2<int>(5)))
+    println(id2<int>(5))
     Point p = maxOf<Point>(Point(1), Point(7))
-    println(strconv.itoa(p.x))
+    println(p.x)
     free(p)
     return 0
 }

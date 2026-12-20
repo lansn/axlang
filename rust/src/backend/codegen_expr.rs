@@ -172,11 +172,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         if matches!(&**src, TyS::Object) && !matches!(&**dst, TyS::Object) {
             return self.unbox(v, dst, tok);
         }
-        // 上转到 interface（GAP #13）：组装胖指针 { obj, vt }，vt 指向
-        // (类, interface) 专属 shim 虚表；接收者调用时经 tv.vt 动态派发。
-        if let Some(fat) = self.iface_upcast(&v, src, dst) {
-            return fat;
-        }
         // 上转（子类实例 → 父类指针）：布局兼容（父类字段排在最前），
         // 但 C 看到的是两个不同的 struct 指针类型，不显式强转会刷
         // -Wincompatible-pointer-types（GAP #14）。
@@ -243,47 +238,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             return rv;
         }
         v
-    }
-
-    /// src 类实现 dst interface 时返回 Some(胖指针 C 形态)；dst 也可以是
-    /// 可空 interface（外面包一层 axopt）。
-    fn iface_upcast(&mut self, v: &str, src: &Ty, dst: &Ty) -> Option<String> {
-        let (d, dst_args) = match &**dst {
-            TyS::Named(DefId::Id(i), args) => (*i, args.clone()),
-            TyS::Nullable(inner) => match &**inner {
-                TyS::Named(DefId::Id(i), args) => (*i, args.clone()),
-                _ => return None,
-            },
-            _ => return None,
-        };
-        let s = match &**src {
-            TyS::Named(DefId::Id(c), _) => *c,
-            _ => return None,
-        };
-        if d == s {
-            return None;
-        }
-        let dd = self.cg.s.typedefs.get(d as usize)?;
-        if dd.kind != "interface" {
-            return None;
-        }
-        let sd = self.cg.s.typedefs.get(s as usize)?;
-        if sd.kind != "class" || !self.cg.s.implements(s, d) {
-            return None;
-        }
-        let fat_ct = self.cg.ct(dst);
-        let vt = format!(
-            "{}__{}__VT_",
-            san(&sd.name),
-            self.cg.iface_base_name(dd, &dst_args)
-        );
-        let fat = format!("({}){{ (void*){}, &{} }}", fat_ct, v, vt);
-        if matches!(&**dst, TyS::Nullable(_)) {
-            let outer = self.cg.ct(dst);
-            Some(format!("({}){{ 1, {} }}", outer, fat))
-        } else {
-            Some(fat)
-        }
     }
 
     /// src 是 dst 的严格子类时返回 Some(dst)，其余返回 None。仅限 class →
@@ -509,7 +463,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 format!("({}){{{}}}", tyc, vals.join(", "))
             }
             Expr::ArrayLit { .. } => self.array_lit(e, want),
-            Expr::ArrayComp { elem, var, iter, cond } => self.array_comp(e, elem, var, iter, cond),
             Expr::BraceLit { .. } => self.brace_lit(e),
             Expr::Unary { .. } | Expr::AddrOf { .. } | Expr::Deref { .. } => self.unary(e),
             Expr::GlobalRef { name } => {
@@ -550,18 +503,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             Expr::SafeAccess { .. } => self.safe_access(e),
             Expr::Index { .. } => self.index(e),
             Expr::New { .. } => self.new_expr(e),
-            /// P6-P2-T1 `await expr`：生成 `((<future_ptr>)).result`，即访问 Future 句柄的 result 字段。
-            /// 当前为同步 stub（直接读 result），后续扩展为真正的挂起/恢复（挂起当前协程、恢复时读 result）。
-            Expr::Await { inner } => {
-                let inner_code = self.gen(inner, None, false, false);
-                let inner_ty = self.ty_or_int(inner.id);
-                match &*inner_ty {
-                    TyS::Future(_) => {
-                        format!("({})->result", inner_code)
-                    }
-                    _ => format!("({})", inner_code),
-                }
-            }
             /// `<-ch`：从通道接收一个值，生成 `ax_channel_receive(&ch)`，返回 int。
             Expr::ChanRecv { chan } => {
                 let ch = self.gen(chan, None, false, false);
@@ -572,6 +513,43 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 let ch = self.gen(chan, None, false, false);
                 let v = self.gen(value, Some(&t_int()), false, false);
                 format!("ax_channel_send(&{}, {})", ch, v)
+            }
+            /// P6 异步编程：`await expr`。
+            /// - 非 async 上下文：生成 `ax_await(&future)`，阻塞等待（供 go/线程模式使用）。
+            /// - async 上下文：生成协程挂起 —— 若子 future 未完成则设置 stage 并 return；
+            ///   完成后通过 ax_future_result 拷贝结果到栈临时量并作为表达式值返回。
+            Expr::Await { operand } => {
+                let f = self.gen(operand, None, false, false);
+                if self.async_mode {
+                    let inner_ty = self.ty_or_int(e.id);
+                    let is_void = matches!(&*inner_ty, TyS::Void);
+                    if !is_void {
+                        let result_temp = self.tmpn();
+                        let result_ct = self.cg.ct(&inner_ty);
+                        self.emit(format!(
+                            "{} {} = {{0}};",
+                            result_ct, result_temp
+                        ));
+                        self.emit(format!(
+                            "if (!ax_future_is_done({})) {{ f->stage = {}; ax_sched_yield(fut); return; }}",
+                            f, self.await_resume_stage
+                        ));
+                        self.emit(format!(
+                            "ax_future_result({}, &{});",
+                            f, result_temp
+                        ));
+                        result_temp
+                    } else {
+                        // Future<Void>：无结果值，仅挂起等待完成
+                        self.emit(format!(
+                            "if (!ax_future_is_done({})) {{ f->stage = {}; ax_sched_yield(fut); return; }}",
+                            f, self.await_resume_stage
+                        ));
+                        "0".to_string()
+                    }
+                } else {
+                    format!("ax_await(&{})", f)
+                }
             }
             /// B2 `static_assert(cond, "msg")` 作为表达式：编译期断言已在 sema 中检查，
             /// 此处仅生成 int 值（断言通过为 1）。
@@ -655,58 +633,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     "false".to_string()
                 }
             }
-            Expr::InlineAsm { asm_str, volatile, outputs, inputs, clobbers } => {
-                // P1-5 内联汇编：生成标准 GNU C 扩展 asm 语句
-                // `__asm__ [volatile] ("模板" : "约束"(c_expr), ... : ... : "clobber", ...);`
-                // asm 是语句级副作用：直接 emit 语句并返回空串（外层不再包裹 (void)(...)）。
-                // 旧形式裸标识符（constraint 为 None）：输出推断 "=r"，输入推断 "r"。
-                let vol = if *volatile { "volatile " } else { "" };
-                let mut out_parts: Vec<String> = Vec::new();
-                for o in outputs.iter() {
-                    let c = o.constraint.clone().unwrap_or_else(|| "=r".to_string());
-                    let ev = self.gen(&o.expr, None, false, false);
-                    out_parts.push(format!("\"{}\"({})", c, ev));
-                }
-                let mut in_parts: Vec<String> = Vec::new();
-                for o in inputs.iter() {
-                    let c = o.constraint.clone().unwrap_or_else(|| "r".to_string());
-                    let ev = self.gen(&o.expr, None, false, false);
-                    in_parts.push(format!("\"{}\"({})", c, ev));
-                }
-                let clobs = if clobbers.is_empty() {
-                    String::new()
-                } else if out_parts.is_empty() && in_parts.is_empty() {
-                    // outputs 和 inputs 均为空时，clobber 前须补三个 ':'（GNU asm 语法）：
-                    // __asm__ ("..." ::: "clobber")
-                    format!(
-                        " ::: {}",
-                        clobbers.iter().map(|c| format!("\"{}\"", c)).collect::<Vec<_>>().join(", ")
-                    )
-                } else {
-                    format!(
-                        " : {}",
-                        clobbers.iter().map(|c| format!("\"{}\"", c)).collect::<Vec<_>>().join(", ")
-                    )
-                };
-                let outs = if out_parts.is_empty() { String::new() } else { format!(" : {}", out_parts.join(", ")) };
-                let ins = if in_parts.is_empty() { String::new() } else { format!(" : {}", in_parts.join(", ")) };
-                self.emit(format!("__asm__ {}(\"{}\"{}{}{});", vol, asm_str, outs, ins, clobs));
-                String::new()
-            }
             Expr::BlockLit { .. } => {
                 // 块字面量只用于语句宏实参（expand 消费）；sema 已报 E2023，
                 // 到不了这里——占位返回
                 "((void)0)".to_string()
-            }
-            Expr::Stringify { target } => {
-                // 宏展开阶段已将 #param 替换为 StrLit；此处仅作兜底
-                self.gen(target, want, inline, discard)
-            }
-            Expr::Concat { lhs, rhs } => {
-                // 宏展开阶段已将 lhs##rhs 替换为 Path；此处仅作兜底
-                let l = self.gen(lhs, want, inline, discard);
-                let r = self.gen(rhs, want, inline, discard);
-                format!("({}{})", l, r)
             }
         }
     }
@@ -854,7 +784,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         let t = self.tmpn();
                         self.emit(format!("ax_str {} = {};", t, val));
                         self.emit(format!("ax_sb_push(&{}, {});", sb, t));
+                        self.emit(format!("ax_borrow_check(ax_str_data({}));", t));
                         self.emit(format!("ax_str_free(&{});", t));
+                        self.emit(format!("ax_borrow_release((void*)ax_str_data({}));", t));
                     } else {
                         self.emit(format!("ax_sb_push(&{}, {});", sb, val));
                     }
@@ -863,7 +795,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     let t = self.tmpn();
                     self.emit(format!("ax_str {} = ax_dec_to_str({});", t, val));
                     self.emit(format!("ax_sb_push(&{}, {});", sb, t));
+                    self.emit(format!("ax_borrow_check(ax_str_data({}));", t));
                     self.emit(format!("ax_str_free(&{});", t));
+                    self.emit(format!("ax_borrow_release((void*)ax_str_data({}));", t));
                 }
                 TyS::Float | TyS::Float32 => self.emit(format!("ax_sb_push_f64(&{}, {});", sb, val)),
                 TyS::Bool => self.emit(format!("ax_sb_push(&{}, ax_str_of_bool({}));", sb, val)),
@@ -876,45 +810,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 TyS::Map(kt, vt) => self.push_map_interp(sb, val, kt, vt),
                 TyS::Tuple(elems) => self.push_tuple_interp(sb, val, elems),
                 TyS::Named(did, _) => {
-                    // Printable（文稿 7.1）：实现类/struct 直接调 toString；
-                    // Printable 类型变量本身经虚表动态派发。可空形式已在
-                    // 上面的 Nullable 分支拆包，落到这里的内层值。
-                    let printable = self.cg.s.types.get("Printable").copied();
-                    let handled = match (printable, did) {
-                        (Some(p), DefId::Id(c)) => {
-                            let c = *c;
-                            let td = self.cg.s.typedefs[c as usize].clone();
-                            if td.kind == "class" && self.cg.s.implements(c, p) {
-                                let fid = match td.methods.get("toString") {
-                                    Some(&f) => f,
-                                    None => 0,
-                                };
-                                let fname = self.cg.fn_name_idx(fid);
-                                self.emit(format!("ax_sb_push(&{}, {}({}));", sb, fname, val));
-                                true
-                            } else if td.kind == "struct" && self.cg.s.implements(c, p) {
-                                let fid = match td.methods.get("toString") {
-                                    Some(&f) => f,
-                                    None => 0,
-                                };
-                                let fname = self.cg.fn_name_idx(fid);
-                                self.emit(format!("ax_sb_push(&{}, {}(&{}));", sb, fname, val));
-                                true
-                            } else if td.kind == "interface" && c == p {
-                                let iname = format!("Iface_{}", san(&td.name));
-                                self.emit(format!(
-                                    "ax_sb_push(&{sb}, (({iname}_VT*){val}.vt)->toString((void*){val}.obj));",
-                                    sb = sb,
-                                    iname = iname,
-                                    val = val
-                                ));
-                                true
-                            } else {
-                                false
-                            }
-                        }
-                        _ => false,
-                    };
+                    // 已无 interface，Printable 不再作为内建 trait；
+                    // 类/struct 插值由 interp_supported 在 sema 中判定。
+                    let handled = false;
                     if !handled {
                         // 兜底：sema 应已拦下（E5006）。留注释而非静默 `?`，便于定位漏网类型。
                         let name = self.cg.ct(ty);
@@ -947,7 +845,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 let t = self.tmpn();
                 self.emit(format!("ax_str {} = ax_dec_to_str({});", t, expr));
                 self.emit(format!("ax_sb_push(&{}, {});", sb, t));
+                self.emit(format!("ax_borrow_check(ax_str_data({}));", t));
                 self.emit(format!("ax_str_free(&{});", t));
+                self.emit(format!("ax_borrow_release((void*)ax_str_data({}));", t));
             }
             TyS::Bool => self.emit(format!("ax_sb_push(&{}, ax_str_of_bool({}));", sb, expr)),
             TyS::Str => {
@@ -957,7 +857,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     let t = self.tmpn();
                     self.emit(format!("ax_str {} = {};", t, expr));
                     self.emit(format!("ax_sb_push(&{}, {});", sb, t));
+                    self.emit(format!("ax_borrow_check(ax_str_data({}));", t));
                     self.emit(format!("ax_str_free(&{});", t));
+                    self.emit(format!("ax_borrow_release((void*)ax_str_data({}));", t));
                 } else {
                     self.emit(format!("ax_sb_push(&{}, {});", sb, expr));
                 }
@@ -1070,7 +972,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         let f = self.tmpn();
         self.emit(format!("ax_str {} = ax_sb_finish(&{});", f, tmp));
         self.emit(format!("ax_sb_push(&{}, {});", sb, f));
+        self.emit(format!("ax_borrow_check(ax_str_data({}));", f));
         self.emit(format!("ax_str_free(&{});", f));
+        self.emit(format!("ax_borrow_release((void*)ax_str_data({}));", f));
     }
 
     /// map 默认显示：`{k0: v0, k1: v1, ...}`
@@ -1203,14 +1107,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 TyS::Array(elem, _) => (elem.clone(), true, Some(w.clone())),
                 _ => unreachable!(),
             },
-            Some(w) if matches!(&**w, TyS::Vector(_, _)) => match &**w {
-                TyS::Vector(elem, _) => (elem.clone(), true, Some(w.clone())),
-                _ => unreachable!(),
-            },
             _ => match &*self_ty {
                 TyS::Array(elem, Some(_)) => (elem.clone(), true, Some(self_ty.clone())),  // 定长数组：有 .v 字段
                 TyS::Array(elem, None) => (elem.clone(), false, None),                     // 变长数组：走 ax_arr_of
-                TyS::Vector(elem, _) => (elem.clone(), true, Some(self_ty.clone())),
                 _ => (t_int(), false, None),
             },
         };
@@ -1220,10 +1119,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 .map(|x| self.gen(x, Some(&et), false, false))
                 .collect();
             let tyc = self.cg.ct(arr_ty.as_ref().unwrap());
-            // 向量字面量使用 .data 字段（而非定长数组的 .v）
-            if matches!(&**arr_ty.as_ref().unwrap(), TyS::Vector(_, _)) {
-                return format!("({}){{ .data = {{ {} }} }}", tyc, vals.join(", "));
-            }
             return format!("({}){{ .v = {{ {} }} }}", tyc, vals.join(", "));
         }
         if elems.is_empty() {
@@ -1234,113 +1129,16 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             .map(|x| self.gen(x, Some(&et), false, false))
             .collect();
         let etc = self.cg.ct(&et);
-        if let Some(ar) = &self.current_arena {
-            format!(
-                "ax_arr_of_arena({}, ({}[]){{ {} }}, {}, (int64_t)sizeof({}))",
-                ar, etc, vals.join(", "), elems.len(), etc
-            )
-        } else {
-            format!(
-                "ax_arr_of(({}[]){{ {} }}, {}, (int64_t)sizeof({}))",
-                etc,
-                vals.join(", "),
-                elems.len(),
-                etc
-            )
-        }
+        format!(
+            "ax_arr_of(({}[]){{ {} }}, {}, (int64_t)sizeof({}))",
+            etc,
+            vals.join(", "),
+            elems.len(),
+            etc
+        )
     }
 
     /// Python 列表推导式 `[expr for var in range [if cond]]` 的 C 代码生成。
-    /// 生成：
-    ///   ax_arr tN = {0, 0, NULL};
-    ///   { int64_t lo_t = <lo>; int64_t hi_t = <hi>;
-    ///     int64_t var = lo_t;
-    ///     for (; var < hi_t; var++) {
-    ///       [if (<cond>) {]
-    ///         <elem_ty> v = <elem>;
-    ///         ax_arr_push(&tN, &v, sizeof(<elem_ty>));
-    ///       [} ]
-    ///     }
-    ///   }
-    fn array_comp(
-        &mut self,
-        _e: &'a ast::EPtr,
-        elem: &'a ast::EPtr,
-        var: &str,
-        iter: &'a ast::EPtr,
-        cond: &'a Option<ast::EPtr>,
-    ) -> String {
-        // _e 是整个 ArrayComp 表达式，其类型为 t_array(elem_ty, None)，
-        // 需从中提取元素类型作为数组元素的 C 类型。
-        let array_ty = self.ty_or_int(_e.id);
-        let elem_ty = match &*array_ty {
-            TyS::Array(elem, ..) => elem.clone(),
-            _ => array_ty,
-        };
-        let etc = self.cg.ct(&elem_ty);
-        let arr_var = self.tmpn();
-
-        // 声明空动态数组
-        self.emit(format!("ax_arr {} = {{0, 0, NULL}};", arr_var));
-
-        // 解析 iter 的 Range
-        let (lo, hi, inclusive) = match &iter.k {
-            ast::Expr::Range { lo, hi, inclusive } => (lo, hi, inclusive),
-            _ => unreachable!("ArrayComp iter 必须是 Range"),
-        };
-
-        // 生成 lo/hi 临时变量
-        let lo_c = self.gen(lo, Some(&t_int()), false, false);
-        let hi_c = self.gen(hi, Some(&t_int()), false, false);
-        let liv = self.declare(&t_int(), &lo_c);
-        let hiv = self.declare(&t_int(), &hi_c);
-
-        // 进入循环作用域块
-        self.emit("{".to_string());
-        self.ind += 1;
-
-        // 循环变量初始化：C 层名用 lv(var)（v_x），与 var_c()/path() 解析 Path { var } 时返回的名一致，
-        // 否则 gen(elem) 内的 Path 操作数会引用未声明的 v_ 前缀临时变量。
-        let c_var = self.lv(var);
-        self.emit(format!("int64_t {} = {};", c_var, liv));
-
-        // for 循环头
-        let op = if *inclusive { "<=" } else { "<" };
-        self.emit(format!("for (; {} {} {}; {}++) {{", c_var, op, hiv, c_var));
-        self.ind += 1;
-
-        // 可选过滤条件
-        if let Some(c) = cond {
-            let c_c = self.gen(c, Some(&t_bool()), false, false);
-            self.emit(format!("if ({}) {{", c_c));
-            self.ind += 1;
-        }
-
-        // 生成 elem 表达式并 push 到数组
-        let v = self.gen(elem, Some(&elem_ty), false, false);
-        let v_decl = self.declare(&elem_ty, &v);
-        self.emit(format!(
-            "ax_arr_push(&{}, &{}, (int64_t)sizeof({}));",
-            arr_var, v_decl, etc
-        ));
-
-        // 关闭 if 块
-        if cond.is_some() {
-            self.ind -= 1;
-            self.emit("}".to_string());
-        }
-
-        // 关闭 for 循环
-        self.ind -= 1;
-        self.emit("}".to_string());
-
-        // 关闭作用域块
-        self.ind -= 1;
-        self.emit("}".to_string());
-
-        arr_var
-    }
-
     fn brace_lit(&mut self, e: &'a ast::EPtr) -> String {
         let ty = self.ty_or_int(e.id);
         let pairs: &'a [(String, ast::EPtr)] = match &e.k {
@@ -1354,39 +1152,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             let ktc = self.cg.ct(&kt);
             let vtc = self.cg.ct(&vt);
             let kind = self.map_kind(&kt);
-
-            // B4 Phase 3：arena 块内的 map 字面量，在 arena 内预分配 entries/idx，
-            // 用 ax_arena_map_put_arena 插入，不触碰 ax_alloc。
-            if let Some(arena) = self.current_arena.clone() {
-                // cap 必须是 2 的幂次，否则 ax_arena_map_put_arena 的开放寻址
-                // (h & mask, (pos+1) & mask) 会陷入死循环（mask 非 2^n-1 时
-                // probe 序列覆盖不到所有槽位）。见 axc/rtc/core/axrt_core.c map_find。
-                let cap = pairs.len().max(1).next_power_of_two();
-                self.emit(format!(
-                    "ax_map {}; ax_map_init(&{}, {}, (int64_t)sizeof({}), (int64_t)sizeof({}));",
-                    n, n, kind, ktc, vtc
-                ));
-                self.emit(format!(
-                    "{}.entries = ax_arena_map_entries_alloc({}, {});",
-                    n, arena, cap
-                ));
-                self.emit(format!("{}.idx = ax_arena_map_idx_alloc({}, {});", n, arena, cap));
-                self.emit(format!("{}.cap = {}; {}.idxcap = {};", n, cap, n, cap));
-                for (kk, v) in pairs {
-                    let klit = format!("AX_S({})", cstr(kk));
-                    let kc = self.declare(&t_string(), &klit);
-                    let vc = self.gen(v, Some(&vt), false, false);
-                    let vc = self
-                        .container_elem_dup(&vt, v, &vc)
-                        .unwrap_or(vc);
-                    let vc = self.declare(&vt, &vc);
-                    self.emit(format!(
-                        "ax_arena_map_put_arena({}, &{}, &{}, &{});",
-                        arena, n, kc, vc
-                    ));
-                }
-                return n;
-            }
 
             self.emit(format!(
                 "ax_map {}; ax_map_init(&{}, {}, (int64_t)sizeof({}), (int64_t)sizeof({}));",
@@ -1447,22 +1212,57 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         let iv = self.declare(&t_int(), &idx);
                         return format!("({} + {})", m, iv);
                     }
+                    // &arr[i]：数组/切片元素的地址（而不是 index() 生成的解引用值）。
+                    // 动态数组/切片的 index() 生成 `(*((T*)ax_arr_at(...)))`，必须去掉外层 *。
+                    if let TyS::Array(et, _) | TyS::Slice(et) = &*rt {
+                        // 登记根对象 borrow，以便 free(arr) 时检测 &arr 命中 → R_BORROW_ACTIVE（113）
+                        if let Expr::Path { .. } = &recv.k {
+                            let (recv_base, _) = self.var_c(recv);
+                            self.emit(format!("ax_borrow_register(&{}, -1, 0);", recv_base));
+                        }
+                        let m = self.hoist(recv, &rt);
+                        let idx = self.gen(index, None, false, false);
+                        let iv = self.declare(&t_int(), &idx);
+                        let etc = self.cg.ct(et);
+                        let pa = self.pos_args(&e.tok);
+                        return format!("({}*)ax_arr_at(&{}, {}, (int64_t)sizeof({}), {})", etc, m, iv, etc, pa);
+                    }
+                }
+                // P2：&obj.field —— 登记根对象 borrow（recv 为 Path 时），以便 free(obj) 时
+                // R_BORROW_ACTIVE（113）。与 &arr[i] 的 Path receiver 做法保持一致。
+                if let Expr::FieldAccess { recv, .. } = &operand.k {
+                    if let Expr::Path { .. } = &recv.k {
+                        let (recv_base, _) = self.var_c(recv);
+                        self.emit(format!("ax_borrow_register(&{}, -1, 0);", recv_base));
+                    }
                 }
                 // 若 operand 已是指针表达式（如 ref 参数已解引用后的结果），避免双重取地址。
                 let v = self.gen(operand, None, false, false);
                 if v.starts_with('&') || v.starts_with("(*") {
                     return v;
                 }
+                // 运行期 borrow tracking：登记取地址借用（size=-1 表示仅精确基址匹配）
+                self.emit(format!("ax_borrow_register(&{}, -1, 0);", v));
                 // 不加额外括号：C 中 &v_tmp 对简单变量无歧义，且调用方（arg.k.borrow 分支）
                 // 会以 val.starts_with('&') 判断是否已取地址，避免 &(&x)。
                 return format!("&{}", v);
             }
             Expr::Deref { operand } => {
-                // 解引用：生成 C 层 *operand
-                let v = self.gen(operand, None, false, false);
-                return format!("(*{})", v);
+                // 解引用：先检查空指针和已释放，再生成 C 层 *operand
+                let pt = self.ty_or_int(operand.id);
+                let pv = self.hoist(operand, &pt);
+                let pa = self.pos_args(&e.tok);
+                self.emit(format!(
+                    "if ({} == NULL) ax_trap(R_NULL_DEREF, {}, {}, {}, \"null pointer dereference\");",
+                    pv, pa, pa, pa
+                ));
+                self.emit(format!(
+                    "ax_ptr_check({}, {});",
+                    pv, pa
+                ));
+                format!("(*{})", pv)
             }
-            Expr::Unary { op, operand } => {
+            Expr::Unary { op, operand, postfix } => {
                 if let Some(crate::sema::ConstVal::Int(v)) = self.slot_folded(e.id) {
                     return format!("INT64_C({})", v);
                 }
@@ -1486,6 +1286,24 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 }
                 if op == "~" {
                     return format!("(~{})", v);
+                }
+                if op == "++" || op == "--" {
+                    let t = self.ty_or_int(e.id);
+                    let is_float = matches!(&*t, TyS::Float | TyS::Float32);
+                    let step = if is_float { "1.0" } else { "1" };
+                    if *postfix {
+                        // 后置 x++ / x--：返回旧值，副作用为操作数递增/递减
+                        // 使用 GCC 语句表达式保证操作数只求值一次
+                        let inc_op = if op == "++" { "+" } else { "-" };
+                        return format!(
+                            "({{ __auto_type __t = {}; {} = {} {} {}; __t; }})",
+                            v, v, v, inc_op, step
+                        );
+                    } else {
+                        // 前置 ++x / --x：先递增/递减，返回新值
+                        let pre_op = if op == "++" { "++" } else { "--" };
+                        return format!("{}{}", pre_op, v);
+                    }
                 }
                 v
             }
@@ -1511,15 +1329,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         }
         let a = self.gen(lhs, None, false, false);
         let b = self.gen(rhs, None, true, false);
-        // P6-P1-T1 运算符重载：若 slot 标记为 oper，直接调用重载函数 operator<op>(a, b)
-        if let Some(slot) = self.cg.slot(&e.id) {
-            if slot.ckind == Some("oper") {
-                if let Some(fid) = slot.func {
-                    let cn = self.cg.fn_name_idx(fid);
-                    return format!("({}({}, {}))", cn, a, b);
-                }
-            }
-        }
         // 内存泄漏治理 Phase 1：string 拼接的操作数若是堆临时（itoa/调用返回/
         // 嵌套拼接/插值），先物化、拼接后立即释放——否则每次拼接漏一份缓冲。
         // 视图与字面量原样传入（concat 只读拷贝字节，不持有实参）。
@@ -1534,26 +1343,21 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             } else {
                 None
             };
-            let concat = if let Some(ar) = &self.current_arena {
-                format!(
-                    "ax_str_concat_arena({}, {}, {})",
-                    ar,
-                    ta.clone().unwrap_or(a),
-                    tb.clone().unwrap_or(b)
-                )
-            } else {
-                format!(
-                    "ax_str_concat({}, {})",
-                    ta.clone().unwrap_or(a),
-                    tb.clone().unwrap_or(b)
-                )
-            };
+            let concat = format!(
+                "ax_str_concat({}, {})",
+                ta.clone().unwrap_or(a),
+                tb.clone().unwrap_or(b)
+            );
             let tr = self.declare(&t_string(), &concat);
             if let Some(x) = ta {
+                self.emit(format!("ax_borrow_check(ax_str_data({}));", x));
                 self.emit(format!("ax_str_free(&{});", x));
+                self.emit(format!("ax_borrow_release((void*)ax_str_data({}));", x));
             }
             if let Some(x) = tb {
+                self.emit(format!("ax_borrow_check(ax_str_data({}));", x));
                 self.emit(format!("ax_str_free(&{});", x));
+                self.emit(format!("ax_borrow_release((void*)ax_str_data({}));", x));
             }
             // 结果 tr 是堆临时，由上层消费者处置：赋值/声明直接接管（struct
             // 拷贝共享、随后本临时死亡）；入串路径（sb/push_one_to_sb）按
@@ -1579,11 +1383,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         rt: Option<&Ty>,
     ) -> String {
         let _rt = rt.unwrap_or(ty);
-        // B3 @simd：向量化友好模式下，数值运算发射裸 C 运算符（绕过 ax_add_i64
-        // 等带位置参数的溢出检查包装），使 GCC -O2 能自动向量化定长数组循环。
-        // 语义取舍：@simd 函数内算术不产生溢出陷阱。仅作用于 Int/Float 算术，
-        // 字符串/decimal/容器/比较等分支保持原样。
-        let simd = self.f.fn_attrs.as_ref().is_some_and(|a| a.simd);
         // decimal 与整数混算（文稿 §12 `this.price * count`）：整数在运行期精确升为 decimal
         let (mut a, mut b) = (a, b);
         if let Some(conv) = node.dec_conv {
@@ -1596,13 +1395,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         let k: &TyS = ty;
         match k {
             TyS::Str => match op {
-                "+" => {
-                    if let Some(ar) = &self.current_arena {
-                        format!("ax_str_concat_arena({}, {}, {})", ar, a, b)
-                    } else {
-                        format!("ax_str_concat({}, {})", a, b)
-                    }
-                }
+                "+" => format!("ax_str_concat({}, {})", a, b),
                 "==" => format!("ax_str_eq({}, {})", a, b),
                 "!=" => format!("(!ax_str_eq({}, {}))", a, b),
                 "<" | "<=" | ">" | ">=" => format!("(ax_str_cmp({}, {}) {} 0)", a, b, op),
@@ -1623,32 +1416,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 ),
                 _ => format!("({} {} {})", a, op, b),
             },
-            /// B3 显式 SIMD 向量运算：`vector<T, N>` 逐元素运算。
-            /// 比较运算（==/!=）返回标量布尔；算术运算生成对 `ax_simd_*` 助手函数的调用，
-            /// 助手函数由 `need_vector_simd()` 在 `extra_fns` 中按需生成并缓存。
-            TyS::Vector(elem, lanes) => {
-                let etc = self.cg.ct(elem);
-                let lane_str = lanes.to_string();
-                if matches!(op, "==" | "!=") {
-                    // 向量相等：逐元素比较，全部相等则为真
-                    let mut conds = Vec::new();
-                    for i in 0..*lanes {
-                        let fa = format!("{}.data[{}]", a, i);
-                        let fb = format!("{}.data[{}]", b, i);
-                        conds.push(format!("({} == {})", fa, fb));
-                    }
-                    let body = conds.join(" && ");
-                    if op == "!=" {
-                        format!("(!({}))", body)
-                    } else {
-                        format!("({})", body)
-                    }
-                } else {
-                    let fn_name = self.cg.need_vector_simd(op, elem, *lanes);
-                    // 向量对象按引用传递（C 层为 struct 值，取地址避免拷贝）
-                    format!("{}(&{}, &{})", fn_name, a, b)
-                }
-            }
             TyS::Tuple(elems) => match op {
                 "==" => {
                     let mut conds = Vec::new();
@@ -1708,9 +1475,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 _ => format!("({} {} {})", a, op, b),
             },
             TyS::Float => {
-                if simd && matches!(op, "+" | "-" | "*" | "/") {
-                    return format!("({} {} {})", a, op, b);
-                }
                 match op {
                     "+" => format!("ax_fadd({}, {})", a, b),
                     "-" => format!("ax_fsub({}, {})", a, b),
@@ -1723,9 +1487,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 }
             }
             TyS::Float32 => {
-                if simd && matches!(op, "+" | "-" | "*" | "/") {
-                    return format!("({} {} {})", a, op, b);
-                }
                 match op {
                     "+" => format!("ax_fadd({}, {})", a, b),
                     "-" => format!("ax_fsub({}, {})", a, b),
@@ -1748,10 +1509,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             }
             TyS::Int(bits, signed) => {
                 let is64 = *bits == 64;
-                if simd && matches!(op, "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^" | "<<" | ">>") {
-                    // B3 @simd：裸 C 运算符，绕过溢出检查/包装函数
-                    return format!("({} {} {})", a, op, b);
-                }
                 if is64 && !*signed {
                     // uint64：无溢出陷阱，使用 ax_add_u64 / ax_sub_u64 等包装语义原语
                     match op {
@@ -2128,24 +1885,18 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             let arg = &args[0].k.expr;
             let ty = self.ty_or_int(arg.id);
             let lv = self.gen(arg, None, false, false);
-            return match self.cg.drop_helper(&ty) {
-                Some(h) => format!("{}(&({}))", h, lv),
-                None => "((void)0)".to_string(),
-            };
-        }
-        if ck == "panic" {
-            // panic(msg)：ax_panic_begin(...) 设置消息并 longjmp 到最近恢复点；
-            // 无恢复点时回退 ax_trap(R_PANIC, ...)，exit(2)。
-            let arg = &args[0].k.expr;
-            let v = self.gen(arg, Some(&t_string()), false, false);
-            return format!(
-                "ax_panic_begin((const char*)ax_str_data({}))",
-                v
-            );
-        }
-        if ck == "recover" {
-            // recover()：仅在 defer 内合法（sema 已校验），返回 ax_recover() 的 ax_str
-            return "ax_recover()".to_string();
+            // 运行期 borrow tracking：free 前检查是否有活跃借用 → R_BORROW_ACTIVE（113）
+            // 检查的是变量地址（与 &x 登记时的一致），而非变量值。
+            let check_addr = if lv.starts_with('&') { lv.clone() } else { format!("&({})", lv) };
+            self.emit(format!("ax_borrow_check({});", check_addr));
+            // 执行实际释放（drop_helper 或空操作）。
+            match self.cg.drop_helper(&ty) {
+                Some(h) => self.emit(format!("{}(&({}));", h, lv)),
+                None => {}
+            }
+            // 配对 ax_borrow_release：free 后移除该变量的借用记录，避免 borrow table 只增不减。
+            self.emit(format!("ax_borrow_release({});", check_addr));
+            return "((void)0)".to_string();
         }
         if ck == "unreachable" {
             // unreachable()：逻辑不可达分支，运行到达即 trap
@@ -2330,13 +2081,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 self.emit(format!("ax_str {} = AX_S(\"\");", t));
                 let mut s = String::from("{{ char __buf[4096]; size_t __n; while ((__n = fread(__buf, 1, sizeof(__buf), stdin)) > 0) {{ ");
                 s.push_str(&t);
-                if let Some(ar) = &self.current_arena {
-                    s.push_str(&format!(" = ax_str_concat_arena({}, {}, ", ar, &t));
-                } else {
-                    s.push_str(" = ax_str_concat(");
-                    s.push_str(&t);
-                    s.push_str(", ");
-                }
+                s.push_str(" = ax_str_concat(");
+                s.push_str(&t);
+                s.push_str(", ");
                 s.push_str("ax_str_from_bytes((const uint8_t*)__buf, (int64_t)__n)); }} }}");
                 self.emit(s);
                 return t;
@@ -3245,58 +2992,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         }
         let owner = sl.method_owner.unwrap_or(0);
         let od = self.cg.s.typedefs[owner as usize].clone();
-        if od.kind == "interface" {
-            // 方法落在 interface 上（接收者是 interface，或类接收者调用
-            // interface 独有方法——类虚表里没有这个条目）。
-            let (recv_def, recv_args) = match self.ty_opt(recv.id).map(|t| (*t).clone()) {
-                Some(TyS::Named(DefId::Id(c), args)) => (Some(c), Some(args)),
-                _ => (None, None),
-            };
-            match recv_def {
-                Some(c) if self.cg.s.typedefs[c as usize].kind == "class" => {
-                    // 类接收者：直接取该类的 shim 地址（override 已按类静态落定）
-                    let cd = self.cg.s.typedefs[c as usize].clone();
-                    // 接口类型实参：从该类对 od 的 impls 查找（如 `Box<T>:I<T>` → T 的实参）
-                    let iface_args = cd
-                        .impls
-                        .iter()
-                        .find(|&(fid, _)| *fid == od.id)
-                        .map(|(_, a)| a.clone())
-                        .unwrap_or_default();
-                    let base = self.cg.iface_base_name(&od, &iface_args);
-                    let iname = format!("Iface_{}", base);
-                    let vt = format!("{}__{}__VT_", self.cg.class_name(&cd), base);
-                    return format!(
-                        "(({}_VT*)&{})->{}({})",
-                        iname,
-                        vt,
-                        san(&fname),
-                        out.join(", ")
-                    );
-                }
-                Some(i) => {
-                    // interface 接收者（胖指针）：按**接收者的静态 interface** 取
-                    // 虚表布局（方法可能来自其 extends 链，owner 与接收者不是同
-                    // 一个 interface，布局不能混用），经 tv.vt 运行时派发。
-                    // 泛型接口按接收者的静态类型实参单态化（如 `I<string>`）。
-                    let rd = &self.cg.s.typedefs[i as usize];
-                    let base = match &recv_args {
-                        Some(args) => self.cg.iface_base_name(rd, args),
-                        None => self.cg.iface_base_name(rd, &[]),
-                    };
-                    let iname = format!("Iface_{}", base);
-                    out[0] = format!("(void*){}.obj", tv);
-                    return format!(
-                        "(({}_VT*){}.vt)->{}({})",
-                        iname,
-                        tv,
-                        san(&fname),
-                        out.join(", ")
-                    );
-                }
-                _ => return "0".to_string(),
-            }
-        }
         if od.kind == "enum" {
             // enum：C 层为 uint32_t，直接调用 C 函数，无 vtable
             // 函数名与 gen_type_methods 中的 {}__{} 保持一致
@@ -3416,7 +3111,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 // 语句表达式内释放——否则每次写入漏一份缓冲
                 let (a, free_line) = if self.str_temp_owned(&args[0].k.expr) {
                     let t = self.declare(&t_string(), &a);
-                    let fl = format!("ax_str_free(&{});", t);
+                    let fl = format!(
+                        "ax_borrow_check(ax_str_data({})); ax_str_free(&{}); ax_borrow_release((void*)ax_str_data({}));",
+                        t, t, t
+                    );
                     (t, fl)
                 } else {
                     (a, String::new())
@@ -4279,7 +3977,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         }
         // 拼好的整串写出去后即无用：ax_sb_finish 返回的是堆副本，不释放则
         // 每次 print 都漏一份完整输出（字符串字面量本身仍走 AX_S 只读段）。
+        self.emit(format!("ax_borrow_check(ax_str_data({}));", t));
         self.emit(format!("ax_str_free(&{});", t));
+        self.emit(format!("ax_borrow_release((void*)ax_str_data({}));", t));
     }
 
     /// `fmt.printf("%d 件\n", n)`（文稿 11.2）：格式串在 sema 已被编译期解析并核对
@@ -4304,22 +4004,22 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 _ => None,
             })
             .collect();
-        let specs = crate::fmt_spec::parse(&fmt_str).unwrap_or_default();
+        let specs = fmt_spec::parse(&fmt_str).unwrap_or_default();
         let sb = self.tmpn();
         self.emit(format!("ax_sb {}; ax_sb_init(&{});", sb, sb));
         let mut ai = 1;
         for sp in &specs {
             match sp {
-                crate::fmt_spec::FmtPart::Text(t) => {
+                fmt_spec::FmtPart::Text(t) => {
                     if !t.is_empty() {
                         let lit = format!("AX_S({})", cstr(t));
                         self.emit(format!("ax_sb_push(&{}, {});", sb, lit));
                     }
                 }
-                crate::fmt_spec::FmtPart::Pct => {
+                fmt_spec::FmtPart::Pct => {
                     self.emit(format!("ax_sb_push(&{}, AX_S(\"%\"));", sb));
                 }
-                crate::fmt_spec::FmtPart::Arg { spec, prec } => {
+                fmt_spec::FmtPart::Arg { spec, prec } => {
                     if ai >= args.len() {
                         break;
                     }
@@ -4337,7 +4037,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         let t = self.tmpn();
         self.emit(format!("ax_str {} = ax_sb_finish(&{});", t, sb));
         self.emit(format!("ax_write_stdout({});", t));
+        self.emit(format!("ax_borrow_check(ax_str_data({}));", t));
         self.emit(format!("ax_str_free(&{});", t));
+        self.emit(format!("ax_borrow_release((void*)ax_str_data({}));", t));
         "0".to_string()
     }
 
@@ -4389,22 +4091,22 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 _ => None,
             })
             .collect();
-        let specs = crate::fmt_spec::parse(&fmt_str).unwrap_or_default();
+        let specs = fmt_spec::parse(&fmt_str).unwrap_or_default();
         let sb = self.tmpn();
         self.emit(format!("ax_sb {}; ax_sb_init(&{});", sb, sb));
         let mut ai = 1;
         for sp in &specs {
             match sp {
-                crate::fmt_spec::FmtPart::Text(t) => {
+                fmt_spec::FmtPart::Text(t) => {
                     if !t.is_empty() {
                         let lit = format!("AX_S({})", cstr(t));
                         self.emit(format!("ax_sb_push(&{}, {});", sb, lit));
                     }
                 }
-                crate::fmt_spec::FmtPart::Pct => {
+                fmt_spec::FmtPart::Pct => {
                     self.emit(format!("ax_sb_push(&{}, AX_S(\"%\"));", sb));
                 }
-                crate::fmt_spec::FmtPart::Arg { spec, prec } => {
+                fmt_spec::FmtPart::Arg { spec, prec } => {
                     if ai >= args.len() {
                         break;
                     }
@@ -4445,22 +4147,22 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 _ => None,
             })
             .collect();
-        let specs = crate::fmt_spec::parse(&fmt_str).unwrap_or_default();
+        let specs = fmt_spec::parse(&fmt_str).unwrap_or_default();
         let sb = self.tmpn();
         self.emit(format!("ax_sb {}; ax_sb_init(&{});", sb, sb));
         let mut ai = 2;
         for sp in &specs {
             match sp {
-                crate::fmt_spec::FmtPart::Text(t) => {
+                fmt_spec::FmtPart::Text(t) => {
                     if !t.is_empty() {
                         let lit = format!("AX_S({})", cstr(t));
                         self.emit(format!("ax_sb_push(&{}, {});", sb, lit));
                     }
                 }
-                crate::fmt_spec::FmtPart::Pct => {
+                fmt_spec::FmtPart::Pct => {
                     self.emit(format!("ax_sb_push(&{}, AX_S(\"%\"));", sb));
                 }
-                crate::fmt_spec::FmtPart::Arg { spec, prec } => {
+                fmt_spec::FmtPart::Arg { spec, prec } => {
                     if ai >= args.len() {
                         break;
                     }
@@ -4477,7 +4179,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         self.emit(format!("ax_str {} = ax_sb_finish(&{});", t, sb));
         let n = self.tmpn();
         self.emit(format!("int {} = ax_file_write({}, {});", n, wv, t));
+        self.emit(format!("ax_borrow_check(ax_str_data({}));", t));
         self.emit(format!("ax_str_free(&{});", t));
+        self.emit(format!("ax_borrow_release((void*)ax_str_data({}));", t));
         n
     }
 
@@ -4502,22 +4206,22 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 _ => None,
             })
             .collect();
-        let specs = crate::fmt_spec::parse(&fmt_str).unwrap_or_default();
+        let specs = fmt_spec::parse(&fmt_str).unwrap_or_default();
         let sb = self.tmpn();
         self.emit(format!("ax_sb {}; ax_sb_init(&{});", sb, sb));
         let mut ai = 1;
         for sp in &specs {
             match sp {
-                crate::fmt_spec::FmtPart::Text(t) => {
+                fmt_spec::FmtPart::Text(t) => {
                     if !t.is_empty() {
                         let lit = format!("AX_S({})", cstr(t));
                         self.emit(format!("ax_sb_push(&{}, {});", sb, lit));
                     }
                 }
-                crate::fmt_spec::FmtPart::Pct => {
+                fmt_spec::FmtPart::Pct => {
                     self.emit(format!("ax_sb_push(&{}, AX_S(\"%\"));", sb));
                 }
-                crate::fmt_spec::FmtPart::Arg { spec, prec } => {
+                fmt_spec::FmtPart::Arg { spec, prec } => {
                     if ai >= args.len() {
                         break;
                     }
@@ -4567,16 +4271,16 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         self.emit(format!("int64_t {} = 0;", count));
         let mut ti = 0; // token 下标
         let mut ai = 1; // args 下标（跳过格式串）
-        let specs: Vec<crate::fmt_spec::FmtPart> = crate::fmt_spec::parse(&fmt_str).unwrap_or_default();
+        let specs: Vec<fmt_spec::FmtPart> = fmt_spec::parse(&fmt_str).unwrap_or_default();
         for sp in &specs {
             match sp {
-                crate::fmt_spec::FmtPart::Text(_) => {
+                fmt_spec::FmtPart::Text(_) => {
                     // 文本部分在 scanf 中不消耗 token（可选：可做严格匹配，此处简化为跳过）
                 }
-                crate::fmt_spec::FmtPart::Pct => {
+                fmt_spec::FmtPart::Pct => {
                     // %% 表示字面量 %，不消耗 token
                 }
-                crate::fmt_spec::FmtPart::Arg { spec, .. } => {
+                fmt_spec::FmtPart::Arg { spec, .. } => {
                     if ai >= args.len() {
                         break;
                     }
@@ -4747,17 +4451,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         let n = self.tmpn();
                         let cnt = self.tmpn();
                         self.emit(format!("int64_t {} = 0;", cnt));
-                        let split_stmt = if let Some(ar) = &self.current_arena {
-                            format!(
-                                "ax_str* {0}_raw = ax_str_split_n_arena({1}, {2}, {3}, {4}, &{5}); ax_arr {0}; ax_arr_from_arena({1}, &{0}, {0}_raw, {5}, (int64_t)sizeof(ax_str)); /* 不 ax_free({0}_raw)：arena 内由 arena_free 统一回收 */",
-                                n, ar, tv, a[0], a[1], cnt
-                            )
-                        } else {
-                            format!(
-                                "ax_str* {0}_raw = ax_str_split_n({1}, {2}, {3}, &{4}); ax_arr {0}; ax_arr_from(&{0}, {0}_raw, {1}, (int64_t)sizeof(ax_str)); ax_free({0}_raw);",
-                                n, tv, a[0], a[1], cnt
-                            )
-                        };
+                        let split_stmt = format!(
+                            "ax_str* {0}_raw = ax_str_split_n({1}, {2}, {3}, &{4}); ax_arr {0}; ax_arr_from(&{0}, {0}_raw, {1}, (int64_t)sizeof(ax_str)); ax_free({0}_raw);",
+                            n, tv, a[0], a[1], cnt
+                        );
                         self.emit(split_stmt);
                         n
                     }
@@ -4766,17 +4463,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         let n = self.tmpn();
                         let cnt = self.tmpn();
                         self.emit(format!("int64_t {} = 0;", cnt));
-                        let split_stmt = if let Some(ar) = &self.current_arena {
-                            format!(
-                                "ax_str* {0}_raw = ax_str_split_after_arena({1}, {2}, {3}, &{4}); ax_arr {0}; ax_arr_from_arena({1}, &{0}, {0}_raw, {4}, (int64_t)sizeof(ax_str)); /* 不 ax_free({0}_raw)：arena 内由 arena_free 统一回收 */",
-                                n, ar, tv, a[0], cnt
-                            )
-                        } else {
-                            format!(
-                                "ax_str* {0}_raw = ax_str_split_after({1}, {2}, &{3}); ax_arr {0}; ax_arr_from(&{0}, {0}_raw, {3}, (int64_t)sizeof(ax_str)); ax_free({0}_raw);",
-                                n, tv, a[0], cnt
-                            )
-                        };
+                        let split_stmt = format!(
+                            "ax_str* {0}_raw = ax_str_split_after({1}, {2}, &{3}); ax_arr {0}; ax_arr_from(&{0}, {0}_raw, {3}, (int64_t)sizeof(ax_str)); ax_free({0}_raw);",
+                            n, tv, a[0], cnt
+                        );
                         self.emit(split_stmt);
                         n
                     }
@@ -4789,34 +4479,19 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         let arr_ty = t_array(t_string(), None);
                         let arr = self.declare(&arr_ty, &a[0]);
                         let result = self.tmpn();
-                        if let Some(ar) = &self.current_arena {
-                            self.emit(format!(
-                                "ax_str {} = ax_str_join_arena({}, {}, (ax_str*){}.data, {}.len);",
-                                result, ar, tv, arr, arr
-                            ));
-                        } else {
-                            self.emit(format!(
-                                "ax_str {} = ax_str_join({}, (ax_str*){}.data, {}.len);",
-                                result, tv, arr, arr
-                            ));
-                        }
+                        self.emit(format!(
+                            "ax_str {} = ax_str_join({}, (ax_str*){}.data, {}.len);",
+                            result, tv, arr, arr
+                        ));
                         result
                     }
                     // 替换所有出现
                     "replace" => {
-                        if let Some(ar) = &self.current_arena {
-                            format!("ax_str_replace_arena({}, {}, {}, {})", ar, tv, a[0], a[1])
-                        } else {
-                            format!("ax_str_replace({}, {}, {})", tv, a[0], a[1])
-                        }
+                        format!("ax_str_replace({}, {}, {})", tv, a[0], a[1])
                     }
                     // 重复 n 次
                     "repeat" => {
-                        if let Some(ar) = &self.current_arena {
-                            format!("ax_str_repeat_arena({}, {}, {})", ar, tv, a[0])
-                        } else {
-                            format!("ax_str_repeat({}, {})", tv, a[0])
-                        }
+                        format!("ax_str_repeat({}, {})", tv, a[0])
                     }
                     // 字符属性判断（对标 C <ctype.h>）
                     "isDigit" => format!("ax_str_is_digit({})", tv),
@@ -4842,7 +4517,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                             "ax_str {0}; memset(&{0}, 0, sizeof({0})); if (ax_str_at({1}, {2}, &{0}) == 0) {{ {3}.has = 1; {3}.v = {0}; {0} = ax_str_empty(); }}",
                             tmp, tv, a[0], n
                         ));
+                        self.emit(format!("ax_borrow_check(ax_str_data({}));", tmp));
                         self.emit(format!("ax_str_free(&{});", tmp));
+                        self.emit(format!("ax_borrow_release((void*)ax_str_data({}));", tmp));
                         n
                     }
                     "codepointAt" => {
@@ -4866,17 +4543,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         let n = self.tmpn();
                         let cnt = self.tmpn();
                         self.emit(format!("int64_t {} = 0;", cnt));
-                        let split_stmt = if let Some(ar) = &self.current_arena {
-                            format!(
-                                "ax_str* {0}_raw = ax_str_split_arena({1}, {2}, {3}, &{4}); ax_arr {0}; ax_arr_from_arena({1}, &{0}, {0}_raw, {4}, (int64_t)sizeof(ax_str)); /* 不 ax_free({0}_raw)：arena 内由 arena_free 统一回收 */",
-                                n, ar, tv, a[0], cnt
-                            )
-                        } else {
-                            format!(
-                                "ax_str* {0}_raw = ax_str_split({1}, {2}, &{3}); ax_arr {0}; ax_arr_from(&{0}, {0}_raw, {3}, (int64_t)sizeof(ax_str)); ax_free({0}_raw);",
-                                n, tv, a[0], cnt
-                            )
-                        };
+                        let split_stmt = format!(
+                            "ax_str* {0}_raw = ax_str_split({1}, {2}, &{3}); ax_arr {0}; ax_arr_from(&{0}, {0}_raw, {3}, (int64_t)sizeof(ax_str)); ax_free({0}_raw);",
+                            n, tv, a[0], cnt
+                        );
                         self.emit(split_stmt);
                         n
                     }
@@ -4924,11 +4594,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                             .unwrap_or_else(|| a[0].clone());
                         let v = self.declare(&et, &a0);
                         let etc = self.cg.ct(&et);
-                        let push_stmt = if let Some(ar) = &self.current_arena {
-                            format!("ax_arr_push_arena({}, &{}, &{}, (int64_t)sizeof({}));", ar, tv, v, etc)
-                        } else {
-                            format!("ax_arr_push(&{}, &{}, (int64_t)sizeof({}));", tv, v, etc)
-                        };
+                        let push_stmt = format!("ax_arr_push(&{}, &{}, (int64_t)sizeof({}));", tv, v, etc);
                         self.emit(push_stmt);
                         "0".to_string()
                     }
@@ -5057,17 +4723,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                             .and_then(|x| self.container_elem_dup(&et, &x.k.expr, &a[1]))
                             .unwrap_or_else(|| a[1].clone());
                         let v = self.declare(&et, &a1);
-                        let insert_stmt = if let Some(ar) = &self.current_arena {
-                            format!(
-                                "ax_arr_insert_arena({}, &{}, {}, &{}, (int64_t)sizeof({})); /* 不 ax_free：arena 内由 arena_free 统一回收 */",
-                                ar, tv, pa, v, etc
-                            )
-                        } else {
-                            format!(
-                                "ax_arr_insert(&{}, {}, &{}, (int64_t)sizeof({}), {});",
-                                tv, a[0], v, etc, pa
-                            )
-                        };
+                        let insert_stmt = format!(
+                            "ax_arr_insert(&{}, {}, &{}, (int64_t)sizeof({}), {});",
+                            tv, a[0], v, etc, pa
+                        );
                         self.emit(insert_stmt);
                         "0".to_string()
                     }
@@ -5084,11 +4743,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     "resize" => {
                         // 调整长度为 n，不足时零初始化，超出时截断
                         let etc = self.cg.ct(&et);
-                        let resize_stmt = if let Some(ar) = &self.current_arena {
-                            format!("ax_arr_resize_arena({}, &{}, {}, (int64_t)sizeof({}));", ar, tv, a[0], etc)
-                        } else {
-                            format!("ax_arr_resize(&{}, {}, (int64_t)sizeof({}));", tv, a[0], etc)
-                        };
+                        let resize_stmt = format!("ax_arr_resize(&{}, {}, (int64_t)sizeof({}));", tv, a[0], etc);
                         self.emit(resize_stmt);
                         "0".to_string()
                     }
@@ -5096,17 +4751,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         // 数组合并：将另一个同类型数组的所有元素追加到末尾
                         let etc = self.cg.ct(&et);
                         let b = self.declare(&rt, &a[0]);
-                        let merge_stmt = if let Some(ar) = &self.current_arena {
-                            format!(
-                                "ax_arr_merge_arena({}, &{}, &{}, (int64_t)sizeof({})); /* 不 ax_free：arena 内由 arena_free 统一回收 */",
-                                ar, tv, b, etc
-                            )
-                        } else {
-                            format!(
-                                "ax_arr_merge(&{}, &{}, (int64_t)sizeof({}));",
-                                tv, b, etc
-                            )
-                        };
+                        let merge_stmt = format!(
+                            "ax_arr_merge(&{}, &{}, (int64_t)sizeof({}));",
+                            tv, b, etc
+                        );
                         self.emit(merge_stmt);
                         "0".to_string()
                     }
@@ -5156,57 +4804,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         n
                     }
                     "toString" => "AX_S(\"[array]\")".to_string(),
-                    _ => "0".to_string(),
-                }
-            }
-            /// B3 显式 SIMD 向量类型 `vector<T, N>` 的 intrinsic 代码生成。
-            TyS::Vector(et, lanes) => {
-                let et = et.clone();
-                let n = *lanes;
-                let tv = self.declare(&rt, &rv);
-                let etc = self.cg.ct(&et);
-                let etcn = self.cg.cn(&et);
-                match name_pc.as_str() {
-                    // 向量长度（车道数）：编译期常数
-                    "len" => format!("((int64_t){})", n),
-                    // 将标量广播到所有车道：v.splat(x) → {x, x, ..., x}
-                    "splat" => {
-                        let x = self.declare(&et, &a[0]);
-                        let tmp = self.tmpn();
-                        let vname = format!("axvec_{}_{}", etcn, n);
-                        self.emit(format!(
-                            "{} {};",
-                            vname, tmp
-                        ));
-                        for i in 0..n {
-                            self.emit(format!(
-                                "{}.data[{}] = {};",
-                                tmp, i, x
-                            ));
-                        }
-                        tmp
-                    }
-                    // 提取第 i 个车道：v.extract(i) → T
-                    "extract" => {
-                        let i = self.declare(&t_int(), &a[0]);
-                        format!("{}.data[{}]", tv, i)
-                    }
-                    // 设置第 i 个车道并返回新向量：v.insert(i, x) → vector<T, N>
-                    "insert" => {
-                        let i = self.declare(&t_int(), &a[0]);
-                        let x = self.declare(&et, &a[1]);
-                        let tmp = self.tmpn();
-                        let vname = format!("axvec_{}_{}", etcn, n);
-                        self.emit(format!(
-                            "{} {} = {};",
-                            vname, tmp, tv
-                        ));
-                        self.emit(format!(
-                            "{}.data[{}] = {};",
-                            tmp, i, x
-                        ));
-                        tmp
-                    }
                     _ => "0".to_string(),
                 }
             }
@@ -5502,17 +5099,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         let i = self.tmpn();
         self.emit(format!("int64_t {} = ax_str_len_cp({});", i, tv));
         self.emit(format!("ax_arr {}; ax_arr_init(&{});", n, n));
-        let chars_push = if let Some(ar) = &self.current_arena {
-            format!(
-                "for (int64_t k_ = 0; k_ < {0}; k_++) {{ ax_str c_; if (ax_str_at({1}, k_, &c_) == 0) ax_arr_push_arena({3}, &{2}, &c_, (int64_t)sizeof(ax_str)); }}",
-                i, tv, n, ar
-            )
-        } else {
-            format!(
-                "for (int64_t k_ = 0; k_ < {0}; k_++) {{ ax_str c_; if (ax_str_at({1}, k_, &c_) == 0) ax_arr_push(&{2}, &c_, (int64_t)sizeof(ax_str)); }}",
-                i, tv, n
-            )
-        };
+        let chars_push = format!(
+            "for (int64_t k_ = 0; k_ < {0}; k_++) {{ ax_str c_; if (ax_str_at({1}, k_, &c_) == 0) ax_arr_push(&{2}, &c_, (int64_t)sizeof(ax_str)); }}",
+            i, tv, n
+        );
         self.emit(chars_push);
         n
     }
@@ -5729,21 +5319,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 let sep = if deref { "->" } else { "." };
                 format!("{}{}f_{}", recv_c, sep, san(&key))
             }
-            /// B3 显式 SIMD 向量元素访问：`v[i]` → `v.data[i]`
-            TyS::Vector(et, lanes) => {
-                let et = et.clone();
-                let _lanes = lanes;
-                if matches!(&index.k, Expr::Range { .. }) {
-                    // vector 不支持范围切片，sema 阶段应已拒绝；此处为内部保护
-                    panic!("vector range index: sema should have rejected");
-                }
-                let m = self.hoist(recv, &rt);
-                let idx = self.gen(index, None, false, false);
-                let iv = self.declare(&t_int(), &idx);
-                let etc = self.cg.ct(&et);
-                // 向量是 struct { T data[N] }，直接访问 .data[i]
-                format!("{}.data[{}]", m, iv)
-            }
             TyS::Map(kt, vt) => {
                 let kt = kt.clone();
                 let vt = vt.clone();
@@ -5887,31 +5462,36 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 let m = self.hoist(recv, &rt);
                 let idx = self.gen(index, None, false, false);
                 let iv = self.declare(&t_int(), &idx);
-                format!("(*({} + {}))", m, iv)
+                let pa = self.pos_args(&e.tok);
+                self.emit(format!(
+                    "if ({} == NULL) ax_trap(R_NULL_DEREF, {}, {}, {}, \"null pointer dereference\");",
+                    m, pa, pa, pa
+                ));
+                // 负索引会导致指针回退到缓冲区之前（下溢），属于内存安全问题
+                self.emit(format!(
+                    "if ({} < 0) ax_trap(R_INDEX, {}, {}, {}, \"pointer index out of range\");",
+                    iv, pa, pa, pa
+                ));
+                // 计算地址并检查是否指向已释放内存（use-after-free）
+                let addr = self.declare(&rt, &format!("({} + {})", m, iv));
+                self.emit(format!(
+                    "ax_ptr_check({}, {});",
+                    addr, pa
+                ));
+                format!("(*{})", addr)
             }
-            /// s[i] → string?：单字符字符串，越界返回 null。
+            /// s[i] → string：单字符字符串，越界返回 ""，无需 ?? ""。
             // 与 s.at(i) 同一套运行时逻辑（ax_str_at 按 UTF-8 码点索引），
-            // 结果包装为 axopt_Str { uint8_t has; ax_str v; }。
+            // 直接返回 ax_str，越界时兜底空串。
             TyS::Str => {
                 let m = self.hoist(recv, &rt);
                 let idx = self.gen(index, None, false, false);
                 let iv = self.declare(&t_int(), &idx);
-                let ety = self.ty_or_int(e.id);
-                let tc = self.cg.ct(&ety);
                 let n = self.tmpn();
-                let tmp = self.tmpn();
                 self.emit(format!(
-                    "{} {}; memset(&{}, 0, sizeof({}));",
-                    tc, n, n, n
+                    "ax_str {} = ax_str_empty(); if (ax_str_at({}, {}, &{}) != 0) {{ {} = ax_str_empty(); }}",
+                    n, m, iv, n, n
                 ));
-                // ax_str_at 的输出先写入独立的 ax_str tmp，再 move 给结果变量 n。
-                // move 后 detach tmp（p=NULL, len=0），随后 ax_str_free(&tmp) 退化为空操作，
-                // 避免 tmp 缓冲区泄漏。
-                self.emit(format!(
-                    "ax_str {0}; memset(&{0}, 0, sizeof({0})); if (ax_str_at({1}, {2}, &{0}) == 0) {{ {3}.has = 1; {3}.v = {0}; {0} = ax_str_empty(); }}",
-                    tmp, m, iv, n
-                ));
-                self.emit(format!("ax_str_free(&{});", tmp));
                 n
             }
             _ => "0".to_string(),
@@ -6566,7 +6146,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
 /// 不依赖 `types::TyS`，避免在 codegen 阶段调用需要 `&mut Sema` 的 `resolve_type`。
 fn ast_ty_to_c(ast_ty: &ast::TPtr) -> String {
     match &ast_ty.k {
-        ast::Ty::ConstArg { .. } => "int64_t".to_string(), // B1：const 泛型实参不是真实 C 类型
         ast::Ty::Named { path, args } => {
             if !args.is_empty() {
                 // 泛型实例化类型：按基名映射（如 `Box<int>` → `void*`）
@@ -6606,14 +6185,12 @@ fn ast_ty_to_c(ast_ty: &ast::TPtr) -> String {
         ast::Ty::Ptr { inner } => format!("{}*", ast_ty_to_c(inner)),
         ast::Ty::Array { .. } => "ax_arr".to_string(),
         ast::Ty::Slice { .. } => "ax_arr".to_string(), // P4-C：Slice 映射为 ax_arr，与动态数组相同
-        /// B3：显式 SIMD 向量类型 `vector<T, N>` 映射为 C 层 `axvec_<elem>_<N>`
-        ast::Ty::Vector { elem, lanes } => format!("axvec_{}_{}", ast_ty_to_c(elem), lanes),
         ast::Ty::Nullable { inner } => format!("axopt_{}", ast_ty_to_c(inner)),
         ast::Ty::Func { .. } => "void*".to_string(),
+        /// P6 异步编程：`Future<T>` 映射为 `ax_future*` 句柄指针（与 axrt.h 定义一致）
+        ast::Ty::Future { .. } => "ax_future*".to_string(),
         ast::Ty::Tuple { .. } => "void*".to_string(),
-        /// P6-P2-T1：`Future<T}` 在 C 层为句柄指针，此处兜底为 void*
-        ast::Ty::Future { .. } => "void*".to_string(),
-        ast::Ty::Autodrop { inner } => ast_ty_to_c(inner),
+        ast::Ty::Drop { inner } => ast_ty_to_c(inner),
         /// Map 在 C 层为 ax_map 句柄指针
         ast::Ty::Map { .. } => "ax_map".to_string(),
         /// P7 联合类型：AST 层无法确定运行时标签结构体名，此处兜底为 void*；

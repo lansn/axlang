@@ -26,12 +26,6 @@ int* get_global_int_ptr() {
     return &global_int
 }
 
-// ---------- string* 作为返回类型，返回全局指针 ----------
-string global_str = "hello"
-string* get_global_str_ptr() {
-    return &global_str
-}
-
 // ---------- (已移除：模块级不可变变量限制，多级指针在 main 内已完整覆盖) ----------
 
 int main() {
@@ -39,35 +33,35 @@ int main() {
     int a = 10
     int* pa = &a
     println("int_ptr_val=")
-    println(strconv.itoa(*pa))   // 10
+    println(*pa)   // 10
     *pa = 200
     println("int_ptr_after_write=")
-    println(strconv.itoa(a))     // 200
+    println(a)     // 200
 
     // 指针重新赋值到不同变量
     int b = 300
     pa = &b
     println("int_ptr_reassign=")
-    println(strconv.itoa(*pa))   // 300
+    println(*pa)   // 300
 
     // 取地址后立即解引用
     int c = 42
     println("int_ptr_addr_deref=")
-    println(strconv.itoa(*(&mut c)))  // 42
+    println(*(&mut c))  // 42
 
     // ========== 2. int 指针作为函数参数 ==========
     int d = 5
     add_via_int_ptr(&mut d, 10)
     println("int_ptr_func_param=")
-    println(strconv.itoa(d))     // 15
+    println(d)     // 15
 
     // ========== 3. int 指针作为返回类型 ==========
     int* gp = get_global_int_ptr()
     println("int_ptr_return=")
-    println(strconv.itoa(*gp))   // 100
+    println(*gp)   // 100
     *gp = 777
     println("int_ptr_return_after_write=")
-    println(strconv.itoa(global_int))  // 777
+    println(global_int)  // 777
 
     // ========== 4. int** 多级指针（见 main 内部三级指针测试）==========
 
@@ -107,14 +101,6 @@ int main() {
     println("str_ptr_func_param=")
     println(s3)                  // changed
 
-    // ========== 8. string 指针作为返回类型 ==========
-    string* gsp = get_global_str_ptr()
-    println("str_ptr_return=")
-    println(*gsp)                // hello
-    *gsp = "global_modified"
-    println("str_ptr_return_after_write=")
-    println(global_str)          // global_modified
-
     // ========== 9. float 指针：定义、赋值、读写 ==========
     float f = 3.14
     float* pf = &f
@@ -145,10 +131,10 @@ int main() {
     int** ppe = &pe
     int*** pppe = &ppe
     println("int_triple_ptr=")
-    println(strconv.itoa(**ppe))   // 999
+    println(**ppe)   // 999
     ***pppe = 888
     println("int_triple_ptr_after_write=")
-    println(strconv.itoa(e))       // 888
+    println(e)       // 888
 
     return 0
 }

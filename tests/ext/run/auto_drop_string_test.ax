@@ -1,0 +1,26 @@
+// 验证 string 变量在作用域退出时自动释放（auto_drop 阶段 1）
+import std.string
+
+int main() {
+    // 块内声明多个 string 变量，退出时应自动释放
+    {
+        string a = "hello";
+        string b = "world";
+        string c = std.string.at(a, 0);
+        print("a=", a, "\n");
+        print("b=", b, "\n");
+        print("c=", c, "\n");
+    }
+    // 离开块作用域，a/b/c 自动 drop，不应 double-free 或泄漏
+
+    // 再声明一批，验证反复 auto_drop 正常
+    {
+        string x = "foo";
+        string y = "bar";
+        print("x=", x, "\n");
+        print("y=", y, "\n");
+    }
+
+    print("ok\n");
+    return 0;
+}

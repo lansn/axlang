@@ -204,6 +204,36 @@ ax_arr ax_arr_of_arena(ax_arena* ar, const void* src, int64_t n, int64_t esz) {
     return a;
 }
 
+void ax_arr_insert_arena(ax_arena* ar, ax_arr* a, int64_t i, const void* v, int64_t esz) {
+    if (i < 0 || i > a->len) return;
+    if (a->len >= a->cap) {
+        int64_t cap = a->cap ? a->cap * 2 : 4;
+        void* nd = ax_arena_alloc(ar, cap * esz);
+        if (a->len > 0) memcpy(nd, a->data, (size_t)(a->len * esz));
+        a->data = nd; a->cap = cap;
+    }
+    if (i < a->len)
+        memmove((uint8_t*)a->data + (i + 1) * esz,
+                (uint8_t*)a->data + i * esz,
+                (size_t)((a->len - i) * esz));
+    memcpy((uint8_t*)a->data + i * esz, v, (size_t)esz);
+    a->len++;
+}
+
+void ax_arr_merge_arena(ax_arena* ar, ax_arr* a, const ax_arr* b, int64_t esz) {
+    if (b->len <= 0) return;
+    int64_t need = a->len + b->len;
+    if (need > a->cap) {
+        int64_t cap = a->cap ? a->cap * 2 : 4;
+        while (cap < need) cap *= 2;
+        void* nd = ax_arena_alloc(ar, cap * esz);
+        if (a->len > 0 && a->data != NULL) memcpy(nd, a->data, (size_t)(a->len * esz));
+        a->data = nd; a->cap = cap;
+    }
+    memcpy((uint8_t*)a->data + a->len * esz, b->data, (size_t)(b->len * esz));
+    a->len = need;
+}
+
 /* ---------- ax_write_stdout / ax_write_stderr 的外部回退定义 ---------- *
  * axrt.h 中二者为 static inline，供包含头文件的 TU 直接内联；本文件不
  * 包含 axrt.h（避免重复定义），在此提供等价的外部定义，供未能内联

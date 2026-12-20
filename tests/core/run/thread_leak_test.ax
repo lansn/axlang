@@ -85,7 +85,7 @@ int main() {
     t7.join()
 
     println("threads-done=")
-    println(strconv.itoa(doneCount))
+    println(doneCount)
     if doneCount == 8 {
         println("thread-leak-test: PASS")
     } else {

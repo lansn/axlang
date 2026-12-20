@@ -8,17 +8,17 @@ int main() {
     int a = 10
     int b = 3
     println("add=")
-    println(strconv.itoa(a + b))
+    println(a + b)
     println("sub=")
-    println(strconv.itoa(a - b))
+    println(a - b)
     println("mul=")
-    println(strconv.itoa(a * b))
+    println(a * b)
     println("div=")
-    println(strconv.itoa(a / b))
+    println(a / b)
     println("mod=")
-    println(strconv.itoa(a % b))
+    println(a % b)
     println("neg=")
-    println(strconv.itoa(-a))
+    println(-a)
 
     // 浮点算术运算
     float x = 7.5
@@ -42,7 +42,7 @@ int main() {
     int16 i16 = int16(i8)
     int32 i32 = int32(i16)
     println("int8->int16->int32=")
-    println(strconv.itoa(int(i32)))
+    println(int(i32))
 
     return 0
 }

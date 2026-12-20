@@ -19,8 +19,8 @@ axc: 棰勭紪璇戝畬鎴愶紝鎴愬姛 96 涓?.o锛屽け璐?0 涓紝鍚�
   [SKIP] baremetal_test.ax (.out not found)
   [SKIP] perf_bench.ax (.out not found)
   [SKIP] perf_loop.ax (.out not found)
-  [PASS] autodrop_heap.ax
-  [PASS] autodrop_test.ax
+  [PASS] drop_heap.ax
+  [PASS] drop_test.ax
   [PASS] axtest_demo.ax
   [PASS] file_rw_test.ax
   [PASS] printf_test.ax

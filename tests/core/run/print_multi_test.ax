@@ -1,0 +1,33 @@
+// tests/core/run/print_multi_test.ax
+// 验证内建 println/print 支持 int/float/bool 直接传，无需 strconv.itoa()
+// 验证字符串插值 {x} 支持
+int main() {
+    int x = 42
+    float f = 3.14
+    bool b = true
+
+    // 多实参，空格分隔，int/float/bool 直接传
+    println("int=", x, " float=", f, " bool=", b)
+
+    // 单实参 int 直接传
+    println(x)
+
+    // 单实参 float 直接传
+    println(f)
+
+    // 单实参 bool 直接传
+    println(b)
+
+    // 字符串插值
+    println("插值测试: x={x}, f={f}")
+
+    // print 不换行
+    print("hello ")
+    print("world")
+    println("!")
+
+    // 0 个实参：打印空行
+    println()
+
+    return 0
+}

@@ -34,13 +34,6 @@ pub enum TyS {
     /// (bits, signed)
     Int(i32, bool),
     Array(Ty, Option<i64>),
-    /// B3 显式 SIMD 向量类型 `vector<T, N>`：N 路 T 类型元素（完整档）。
-    Vector(Ty, i64),
-    /// P6-P2-T1 `Future<T>`：异步句柄，表示一个将产生 T 类型结果的异步计算。
-    Future(Ty),
-    /// B1 const 泛型实参：`Buffer<int, 4>` 的 4（编译期整数，类型层面的值）
-    ConstArg(i64),
-    /// 指针类型 `T*`，指向 inner 类型的对象
     Ptr(Ty),
     /// P4-C 切片类型 `Slice<T>`：数组/动态数组的视图（指针+长度，不拥有底层数据）。
     /// C 层与 `T[]` 相同，均用 `ax_arr` 表示；语义上为非拥有视图。
@@ -63,8 +56,10 @@ pub enum TyS {
     BuiltinT(String),
     /// `super` / 父类引用占位
     SuperT,
-    /// `autodrop T*`：带作用域自动释放的指针。离开作用域由 backend 自动 ax_free。
-    Autodrop(Ty),
+    /// `drop T*`：带作用域自动释放的指针。离开作用域由 backend 自动 ax_free。
+    Drop(Ty),
+    /// P6 异步编程：`Future<T>`，表示一个异步计算的句柄
+    Future(Ty),
     /// P7 联合类型 `A | B`：运行时值带标签，成员之一有效。tag 为成员索引（0-based）。
     /// C 层生成 `typedef struct { uint8_t tag; union { T1 v0; T2 v1; ... } u; } Union_<hash>;`
     Union(Vec<Ty>),
@@ -133,24 +128,19 @@ pub fn t_array(elem: Ty, length: Option<i64>) -> Ty {
     Rc::new(TyS::Array(elem, length))
 }
 
-/// SIMD 向量类型 `vector<T, N>` 工厂函数。
-pub fn t_vector(elem: Ty, lanes: i64) -> Ty {
-    Rc::new(TyS::Vector(elem, lanes))
-}
-
-/// P6-P2-T1 `Future<T>` 工厂函数。
-pub fn t_future(inner: Ty) -> Ty {
-    Rc::new(TyS::Future(inner))
-}
-
 /// 指针类型 `T*` 工厂函数。
 pub fn t_ptr(inner: Ty) -> Ty {
     Rc::new(TyS::Ptr(inner))
 }
 
-/// `autodrop T*` 工厂函数。
-pub fn t_autodrop(inner: Ty) -> Ty {
-    Rc::new(TyS::Autodrop(inner))
+/// `drop T*` 工厂函数。
+pub fn t_drop(inner: Ty) -> Ty {
+    Rc::new(TyS::Drop(inner))
+}
+
+/// P6 异步编程：`Future<T>` 工厂函数。
+pub fn t_future(inner: Ty) -> Ty {
+    Rc::new(TyS::Future(inner))
 }
 
 /// P7 联合类型 `A | B` 工厂函数：对成员去重并保持顺序，单成员时退化为该成员本身。
@@ -409,7 +399,8 @@ pub fn canonical(t: &Ty, namer: Option<Namer>) -> String {
                 }
                 TyS::Param(n) => format!("T_{}", n),
                 TyS::ArenaRef(inner) => format!("aref_{}", canonical(inner, namer)),
-                TyS::Autodrop(inner) => format!("adrop_{}", canonical(inner, namer)),
+                TyS::Drop(inner) => format!("adrop_{}", canonical(inner, namer)),
+                TyS::Future(inner) => format!("future_{}", canonical(inner, namer)),
                 TyS::Union(members) => {
                     format!("union_{}", members.iter().map(|m| canonical(m, namer.clone())).collect::<Vec<_>>().join("_"))
                 }
@@ -500,7 +491,8 @@ pub fn ty_str(t: &Ty, namer: Option<Namer>) -> String {
                 },
                 TyS::Param(n) => n.clone(),
                 TyS::ArenaRef(inner) => format!("ArenaRef<{}>", ty_str(inner, namer)),
-                TyS::Autodrop(inner) => format!("autodrop<{}>", ty_str(inner, namer)),
+                TyS::Drop(inner) => format!("drop<{}>", ty_str(inner, namer)),
+                TyS::Future(inner) => format!("Future<{}>", ty_str(inner, namer)),
                 TyS::Union(members) => {
                     format!("({})", members.iter().map(|m| ty_str(m, namer)).collect::<Vec<_>>().join(" | "))
                 }
@@ -515,9 +507,8 @@ pub fn ty_str(t: &Ty, namer: Option<Namer>) -> String {
 /// sema 在赋值检查时回调的最小接口。
 pub trait AssignCtx {
     fn def_of(&self, id: u32) -> bool; // 是否存在该 typedef
-    fn def_kind(&self, id: u32) -> &'static str; // "class" | "interface" | ...
+    fn def_kind(&self, id: u32) -> &'static str; // "class" | ...
     fn is_subclass(&self, sub_id: u32, super_id: u32) -> bool;
-    fn implements(&self, class_id: u32, iface_id: u32) -> bool;
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -557,8 +548,8 @@ pub fn assignable(src: &Ty, dst: &Ty, ctx: &dyn AssignCtx, allow_unbox: bool) ->
         }
     }
     if matches!(&**src, TyS::Null) {
-        // NULL 可赋给可空类型、object、或 autodrop 指针（后者由后端自动 ax_free，空操作安全）
-        if matches!(&**dst, TyS::Autodrop(_)) {
+        // NULL 可赋给可空类型、object、或 drop 指针（后者由后端自动 ax_free，空操作安全）
+        if matches!(&**dst, TyS::Drop(_)) {
             return AssignResult::Yes;
         }
         return AssignResult::No("null 只能赋给可空类型");
@@ -581,29 +572,13 @@ pub fn assignable(src: &Ty, dst: &Ty, ctx: &dyn AssignCtx, allow_unbox: bool) ->
     }
     if let (TyS::Named(did, dargs), TyS::Named(sid, sargs)) = (&**dst, &**src) {
         if let (DefId::Id(did), DefId::Id(sid)) = (did, sid) {
-            let dinfo_kind = ctx.def_kind(*did);
-            let sinfo_kind = ctx.def_kind(*sid);
-            if dargs == sargs
-                && dinfo_kind == "interface"
-                && sinfo_kind == "class"
-                && ctx.implements(*sid, *did)
-            {
-                return AssignResult::Yes;
-            }
-            if dargs.is_empty() && sargs.is_empty() && dinfo_kind == "class" && sinfo_kind == "class"
-            {
+            if dargs.is_empty() && sargs.is_empty() {
                 if ctx.is_subclass(*sid, *did) {
                     return AssignResult::Yes;
                 }
                 if ctx.is_subclass(*did, *sid) {
                     return AssignResult::Conv("downcast");
                 }
-            }
-            if dinfo_kind == "interface"
-                && sinfo_kind == "class"
-                && ctx.implements(*sid, *did)
-            {
-                return AssignResult::Yes;
             }
             return AssignResult::No("类型不匹配");
         }
@@ -686,33 +661,33 @@ pub fn assignable(src: &Ty, dst: &Ty, ctx: &dyn AssignCtx, allow_unbox: bool) ->
             AssignResult::No("ArenaRef 元素类型不一致")
         };
     }
-    // autodrop T*：Autodrop(S) -> Autodrop(D) 要求元素类型完全一致；NULL 可赋给 autodrop 指针；
-    // Ptr(S) -> Autodrop(Ptr(S))：普通指针可转入 autodrop（核心用法：`autodrop int* p = ax_alloc(8)`）。
-    // 必须置于普通指针 match 之前，否则 `(TyS::Ptr(_), _)` 会先拦截 Ptr -> Autodrop。
+    // drop T*：Drop(S) -> Drop(D) 要求元素类型完全一致；NULL 可赋给 drop 指针；
+    // Ptr(S) -> Drop(Ptr(S))：普通指针可转入 drop（核心用法：`drop int* p = ax_alloc(8)`）。
+    // 必须置于普通指针 match 之前，否则 `(TyS::Ptr(_), _)` 会先拦截 Ptr -> Drop。
     match (&**src, &**dst) {
-        (TyS::Autodrop(_), TyS::Autodrop(_)) => {
+        (TyS::Drop(_), TyS::Drop(_)) => {
             if src == dst {
                 return AssignResult::Yes;
             }
-            return AssignResult::No("autodrop 指针元素类型不一致");
+            return AssignResult::No("drop 指针元素类型不一致");
         }
-        (TyS::Null, TyS::Autodrop(_)) => return AssignResult::Yes,
-        (TyS::Ptr(src_inner), TyS::Autodrop(dst_inner)) => {
-            // Ptr(T) -> Autodrop(Ptr(T))：普通指针可转入 autodrop，元素类型须一致。
-            // 这是 autodrop 的核心用法：`autodrop int* p = ax_alloc(8)`。
+        (TyS::Null, TyS::Drop(_)) => return AssignResult::Yes,
+        (TyS::Ptr(src_inner), TyS::Drop(dst_inner)) => {
+            // Ptr(T) -> Drop(Ptr(T))：普通指针可转入 drop，元素类型须一致。
+            // 这是 drop 的核心用法：`drop int* p = ax_alloc(8)`。
             match &**dst_inner {
                 TyS::Ptr(dst_ptr_inner) if src_inner == dst_ptr_inner => {
                     return AssignResult::Yes;
                 }
                 _ => {}
             }
-            return AssignResult::No("autodrop 指针元素类型不一致");
+            return AssignResult::No("drop 指针元素类型不一致");
         }
-        (TyS::Autodrop(_), _) => {
-            return AssignResult::No("autodrop 指针只能赋给相同元素类型的 autodrop 指针")
+        (TyS::Drop(_), _) => {
+            return AssignResult::No("drop 指针只能赋给相同元素类型的 drop 指针")
         }
-        (_, TyS::Autodrop(_)) => {
-            return AssignResult::No("只能将 NULL、autodrop 指针或普通同类型指针赋给 autodrop 指针类型")
+        (_, TyS::Drop(_)) => {
+            return AssignResult::No("只能将 NULL、drop 指针或普通同类型指针赋给 drop 指针类型")
         }
         _ => {}
     }
@@ -727,6 +702,13 @@ pub fn assignable(src: &Ty, dst: &Ty, ctx: &dyn AssignCtx, allow_unbox: bool) ->
         (TyS::Null, TyS::Ptr(_)) => return AssignResult::Yes,
         (TyS::Ptr(_), _) => return AssignResult::No("指针只能赋给相同元素类型的指针"),
         (_, TyS::Ptr(_)) => return AssignResult::No("只能将指针或 NULL 赋给指针类型"),
+        _ => {}
+    }
+    // P6 异步编程：`Future<T>` 在 C 层为 `ax_future*` 句柄指针，与 int（int64_t）
+    // 同为指针大小，可互相赋值（用于与 C 原语互操作，如 ax_future_*）。
+    match (&**src, &**dst) {
+        (TyS::Future(_), TyS::Int(64, true)) => return AssignResult::Yes,
+        (TyS::Int(64, true), TyS::Future(_)) => return AssignResult::Yes,
         _ => {}
     }
     // float32 → float 隐式扩大（无损，C 层 float 自动提升为 double）

@@ -231,6 +231,42 @@ defer ax_arena_free(arena)
 
 `true` / `false` / `null` are **not keywords**: lexically `IDENT`, preset by the compiler as built-in literals (boolean / null, see §3.3), semantically equivalent to built-in constants, but cannot be used as declaration names (`E2001` G-7). This follows the same pattern as §2.4 reserved type names: no keyword slot, preset by the compiler at parser / sema level. `alignof` / `sizeof` are likewise preset built-in functions (lexically `IDENT`, handled as built-in functions semantically), no longer occupying keyword slots.
 
+#### 2.3.1 `async` / `await` Asynchronous Programming (P6)
+
+axlang supports `async` functions and `await` expressions for asynchronous operations. Unlike `go` goroutine concurrency, `async`/`await` is based on `Future<T>` handles; `await` suspends the current coroutine until the Future completes, **without blocking the OS thread**.
+
+##### `async` Function
+
+```ax
+async int fetchData() {
+    int result := await loadRemote()
+    return result
+}
+```
+
+- `async` modifier declares an async function; the return type is automatically wrapped as `Future<T>` handle
+- `async void` returns `Future<Void>`, `return;` needs no value
+- `await` can only appear inside an `async` function body
+
+##### `await` Expression
+
+```ax
+int value := await fetchData()
+```
+
+- `await` can only appear inside an `async` function body (sema check, otherwise error)
+- `await expr` evaluates `expr`; if `expr` has type `Future<T>`, it unpacks to `T`
+- `await` suspends the current coroutine until the Future completes, without blocking the OS thread
+
+##### Difference from `go` Concurrency
+
+| Feature | Syntax | Semantics | Use Case |
+|---------|--------|-----------|----------|
+| `go` concurrency | `go f()` | Fire-and-forget, new thread, no result wait | Background tasks, producer/consumer, no sync return value needed |
+| `async`/`await` | `async fn` / `await` | Returns `Future<T>`, `await` gets result | Scenarios needing async return values |
+
+They coexist: `go` suits background tasks; `async`/`await` suits scenarios needing async return values.
+
 ### 2.4 Reserved Type Names
 
 Lexically `IDENT`, semantically built-in types in the root module, cannot be redeclared:
@@ -294,7 +330,6 @@ Single quote `'` is not a string delimiter; one character is just a length-1 `st
 
 `@` followed by attribute name. Function / method attributes: `@pure` `@nothrow` `@nogc` `@deprecated`, `@os`, `@arch`, plus symbol-control six attributes `@inline` `@noinline` `@cold`, `@section("name")` `@weak` `@alias("name")` (stackable; emitted via C layer `AX_ATTR` macro guard, downgraded to empty under strict C11).
 
-Inline assembly attribute `@asm`: a statement-level prefix, written `@asm "template" : outputs : inputs : clobbers`; the template may also be parenthesized as `@asm("template" : ...)`. It replaces the `asm` keyword — `asm` is not a standard C keyword and has been removed (writing `asm ...` reports `E2016`), so it no longer occupies a user identifier. `@asm` still produces an inline-asm expression with the usual operand constraint checks (output operands must be writable places, `E3058`). Examples: `@asm "nop"`, `@asm("mov %1, %0" : "=r"(dst) : "r"(src) : "memory")`.
 
 Variable attribute `@volatile`: modifies a global or local variable, adds `volatile` qualifier before the generated C type (C11 standard keyword, effective for all compilers), applicable to peripheral registers, interrupt/thread shared flags and other scenarios where compiler cache optimization is prohibited. Can be written as module-level `@volatile int g = 0;` or function-local `@volatile int x = 0;`. `@volatile` accepts no parameters, cannot be stacked with `@mmio`, cannot be used for function/type declarations (`E3060`). Memory-mapped registers please use `@mmio(addr)` — it itself generates `(*(volatile T*)(addr))`.
 
@@ -545,7 +580,33 @@ string name = "ax";         // reference-type global variable
 
 #### 3.3.1 Operator Precedence and Associativity
 
-(Per parser implementation, from high to low: member access / call > unary > mul/div > add/sub > shift > relational > equality > bitwise AND > bitwise XOR > bitwise OR > logical AND > logical OR > ternary > null coalescing > assignment)
+The following table reflects the actual parser implementation (`rust/src/frontend/parser.rs`, `parse_expr` and its downstream recursive-descent functions `parse_range`/`parse_ternary`/`parse_coalesce`/`parse_or`/`parse_and`/`parse_equality`/`parse_relational`/`parse_chan_send`/`parse_bitor`/`parse_bitxor`/`parse_bitand`/`parse_shift`/`parse_additive`/`parse_mul`/`parse_unary`/`parse_postfix`), from high to low:
+
+| Precedence | Operators | Description | Associativity | Difference from C |
+|------------|-----------|-------------|---------------|-------------------|
+| 1 (highest) | `.` `->` `?.` `[]` `()` | Postfix: member access, pointer member access (`a->b` ≡ `(*a).b`), safe member access, indexing, call | Left | Consistent with C |
+| 2 | `!` `-` `~` `&` `*` `sizeof` `alignof` `offsetof` `<-ch` | Unary: logical NOT, negation, bitwise NOT, address-of/borrow, deref, compile-time operators, channel receive | Right | No prefix `++/--` (E2010); no unary `+` |
+| 3 | `*` `/` `%` | Mul/div/mod | Left | Consistent with C |
+| 4 | `+` `-` | Add/sub | Left | Consistent with C |
+| 5 | `<<` `>>` | Shift | Left | Consistent with C |
+| 6 | `&` | Bitwise AND (binary) | Left | Higher than relational/equality, opposite to C convention |
+| 7 | `^` | Bitwise XOR | Left | Same |
+| 8 | `\|` | Bitwise OR | Left | Same |
+| 9 | `ch <- v` | Channel send (axlang-specific) | Left | C has no such operator |
+| 10 | `<` `<=` `>` `>=` | Relational comparison | Left | Chained comparison `a < b < c` forbidden (E4016) |
+| 11 | `==` `!=` | Equality | Left | Consistent with C |
+| 12 | `&&` | Logical AND | Left | Consistent with C |
+| 13 | `\|\|` | Logical OR | Left | Consistent with C |
+| 14 | `??` | Null coalescing (axlang-specific, left side nullable) | Right | C has no such operator; between `||` and `?:` |
+| 15 | `?:` | Ternary conditional `c ? a : b` | Right | Consistent with C |
+| 16 (lowest) | `..` `..=` | Range `lo..hi` / `lo..=hi` (axlang-specific) | Left | C has no such operator; lower than `?:` |
+
+**Assignment `=` / `+=` / `-=` / `*=` / `/=` / `%=` / `??=` is not an expression operator; it is handled at the statement level** (`Stmt::Simple`, `parser.rs` from line 2457), and may only appear as a standalone statement:
+- Chained assignment `a = b = c` is not supported (E4001)
+- Assignment in `if` / `while` / `for` conditions is forbidden (E4001, use `==` instead)
+- Postfix `++` / `--` must be standalone statements and cannot appear inside expressions (E2010)
+
+> ⚠ Note: This table follows the actual parser implementation. `??` (null coalescing) has precedence between `||` and `?:` (`parse_ternary` first calls `parse_coalesce` for `??`, then handles `?:`), which corrects the previous single-line description. Bitwise AND/XOR/OR have higher precedence than relational/equality, opposite to the C convention `relational > equality > bitwise`; `<-` (channel send) sits between bitwise OR and relational. These are pre-existing design differences; aligning with C requires syncing both the parser and this table, and reviewing affected code for semantic changes (proceed with caution, pending decision).
 
 #### 3.3.2 String Concatenation
 
@@ -896,7 +957,7 @@ func(void, int) f      // E4007: function type parameter position
 // func(int) void legal: function type return position
 ```
 
-`void` expressions also **cannot be used as values** in operations or assignments: `int x = @asm "nop"` (asm is statement-level side effect, no return value), `int x = f()` (f returns void) both report `E4001` — initializer expression has no value.
+`void` expressions also **cannot be used as values** in operations or assignments: `int x = f()` (f returns void) both report `E4001` — initializer expression has no value.
 
 Difference from `never`: `void` is "returns normally but no value", code after function call is reachable; `never` is "control flow does not return" (`panic` / `unreachable` / infinite loop), code after is unreachable. `never` is not open for user writing.
 
@@ -1549,8 +1610,7 @@ free(a)
 1. **Only works on variable names** (O-21): `free(a)` legal, `free(a[0])`, `free(obj.field)`, `free(f(x))` report `E7032`.
 2. **free consumes variable**: after release variable set to Moved; second `free` and any read report `E7001` — double free eliminated at compile time; free inside loop body also caught by two-pass checking. Re-assignment can revive.
 3. **string contract**: string is value-semantics read-only view (assignment is shallow copy). If same buffer referenced by multiple variables, after freeing one, **other references cannot be used anymore** (consistent with C free contract); registry guarantees no wrong free, no double free at that time, but reading released buffer is still program error. `free` empties the variable, dangling references degrade to empty string rather than crash.
-4. **@arena priority**: Blocks marked with `@arena` attribute are uniformly released by arena scope; `free` on them automatically degrades to no-op.
-5. `defer free(x)` usable for "must release when leaving scope" idiom; `defer` expansion order consistent with regular calls.
+4. `defer free(x)` usable for "must release when leaving scope" idiom; `defer` expansion order consistent with regular calls.
 
 **Printing and temporary strings**: Temporary strings produced by `println` / `fmt.printf` / string interpolation (call return values, concatenation results) are automatically released by compiler after writing to buffer, no manual management needed; `free` mainly used for long-lived variables and containers inside loops.
 

@@ -1,28 +1,27 @@
 // tests/run/filepath_test.ax —— 测试 std.filepath 的 evalSymlinks / glob / walk（真实文件系统操作，纯 C11 实现）
-import std.strconv
 import std.filepath
 
 int main() {
     // ---------- glob ----------
     println("glob *.ax=")
     string[] g1 = filepath.glob("*.ax")
-    println(strconv.itoa(g1.len()))
+    println(g1.len())
     println("glob *.ax end")
 
     println("glob nonexistent_*.xyz=")
     string[] g2 = filepath.glob("nonexistent_*.xyz")
-    println(strconv.itoa(g2.len()))
+    println(g2.len())
     println("glob nonexistent_*.xyz end")
 
     // ---------- walk ----------
     println("walk .=")
     string[] w1 = filepath.walk(".")
-    println(strconv.itoa(w1.len()))
+    println(w1.len())
     println("walk . end")
 
     println("walk nonexistent_dir=")
     string[] w2 = filepath.walk("nonexistent_dir_xyz")
-    println(strconv.itoa(w2.len()))
+    println(w2.len())
     println("walk nonexistent_dir end")
 
     // ---------- evalSymlinks ----------

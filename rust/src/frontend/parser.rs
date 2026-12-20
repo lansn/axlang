@@ -185,7 +185,7 @@ impl<'a> Parser<'a> {
             "var", "const", "class", "type", "if", "for", "while", "match", "return", "try",
             "throw", "defer", "import", "static", "as",
             "in", "else", "this",
-            "interface", "struct", "union", "enum", "override",
+            "struct", "union", "enum", "override",
             "abstract", "final", "export", "macro",
             "break", "continue",
         ];
@@ -321,8 +321,8 @@ impl<'a> Parser<'a> {
                 is_pure: false,
                 is_nothrow: false,
                 is_ref_return: false,
-                is_async: false,
                 is_export: false,
+                is_async: false,
             });
             items.push(f);
         }
@@ -347,8 +347,8 @@ impl<'a> Parser<'a> {
         let mut attrs: Vec<Attr> = Vec::new();
         while self.at("ATTR") {
             let t = self.advance();
-            if t.text() != "os" && t.text() != "arch" && t.text() != "pure" && t.text() != "nothrow" && t.text() != "nogc" && t.text() != "deprecated" && t.text() != "packed" && t.text() != "align" && t.text() != "interrupt" && t.text() != "mmio" && t.text() != "inline" && t.text() != "noinline" && t.text() != "cold" && t.text() != "section" && t.text() != "weak" && t.text() != "alias" && t.text() != "volatile" && t.text() != "threadLocal" && t.text() != "test" && t.text() != "simd" && t.text() != "data" {
-                self.err("E3029", Some(&t), "L-23", "未知属性 `@{0}`（只支持 @os、@arch、@pure、@nothrow、@nogc、@deprecated、@packed、@align、@interrupt、@mmio、@inline、@noinline、@cold、@section、@weak、@alias、@volatile、@threadLocal、@test、@simd、@data）", &[&t.text()]);
+            if t.text() != "os" && t.text() != "arch" && t.text() != "pure" && t.text() != "nothrow" && t.text() != "nogc" && t.text() != "deprecated" && t.text() != "packed" && t.text() != "align" && t.text() != "interrupt" && t.text() != "mmio" && t.text() != "inline" && t.text() != "noinline" && t.text() != "cold" && t.text() != "section" && t.text() != "weak" && t.text() != "volatile" && t.text() != "threadLocal" && t.text() != "test" && t.text() != "data" {
+                self.err("E3029", Some(&t), "L-23", "未知属性 `@{0}`（只支持 @os、@arch、@pure、@nothrow、@nogc、@deprecated、@packed、@align、@interrupt、@mmio、@inline、@noinline、@cold、@section、@weak、@volatile、@threadLocal、@test、@data）", &[&t.text()]);
             }
             let mut args = Vec::new();
             if self.accept("(").is_some() {
@@ -483,11 +483,6 @@ impl<'a> Parser<'a> {
             }
             return Ok(vec![self.parse_import()?]);
         }
-        // D 语言风格 `static if` 编译期条件编译：
-        // `static if (cond) { items } else { items }`，cond 必须是编译期常量布尔。
-        if self.at("static") && self.tok(1).is("if") {
-            return self.parse_static_if(attrs);
-        }
         let mut vis: Option<String> = None;
         let mut is_abstract = false;
         let mut is_final = false;
@@ -514,15 +509,8 @@ impl<'a> Parser<'a> {
             let is_union = self.at("union");
             return Ok(vec![self.parse_struct(vis, attrs, is_union)?]);
         }
-        if self.at("interface") {
-            return Ok(vec![self.parse_interface(vis, attrs.clone())?]);
-        }
         if self.at("enum") {
             return Ok(vec![self.parse_enum(vis, attrs.clone())?]);
-        }
-        // Kotlin/Swift 风格扩展方法：`extension String { ... }`
-        if self.at("extension") {
-            return Ok(vec![self.parse_extension(attrs.clone())?]);
         }
         if self.at("type") {
             return Ok(vec![self.parse_type_alias(vis, attrs.clone())?]);
@@ -530,17 +518,8 @@ impl<'a> Parser<'a> {
         if self.at("extern") {
             return Ok(vec![self.parse_extern_block(vis, attrs.clone())?]);
         }
-        // `macro_rules! name { ... }`：模式匹配宏（Rust 风格，P2）。
-        // macro_rules 被词法器读作单个 IDENT token，故先检测 IDENT("macro_rules") + "!"。
-        if self.tok(0).is("IDENT") && self.tok(0).text() == "macro_rules" && self.tok(1).is("!") {
-            return Ok(vec![self.parse_macro_rules_decl()?]);
-        }
         // `macro name(a, b) { expr }`：编译期表达式宏（P1 宏系统）
-        // `macro rules ! name { ... }`：模式匹配宏（macro 关键字 + rules 标识符，空格分隔写法）。
         if self.at("macro") {
-            if self.tok(1).kind == "rules" && self.tok(2).kind == "!" {
-                return Ok(vec![self.parse_macro_rules_decl()?]);
-            }
             return Ok(vec![self.parse_macro_decl()?]);
         }
         // 模块级全局变量声明：var name = init / var ty name = init / ty name = init / ty name
@@ -606,8 +585,20 @@ impl<'a> Parser<'a> {
             self.expect_term();
             return Ok(vec![]);
         }
+        // `async fn`：P6 异步函数声明
+        if self.at("async") {
+            self.advance(); // 消耗 `async`
+            if self.at("fn") {
+                return Ok(vec![self.parse_func(attrs, vis, is_export, true)?]);
+            }
+            // `async` 后面不是 `fn`，回退报错
+            let t = self.tok(0).clone();
+            self.err("E2001", Some(&t), "文稿 9.1", "`async` 后必须跟 `fn`，如 `async fn foo() { ... }`", &[]);
+            self.sync();
+            return Ok(vec![]);
+        }
         // 函数
-        match self.parse_func(attrs, vis, is_export) {
+        match self.parse_func(attrs, vis, is_export, false) {
             Ok(it) => Ok(vec![it]),
             Err(e) => {
                 if self.at("if") || self.at("for") || self.at("while") || self.at("return") {
@@ -623,7 +614,7 @@ impl<'a> Parser<'a> {
     /// 与 `int f(...)`、`map<string, int> m = {}` 区分开——先跳类型前缀，再看后面是什么。
     fn top_is_stmt(&self) -> bool {
         const KW: &[&str] = &[
-            "if", "for", "while", "go", "select", "unsafe", "with", "match", "return", "break", "continue", "defer", "throw", "try", "var", "static",
+            "if", "for", "while", "go", "select", "unsafe", "with", "match", "switch", "return", "break", "continue", "defer", "throw", "try", "var", "static",
         ];
         if KW.iter().any(|k| self.at(k)) {
             return true;
@@ -670,14 +661,14 @@ impl<'a> Parser<'a> {
         true
     }
 
-    fn parse_func(&mut self, attrs: Vec<Attr>, vis: Option<String>, is_export: bool) -> PResult<N<Item>> {
-        let is_async = self.at("async");
-        if is_async {
-            self.advance(); // 消耗 `async` 修饰符
-        }
+    fn parse_func(&mut self, attrs: Vec<Attr>, vis: Option<String>, is_export: bool, is_async: bool) -> PResult<N<Item>> {
         let is_ref_return = self.at("ref") || self.at("&");
         if is_ref_return {
             self.advance(); // 消耗 `ref` 或 `&` 返回值修饰符
+        }
+        // `async fn`：`async` 已在 top_stmt 中消耗，这里消耗 `fn` 关键字。
+        if is_async && self.at("fn") {
+            self.advance();
         }
         let ret = self.parse_type()?;
         let name = self.expect_ident("函数名")?;
@@ -702,8 +693,8 @@ impl<'a> Parser<'a> {
                 is_pure,
                 is_nothrow,
                 is_ref_return,
-                is_async,
                 is_export,
+                is_async,
             },
         ))
     }
@@ -711,52 +702,14 @@ impl<'a> Parser<'a> {
     fn parse_import(&mut self) -> PResult<N<Item>> {
         let t = self.expect("import", None)?;
         let mut path = vec![self.expect_ident("模块名")?.text().to_string()];
-        while self.at(".") && self.tok(1).is("IDENT") {
+        while self.at(".") {
             self.advance(); // 吃掉 "."
-            // 模块路径段可以是任何标识符文本（包括保留字如 string、file 等），
-            // 以支持 `import std.string` 这样的多级标准库模块路径。
+            // 模块路径段可以是任何标识符文本（包括保留字如 async、await、string、file 等），
+            // 以支持 `import std.async` 这样的多级标准库模块路径。
             let seg = self.tok(0).clone();
             let name = seg.text();
             path.push(name.to_string());
             self.advance();
-        }
-        // B5 C 头文件绑定：`import C.header("stdio.h")` —— 声明式透传 #include，
-        // 不作为 ax 模块解析。头名只接受纯文本字符串字面量（无插值）。
-        let mut c_header = None;
-        // X-P1-4 C 自动绑定：`import C.bind("foo.h")` —— 解析 C 头文件并自动生成
-        // ax extern 声明与 C 结构体/常量/函数原型。
-        let mut c_bind = None;
-        if path.len() == 2 && path[0] == "C" && (path[1] == "header" || path[1] == "bind") {
-            if !self.at("(") {
-                let mode = if path[1] == "header" { "C.header" } else { "C.bind" };
-                self.err("E3063", Some(&t), "B5/X-P1-4", &format!("`{}` 需要头文件名参数：`import {}(\"stdio.h\")`", mode, mode), &[]);
-            } else {
-                self.advance();
-                let h = self.advance();
-                let parsed_name = if h.is("STR") {
-                    if let TokVal::Str(parts) = &h.val {
-                        if parts.len() == 1 {
-                            if let StrPart::Text(x) = &parts[0] {
-                                Some(x.clone())
-                            } else { None }
-                        } else { None }
-                    } else { None }
-                } else { None };
-                let mode = if path[1] == "header" { "C.header" } else { "C.bind" };
-                match parsed_name {
-                    Some(name) => {
-                        if path[1] == "header" {
-                            c_header = Some(name);
-                        } else {
-                            c_bind = Some(name);
-                        }
-                    }
-                    None => {
-                        self.err("E3063", Some(&h), "B5/X-P1-4", &format!("`{}` 的参数必须是纯文本字符串字面量（无插值）", mode), &[]);
-                    }
-                }
-                self.expect(")", None)?;
-            }
         }
         let mut alias = None;
         let mut names = None;
@@ -783,7 +736,7 @@ impl<'a> Parser<'a> {
         } else {
             self.nl();
         }
-        Ok(self.nn(t, Item::Import { path, alias, names, c_header, c_bind }))
+        Ok(self.nn(t, Item::Import { path, alias, names }))
     }
 
     /// `import { std.io; std.string; std.file }`：块形式多包导入（借鉴 Go 多包导入）。
@@ -819,8 +772,6 @@ impl<'a> Parser<'a> {
                 path,
                 alias: None,
                 names: None,
-                c_header: None,
-                c_bind: None,
             }));
             self.nl();
         }
@@ -964,6 +915,7 @@ fn parse_module_var_or_top_stmt(&mut self, vis: Option<String>, attrs: Vec<Attr>
                     names: vec![name.clone()],
                     inits: vec![init.clone()],
                     attrs: attrs.clone(),
+                    auto_drop: false,
                 };
                 let node = self.nn(item.tok.clone(), st);
                 self.top_stmts.push(node);
@@ -1046,13 +998,7 @@ fn is_static_const_init(e: &Expr) -> bool {
             if self.at(">") {
                 break;
             }
-            let is_const = if self.at("const") {
-                self.advance();
-                true
-            } else {
-                false
-            };
-            let n = self.expect_ident(if is_const { "const 泛型参数名" } else { "类型参数名" })?;
+            let n = self.expect_ident("类型参数名")?;
             let mut cons = Vec::new();
             if self.accept(":").is_some() {
                 self.nl();
@@ -1062,7 +1008,7 @@ fn is_static_const_init(e: &Expr) -> bool {
                     cons.push(self.expect_ident("约束（interface 名）")?.text().to_string());
                 }
             }
-            gs.push(TypeParam { tok: n.clone(), name: n.text().to_string(), constraints: cons, is_const });
+            gs.push(TypeParam { tok: n.clone(), name: n.text().to_string(), constraints: cons });
             self.nl();
             if self.accept(",").is_none() {
                 break;
@@ -1214,17 +1160,12 @@ fn is_static_const_init(e: &Expr) -> bool {
         let t = self.expect("class", None)?;
         let name = self.expect_ident("类名")?;
         let generics = self.parse_generics()?;
-        let mut impls: Vec<TPtr> = Vec::new();
-        // 方案 A：`extend`/`implement` 统一为 `:`，所有超类型统一写在 `:` 后，
-        // 由 sema 层按类型（class/interface）分拣到 super / impls。
+        let mut parent: Option<TPtr> = None;
+        // 方案 A（砍减后）：`:` 后只允许一个 class 父类（单继承），已砍掉多重继承与接口。
         self.nl();
         if self.at(":") {
             self.advance();
-            impls.push(self.parse_type()?);
-            while self.accept(",").is_some() {
-                self.nl();
-                impls.push(self.parse_type()?);
-            }
+            parent = Some(self.parse_type()?);
         }
         self.nl();
         self.expect("{", None)?;
@@ -1251,7 +1192,7 @@ fn is_static_const_init(e: &Expr) -> bool {
         self.expect("}", None)?;
         Ok(self.nn(
             t,
-            Item::ClassDecl { vis, is_abstract, is_final, name: name.text().to_string(), generics, impls, members, attrs },
+            Item::ClassDecl { vis, is_abstract, is_final, name: name.text().to_string(), generics, parent, members, attrs },
         ))
     }
 
@@ -1313,7 +1254,6 @@ fn is_static_const_init(e: &Expr) -> bool {
         if self.at("class")
             || self.at("struct")
             || self.at("union")
-            || self.at("interface")
             || self.at("enum")
             || self.at("type")
         {
@@ -1334,8 +1274,6 @@ fn is_static_const_init(e: &Expr) -> bool {
                 self.parse_struct(sub_vis, Vec::new(), false)?
             } else if self.at("union") {
                 self.parse_struct(sub_vis, Vec::new(), true)?
-            } else if self.at("interface") {
-                self.parse_interface(sub_vis, Vec::new())?
             } else if self.at("enum") {
                 self.parse_enum(sub_vis, Vec::new())?
             } else {
@@ -1473,7 +1411,6 @@ fn is_static_const_init(e: &Expr) -> bool {
         if self.at("class")
             || self.at("struct")
             || self.at("union")
-            || self.at("interface")
             || self.at("enum")
             || self.at("type")
         {
@@ -1483,8 +1420,6 @@ fn is_static_const_init(e: &Expr) -> bool {
                 self.parse_struct(None, Vec::new(), false)?
             } else if self.at("union") {
                 self.parse_struct(None, Vec::new(), true)?
-            } else if self.at("interface") {
-                self.parse_interface(None, Vec::new())?
             } else if self.at("enum") {
                 self.parse_enum(None, Vec::new())?
             } else {
@@ -1573,69 +1508,6 @@ fn is_static_const_init(e: &Expr) -> bool {
         )))
     }
 
-    fn parse_interface(&mut self, vis: Option<String>, attrs: Vec<Attr>) -> PResult<N<Item>> {
-        let t = self.expect("interface", None)?;
-        let name = self.expect_ident("interface 名")?;
-        let generics = self.parse_generics()?;
-        let mut extends = Vec::new();
-        self.nl();
-        // 方案 A：interface 继承也统一用 `：`
-        if self.at(":") {
-            self.advance();
-            extends.push(self.parse_type()?);
-            while self.accept(",").is_some() {
-                self.nl();
-                extends.push(self.parse_type()?);
-            }
-        }
-        self.nl();
-        self.expect("{", None)?;
-        let mut methods = Vec::new();
-        loop {
-            self.nl();
-            if self.at("}") || self.at("EOF") {
-                break;
-            }
-            match self.parse_interface_member(name.text()) {
-                Ok(Some(m)) => methods.push(m),
-                Ok(None) => {}
-                Err(e) => {
-                    self.report(&e);
-                    self.sync();
-                }
-            }
-        }
-        self.expect("}", None)?;
-        Ok(self.nn(
-            t,
-            Item::InterfaceDecl { vis, name: name.text().to_string(), generics, extends, methods, attrs },
-        ))
-    }
-
-    fn parse_interface_member(&mut self, interface_name: &str) -> PResult<Option<N<MethodSig>>> {
-        // interface 成员一律 public，无需可见性修饰词（不再识别 public 关键字）
-        // 方案 B：interface 不能有构造函数（类名同名语法）
-        if self.tok(0).is("IDENT") && self.tok(0).text() == interface_name && self.tok(1).is("(") {
-            let bad = self.advance();
-            self.err("E3032", Some(&bad), "文稿 6.3", "interface 不能有构造函数", &[]);
-            self.parse_params()?;
-            return Ok(None);
-        }
-        let ty = self.parse_type()?;
-        let nm = self.expect_ident("方法名")?;
-        let params = self.parse_params()?;
-        let mut body = None;
-        self.nl();
-        if self.at("{") {
-            body = Some(self.parse_block()?);
-        }
-        self.expect_term();
-        Ok(Some(self.nn(
-            nm.clone(),
-            MethodSig { ret: ty, name: nm.text().to_string(), params, default_body: body },
-        )))
-    }
-
     fn parse_enum(&mut self, vis: Option<String>, attrs: Vec<Attr>) -> PResult<N<Item>> {
         let t = self.expect("enum", None)?;
         let name = self.expect_ident("enum 名")?;
@@ -1705,96 +1577,6 @@ fn is_static_const_init(e: &Expr) -> bool {
 
     /// `extension String { ... }`：为已存在类型追加实例方法。
     /// 成员只能是方法（不含字段、构造函数、嵌套类型），且不允许 static/override/abstract。
-    fn parse_extension(&mut self, attrs: Vec<Attr>) -> PResult<N<Item>> {
-        let t = self.expect("extension", None)?;
-        let target_ty = self.parse_type()?;
-        self.nl();
-        self.expect("{", None)?;
-        let mut methods: Vec<N<Member>> = Vec::new();
-        loop {
-            self.nl();
-            if self.at("}") || self.at("EOF") {
-                break;
-            }
-            // 扩展成员只解析方法，复用类成员解析的逻辑但限制修饰词
-            let m = self.parse_extension_member()?;
-            match m {
-                Some(m) => methods.push(m),
-                None => {}
-            }
-        }
-        self.expect("}", None)?;
-        Ok(self.nn(
-            t,
-            Item::ExtensionDecl { target_ty, methods, attrs },
-        ))
-    }
-
-    /// 解析扩展块内的单个成员：仅允许方法声明。
-    fn parse_extension_member(&mut self) -> PResult<Option<N<Member>>> {
-        let mut stat = false;
-        let mut is_override = false;
-        let mut is_abstract = false;
-        let mut mod_tok: Option<Tok> = None;
-        while self.at("static") || self.at("override") || self.at("abstract") {
-            let mt = self.advance();
-            mod_tok = Some(mt.clone());
-            if mt.is("static") {
-                stat = true;
-            } else if mt.is("override") {
-                is_override = true;
-            } else {
-                is_abstract = true;
-            }
-        }
-        if stat || is_override || is_abstract {
-            let t = mod_tok.unwrap_or_else(|| self.tok(0).clone());
-            self.err(
-                "E3036",
-                Some(&t),
-                "文稿 6.1",
-                "扩展方法不能是 `static`/`override`/`abstract`",
-                &[],
-            );
-        }
-        let ty = self.parse_type()?;
-        let name = self.expect_ident("方法名")?;
-        // 扩展方法不支持方法级泛型（虚派发不支持，扩展方法亦不支持）
-        if self.at("<") {
-            let _ = self.parse_generics()?;
-            self.nl();
-            let t = self.tok(0).clone();
-            self.err(
-                "E2022",
-                Some(&t),
-                "G-8",
-                "扩展方法不能有类型形参",
-                &[],
-            );
-        }
-        if self.at("(") {
-            let params = self.parse_params()?;
-            self.nl();
-            let body = self.parse_block()?;
-            return Ok(Some(self.nn(
-                name.clone(),
-                Member::Method {
-                    vis: Some("public".to_string()),
-                    is_static: stat,
-                    is_override: is_override,
-                    is_abstract: is_abstract,
-                    ret: ty,
-                    name: name.text().to_string(),
-                    targs: Vec::new(),
-                    params,
-                    body,
-                },
-            )));
-        }
-        self.expect_term();
-        Ok(None)
-    }
-
     /// `extern "C" { int puts(string s); ... }`：外部 C 函数声明块。
     /// `extern "C" { int puts(string s); ... }`：外部 C 函数声明块（原有块形式）。
     /// 链式单函数语法糖（借鉴 Groovy/D）：`extern "C" int puts(string s)`（无大括号）。
@@ -1861,8 +1643,8 @@ fn is_static_const_init(e: &Expr) -> bool {
                 is_pure: false,
                 is_nothrow: false,
                 is_ref_return: false,
-                is_async: false,
                 is_export: false,
+                is_async: false,
             },
         ))
     }
@@ -1928,145 +1710,6 @@ fn is_static_const_init(e: &Expr) -> bool {
             t,
             Item::MacroDecl { name: name.text().to_string(), params, body },
         ))
-    }
-
-    // ---------------- macro_rules!（P2 模式匹配宏） ----------------
-
-    /// `macro_rules! name { ($pat) => $body; ... }`：模式匹配宏声明。
-    /// 调用点的 token 流与 matcher 逐条匹配，匹配成功后展开为 body。
-    fn parse_macro_rules_decl(&mut self) -> PResult<N<Item>> {
-        let start_tok = self.tok(0).clone();
-        if self.at("macro") {
-            // `macro rules ! name { ... }`（macro 关键字 + rules 标识符）
-            self.expect("macro", None)?;
-            self.expect_ident("rules")?;
-        } else {
-            // `macro_rules ! name { ... }`（macro_rules 作为单个 IDENT token，词法器未拆分）
-            self.expect_ident("宏关键字")?;
-        }
-        self.expect("!", None)?;
-        let name = self.expect_ident("宏名")?.text().to_string();
-        self.expect("{", None)?;
-        self.nl();
-
-        let mut rules: Vec<MacroRule> = Vec::new();
-        while !self.at("}") {
-            // 解析 matcher：token 序列直到 `=>`
-            let matcher = self.parse_tts_until("=>")?;
-            self.expect("=>", None)?;
-            // 解析 body：token 序列直到 `;` 或 `}`
-            let body = self.parse_tts_until_semi_or_brace()?;
-            // 接受可选的 `;`
-            self.accept(";");
-            self.nl();
-            rules.push(MacroRule { matcher, body });
-        }
-        self.expect("}", None)?;
-        self.nl();
-
-        Ok(self.nn(
-            start_tok,
-            Item::MacroRulesDecl { name, rules },
-        ))
-    }
-
-    /// 解析 TokenTree 序列，直到遇到指定的停止 token 种类（不在分隔符内）。
-    fn parse_tts_until(&mut self, stop: &str) -> PResult<Vec<TokenTree>> {
-        let mut tts: Vec<TokenTree> = Vec::new();
-        while !self.at(stop) && !self.at("}") && !self.at("EOF") {
-            tts.push(self.parse_one_tt()?);
-        }
-        Ok(tts)
-    }
-
-    /// 解析 TokenTree 序列，直到遇到 `;` 或 `}`（不在分隔符内）。
-    fn parse_tts_until_semi_or_brace(&mut self) -> PResult<Vec<TokenTree>> {
-        let mut tts: Vec<TokenTree> = Vec::new();
-        while !self.at(";") && !self.at("}") && !self.at("EOF") {
-            tts.push(self.parse_one_tt()?);
-        }
-        Ok(tts)
-    }
-
-    /// 解析单个 TokenTree：普通 token、分隔符组、$变量、或 $(...)* 重复。
-    fn parse_one_tt(&mut self) -> PResult<TokenTree> {
-        // 分隔符组：( ... ) [ ... ] { ... }
-        if self.at("(") || self.at("[") || self.at("{") {
-            let delim = if self.at("(") {
-                Delimiter::Paren
-            } else if self.at("[") {
-                Delimiter::Bracket
-            } else {
-                Delimiter::Brace
-            };
-            let open = self.advance();
-            let mut inner: Vec<TokenTree> = Vec::new();
-            let close = match delim {
-                Delimiter::Paren => ")",
-                Delimiter::Bracket => "]",
-                Delimiter::Brace => "}",
-            };
-            while !self.at(close) && !self.at("EOF") {
-                inner.push(self.parse_one_tt()?);
-            }
-            self.expect(close, None)?;
-            return Ok(TokenTree::Group { delim, tts: inner });
-        }
-
-        // $ 变量：$name 或 $name:spec 或 $(...)* / $(...),+
-        if self.at("$") {
-            let dollar = self.advance();
-            if self.at("(") {
-                // $(...)* / $(...),+ 重复
-                let open = self.advance(); // consume "("
-                let mut inner: Vec<TokenTree> = Vec::new();
-                while !self.at(")") && !self.at("EOF") {
-                    inner.push(self.parse_one_tt()?);
-                }
-                self.expect(")", None)?;
-                let sep = self.accept(","); // 可选分隔符
-                let rep = self.expect_one_of(&["*", "+"])?;
-                return Ok(TokenTree::Repeat {
-                    separator: sep.is_some(),
-                    kind: if rep.kind == "*" { RepeatKind::Star } else { RepeatKind::Plus },
-                    tts: inner,
-                });
-            }
-            // $name 或 $name:spec
-            let name_tok = self.expect_ident("宏变量名")?;
-            let spec = if self.at(":") {
-                // 只有 `:` 后跟已知片段说明符时，才按 `$name:spec` 处理；
-                // 否则 `:` 是普通运算符（如三元表达式 `$x : $y` 中的 `:`），
-                // $name 当作无说明符的变量捕获，`:` 留给后续 TokenTree::Token 解析。
-                let is_spec = self.tok(1).is("IDENT") && matches!(
-                    self.tok(1).text(),
-                    "expr" | "stmt" | "ident" | "ty" | "block"
-                );
-                if is_spec {
-                    self.accept(":");
-                    let spec_tok = self.expect_ident("片段说明符")?;
-                    match spec_tok.text() {
-                        "expr" => FragmentSpec::Expr,
-                        "stmt" => FragmentSpec::Stmt,
-                        "ident" => FragmentSpec::Ident,
-                        "ty" => FragmentSpec::Ty,
-                        "block" => FragmentSpec::Block,
-                        _ => unreachable!(),
-                    }
-                } else {
-                    FragmentSpec::None
-                }
-            } else {
-                FragmentSpec::None
-            };
-            return Ok(TokenTree::Var {
-                name: name_tok.text().to_string(),
-                spec,
-            });
-        }
-
-        // 普通 token
-        Ok(TokenTree::Token(self.advance()))
     }
 
     /// 期望当前 token 为给定种类之一。
@@ -2165,11 +1808,11 @@ fn is_static_const_init(e: &Expr) -> bool {
             let t = self.advance();
             return self.fail::<TPtr>("E4001", &t, "P0-1", "`auto` 关键字已废除，请使用 `var` 进行类型推断", &[]);
         }
-        // `autodrop T*`：带作用域自动释放的指针修饰符。离开作用域自动 ax_free。
-        if self.at("autodrop") || (self.at("IDENT") && self.tok(0).text() == "autodrop") {
-            let t = self.advance(); // 消耗 "autodrop"
+        // `drop T*`：带作用域自动释放的指针修饰符。离开作用域自动 ax_free。
+        if self.at("drop") || (self.at("IDENT") && self.tok(0).text() == "drop") {
+            let t = self.advance(); // 消耗 "drop"
             let inner = self.parse_type()?; // 解析完整内层类型（含 * 等后缀）
-            return self.ne(t, Ty::Autodrop { inner });
+            return self.ne(t, Ty::Drop { inner });
         }
         // P4-C 切片类型：`slice<T>`，如 `slice<int>`、`slice<string>`
         if self.at("IDENT") && self.tok(0).text() == "slice" && self.tok(1).is("<") {
@@ -2180,41 +1823,6 @@ fn is_static_const_init(e: &Expr) -> bool {
             self.nl();
             self.expect_gt()?;
             return self.ne(t, Ty::Slice { elem });
-        }
-        // B3 SIMD 向量类型：`vector<T, N>`，如 `vector<int,4>`、`vector<float,4>`
-        if self.at("IDENT") && self.tok(0).text() == "vector" && self.tok(1).is("<") {
-            let t = self.advance(); // 消耗 "vector"
-            self.expect("<", None)?;
-            self.nl();
-            let elem = self.parse_type()?;
-            self.nl();
-            self.expect(",", None)?;
-            self.nl();
-            if !self.at("INT") {
-                return self.fail("E4036", self.tok(0), "B3", "vector 类型第二个实参必须是整数车道数（如 vector<int,4>）", &[]);
-            }
-            let lanes_tok = self.advance();
-            let lanes = if let TokVal::Int { value, .. } = &lanes_tok.val {
-                *value as i64
-            } else {
-                unreachable!()
-            };
-            self.nl();
-            self.expect_gt()?;
-            if lanes <= 0 {
-                return self.fail("E4036", &lanes_tok, "B3", "vector 车道数必须是正整数", &[]);
-            }
-            return self.ne(t, Ty::Vector { elem, lanes });
-        }
-        // P6-P2-T1 Future 类型：`Future<T>`，如 `Future<string>`、`Future<int>`
-        if self.at("IDENT") && self.tok(0).text() == "Future" && self.tok(1).is("<") {
-            let t = self.advance(); // 消耗 "Future"
-            self.expect("<", None)?;
-            self.nl();
-            let inner = self.parse_type()?;
-            self.nl();
-            self.expect_gt()?;
-            return self.ne(t, Ty::Future { inner });
         }
         // Map 类型：`map<K, V>`，如 `map<string, int>`、`map<int, string[]>`
         if self.at("IDENT") && self.tok(0).text() == "map" && self.tok(1).is("<") {
@@ -2270,18 +1878,7 @@ fn is_static_const_init(e: &Expr) -> bool {
         let mut args = Vec::new();
         while !self.at(">") {
             self.nl();
-            // B1：整数类型实参 → const 泛型实参（如 `Buffer<int, 4>`）
-            if self.at("INT") {
-                let t = self.advance();
-                let value = if let TokVal::Int { value, .. } = &t.val {
-                    *value
-                } else {
-                    unreachable!()
-                };
-                args.push(self.ne(t, Ty::ConstArg { value })?);
-            } else {
-                args.push(self.parse_type()?);
-            }
+            args.push(self.parse_type()?);
             self.nl();
             if self.accept(",").is_none() {
                 break;
@@ -2409,14 +2006,9 @@ fn is_static_const_init(e: &Expr) -> bool {
         // 精简单独解析——顶层属性解析（parse_top_item）不复用，避免触碰 cfg 交织逻辑。
         let mut stmt_attrs: Vec<Attr> = Vec::new();
         while self.at("ATTR") {
-            // `@asm` 是内联汇编前缀（asm 关键字已废除），不属于声明属性白名单，
-            // 留给 parse_unary 解析成 Expr::InlineAsm。
-            if self.tok(0).text() == "asm" {
-                break;
-            }
             let at = self.advance();
-            if at.text() != "volatile" && at.text() != "threadLocal" && at.text() != "arena" {
-                self.err("E3029", Some(&at), "L-23", "语句级只支持 `@volatile` / `@threadLocal` / `@arena` 属性（`@{0}` 只能用于函数或模块级声明）", &[&at.text()]);
+            if at.text() != "volatile" && at.text() != "threadLocal" {
+                self.err("E3029", Some(&at), "L-23", "语句级只支持 `@volatile` / `@threadLocal` 属性（`@{0}` 只能用于函数或模块级声明）", &[&at.text()]);
             }
             let mut args = Vec::new();
             if self.accept("(").is_some() {
@@ -2465,28 +2057,13 @@ fn is_static_const_init(e: &Expr) -> bool {
         let t = self.tok(0).clone();
         let k = t.kind.clone();
         if !stmt_attrs.is_empty() {
-            // @arena 只能修饰块语句；@volatile/@threadLocal 只能修饰变量声明。
-            let is_arena = stmt_attrs.iter().any(|a| a.name == "arena");
-            if is_arena {
-                if !self.at("{") {
-                    let at = &stmt_attrs[0].tok;
-                    self.err("E3060", Some(at), "文稿 14", "`@arena` 只能修饰块语句（如 `@arena(ar) { ... }`）", &[]);
-                }
-            } else if !(self.at("IDENT") || k == "var") {
+            // @volatile/@threadLocal 只能修饰变量声明。
+            if !(self.at("IDENT") || k == "var") {
                 let at = &stmt_attrs[0].tok;
                 self.err("E3060", Some(at), "文稿 14", "`@volatile` / `@threadLocal` 只能修饰变量声明", &[]);
             }
         }
         if k == "{" {
-            // @arena(ar) { ... }：arena 属性块，由 @arena 属性触发（arena 已非关键字）。
-            if let Some(arena_attr) = stmt_attrs.iter().find(|a| a.name == "arena") {
-                if arena_attr.args.len() != 1 {
-                    return self.fail("E3063", &arena_attr.tok, "G-1", "@arena 需要 1 个 arena 变量名，如 `@arena(ar) { ... }`", &[]).map(Some);
-                }
-                let arena_var = arena_attr.args[0].clone();
-                let b = self.parse_block()?;
-                return Ok(Some(self.nn(t, Stmt::Arena { arena_var, body: b })));
-            }
             let b = self.parse_block()?;
             return Ok(Some(self.nn(t, Stmt::Block(b))));
         }
@@ -2497,15 +2074,6 @@ fn is_static_const_init(e: &Expr) -> bool {
         if k == "match" {
             let n = self.parse_match()?;
             return Ok(Some(self.nn(t, Stmt::Match(Box::new(n)))));
-        }
-        if k == "static" {
-            // D 语言风格 `static if` 编译期条件编译（语句级）。
-            // `static if <cond> { stmts } else { stmts }`，可用于函数体内等任意语句作用域。
-            let next = self.tok(1).clone();
-            if next.is("if") {
-                return self.parse_static_if_stmt();
-            }
-            // `static` 单独出现且后面不是 `if`：交由后续逻辑处理（如报错）
         }
         if k == "switch" {
             let n = self.parse_switch()?;
@@ -2520,10 +2088,16 @@ fn is_static_const_init(e: &Expr) -> bool {
             return Ok(Some(self.nn(t, w.k)));
         }
         if k == "go" {
-            // `go f()`：Go 风格协程启动，在新线程中执行调用，不等待返回。
+            // `go f()` / `go f`：Go 风格协程启动，在新线程中执行调用，不等待返回。
+            // `ctx` 参数可选：不传实参时由 codegen 传 NULL（0）作为上下文。
             self.advance();
             self.nl();
-            let call = self.parse_expr()?;
+            let mut call = self.parse_expr()?;
+            // 支持裸函数名 `go producer`，自动补括号为 `producer()`
+            if matches!(&call.k, Expr::Path { .. }) {
+                let args: Vec<N<Arg>> = vec![];
+                call = self.ne(call.tok.clone(), Expr::Call { callee: call, args })?;
+            }
             return Ok(Some(self.nn(t, Stmt::Go { call })));
         }
         if k == "select" {
@@ -2549,19 +2123,6 @@ fn is_static_const_init(e: &Expr) -> bool {
             self.nl();
             let body = self.parse_block()?;
             return Ok(Some(self.nn(t, Stmt::With { expr, name, body })));
-        }
-        // `lock(m) { body }`：C# 风格互斥锁语句，等价于 lock(m)；{ body }；unlock(m)
-        if k == "lock" {
-            self.advance();
-            self.nl();
-            self.expect("(", None)?;
-            self.nl();
-            let expr = self.parse_expr()?;
-            self.nl();
-            self.expect(")", None)?;
-            self.nl();
-            let body = self.parse_block()?;
-            return Ok(Some(self.nn(t, Stmt::Lock { expr, body })));
         }
         if k == "try" {
             let s = self.parse_try_catch(&t)?;
@@ -2713,6 +2274,7 @@ fn is_static_const_init(e: &Expr) -> bool {
                     names,
                     inits,
                     attrs: stmt_attrs,
+                    auto_drop: false,
                 },
             )));
         }
@@ -2770,6 +2332,7 @@ fn is_static_const_init(e: &Expr) -> bool {
                         names: short_names,
                         inits,
                         attrs: stmt_attrs,
+                        auto_drop: false,
                     },
                 )));
             }
@@ -2837,6 +2400,7 @@ fn is_static_const_init(e: &Expr) -> bool {
                                 names,
                                 inits,
                                 attrs: stmt_attrs,
+                                auto_drop: false,
                             },
                         )));
                     } else {
@@ -2852,6 +2416,7 @@ fn is_static_const_init(e: &Expr) -> bool {
                                     names,
                                     inits: vec![],
                                     attrs: stmt_attrs,
+                                    auto_drop: false,
                                 },
                             )));
                         }
@@ -2991,19 +2556,8 @@ fn is_static_const_init(e: &Expr) -> bool {
     fn parse_if(&mut self) -> PResult<IfNode> {
         let t = self.expect("if", None)?;
         self.nl();
-        // if 条件不得加括号，强制只保留 `if 条件 {{ ... }}` 的写法
-        if self.at("(") {
-            let tk = self.tok(0).clone();
-            self.err("E2016", Some(&tk), "文稿 5.1", "if 条件不得加括号，请写成 `if 条件 {{ ... }}`", &[]);
-            // 跳过括号内的表达式，直到 { 或 行尾，避免级联错误
-            self.advance(); // consume '('
-            while !self.at("{") && !self.at("NL") && !self.at("EOF") {
-                self.advance();
-            }
-            if self.at(")") {
-                self.advance(); // consume ')'
-            }
-        }
+        // if 条件支持子表达式括号（如 `if (a+b)*c || d`），
+        // 括号由表达式解析器（parse_paren_or_anon）正常处理。
         let cond = self.parse_expr()?;
         self.nl();
         // G-18：if 条件中不能出现赋值表达式（if a = b），应报 E4001 而非 E2004
@@ -3039,137 +2593,11 @@ fn is_static_const_init(e: &Expr) -> bool {
 
     // ---------------- D 语言风格 static if ----------------
 
-    /// `static if (cond) { items } else { items }`：编译期条件编译。
-    /// cond 必须是编译期常量布尔表达式；分支体内是模块级项（Item 列表）。
-    fn parse_static_if(&mut self, attrs: Vec<Attr>) -> PResult<Vec<N<Item>>> {
-        let t = self.advance(); // consume 'static'
-        let _ = attrs; // static if 不携带顶层属性
-        self.expect("if", None)?;
-        self.nl();
-        // static if 条件不得加括号，与常规 if 保持一致
-        if self.at("(") {
-            let tk = self.tok(0).clone();
-            self.err("E2016", Some(&tk), "文稿 5.1", "static if 条件不得加括号，请写成 `static if 条件 {{ ... }}`", &[]);
-            self.advance(); // consume '('
-            while !self.at("{") && !self.at("NL") && !self.at("EOF") {
-                self.advance();
-            }
-            if self.at(")") {
-                self.advance(); // consume ')'
-            }
-        }
-        let cond = self.parse_expr()?;
-        self.nl();
-        let then_items = self.parse_static_if_branch("static if 的 then 分支体")?;
-        let mut else_items: Vec<N<Item>> = Vec::new();
-        let save = self.p;
-        self.nl();
-        if self.at("else") {
-            self.advance();
-            self.nl();
-            if self.at("if") {
-                // static if ... else static if ... 链式
-                let inner = self.parse_static_if(Vec::new())?;
-                else_items = inner;
-            } else {
-                else_items = self.parse_static_if_branch("static if 的 else 分支体")?;
-            }
-        } else {
-            self.p = save;
-        }
-        let _ = t;
-        Ok(vec![self.nn(t, Item::StaticIf { cond, then_items, else_items })])
-    }
-
-    /// 解析 `static if` 分支体 `{ ... }`，内部是模块级项（Item 列表）。
-    fn parse_static_if_branch(&mut self, what: &str) -> PResult<Vec<N<Item>>> {
-        let t = self.expect("{", None)?;
-        let mut items: Vec<N<Item>> = Vec::new();
-        loop {
-            self.nl();
-            if self.at("}") || self.at("EOF") {
-                break;
-            }
-            match self.parse_top_item() {
-                Ok(mut its) => items.append(&mut its),
-                Err(e) => {
-                    self.report(&e);
-                    self.sync();
-                }
-            }
-            if self.errors >= MAX_PARSE_ERRORS {
-                break;
-            }
-        }
-        self.expect("}", None)?;
-        let _ = t;
-        let _ = what;
-        Ok(items)
-    }
-
-    /// 解析语句级 `static if`：`static if <cond> { stmts } else { stmts }`。
-    /// 条件不得加括号；分支体为语句块（可包含普通语句）。
-    fn parse_static_if_stmt(&mut self) -> PResult<Option<N<Stmt>>> {
-        let t_static = self.advance(); // consume 'static'
-        self.expect("if", None)?;
-        self.nl();
-        // static if 条件不得加括号
-        if self.at("(") {
-            let tk = self.tok(0).clone();
-            self.err("E2016", Some(&tk), "文稿 5.1", "static if 条件不得加括号，请写成 `static if 条件 {{ ... }}`", &[]);
-            self.advance(); // consume '('
-            while !self.at("{") && !self.at("NL") && !self.at("EOF") {
-                self.advance();
-            }
-            if self.at(")") {
-                self.advance(); // consume ')'
-            }
-        }
-        let cond = self.parse_expr()?;
-        self.nl();
-        let then_block = self.parse_block()?; // { stmts }
-        let mut else_stmts: Vec<SPtr> = Vec::new();
-        let save = self.p;
-        self.nl();
-        if self.at("else") {
-            self.advance();
-            self.nl();
-            if self.at("if") {
-                // static if ... else static if ... 链式
-                if let Some(inner) = self.parse_static_if_stmt()? {
-                    // 将内层 static if 作为 else 分支的单条语句
-                    else_stmts = vec![Box::new(inner)];
-                }
-            } else {
-                let else_block = self.parse_block()?;
-                else_stmts = else_block.stmts;
-            }
-        } else {
-            self.p = save;
-        }
-        let _ = t_static;
-        Ok(Some(self.nn(t_static, Stmt::StaticIf {
-            cond,
-            then_stmts: then_block.stmts,
-            else_stmts,
-        })))
-    }
-
     fn parse_while(&mut self) -> PResult<N<Stmt>> {
         let t = self.expect("while", None)?;
         self.nl();
-        // while 条件不得加括号，强制只保留 `while 条件 {{ ... }}` 的写法
-        if self.at("(") {
-            let tk = self.tok(0).clone();
-            self.err("E2016", Some(&tk), "文稿 5.1", "while 条件不得加括号，请写成 `while 条件 {{ ... }}`", &[]);
-            self.advance(); // consume '('
-            while !self.at("{") && !self.at("NL") && !self.at("EOF") {
-                self.advance();
-            }
-            if self.at(")") {
-                self.advance(); // consume ')'
-            }
-        }
+        // while 条件支持子表达式括号（如 `while (a+b)*c || d`），
+        // 括号由表达式解析器（parse_paren_or_anon）正常处理。
         let cond = self.parse_expr()?;
         self.nl();
         let body = self.parse_branch("while 的分支体")?;
@@ -3362,7 +2790,8 @@ fn is_static_const_init(e: &Expr) -> bool {
                 }
             }
             Expr::Range { lo, hi, inclusive } => {
-                let mut step = None;
+                // 未显式写 .step(N) 时，默认步长为 1，避免 codegen 产生 i = i + 0 的死循环
+                let mut step: Option<EPtr> = None;
                 let mut actual_hi = hi.clone();
                 if let Expr::MethodCall { recv, name, args, .. } = &hi.k {
                     if name == "step" && args.len() == 1 {
@@ -3370,12 +2799,13 @@ fn is_static_const_init(e: &Expr) -> bool {
                         actual_hi = recv.clone();
                     }
                 }
+                let step = step.unwrap_or_else(|| Box::new(self.nn(t.clone(), Expr::IntLit { value: 1, raw: "1".to_string() })));
                 ForKind::Range {
                     var: v,
                     lo: lo.clone(),
                     hi: actual_hi,
                     inclusive: *inclusive,
-                    step,
+                    step: Some(step),
                 }
             }
             _ => ForKind::Iter { var: v, iterable: it },
@@ -3383,36 +2813,11 @@ fn is_static_const_init(e: &Expr) -> bool {
             Ok(self.nn(t, Stmt::For { label, kind, body }))
         } else {
             // 条件循环：`for cond { ... }`，等价于旧 `while cond { ... }`
-            // for 条件不得加括号，与 while/if/match/switch 保持一致（E2016）
-            if self.at("(") {
-                let tk = self.tok(0).clone();
-                self.err("E2016", Some(&tk), "文稿 5.1", "for 条件不得加括号，请写成 `for 条件 {{ ... }}`", &[]);
-                self.advance(); // consume '('
-                while !self.at("{") && !self.at("NL") && !self.at("EOF") {
-                    self.advance();
-                }
-                if self.at(")") {
-                    self.advance(); // consume ')'
-                }
-            }
+            // 条件表达式支持子表达式括号（如 `for (a+b)*c || d`），
+            // 括号由表达式解析器（parse_paren_or_anon）正常处理。
+            // `for cond { }` 是条件循环，等价于 `while cond { }`；
+            // 所有关系运算符（> >= < <= != == 等）均可作为条件，不再区别对待。
             let cond = self.parse_expr()?;
-            // 彻底取消 `for IDENT < expr` / `for IDENT <= expr` 自动计数器写法：
-            // 即使 IDENT 已声明，也不再接受此形式，改用 `while IDENT < expr {}`。
-            if let Expr::Binary { op, lhs, rhs: _ } = &cond.k {
-                if (op == "<" || op == "<=") {
-                    if let Expr::Path { segs, .. } = &lhs.k {
-                        if segs.len() == 1 {
-                            return self.fail(
-                                "E3062",
-                                &cond.tok,
-                                "N-17",
-                                "`for {0} {1}` 已取消，循环变量需先声明，或改用 `while {0} {1}` 条件循环",
-                                &[&segs[0], &op],
-                            );
-                        }
-                    }
-                }
-            }
             self.nl();
             let body = self.parse_block()?;
             Ok(self.nn(t, Stmt::While { cond, body }))
@@ -3445,6 +2850,7 @@ fn is_static_const_init(e: &Expr) -> bool {
                 is_var: true,
                 names: vec![name],
                 inits: vec![init],
+                auto_drop: false,
             }));
         }
         // `type name = expr`（如 `int i = 0`）：试探性解析类型，确认后面跟 `IDENT =`
@@ -3464,6 +2870,7 @@ fn is_static_const_init(e: &Expr) -> bool {
                         is_var: false,
                         names: vec![name],
                         inits: vec![init],
+                        auto_drop: false,
                     }));
                 }
             }
@@ -3481,6 +2888,7 @@ fn is_static_const_init(e: &Expr) -> bool {
                 is_var: false,
                 names: vec![name],
                 inits: vec![init_expr],
+                auto_drop: false,
             }));
         }
 
@@ -3518,18 +2926,8 @@ fn is_static_const_init(e: &Expr) -> bool {
     fn parse_match(&mut self) -> PResult<MatchNode> {
         let t = self.expect("match", None)?;
         self.nl();
-        // match 条件不得加括号，强制只保留 `match 值 {{ ... }}` 的写法
-        if self.at("(") {
-            let tk = self.tok(0).clone();
-            self.err("E2016", Some(&tk), "文稿 5.1", "match 条件不得加括号，请写成 `match 值 {{ ... }}`", &[]);
-            self.advance(); // consume '('
-            while !self.at("{") && !self.at("NL") && !self.at("EOF") {
-                self.advance();
-            }
-            if self.at(")") {
-                self.advance(); // consume ')'
-            }
-        }
+        // match 条件支持子表达式括号（如 `match (a+b) { ... }`），
+        // 括号由表达式解析器（parse_paren_or_anon）正常处理。
         let scrut = self.parse_expr()?;
         self.nl();
         self.expect("{", None)?;
@@ -3561,18 +2959,9 @@ fn is_static_const_init(e: &Expr) -> bool {
         let t = self.expect("switch", None)?;
         self.nl();
 
-        // switch 条件不得加括号，强制只保留 `switch 值 {{ ... }}` 或 `switch {{ ... }}` 的写法
-        if self.at("(") {
-            let tk = self.tok(0).clone();
-            self.err("E2016", Some(&tk), "文稿 5.1", "switch 条件不得加括号，请写成 `switch 值 {{ ... }}` 或 `switch {{ ... }}`", &[]);
-            self.advance(); // consume '('
-            while !self.at("{") && !self.at("NL") && !self.at("EOF") {
-                self.advance();
-            }
-            if self.at(")") {
-                self.advance(); // consume ')'
-            }
-        }
+        // switch 条件支持子表达式括号（如 `switch (a+b) { ... }`），
+        // 括号由表达式解析器（parse_paren_or_anon）正常处理。
+        // `switch {` 仍表示 expressionless switch（无条件表达式）。
 
         // 判断是否有表达式：
         //   `switch {` —— expressionless（无表达式 switch）
@@ -4045,7 +3434,7 @@ fn is_static_const_init(e: &Expr) -> bool {
         if t.is("!") || t.is("-") || t.is("~") {
             self.advance();
             let operand = self.parse_unary()?;
-            return self.ne(t.clone(), Expr::Unary { op: t.kind.clone(), operand });
+            return self.ne(t.clone(), Expr::Unary { op: t.kind.clone(), operand, postfix: false });
         }
         if t.is("&") {
             // 取地址 `&x` 或可变引用 `&mut x`
@@ -4064,16 +3453,6 @@ fn is_static_const_init(e: &Expr) -> bool {
             self.advance();
             let operand = self.parse_unary()?;
             return self.ne(t.clone(), Expr::Deref { operand });
-        }
-        if t.is("ATTR") && t.text() == "asm" {
-            // 内联汇编前缀：`@asm "模板" : 输出 : 输入 : clobber`
-            // （`asm` 关键字已废除，改由 @asm 属性前缀承载；AST 仍是 Expr::InlineAsm）
-            return self.parse_asm(t);
-        }
-        if t.is("IDENT") && t.text() == "asm" {
-            self.err("E2016", Some(&t), "A-1", "`asm` 关键字已废除，请改用 `@asm` 属性前缀（如 `@asm \"nop\"`）", &[]);
-            // 仍按旧语法解析完，避免级联 E2001；错误已记，编译会失败
-            return self.parse_asm(t);
         }
         if t.is("IDENT") && t.text() == "alignof" {
             // P0 alignof(T)
@@ -4096,22 +3475,10 @@ fn is_static_const_init(e: &Expr) -> bool {
             return self.ne(t.clone(), Expr::StaticAssert { cond, msg });
         }
         if t.is("++") || t.is("--") {
-            self.err("E2010", Some(&t), "文稿 11.1", "不支持前缀 `{0}`，请写成语句 `x {1}`", &[&t.kind, &t.kind]);
+            // 前置 ++/--：++x / --x，返回递增/递减后的新值
             self.advance();
             let operand = self.parse_unary()?;
-            return self.ne(t.clone(), Expr::Unary { op: t.kind.clone(), operand });
-        }
-        // C 预处理器 `#` 字符串化运算符（宏体内）：`#param` → 将形参转为字符串字面量
-        if t.is("POUND") {
-            self.advance();
-            let target = self.parse_unary()?;
-            return self.ne(t.clone(), Expr::Stringify { target });
-        }
-        // P6-P2-T1 `await expr`：仅限 async 函数体内（sema 后续校验）
-        if t.is("await") {
-            self.advance();
-            let inner = self.parse_unary()?;
-            return self.ne(t.clone(), Expr::Await { inner });
+            return self.ne(t.clone(), Expr::Unary { op: t.kind.clone(), operand, postfix: false });
         }
         // `<-ch`：从通道接收一个值（表达式形式），用于 `x = <-ch`。
         if t.is("<-") {
@@ -4119,45 +3486,16 @@ fn is_static_const_init(e: &Expr) -> bool {
             let chan = self.parse_unary()?;
             return self.ne(t.clone(), Expr::ChanRecv { chan });
         }
+        // P6 异步编程：`await expr`，只能出现在 async 函数体内（sema 层校验）
+        if t.is("await") {
+            self.advance();
+            let operand = self.parse_unary()?;
+            return self.ne(t.clone(), Expr::Await { operand });
+        }
         self.parse_postfix()
     }
 
-    // ---------------- P0：内联汇编 / alignof / offsetof ----------------
-
-    /// `asm "模板" : 输出操作数 : 输入操作数 : clobber`
-    /// （`volatile` 关键字已废除，改用 `@volatile` 属性；此处不再解析 volatile 修饰符）
-    fn parse_asm(&mut self, asm_tok: Tok) -> PResult<EPtr> {
-        self.advance(); // consume `asm`
-        let volatile = false;
-        // 模板字符串可带可不带括号：`asm("..." : ...)` 或 `asm "..." : ...`
-        let paren = self.accept("(").is_some();
-        let asm_str = if self.at("STR") {
-            let t = self.advance();
-            self.asm_string_text(&t)
-        } else {
-            let t = self.tok(0).clone();
-            return self.fail("E2001", &t, "G-2", "期望汇编模板字符串", &[]);
-        };
-        let mut outputs: Vec<AsmOperand> = Vec::new();
-        let mut inputs: Vec<AsmOperand> = Vec::new();
-        let mut clobbers: Vec<String> = Vec::new();
-        if self.at(":") {
-            self.advance();
-            outputs = self.parse_asm_operands()?;
-        }
-        if self.at(":") {
-            self.advance();
-            inputs = self.parse_asm_operands()?;
-        }
-        if self.at(":") {
-            self.advance();
-            clobbers = self.parse_asm_clobbers()?;
-        }
-        if paren {
-            self.expect(")", None)?;
-        }
-        self.ne(asm_tok, Expr::InlineAsm { asm_str, volatile, outputs, inputs, clobbers })
-    }
+    // ---------------- P0：alignof / offsetof ----------------
 
     /// `alignof(T)` / `alignof(表达式)`（P1 收尾双形式）。
     /// 消歧规则（遵循 C 语义）：带括号的 `alignof(X)` 优先按类型处理——若 X 是
@@ -4241,83 +3579,12 @@ fn is_static_const_init(e: &Expr) -> bool {
         self.ne(offsetof_tok, Expr::OffsetOf { ty: Some(ty), field: Some(field_name) })
     }
 
-    /// 从字符串字面量 Token 提取纯文本（仅单段纯 Text 的字面量），否则返回空串
-    fn asm_string_text(&self, t: &Tok) -> String {
-        match &t.val {
-            crate::frontend::lexer::TokVal::Str(parts) => {
-                if parts.len() == 1 {
-                    match &parts[0] {
-                        StrPart::Text(txt) => txt.clone(),
-                        _ => String::new(),
-                    }
-                } else {
-                    String::new()
-                }
-            }
-            _ => String::new(),
-        }
-    }
-
-    /// 解析汇编输出/输入操作数列表（逗号分隔）：
-    ///   新形式 `"约束"(表达式)`，如 `"=r"(dst)`、`"r"(src)`
-    ///   旧形式裸标识符（P1-5 前语法，constraint 记 None，codegen 推断默认约束）
-    fn parse_asm_operands(&mut self) -> PResult<Vec<AsmOperand>> {
-        let mut list = Vec::new();
-        loop {
-            self.nl();
-            if self.at(":") || self.at(")") || self.at("EOF") {
-                break;
-            }
-            if self.at("STR") {
-                let t = self.advance();
-                let constraint = self.asm_string_text(&t);
-                self.expect("(", None)?;
-                let expr = self.parse_expr()?;
-                self.expect(")", None)?;
-                list.push(AsmOperand { constraint: Some(constraint), expr });
-            } else {
-                let t = self.expect_ident("汇编操作数")?;
-                let name = t.text().to_string();
-                let expr = self.ne(t, Expr::Path { segs: vec![name], args: Vec::new() })?;
-                list.push(AsmOperand { constraint: None, expr });
-            }
-            self.nl();
-            if self.accept(",").is_none() {
-                break;
-            }
-        }
-        Ok(list)
-    }
-
-    /// 解析 clobber 列表（裸标识符或字符串，如 `memory` / `"memory"` / `cc`）
-    fn parse_asm_clobbers(&mut self) -> PResult<Vec<String>> {
-        let mut list = Vec::new();
-        loop {
-            self.nl();
-            if self.at(":") || self.at(")") || self.at("EOF") {
-                break;
-            }
-            if self.at("STR") {
-                let t = self.advance();
-                list.push(self.asm_string_text(&t));
-            } else {
-                let t = self.expect_ident("clobber 名称")?;
-                list.push(t.text().to_string());
-            }
-            self.nl();
-            if self.accept(",").is_none() {
-                break;
-            }
-        }
-        Ok(list)
-    }
-
     fn parse_postfix(&mut self) -> PResult<EPtr> {
         // `++`/`--` 只认**语句最外层**的 postfix 链：进入本函数时把标志一次性
         // 消费掉，之后任何嵌套表达式（实参、下标、括号、数组元素）里再遇到
         // `++` 都走 E2010。否则 `print(a++)` 里的 `++` 会被语句层当成尾巴吞掉，
         // 只剩一串同一位置的恢复错误。
-        let top = std::mem::replace(&mut self.allow_incdec, false);
+        let _ = std::mem::replace(&mut self.allow_incdec, false);
         let mut e = self.parse_primary()?;
         loop {
             // a->b 等价于 (*a).b，指针成员访问语法糖（借鉴 C/C++）
@@ -4331,14 +3598,6 @@ fn is_static_const_init(e: &Expr) -> bool {
                     recv: deref,
                     name,
                 })?;
-                continue;
-            }
-            // C 预处理器 `##` token 拼接运算符（宏体内）：`lhs##rhs` → 拼接为一个标识符/表达式
-            if self.at("DOUBLE_POUND") {
-                let op_tok = self.advance();
-                let rhs = self.parse_primary()?;
-                let tok = e.tok.clone();
-                e = self.ne(tok, Expr::Concat { lhs: e, rhs })?;
                 continue;
             }
             if self.at(".") {
@@ -4423,12 +3682,13 @@ fn is_static_const_init(e: &Expr) -> bool {
                     return self.fail("E2009", &tk, "文稿 10.1", "`try` 之后不能再接 `.` 或 `[`（`try` 绑定最紧）", &[]);
                 }
             } else if self.at("++") || self.at("--") {
-                if top {
-                    break;
-                }
+                // 后置 ++/--：x++ / x--，返回递增/递减前的旧值。
+                // 不再区分语句层还是表达式层：x++; 可作为独立语句，
+                // print(x++) 等也可作为表达式嵌套使用。
                 let op = self.tok(0).kind.clone();
-                self.err("E2010", None, "文稿 11.1", "`{0}` 只能单独成语句，不能出现在表达式内部", &[&op]);
                 self.advance();
+                e = self.ne(e.tok.clone(), Expr::Unary { op, operand: e, postfix: true })?;
+                continue;
             } else {
                 break;
             }
@@ -4542,36 +3802,8 @@ fn is_static_const_init(e: &Expr) -> bool {
                 self.expect("]", None)?;
                 return self.ne(t, Expr::ArrayLit { elems: Vec::new() });
             }
-            // 解析第一个元素表达式，随后检查是否为列表推导式 `for` 分支
             let first = self.parse_expr()?;
             self.nl();
-            // Python 风格列表推导式：[expr for var in range [if cond]]
-            if self.at("for") {
-                self.advance(); // consume 'for'
-                self.nl();
-                let var_tok = self.expect_ident("推导式变量名")?;
-                let var = var_tok.text().to_string();
-                self.nl();
-                self.expect("in", None)?;
-                self.nl();
-                let iter = self.parse_range()?;
-                self.nl();
-                let cond = if self.at("if") {
-                    self.advance();
-                    self.nl();
-                    Some(self.parse_expr()?)
-                } else {
-                    None
-                };
-                self.nl();
-                self.expect("]", None)?;
-                return self.ne(t, Expr::ArrayComp {
-                    elem: first,
-                    var,
-                    iter,
-                    cond,
-                });
-            }
             // 普通数组字面量：继续解析剩余元素
             let mut elems = vec![first];
             while !self.at("]") {

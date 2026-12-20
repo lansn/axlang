@@ -12,7 +12,7 @@
 use crate::diag::{Diags, Note};
 
 pub const KEYWORDS: &[&str] = &[
-    "var", "const", "class", "struct", "union", "interface", "override", "this", "enum", "type",
+    "var", "const", "class", "struct", "union", "override", "this", "enum", "type",
     "if", "else", "for", "while", "in", "match", "switch", "case", "default", "return",
     "try", "catch", "finally", "throw", "defer", "import", "private",
     "static", "as", "break", "continue",
@@ -22,7 +22,6 @@ pub const KEYWORDS: &[&str] = &[
     "final",
     "ref",
     "is",
-    "async", "await",
     // `go f()`：Go 风格协程启动语句（P2 并发语法糖），与 thread()/sync 多步调用对等。
     "go",
     // `select { case ...; default: ... }`：通道多路复用语句（P2 并发）。
@@ -31,6 +30,11 @@ pub const KEYWORDS: &[&str] = &[
     "extension",
     // `lock(m) { ... }`：C# 风格互斥锁语句（P1 并发基础）。
     "lock",
+    // `fn`：函数关键字，用于 `async fn` 声明。
+    "fn",
+    // `async fn` / `await`：异步函数与 await 表达式（P6 异步编程）。
+    "async",
+    "await",
 ];
 
 /// 编译器预设内置字面量：词法上是 IDENT（不占关键字位），由解析器预设识别为

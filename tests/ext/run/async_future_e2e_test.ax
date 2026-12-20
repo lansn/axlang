@@ -1,0 +1,44 @@
+// tests/ext/run/async_future_e2e_test.ax —— async/await + futureResult 端到端执行测试
+// 验证：async fn 返回 Future<int>，在非 async 上下文中用 futureResult 读取结果
+// 期望输出：
+// 42
+// 7
+// 3
+
+import std.future
+
+async fn int add_one(int x) {
+    return x + 1
+}
+
+async fn int get_forty_two() {
+    return 42
+}
+
+async fn int noop() {
+    return 0
+}
+
+int main() {
+    // 调用 async fn，获得 Future 句柄，用 futureResult 阻塞读取结果
+    var f1 = get_forty_two()
+    int v1 = std.future.futureResult(f1)
+    print(v1)
+    print("\n")
+
+    var f2 = add_one(6)
+    int v2 = std.future.futureResult(f2)
+    print(v2)
+    print("\n")
+
+    var f3 = noop()
+    std.future.futureResult(f3)  // Future<int>，等待完成并读取结果（0）
+    print("3")
+    print("\n")
+
+    std.future.futureDestroy(f1)
+    std.future.futureDestroy(f2)
+    std.future.futureDestroy(f3)
+
+    return 0
+}

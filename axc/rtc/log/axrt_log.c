@@ -84,18 +84,6 @@ void ax_log_fatalf(ax_str format, ax_str s) {
     exit(1);
 }
 
-void ax_log_panic(ax_str s) {
-    ax_log_println(s);
-    abort();
-}
-
-void ax_log_panicf(ax_str format, ax_str s) {
-    ax_log_printf(format, s);
-    fputc('\n', g_log_out != NULL ? g_log_out : stderr);
-    fflush(g_log_out != NULL ? g_log_out : stderr);
-    abort();
-}
-
 void ax_log_set_prefix(ax_str prefix) {
     /* 复制前缀到静态缓冲区 */
     static char prefix_buf[256];
@@ -124,4 +112,17 @@ void ax_log_set_output(ax_str path) {
     if (g_log_out == NULL) {
         g_log_out = stderr;
     }
+}
+
+/* 恐慌：打印日志后调用 abort() 终止程序 */
+void ax_log_panic(ax_str s) {
+    ax_log_println(s);
+    abort();
+}
+
+void ax_log_panicf(ax_str format, ax_str s) {
+    ax_log_printf(format, s);
+    fputc('\n', g_log_out != NULL ? g_log_out : stderr);
+    fflush(g_log_out != NULL ? g_log_out : stderr);
+    abort();
 }

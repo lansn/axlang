@@ -1,0 +1,13 @@
+int main() {
+    int c = 0
+    switch (10 + 5) {
+        case 15: {
+            c = 15
+        }
+        default: {
+            c = 0
+        }
+    }
+    print("switch_paren_in_main c=", c, "\n")
+    return 0
+}

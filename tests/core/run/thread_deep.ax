@@ -54,7 +54,7 @@ int main() {
     t4.join()
 
     println("shared_count (期望 5):")
-    println(strconv.itoa(shared_count))
+    println(shared_count)
 
     // atomic_val = 5 (每个线程 add 1)
     int v = atomic.loadInt(&mut atomic_val)
@@ -70,7 +70,7 @@ int main() {
 
     // 注：此版本 onceDo 每次调用均执行回调（Once 由调用方保证幂等），故计为 5
     println("init_counter (每次 onceDo 执行，期望 5):")
-    println(strconv.itoa(init_counter))
+    println(init_counter)
 
     return 0
 }

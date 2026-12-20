@@ -153,6 +153,14 @@ int ax_file_read_line(ax_file* f, ax_str* out) {
     return 0;
 }
 
+/* ax_file_read_line_val：读取一行并直接返回 ax_str，失败/EOF 返回空串。
+   供 ax 标准库 bufio 模块调用（ax 层无法直接传递 ax_str* 输出参数）。 */
+ax_str ax_file_read_line_val(ax_file* f) {
+    ax_str out = ax_str_empty();
+    if (ax_file_read_line(f, &out) != 0) return ax_str_empty();
+    return out;
+}
+
 int64_t ax_file_write(ax_file* f, ax_str s) {
     if (!f || !f->fp) return -1;
     if (ax_str_len(s) == 0) return 0;

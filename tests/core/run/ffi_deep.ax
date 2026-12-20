@@ -7,7 +7,6 @@
 //   5. FFI 返回值用于条件分支
 //   6. FFI 调用与 axlang 普通逻辑交织
 
-import std.strconv
 
 extern "C" {
     int puts(string s);
@@ -31,14 +30,14 @@ int main() {
         r = atoi("42")
     }
     println("atoi(\"42\")=")
-    println(strconv.itoa(r))
+    println(r)
 
     // 3. atoi：另一个字符串
     unsafe {
         r = atoi("-7")
     }
     println("atoi(\"-7\")=")
-    println(strconv.itoa(r))
+    println(r)
 
     // 4. FFI 返回值用于条件分支
     unsafe {

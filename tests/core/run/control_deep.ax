@@ -5,7 +5,6 @@
 //   3. for 循环（条件形式，等价于旧 while）
 //   4. defer 语句
 //   5. try/catch 异常处理
-import std.strconv
 
 enum Color {
     Red,
@@ -31,11 +30,11 @@ int switch_color(Color c) {
 int main() {
     // switch
     println("switch Red=")
-    println(strconv.itoa(switch_color(Color.Red)))
+    println(switch_color(Color.Red))
     println("switch Green=")
-    println(strconv.itoa(switch_color(Color.Green)))
+    println(switch_color(Color.Green))
     println("switch Blue=")
-    println(strconv.itoa(switch_color(Color.Blue)))
+    println(switch_color(Color.Blue))
 
     // for 循环（range）
     int sum = 0
@@ -43,7 +42,7 @@ int main() {
         sum = sum + i
     }
     println("sum 1..4=")
-    println(strconv.itoa(sum))
+    println(sum)
 
     // for 循环（数组）
     int[] arr = [10, 20, 30];
@@ -52,7 +51,7 @@ int main() {
         arrSum = arrSum + v
     }
     println("arr sum=")
-    println(strconv.itoa(arrSum))
+    println(arrSum)
     defer free(arr)
 
     // for 循环（条件形式，等价于旧 while）
@@ -60,7 +59,7 @@ int main() {
     for ; w < 3; w = w + 1 {
     }
     println("for end=")
-    println(strconv.itoa(w))
+    println(w)
 
     // defer（在作用域结束时执行）
     {

@@ -1,8 +1,7 @@
 // tests/core/run/go_chan_test.ax —— Go 风格并发语法测试
 // 验证：go 语句、ch <- v 发送、v <- ch 接收（语句形式）、<-ch 接收（表达式形式）
 
-import std.strconv
-import std.sync
+import std.chan
 
 Channel unbuf
 
@@ -11,15 +10,17 @@ void sender(object ctx) {
 }
 
 int main() {
-    sync.channelInit(&mut unbuf, 0)
-    go sender(0)
+    unsafe {
+        chan.channelInit(&mut unbuf, 0)
+        go sender(0)
 
-    // 无缓冲 rendezvous：阻塞直到 sender 发送（使用 int v <- ch 声明+接收合并语法）
-    int v <- unbuf
+        // 无缓冲 rendezvous：阻塞直到 sender 发送（使用 int v <- ch 声明+接收合并语法）
+        int v <- unbuf
 
-    println("v=")
-    println(strconv.itoa(v))
+        println("v=")
+        println(v)
 
-    sync.channelDestroy(&mut unbuf)
+        chan.channelDestroy(&mut unbuf)
+    }
     return 0
 }

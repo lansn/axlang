@@ -47,44 +47,44 @@ int main() {
     // ---------- 1. 嵌套结构体 ----------
     Rect r = Rect(Point(0, 0), Point(10, 5))
     println("rect_tl=")
-    println(strconv.itoa(r.tl.x))
-    println(strconv.itoa(r.tl.y))
+    println(r.tl.x)
+    println(r.tl.y)
     println("rect_br=")
-    println(strconv.itoa(r.br.x))
-    println(strconv.itoa(r.br.y))
+    println(r.br.x)
+    println(r.br.y)
     println("area=")
-    println(strconv.itoa(area_rect(r)))   // 50
+    println(area_rect(r))   // 50
 
     // ---------- 2. 结构体数组 ----------
     Point[] pts = [Point(1, 2), Point(3, 4), Point(5, 6)];
     println("pts0=")
-    println(strconv.itoa(pts[0].x))
-    println(strconv.itoa(pts[0].y))
+    println(pts[0].x)
+    println(pts[0].y)
     println("pts2=")
-    println(strconv.itoa(pts[2].x))
-    println(strconv.itoa(pts[2].y))
+    println(pts[2].x)
+    println(pts[2].y)
 
     // ---------- 3. 结构体作为参数 ----------
     Rect r2 = Rect(Point(2, 3), Point(8, 7))
     println("area2=")
-    println(strconv.itoa(area_rect(r2)))   // 24
+    println(area_rect(r2))   // 24
 
     // ---------- 4. 结构体作为返回值 ----------
     Point m = mid_point(Point(0, 0), Point(10, 10))
     println("mid=")
-    println(strconv.itoa(m.x))   // 5
-    println(strconv.itoa(m.y))   // 5
+    println(m.x)   // 5
+    println(m.y)   // 5
 
     // ---------- 5. 结构体指针 ----------
     Point p = Point(7, 8)
     Point* pp = &p
     println("ptr_dist=")
-    println(strconv.itoa(point_dist(pp)))   // 15
+    println(point_dist(pp))   // 15
 
     // ---------- 6. 结构体字段更新 ----------
     p.x = 99
     println("updated=")
-    println(strconv.itoa(p.x))   // 99
+    println(p.x)   // 99
 
     // ---------- 7. Circle 结构体 ----------
     Circle c = Circle(Point(0, 0), 2.5)

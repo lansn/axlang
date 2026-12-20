@@ -42,7 +42,7 @@ int[] rangeSeq(int start, int end) {
         n = 0
     }
     result.resize(n)
-    for i in 0..n.step(1) {
+    for i in 0..n {
         result[i] = start + i
     }
     return result
@@ -58,7 +58,7 @@ int[] rangeSeq(int start, int end) {
 int[] mapIter(int[] it, func(int)int f) {
     int[] result = []
     int n = it.len()
-    for i in 0..n.step(1) {
+    for i in 0..n {
         result.push(f(it[i]))
     }
     return result
@@ -74,7 +74,7 @@ int[] mapIter(int[] it, func(int)int f) {
 int[] filter(int[] it, func(int)int f) {
     int[] result = []
     int n = it.len()
-    for i in 0..n.step(1) {
+    for i in 0..n {
         int v = it[i]
         if f(v) != 0 {
             result.push(v)

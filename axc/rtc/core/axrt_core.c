@@ -240,8 +240,12 @@ static const char* trap_name(int code) {
     case R_CONVERT:  return "bad-conversion";
     case R_PANIC:    return "panic";
     case R_STACK_OVERFLOW: return "stack-overflow";
-    case R_OOM:      return "out-of-memory";
-    default:         return "trap";
+    case R_OOM:           return "out-of-memory";
+    case R_NULL_DEREF:    return "null-dereference";
+    case R_USE_AFTER_FREE:return "use-after-free";
+    case R_DOUBLE_FREE:   return "double-free";
+    case R_BORROW_ACTIVE: return "borrow-active";
+    default:              return "trap";
     }
 }
 
@@ -265,54 +269,6 @@ _Noreturn void ax_oom(void) {
     fprintf(stderr, "  detail: allocation failed\n");
     fflush(stderr);
     exit(2);
-}
-
-/* ---------------- panic/recover 运行时状态 ----------------
- * 每线程的 jmp_buf 恢复点栈 + 当前 panic 消息。
- * 使用标准 C11 setjmp.h，无 GNU/Clang 扩展。 */
-jmp_buf* ax_panic_jmp_stack[AX_MAX_PANIC_STACK];
-int      ax_panic_jmp_top = -1;
-ax_str   ax_panic_msg = {0};
-int      ax_panic_active = 0;
-
-void ax_panic_push(jmp_buf* b) {
-    if (ax_panic_jmp_top >= AX_MAX_PANIC_STACK - 1) {
-        ax_trap(R_PANIC, "<axrt>", 0, 0, "panic stack overflow (max %d)", AX_MAX_PANIC_STACK);
-    }
-    ax_panic_jmp_stack[++ax_panic_jmp_top] = b;
-}
-
-void ax_panic_pop(void) {
-    if (ax_panic_jmp_top >= 0) {
-        ax_panic_jmp_top--;
-    }
-}
-
-ax_str ax_recover(void) {
-    ax_str msg = ax_panic_msg;
-    ax_panic_msg = (ax_str){0};
-    ax_panic_active = 0;   /* panic 已被消费 */
-    return msg;
-}
-
-_Noreturn void ax_panic_begin(const char* msg) {
-    ax_panic_msg = ax_str_from_cstr(msg);
-    ax_panic_active = 1;   /* 显式标志，避免依赖 SSO 空串的 ax_str_data 返回值 */
-    if (ax_panic_jmp_top >= 0) {
-        longjmp(*ax_panic_jmp_stack[ax_panic_jmp_top], 1);
-    }
-    /* 无恢复点：回退为不可恢复 trap */
-    ax_trap(R_PANIC, "<axrt>", 0, 0, "%s", msg);
-}
-
-/* 将当前未被 recover 消费的 panic 重新抛给外层恢复点。
- * 当前函数的 jmp_buf 已由 codegen 在 else 分支中 ax_panic_pop 掉，
- * 这里直接 longjmp 到新的栈顶（外层函数）。 */
-_Noreturn void ax_panic_rethrow(void) {
-    if (ax_panic_jmp_top >= 0) {
-        longjmp(*ax_panic_jmp_stack[ax_panic_jmp_top], 1);
-    }
-    ax_trap(R_PANIC, "<axrt>", 0, 0, "uncaught panic");
 }
 
 /* ---- B4 自定义分配器后端：默认 NULL = malloc/calloc/free ---- */
@@ -339,13 +295,24 @@ void ax_alloc_set_backend(ax_alloc_fn alloc, ax_calloc_fn calloc_fn,
     ax_backend_ctx = ctx;
 }
 
-/* 底层实际内存来源：钩子非空走钩子，否则 malloc/calloc/free */
+/* 底层实际内存来源：钩子非空走钩子，否则 malloc/calloc/free。
+ * AX_GUARD_MEM 下，默认路径（无自定义后端）走 redzone/quarantine 加固版。 */
+#ifdef AX_GUARD_MEM
+static void* ax_guard_alloc(int64_t size);
+static void* ax_guard_calloc(int64_t n, int64_t size);
+static void  ax_guard_free(void* p);
+#endif
+
 static void* ax_mem_alloc(int64_t size) {
     void* p;
     if (ax_backend_alloc) {
         p = ax_backend_alloc(size, ax_backend_ctx);
     } else {
+#ifdef AX_GUARD_MEM
+        p = ax_guard_alloc(size);
+#else
         p = malloc(size <= 0 ? 1 : (size_t)size);
+#endif
     }
     if (!p) ax_oom();
     return p;
@@ -355,7 +322,11 @@ static void* ax_mem_calloc(int64_t n, int64_t size) {
     if (ax_backend_calloc) {
         p = ax_backend_calloc(n, size, ax_backend_ctx);
     } else {
+#ifdef AX_GUARD_MEM
+        p = ax_guard_calloc(n, size);
+#else
         p = calloc(n <= 0 ? 1 : (size_t)n, size <= 0 ? 1 : (size_t)size);
+#endif
     }
     if (!p) ax_oom();
     return p;
@@ -369,9 +340,239 @@ static int ax_ptr_in_pool(const void* p) {
     const unsigned char* u = (const unsigned char*)p;
     return u >= ax_pool_range_base && u < ax_pool_range_base + ax_pool_range_size;
 }
+
+/* ---------------- 运行期指针有效性检查：死区表 ----------------
+ * 已释放内存块登记至此表。ax_ptr_check 在解引用/下标前逐条比对，
+ * 若指针落在任一已释放块范围内，触发 R_USE_AFTER_FREE（111）。
+ * bump 池与 arena 上的指针不走 ax_free 单独释放，不登记死区；
+ * 它们整体回收，访问已回收 arena 的指针属于逻辑错误，不在此检测范围。
+ */
+#define AX_MAX_DEAD_RECORDS 256
+typedef struct { void* base; int64_t size; } ax_dead_record;
+static ax_dead_record ax_dead_table[AX_MAX_DEAD_RECORDS];
+static int ax_dead_count = 0;
+
+void ax_ptr_dead(void* p, int64_t size) {
+    if (!p) return;
+    if (ax_dead_count < AX_MAX_DEAD_RECORDS) {
+        ax_dead_table[ax_dead_count].base = p;
+        ax_dead_table[ax_dead_count].size = size;
+        ax_dead_count++;
+    }
+}
+
+void ax_ptr_check(const void* p, const char* file, int line, int col) {
+    if (!p) return;  /* NULL 已由 R_NULL_DEREF 处理，此处不再重复 */
+    const unsigned char* u = (const unsigned char*)p;
+    for (int i = 0; i < ax_dead_count; i++) {
+        const unsigned char* base = (const unsigned char*)ax_dead_table[i].base;
+        int64_t size = ax_dead_table[i].size;
+        if (size < 0) {
+            /* 大小未知，仅检查精确基址匹配 */
+            if (u == base) {
+                ax_trap(R_USE_AFTER_FREE, file, line, col,
+                        "use-after-free: pointer to freed memory");
+            }
+        } else {
+            if (u >= base && u < base + size) {
+                ax_trap(R_USE_AFTER_FREE, file, line, col,
+                        "use-after-free: pointer into freed memory");
+            }
+        }
+    }
+}
+
+/* ---------------- 运行期 borrow tracking 实现 ----------------
+ * 静态表记录活跃借用：[基址, 大小, 类型]。
+ *
+ * R_BORROW_ACTIVE（113）触发条件：
+ *  1. free(x) 时，x 所指内存在 borrow table 中存在活跃借用（未被 release），
+ *     即 free while borrowed → R_BORROW_ACTIVE（ax_borrow_check 中触发）。
+ *  2. borrow table 已满（达到 AX_MAX_BORROW_RECORDS，默认 256），
+ *     无法登记新的取地址借用 → R_BORROW_ACTIVE（ax_borrow_register 中触发）。
+ *     表满不再静默丢弃，避免 borrow 追踪失效导致的漏检。
+ *
+ * 取地址 &x 时登记 borrow，free(x) 前检查，发现活跃借用则触发 R_BORROW_ACTIVE。
+ */
+typedef struct { void* base; int64_t size; int is_mut; } ax_borrow_record;
+static ax_borrow_record ax_borrow_table[AX_MAX_BORROW_RECORDS];
+static int ax_borrow_count = 0;
+
+void ax_borrow_register(void* ptr, int64_t size, int is_mut) {
+    if (!ptr) return;
+    /* 若同一基址已登记，更新其 is_mut（独占借用优先） */
+    for (int i = 0; i < ax_borrow_count; i++) {
+        if (ax_borrow_table[i].base == ptr) {
+            if (is_mut) ax_borrow_table[i].is_mut = 1;
+            return;
+        }
+    }
+    if (ax_borrow_count < AX_MAX_BORROW_RECORDS) {
+        ax_borrow_table[ax_borrow_count].base = ptr;
+        ax_borrow_table[ax_borrow_count].size = size;
+        ax_borrow_table[ax_borrow_count].is_mut = is_mut;
+        ax_borrow_count++;
+        return;
+    }
+    /* 表满时不再静默丢弃：大量活跃借用意味着 free 时可能漏检，
+     * 属于内存安全风险，触发 R_BORROW_ACTIVE（113） */
+    ax_trap(R_BORROW_ACTIVE, __FILE__, __LINE__, 0,
+            "borrow-active: borrow table full (%d records), cannot track new borrow",
+            ax_borrow_count);
+}
+
+void ax_borrow_release(void* ptr) {
+    if (!ptr) return;
+    for (int i = 0; i < ax_borrow_count; i++) {
+        if (ax_borrow_table[i].base == ptr) {
+            /* 删除第 i 条，后续前移 */
+            for (int j = i + 1; j < ax_borrow_count; j++)
+                ax_borrow_table[j - 1] = ax_borrow_table[j];
+            ax_borrow_count--;
+            return;
+        }
+    }
+}
+
+void ax_borrow_check(const void* ptr) {
+    if (!ptr) return;
+    const unsigned char* u = (const unsigned char*)ptr;
+    for (int i = 0; i < ax_borrow_count; i++) {
+        const unsigned char* base = (const unsigned char*)ax_borrow_table[i].base;
+        int64_t size = ax_borrow_table[i].size;
+        if (size < 0) {
+            if (u == base) {
+                ax_trap(R_BORROW_ACTIVE, __FILE__, __LINE__, 0,
+                        "borrow-active: free while borrowed (exact match)");
+            }
+        } else {
+            if (u >= base && u < base + size) {
+                ax_trap(R_BORROW_ACTIVE, __FILE__, __LINE__, 0,
+                        "borrow-active: free while borrowed");
+            }
+        }
+    }
+}
+
+#ifdef AX_GUARD_MEM
+/* ---------------- AX_GUARD_MEM：分配器加固实现 ----------------
+ * 布局：[real_ptr: void*][alloc_size: int64_t][guard1: AX_REDZONE_SIZE 字节 0xAA]
+ *       [用户数据: size 字节][guard2: AX_REDZONE_SIZE 字节 0xAA]
+ * 返回指针指向用户数据区，保持 16 字节对齐（AX_REDZONE_SIZE=32，8+8+32=48）。
+ */
+
+typedef struct { void* user_ptr; void* real_ptr; int64_t size; } ax_quarantine_record;
+static ax_quarantine_record ax_quarantine_table[AX_MAX_QUARANTINE];
+static int ax_quarantine_count = 0;
+
+static void* ax_guard_alloc(int64_t size) {
+    int64_t header = (int64_t)sizeof(void*) + (int64_t)sizeof(int64_t);
+    int64_t total = header + AX_REDZONE_SIZE + size + AX_REDZONE_SIZE;
+    if (total <= 0) total = 1;
+    void* real = malloc((size_t)total);
+    if (!real) ax_oom();
+
+    /* 回写 real_ptr 自身，供 free 时回收底层内存 */
+    memcpy(real, &real, sizeof(void*));
+    /* 记录用户请求的大小，供 trailing guard 校验 */
+    int64_t* szp = (int64_t*)((unsigned char*)real + sizeof(void*));
+    *szp = size;
+
+    /* 填充前导 guard */
+    unsigned char* g1 = (unsigned char*)real + header;
+    for (int64_t i = 0; i < AX_REDZONE_SIZE; i++) g1[i] = (unsigned char)AX_REDZONE_GUARD;
+
+    /* 用户数据区 */
+    void* user = g1 + AX_REDZONE_SIZE;
+
+    /* 填充 trailing guard */
+    unsigned char* g2 = (unsigned char*)user + size;
+    for (int64_t i = 0; i < AX_REDZONE_SIZE; i++) g2[i] = (unsigned char)AX_REDZONE_GUARD;
+
+    return user;
+}
+
+static void ax_guard_free(void* p) {
+    if (!p) return;
+
+    /* 0. 运行期 borrow tracking：free 前检查是否有活跃借用 → R_BORROW_ACTIVE（113） */
+    ax_borrow_check(p);
+
+    /* 1. 双重释放检测：指针已在死区表 → R_DOUBLE_FREE（112） */
+    for (int i = 0; i < ax_dead_count; i++) {
+        if (ax_dead_table[i].base == p) {
+            ax_trap(R_DOUBLE_FREE, __FILE__, __LINE__, 0,
+                    "double free: pointer already freed");
+        }
+    }
+
+    /* 回收 real_ptr 与 size */
+    int64_t header = (int64_t)sizeof(void*) + (int64_t)sizeof(int64_t);
+    void* real;
+    memcpy(&real, (unsigned char*)p - header, sizeof(void*));
+    int64_t* szp = (int64_t*)((unsigned char*)real + sizeof(void*));
+    int64_t size = *szp;
+
+    /* 2. Redzone 完整性校验 → R_INDEX（缓冲区溢出） */
+    unsigned char* g1 = (unsigned char*)p - AX_REDZONE_SIZE;
+    for (int64_t i = 0; i < AX_REDZONE_SIZE; i++) {
+        if (g1[i] != (unsigned char)AX_REDZONE_GUARD) {
+            ax_trap(R_INDEX, __FILE__, __LINE__, 0,
+                    "heap buffer overflow: leading redzone corrupted at offset %" PRId64, i);
+        }
+    }
+    unsigned char* g2 = (unsigned char*)p + size;
+    for (int64_t i = 0; i < AX_REDZONE_SIZE; i++) {
+        if (g2[i] != (unsigned char)AX_REDZONE_GUARD) {
+            ax_trap(R_INDEX, __FILE__, __LINE__, 0,
+                    "heap buffer overflow: trailing redzone corrupted at offset %" PRId64, i);
+        }
+    }
+
+    /* 3. Quarantine：不立即 libc free，毒化后入表；表满时释放最旧条目 */
+    if (ax_quarantine_count < AX_MAX_QUARANTINE) {
+        for (int64_t i = 0; i < size; i++) ((unsigned char*)p)[i] = (unsigned char)AX_QUARANTINE_POISON;
+        ax_quarantine_table[ax_quarantine_count].user_ptr = p;
+        ax_quarantine_table[ax_quarantine_count].real_ptr = real;
+        ax_quarantine_table[ax_quarantine_count].size = size;
+        ax_quarantine_count++;
+    } else {
+        free(ax_quarantine_table[0].real_ptr);
+        for (int i = 1; i < ax_quarantine_count; i++)
+            ax_quarantine_table[i - 1] = ax_quarantine_table[i];
+        ax_quarantine_count--;
+        for (int64_t i = 0; i < size; i++) ((unsigned char*)p)[i] = (unsigned char)AX_QUARANTINE_POISON;
+        ax_quarantine_table[ax_quarantine_count].user_ptr = p;
+        ax_quarantine_table[ax_quarantine_count].real_ptr = real;
+        ax_quarantine_table[ax_quarantine_count].size = size;
+        ax_quarantine_count++;
+    }
+
+    /* 登记死区表，供 ax_ptr_check 的 use-after-free 检测 */
+    ax_ptr_dead(p, size);
+}
+
+static void* ax_guard_calloc(int64_t n, int64_t size) {
+    int64_t total = n * size;
+    void* p = ax_guard_alloc(total);
+    if (p && total > 0) memset(p, 0, (size_t)total);
+    return p;
+}
+#endif /* AX_GUARD_MEM */
+
 static void ax_mem_free(void* p) {
     if (!p) return;
     if (ax_ptr_in_pool(p)) return;  /* 池内存不交给 free：bump 按池整体归还 */
+#ifdef AX_GUARD_MEM
+    if (!ax_backend_free) {
+        ax_guard_free(p);
+        return;
+    }
+#endif
+    /* 运行期 borrow tracking：free 前检查是否有活跃借用 → R_BORROW_ACTIVE（113） */
+    ax_borrow_check(p);
+    /* 登记已释放块（大小未知，后续检查按精确基址匹配） */
+    ax_ptr_dead(p, -1);
     if (ax_backend_free) ax_backend_free(p, ax_backend_ctx);
     else free(p);
 }
@@ -1394,43 +1595,6 @@ void ax_arr_merge(ax_arr* a, const ax_arr* b, int64_t esz) {
     a->len = need;
 }
 
-/* arena 版本的 ax_arr_insert：在索引 i 处插入元素 v，后续元素后移。
- * 扩容在 arena 内 bump 分配，旧缓冲区不 free（随 arena_free 一并回收）。 */
-void ax_arr_insert_arena(ax_arena* ar, ax_arr* a, int64_t i, const void* v, int64_t esz) {
-    if (i < 0 || i > a->len) return;  /* 非法索引直接忽略，避免未定义行为 */
-    if (a->len >= a->cap) {
-        int64_t cap = a->cap ? a->cap * 2 : 4;
-        void* nd = ax_arena_alloc(ar, cap * esz);
-        if (a->len > 0) memcpy(nd, a->data, (size_t)(a->len * esz));
-        /* 不 ax_free(a->data)：arena 内的旧块由 arena_free 统一回收 */
-        a->data = nd;
-        a->cap = cap;
-    }
-    if (i < a->len)
-        memmove((uint8_t*)a->data + (i + 1) * esz,
-                (uint8_t*)a->data + i * esz,
-                (size_t)((a->len - i) * esz));
-    memcpy((uint8_t*)a->data + i * esz, v, (size_t)esz);
-    a->len++;
-}
-
-/* arena 版本的 ax_arr_merge：将 b 的所有元素追加到 a 末尾。
- * 扩容在 arena 内 bump 分配，旧缓冲区不 free（随 arena_free 一并回收）。 */
-void ax_arr_merge_arena(ax_arena* ar, ax_arr* a, const ax_arr* b, int64_t esz) {
-    if (b->len <= 0) return;
-    int64_t need = a->len + b->len;
-    if (need > a->cap) {
-        int64_t cap = a->cap ? a->cap * 2 : 4;
-        while (cap < need) cap *= 2;
-        void* nd = ax_arena_alloc(ar, cap * esz);
-        if (a->len > 0 && a->data != NULL) memcpy(nd, a->data, (size_t)(a->len * esz));
-        /* 不 ax_free(a->data)：arena 内的旧块由 arena_free 统一回收 */
-        a->data = nd;
-        a->cap = cap;
-    }
-    memcpy((uint8_t*)a->data + a->len * esz, b->data, (size_t)(b->len * esz));
-    a->len = need;
-}
 
 /* int[] 聚合：求最小值，空数组返回 0 */
 int64_t ax_arr_min_int(const int64_t* data, int64_t len) {
@@ -1482,30 +1646,7 @@ double ax_arr_sum_float(const double* data, int64_t len) {
  * Reader/Writer 对标 Go io.Reader/io.Writer，在 axlang 中均为 File 句柄（ax_file*）。
  * 简化实现：按 '\n' 分行，每行按 ',' 分字段；不处理引号转义与换行字段。 */
 /* ================================================================ 线程 */
-#ifdef _WIN32
-struct ax_thread {
-    HANDLE h;
-};
-
-static DWORD WINAPI ax_thread_proc(LPVOID arg) {
-    ax_stack_thread_enter();  /* P2-2：子线程栈基准重置（_Thread_local） */
-    void (**func)(void*) = (void (**)(void*))arg;
-    void* user_arg = ((void**)arg)[1];
-    (*func)(user_arg);
-    ax_free(arg);
-    return 0;
-}
-
-ax_thread* ax_thread_create(void (*func)(void*), void* arg) {
-    ax_thread* t = (ax_thread*)ax_alloc((int64_t)sizeof(ax_thread));
-    void** pack = (void**)ax_alloc(2 * sizeof(void*));
-    pack[0] = (void*)func;
-    pack[1] = arg;
-    t->h = CreateThread(NULL, 0, ax_thread_proc, pack, 0, NULL);
-    if (!t->h) ax_oom();
-    return t;
-}
-#elif defined(AX_FREESTANDING)
+#ifdef AX_FREESTANDING
 /* 裸机：无线程原语（ax_thread_create 仅 std.sync/thread 引用，
  * 裸机运行时子集不含 sync 模块，此桩仅为链接兜底，返回 NULL 触发 R100）。 */
 struct ax_thread {
@@ -1517,6 +1658,11 @@ ax_thread* ax_thread_create(void (*func)(void*), void* arg) {
     (void)arg;
     return (ax_thread*)0;
 }
+#else
+/* Hosted 模式：线程实现由 axrt_sync.c 提供（ax_thread_create/join 等）。
+ * axrt_core.c 不再在此定义，避免与 axrt_sync.c 重复定义导致链接器
+ * “重复定义”错误（Error 5）。hosted 下 axrt_sync.c 会随 axrt_*.c 一起
+ * 被 rt_obj_files_recursive 收集并编译链接。 */
 #endif
 
 /* ================================================================
@@ -3133,7 +3279,9 @@ ax_str ax_os_user_lookup(ax_str username) {
         ax_sb_push_cstr(&sb, pw->pw_name);
     }
 #else
-    (void)username; /* Windows 暂不支持按名查询 */
+    /* Windows：按用户名查询本地用户。Windows 上无 Unix 风格的 passwd 数据库，
+       直接返回查询的用户名本身（对标 Go os/user.Lookup 在 Windows 上的行为）。 */
+    ax_sb_push_cstr(&sb, (const char*)ax_str_data(username));
 #endif
     return ax_sb_finish(&sb);
 }
@@ -4017,5 +4165,120 @@ int ax_http_post_status(ax_str url, ax_str content_type, ax_str body) {
 
 #endif /* !AX_FREESTANDING —— net/http hosted 完整实现结束 */
 
+
+/* ================================================================
+ * P6 异步编程：ax_future_t 运行时实现
+ * 平台无关，仅依赖 C11 标准原子操作（<stdatomic.h>，经 axrt.h 引入）。
+ * ================================================================ */
+
+/* 平台无关的 CPU 让渡：自旋等待时让出时间片，避免占满 CPU。
+ * - Windows：SwitchToThread()
+ * - POSIX：sched_yield()
+ * - 裸机/无 OS：空转（P4 阶段可接入 WFI/WFE 等） */
+static inline void ax_yield_cpu(void) {
+#if defined(_WIN32)
+    SwitchToThread();          /* Windows：让出当前 CPU 时间片 */
+#elif !defined(AX_FREESTANDING)
+    sched_yield();             /* POSIX：让出 CPU */
+#else
+    (void)0;                   /* 裸机：暂无 OS 调度，空转 */
+#endif
+}
+
+ax_future* ax_future_create(int64_t data_size) {
+    if (data_size < 0) data_size = 0;
+    size_t total = sizeof(ax_future) + (size_t)data_size;
+    ax_future* f = (ax_future*)ax_alloc((int64_t)total);
+    if (!f) ax_oom();
+    atomic_store(&f->done, 0);
+    f->data_size = data_size;
+    f->result_size = 0;
+    f->resume = NULL;
+    /* 用户数据区零初始化 */
+    memset(f->data, 0, (size_t)data_size);
+    return f;
+}
+
+void ax_future_set_resume(ax_future* f, void (*resume)(ax_future*)) {
+    if (f) f->resume = resume;
+}
+
+int ax_future_is_done(ax_future* f) {
+    return atomic_load(&f->done) != 0;
+}
+
+void ax_future_complete(ax_future* f, const void* result, int64_t result_size) {
+    if (atomic_load(&f->done)) return;  /* 已完成，重复 complete 退化为空操作 */
+    if (result && result_size > 0 && result_size <= f->data_size) {
+        /* 将结果拷贝到用户数据区的头部（约定：结果紧跟在 ax_future 头之后） */
+        memcpy(f->data, result, (size_t)result_size);
+        f->result_size = result_size;
+    }
+    atomic_store(&f->done, 1);
+}
+
+void ax_future_result(ax_future* f, void* out) {
+    /* 阻塞等待直至完成：自旋 + 线程让渡，避免占满 CPU */
+    while (!atomic_load(&f->done)) {
+        ax_yield_cpu();
+    }
+    if (out && f->result_size > 0) {
+        memcpy(out, f->data, (size_t)f->result_size);
+    }
+}
+
+void ax_future_result_int(ax_future* f, int64_t* out) {
+    /* 阻塞等待直至完成：自旋 + 线程让渡，避免占满 CPU */
+    while (!atomic_load(&f->done)) {
+        ax_yield_cpu();
+    }
+    if (out && f->result_size > 0 && f->result_size <= (int64_t)sizeof(int64_t)) {
+        memcpy(out, f->data, (size_t)f->result_size);
+    } else if (out) {
+        *out = 0;
+    }
+}
+
+/* ---------------- P4 协程调度器 ----------------
+ * 协作式调度器：维护就绪队列，支持挂起/恢复协程。
+ * - ax_sched_yield(f)：将当前 future 让渡到就绪队列，供调度器稍后恢复。
+ * - ax_sched_run()：从就绪队列取出 future 并调用其 resume 函数继续执行。
+ * 适用于 async/await 上下文：当 await 子 future 未完成时，挂起当前协程，
+ * 调度器切换到其他就绪协程，避免阻塞 OS 线程。 */
+#define AX_SCHED_READY_MAX 128
+static ax_future* ax_sched_ready[AX_SCHED_READY_MAX];
+static int ax_sched_ready_count = 0;
+
+void ax_sched_yield(ax_future* f) {
+    if (!f) return;
+    if (ax_sched_ready_count < AX_SCHED_READY_MAX) {
+        ax_sched_ready[ax_sched_ready_count++] = f;
+    }
+    /* 队列已满时丢弃，调度器继续处理已入队的 future */
+}
+
+void ax_sched_run(void) {
+    while (ax_sched_ready_count > 0) {
+        ax_future* fut = ax_sched_ready[--ax_sched_ready_count];
+        if (!fut) continue;
+        if (fut->resume) {
+            fut->resume(fut);
+        }
+    }
+}
+
+void ax_await(ax_future** f) {
+    if (!f || !*f) return;
+    /* 非 async 上下文的阻塞等待：自旋 + 线程让渡。
+     * P4 阶段：若需与协程调度器协作，可在外层调用 ax_sched_run() 驱动就绪队列。 */
+    while (!ax_future_is_done(*f)) {
+        ax_yield_cpu();
+    }
+}
+
+void ax_future_destroy(ax_future* f) {
+    if (!f) return;
+    ax_free(f);
+}
 
 

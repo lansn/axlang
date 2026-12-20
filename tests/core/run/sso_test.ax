@@ -5,7 +5,6 @@
 //   3. 短字符串比较、查找、子串操作正确
 //   4. 长字符串 (>15 字节) 走堆路径，与短字符串混用正确
 import std.string
-import std.strconv
 
 int main() {
     // 1. 短字符串创建（≤15 字节，内嵌）
@@ -27,32 +26,32 @@ int main() {
     // 3. 短字符串比较
     int eq1 = std.string.compare(s1, "hello")   // 0，相等
     int eq2 = std.string.compare(s1, s2)        // 非 0，不相等
-    println(strconv.itoa(eq1))
-    println(strconv.itoa(eq2))
+    println(eq1)
+    println(eq2)
 
     // 4. 短字符串查找
     int has = std.string.contains(cat1, "wor")  // 1，包含
     int idx = std.string.indexOf(cat1, "wor")   // 6，码点索引
-    println(strconv.itoa(has))
-    println(strconv.itoa(idx))
+    println(has)
+    println(idx)
 
     // 5. 长字符串 (>15 字节，堆路径)
     string long1 = "this is a long string that exceeds SSO limit"  // 43 字节，堆
     println(long1)
     int longLen = std.string.len(long1)
-    println(strconv.itoa(longLen))
+    println(longLen)
 
     // 6. 短字符串与长字符串混用比较
     int mixEq = std.string.compare(s1, long1)  // 非 0，不相等
-    println(strconv.itoa(mixEq))
+    println(mixEq)
 
     // 7. 长字符串包含短字符串
     int has2 = std.string.contains(long1, "long")  // 1
-    println(strconv.itoa(has2))
+    println(has2)
 
     // 8. 空字符串（内嵌，len=0）
     int emptyLen = std.string.len("")
-    println(strconv.itoa(emptyLen))
+    println(emptyLen)
 
     // 9. 16 字节长字符串（刚超过 SSO 上限，堆路径）
     string justOver = "1234567890123456"  // 16 字节，堆
@@ -69,8 +68,8 @@ int main() {
     // 12. startsWith / endsWith 对短字符串
     int sw = std.string.startsWith(s1, "he")   // 1
     int ew = std.string.endsWith(s2, "ld")     // 1
-    println(strconv.itoa(sw))
-    println(strconv.itoa(ew))
+    println(sw)
+    println(ew)
 
     return 0
 }

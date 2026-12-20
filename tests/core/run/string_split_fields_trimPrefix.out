@@ -1,0 +1,17 @@
+split_len=3
+split_0=a
+split_1=b
+split_2=c
+split_empty_len=3
+split_empty_0=a
+split_empty_1=b
+split_empty_2=c
+fields_len=2
+fields_0=hello
+fields_1=world
+fields_single_len=1
+fields_single_0=single
+fields_space_len=0
+trimPrefix_match=world
+trimPrefix_nomatch=hello world
+trimPrefix_full=

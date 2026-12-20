@@ -2,7 +2,6 @@
 // 测试方法：错误猜测 + 鲁棒性测试
 // 验证点：多种异常输入组合、类型转换边界、十进制金额精度
 // 预期：程序在各种异常情况下均不崩溃，产出合理结果
-import std.strconv
 
 int main() {
     // ---------- 十进制金额精度（避免浮点误差）----------
@@ -14,19 +13,19 @@ int main() {
     // ---------- 负数乘法 ----------
     int neg_result = -5 * -3
     println("neg_mul=")
-    println(strconv.itoa(neg_result))
+    println(neg_result)
 
     // ---------- 零乘法 ----------
     int zero_mul = 0 * 999999
     println("zero_mul=")
-    println(strconv.itoa(zero_mul))
+    println(zero_mul)
 
     // ---------- 大数加法（预期触发 R_OVERFLOW 溢出 trap）----------
     int64 big_a = 9000000000000000000
     int64 big_b = 9000000000000000000
     int64 big_sum = big_a + big_b  // 超过 INT64_MAX，触发溢出 trap
     println("big_sum=")
-    println(strconv.itoa(big_sum))  // 不会到达
+    println(big_sum)  // 不会到达
 
     println("robustness_ok")  // 不会到达
     return 0

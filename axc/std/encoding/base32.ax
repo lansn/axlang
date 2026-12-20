@@ -25,7 +25,7 @@ string encode(int[] input) {
     string result = ""
     int buffer = 0
     int bitsInBuffer = 0
-    for i in 0..input.len().step(1) {
+    for i in 0..input.len() {
         buffer = (buffer << 8) | (input[i] & 0xFF)
         bitsInBuffer = bitsInBuffer + 8
         for bitsInBuffer >= 5 {
@@ -41,7 +41,7 @@ string encode(int[] input) {
     }
     // 补齐填充字符，使总长度为 8 的倍数
     int padding = (8 - (result.len() % 8)) % 8
-    for p in 0..padding.step(1) {
+    for p in 0..padding {
         result = result + "="
     }
     return result
@@ -62,7 +62,7 @@ int[] decode(string input) {
     for paddedLen > 0 && (input.at(paddedLen - 1) ?? "") == "=" {
         paddedLen = paddedLen - 1
     }
-    for i in 0..paddedLen.step(1) {
+    for i in 0..paddedLen {
         string ch = input.at(i) ?? ""
         int index = base32Alphabet.indexOf(ch)
         if index < 0 {

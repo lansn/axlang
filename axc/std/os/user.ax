@@ -1,30 +1,40 @@
-// axc/std/os/user.ax —— axlang 标准库 os.user 子模块（纯 ax 实现，无 extern "C"）
-// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
+// axc/std/os/user.ax —— axlang 标准库 os.user 子模块（ax 层薄包装，调用 axrt_core C 原语）
+// [EXT] 扩展标准库：基本可用，按需 import。
 //
 // 对标 Go os/user，用户信息查询。
-// 当前为 stub 实现：current 返回空字符串，lookup 返回空字符串。
-// 纯 ax 语法，无 C 原语包装，无需修改编译器 Rust 源码。
+// 底层通过 axrt_core.c 的 C 原语实现：ax_os_user_current / ax_os_user_lookup。
+// 通过 extern "C" 声明 + unsafe 块调用，无需修改编译器 Rust 源码。
 //
 // 导出函数命名采用 camelCase 风格，如 current / lookup。
 // ax 代码中通过 std.os.user.current(...) 调用模块级函数。
+
+extern "C" {
+    /* axrt_core.c 原语 */
+    string ax_os_user_current();
+    string ax_os_user_lookup(string username);
+}
 
 // ---------- 模块级函数（camelCase 命名） ----------
 
 /**
  * 函数名：current
- * 功能：获取当前用户信息
- * 输出参数：string - 当前用户信息（stub 始终返回空字符串）
+ * 功能：获取当前登录用户名
+ * 输出参数：string - 当前用户名；失败返回空字符串
  */
 string current() {
-    return ""
+    unsafe {
+        return ax_os_user_current()
+    }
 }
 
 /**
  * 函数名：lookup
- * 功能：查询用户信息
+ * 功能：按用户名查询用户信息（Unix 支持 getpwnam，Windows 暂不支持按名查询）
  * 输入参数：username (string) - 用户名
- * 输出参数：string - 用户信息（stub 始终返回空字符串）
+ * 输出参数：string - 用户名（匹配成功返回用户名，否则空字符串）
  */
 string lookup(string username) {
-    return ""
+    unsafe {
+        return ax_os_user_lookup(username)
+    }
 }

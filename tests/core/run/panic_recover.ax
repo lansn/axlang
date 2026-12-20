@@ -6,7 +6,6 @@
 // after recover: ok
 // outer done
 
-import std.strconv
 
 // 被调用函数：panic 后由 defer 中的 recover() 捕获
 int inner_panic() {

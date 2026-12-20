@@ -33,8 +33,7 @@ int main() {
     bump(h.p.y)          // 隐式借用：链式字段
     bump(&mut h.p.y)         // 显式 &mut：链式字段
 
-    P[] ps = []
-    ps.push(P())
+    P[] ps = [P()]
     bump(&mut ps[0].x)        // 动态数组元素字段
 
     P[2] fs = [P(), P()]

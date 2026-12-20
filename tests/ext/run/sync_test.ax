@@ -1,5 +1,4 @@
 // tests/run/sync_test.ax —— 多线程同步（std.sync：Mutex/RWMutex/WaitGroup/Once）
-import std.strconv
 import std.sync
 
 int main() {

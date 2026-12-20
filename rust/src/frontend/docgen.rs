@@ -102,21 +102,12 @@ fn take_doc(pool: &mut Vec<DocComment>, item_line: u32, lines: &[&str]) -> Optio
     best.map(|idx| pool.remove(idx).text)
 }
 
-/// 渲染泛型参数：`<T, const N>`。
+/// 渲染泛型参数：`<T, N>`。
 fn generics_sig(ps: &[crate::frontend::ast::TypeParam]) -> String {
     if ps.is_empty() {
         return String::new();
     }
-    let inner: Vec<String> = ps
-        .iter()
-        .map(|p| {
-            if p.is_const {
-                format!("const {}", p.name)
-            } else {
-                p.name.clone()
-            }
-        })
-        .collect();
+    let inner: Vec<String> = ps.iter().map(|p| p.name.clone()).collect();
     format!("<{}>", inner.join(", "))
 }
 
@@ -224,26 +215,6 @@ pub fn generate(mod_: &Module, src: &str, path: &str) -> String {
                         }
                         _ => {}
                     }
-                }
-                types.push('\n');
-            }
-            Item::InterfaceDecl { vis, name, methods, .. } => {
-                if vis.as_deref() == Some("private") {
-                    continue;
-                }
-                let doc = take_doc(&mut docs, it.tok.line, &lines);
-                types.push_str(&format!("### interface {}\n\n", name));
-                if let Some(d) = &doc {
-                    types.push_str(d);
-                    types.push_str("\n\n");
-                }
-                for ms in methods {
-                    types.push_str(&format!(
-                        "- 方法 `{}({}) {}`\n",
-                        ms.k.name,
-                        params_sig(&ms.k.params),
-                        ex_ty(&ms.k.ret)
-                    ));
                 }
                 types.push('\n');
             }

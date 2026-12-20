@@ -3,16 +3,20 @@ import std.sync
 WaitGroup wg
 
 void done_once(object ctx) {
-    std.sync.waitgroupDone(&mut wg)
+    unsafe {
+        std.sync.waitgroupDone(&mut wg)
+    }
 }
 
 int main() {
-    std.sync.waitgroupAdd(&mut wg, 2)
-    var t0 = thread(done_once, 0)
-    var t1 = thread(done_once, 0)
-    std.sync.waitgroupWait(&mut wg)
-    t0.join()
-    t1.join()
-    println("waited ok")
+    unsafe {
+        std.sync.waitgroupAdd(&mut wg, 2)
+        var t0 = thread(done_once, 0)
+        var t1 = thread(done_once, 0)
+        std.sync.waitgroupWait(&mut wg)
+        t0.join()
+        t1.join()
+        println("waited ok")
+    }
     return 0
 }

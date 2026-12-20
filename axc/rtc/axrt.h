@@ -35,7 +35,6 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <math.h>
-#include <setjmp.h>     /* C11 非局部跳转：setjmp/longjmp，用于 panic/recover */
 #include <stdatomic.h>   /* C11 原子：atomic_load/atomic_store/atomic_compare_exchange_strong */
 
 #if defined(AX_FREESTANDING)
@@ -136,13 +135,93 @@ extern "C" {
 #define R_PANIC   108
 #define R_STACK_OVERFLOW 109
 #define R_OOM     100
+#define R_NULL_DEREF 110
+#define R_USE_AFTER_FREE 111
+#define R_DOUBLE_FREE 112
+#define R_BORROW_ACTIVE 113
 
 _Noreturn void ax_trap(int code, const char* file, int line, int col,
-                       const char* fmt, ...);
+                      const char* fmt, ...);
 _Noreturn void ax_oom(void);
 void* ax_alloc(int64_t size);
 void* ax_calloc(int64_t n, int64_t size);
 void  ax_free(void* p);
+
+/* ---------------- 运行期指针有效性检查（Rt-6） ----------------
+ * ax_free 释放内存时，将已释放块登记到"死区表"。解引用/下标前调用
+ * ax_ptr_check 检查指针是否落在任何已释放块范围内，若是则触发
+ * R_USE_AFTER_FREE（111），防止使用已释放内存导致的未定义行为。
+ * bump 池与 arena 上的指针不走 ax_free 单独释放，不登记死区；
+ * 它们整体回收，访问已回收 arena 的指针属于逻辑错误，不在此检测范围。
+ */
+void ax_ptr_dead(void* p, int64_t size);   /* 释放时登记已释放块（size<0 表示未知，仅精确匹配） */
+void  ax_ptr_check(const void* p, const char* file, int line, int col); /* 检查指针有效性 */
+
+/* ---------------- 运行期 borrow tracking（Rt-6.6） ----------------
+ * 在取地址 &x 时登记借用（ax_borrow_register），在 free(x) 前检查
+ * 该内存是否仍有活跃借用（ax_borrow_check），若有则触发 R_BORROW_ACTIVE（113）。
+ * 这与编译期 borrow checker（E7004/E7014/E7015）互补：编译期拦截可拦截的，
+ * 运行期拦截编译期无法看穿的（如通过指针别名、跨函数传递等）。
+ *
+ * R_BORROW_ACTIVE（113）触发条件：
+ *  1. free(x) 时，x 所指内存在 borrow table 中存在活跃借用（未被 release），
+ *     即 free  while borrowed → R_BORROW_ACTIVE。
+ *  2. borrow table 已满（达到 AX_MAX_BORROW_RECORDS，默认 256），
+ *     无法登记新的取地址借用 → R_BORROW_ACTIVE。
+ *     表满不再静默丢弃，避免 borrow 追踪失效导致的漏检。
+ *
+ * 语义：
+ *  - ax_borrow_register(ptr, size, is_mut)：登记 ptr 指向的内存被借用，
+ *    size 为被借用区域大小（<=0 表示未知，仅精确基址匹配），is_mut 为 1 表示独占借用。
+ *    同一基址重复登记时，is_mut 取并发（独占优先）。
+ *  - ax_borrow_release(ptr)：释放一个登记的借用（按基址精确匹配移除一条）。
+ *  - ax_borrow_check(ptr)：检查 ptr 是否落在任一活跃借用范围内（按基址或范围匹配），
+ *    若命中则 ax_trap(R_BORROW_ACTIVE)。
+ *
+ * 零开销：所有 borrow API 均为静态表线性扫描；未定义 AX_RUNTIME_BORROW 时，
+ * 三个 API 为空内联，零运行时开销。
+ */
+/* 运行期 borrow tracking（Rt-6.6）：始终编译进运行时，生产构建也做运行期检测，
+ * 与编译期 borrow checker（E7004/E7014/E7015）互补。若要彻底关闭运行期开销，
+ * 可在 axc 编译驱动中不传 -DAX_RUNTIME_BORROW 且不调用 ax_borrow_* 的代码生成分支。
+ */
+#ifndef AX_MAX_BORROW_RECORDS
+#define AX_MAX_BORROW_RECORDS 256
+#endif
+void ax_borrow_register(void* ptr, int64_t size, int is_mut);
+void ax_borrow_release(void* ptr);
+void ax_borrow_check(const void* ptr);
+
+/* ---------------- AX_GUARD_MEM：分配器加固模式（Rt-6.5） ----------------
+ * 定义 AX_GUARD_MEM 启用（调试构建，用户在编译 axc/rtc 时加 -DAX_GUARD_MEM）。
+ * 生产构建不定义，ax_alloc/ax_calloc/ax_free 直接转发 malloc/free，零运行时开销。
+ *
+ * 三层防御：
+ *  1. 双重释放检测：ax_free 前检查指针是否已在死区表，命中则触发 R_DOUBLE_FREE（112）。
+ *  2. Redzone 越界检查：每次分配在用户数据前后各加 AX_REDZONE_SIZE 字节守护区（填 0xAA），
+ *     free 时校验守护区未被篡改，篡改则触发 R_INDEX（缓冲区溢出）。
+ *  3. Quarantine 延迟释放：free 不立即调用 libc free，而是将块入 quarantine 表并
+ *     毒化用户数据（填 0xDD），表满时释放最旧条目。降低 UAF 被内存复用掩盖的概率，
+ *     配合 ax_ptr_check 的死区表检查，使 use-after-free 更易被捕获。
+ *
+ * 布局（每次分配，AX_REDZONE_SIZE=32 保证用户数据 16 字节对齐）：
+ *   [real_ptr: void*][alloc_size: int64_t][guard1: 32B 0xAA][用户数据: size][guard2: 32B 0xAA]
+ * 返回指针指向用户数据区。
+ */
+#ifdef AX_GUARD_MEM
+#ifndef AX_REDZONE_SIZE
+#define AX_REDZONE_SIZE 32
+#endif
+#ifndef AX_REDZONE_GUARD
+#define AX_REDZONE_GUARD 0xAAu
+#endif
+#ifndef AX_QUARANTINE_POISON
+#define AX_QUARANTINE_POISON 0xDDu
+#endif
+#ifndef AX_MAX_QUARANTINE
+#define AX_MAX_QUARANTINE 256
+#endif
+#endif /* AX_GUARD_MEM */
 
 /* ---------------- 自定义分配器后端（B4） ----------------
  * ax_alloc/ax_calloc/ax_free 默认转发 malloc/calloc/free（或 AX_TRACK_MEM 追踪版）。
@@ -257,33 +336,8 @@ static inline ax_str ax_str_make_lit(const uint8_t* p, int64_t n) {
     return ax_str_make_heap(p, n); /* 字面量不登记 owned 表，不拥有缓冲 */
 }
 
-/* ---------------- panic/recover（P6-P2-T2）---------------
- * axlang 的 panic 恢复机制，对标 Go panic/recover。
- *
- * panic(msg)：设置全局 panic 消息，弹出当前函数的 jmp_buf，
- *   然后 longjmp 到最近的恢复点（外层函数的 setjmp）。
- *   若无恢复点，回退 ax_trap(R_PANIC, ...)，exit(2)。
- * recover()：仅在 defer 中合法。返回当前 panic 消息（ax_str），
- *   并清除 panic 状态；若无 panic 发生，返回空字符串。
- * ax_panic_push/pop：管理每线程的 jmp_buf 恢复点栈（标准 C11 setjmp）。
- */
-#define AX_MAX_PANIC_STACK 64
-
-extern jmp_buf* ax_panic_jmp_stack[AX_MAX_PANIC_STACK];
-extern int      ax_panic_jmp_top;
-extern ax_str   ax_panic_msg;
-/* 是否存在尚未被 recover 消费的 panic。
- * 不能用 ax_str_data(ax_panic_msg)!=NULL 判断：SSO 内嵌空串的 ax_str_data
- * 返回指向形参栈帧的非 NULL 指针，恒为「有 panic」。见 ax_panic_begin/ax_recover。 */
-extern int      ax_panic_active;
-
-void  ax_panic_push(jmp_buf* b);
-void  ax_panic_pop(void);
-ax_str ax_recover(void);
-_Noreturn void ax_panic_begin(const char* msg);
-_Noreturn void ax_panic_rethrow(void);
-
-#define AX_S(lit) ax_str_make_lit((const uint8_t*)(lit), (int64_t)(sizeof(lit) - 1))
+/* AX_S(s)：将 C 字符串字面量转为 ax_str（不拷贝，不登记 owned 表，仅用于只读字面量）。 */
+#define AX_S(s) ax_str_make_lit((const uint8_t*)(s), (int64_t)(sizeof(s) - 1))
 
 ax_str  ax_str_from_bytes(const uint8_t* p, int64_t n);
 ax_str  ax_str_from_cstr(const char* s);
@@ -799,6 +853,7 @@ ax_file* ax_file_tempfile_handle(ax_str dir, ax_str prefix); /* 便捷：直接�
 int     ax_file_read_all(ax_file* f, ax_str* out);   /* 0=读到末尾 1=读失败 */
 ax_str  ax_file_read_all_val(ax_file* f);             /* 返回 ax_str，供 ax 标准库调用（接收句柄指针）*/
 int     ax_file_read_line(ax_file* f, ax_str* out);  /* 0=读到一行 1=EOF 或失败 */
+ax_str  ax_file_read_line_val(ax_file* f);           /* 读取一行并直接返回 ax_str，失败/EOF 返回空串 */
 int64_t ax_file_write(ax_file* f, ax_str s);         /* >=0 写入字节数，<0 失败 */
 int64_t ax_file_write_line(ax_file* f, ax_str s);    /* 同上，末尾补 '\n' */
 void    ax_file_close(ax_file* f);                   /* 内部用：按值关闭；调用后原指针不可再解引用 */
@@ -1457,6 +1512,44 @@ int64_t ax_sqlite_column_int(int64_t stmt, int64_t col);   /* 获取列整数 */
 int64_t ax_sqlite_column_count(int64_t stmt);        /* 获取结果集列数 */
 int   ax_sqlite_finalize(int64_t stmt);              /* 最终化语句，0=成功 */
 int   ax_sqlite_close(int64_t db);                   /* 关闭数据库，0=成功 */
+
+/* ---------------- P6 异步编程：Future / await 运行时原语 ----------------
+ * ax_future_t：异步计算句柄，内部包含用户数据区（由 ax_future_create 指定大小）
+ * 以及完成标志与结果存储。所有函数线程安全。
+ *
+ * 典型用法（codegen 生成）：
+ *   ax_future_t* fut = ax_future_create(sizeof(MyFrame));
+ *   MyFrame* f = (MyFrame*)fut->data;
+ *   f->stage = 0; ...  async_fn_resume(fut);   // 首次运行
+ *   // await 处：
+ *   if (!ax_future_is_done(child)) { f->stage = N; return; }  // 挂起
+ *   T val; ax_future_result(child, &val);                    // 取结果
+ *   ax_future_complete(fut, &result, sizeof(result));        // 完成
+ */
+typedef struct ax_future ax_future;
+
+struct ax_future {
+    _Atomic int   done;       /* 0 = 未完成，1 = 已完成 */
+    int64_t       data_size;  /* 用户数据区大小（frame 结构体总大小） */
+    int64_t       result_size;/* 实际存储在 data 区的结果字节数 */
+    void       (*resume)(ax_future*); /* 协程恢复函数，由调度器调用以继续执行 */
+    uint8_t       data[];     /* 柔性数组：用户自定义帧数据（frame 结构体） */
+};
+
+ax_future* ax_future_create(int64_t data_size);            /* 创建 future，分配 data_size 字节用户数据区 */
+void       ax_future_set_resume(ax_future* f, void (*resume)(ax_future*)); /* 设置协程恢复函数 */
+int        ax_future_is_done(ax_future* f);                /* 查询是否完成（1=完成，0=未完成） */
+void       ax_future_complete(ax_future* f, const void* result, int64_t result_size); /* 标记完成并存储结果 */
+void       ax_future_result(ax_future* f, void* out);      /* 获取结果，阻塞等待直至完成 */
+void       ax_future_result_int(ax_future* f, int64_t* out); /* 获取 int64_t 结果，阻塞等待直至完成 */
+void       ax_await(ax_future** f);                        /* await 原语：阻塞等待 future 完成（非 async 上下文） */
+void       ax_sched_yield(ax_future* f);                   /* 将当前 future 让渡到调度器就绪队列（async 上下文挂起用） */
+void       ax_sched_run(void);                             /* 协程调度器主循环：从就绪队列恢复 future */
+void       ax_future_destroy(ax_future* f);                /* 销毁 future（释放用户数据区与句柄） */
+
+/* 日志原语：恐慌（对标 log.ax 的 panic/panicf，打印后调用 abort() 终止程序） */
+void       ax_log_panic(ax_str s);                         /* 输出恐慌日志后 abort() */
+void       ax_log_panicf(ax_str format, ax_str s);         /* 格式化输出恐慌日志后 abort() */
 
 #ifdef __cplusplus
 }

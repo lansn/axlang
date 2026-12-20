@@ -1,0 +1,10 @@
+// tests/ext/run/future_test.ax —— 验证 std.future 模块
+import std.future
+
+// main 签名必须是 int main() 或 int main(string[] args)
+int main() {
+    // 验证 futureIsDone / futureDestroy 语法可编译
+    // 需要 async fn 返回 Future<T> 才能获得真实句柄，此处仅验证语法
+    print("future module loaded\n")
+    return 0
+}

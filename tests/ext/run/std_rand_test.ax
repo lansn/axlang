@@ -7,16 +7,16 @@ import std.math
 int main() {
     // seed + randInt：同种子应产生相同首个值
     std.rand.seed(42)
-    int a = std.rand.randInt(1000)
+    int a = std.rand.nextInt(1000)
     std.rand.seed(42)
-    int b = std.rand.randInt(1000)
+    int b = std.rand.nextInt(1000)
     println("deterministic=" + strconv.itoa(a == b ? 1 : 0))
 
     // 范围：0 <= r < 1000
     println("in_range=" + strconv.itoa((a >= 0 && a < 1000) ? 1 : 0))
 
     // randFloat：0 <= f < 1（浮点比较须用 math.compare，E4017）
-    float f = float(std.rand.randFloat())
+    float f = float(std.rand.nextFloat())
     int ge0 = int(math.compare(f, 0.0)) >= 0 ? 1 : 0
     int lt1 = int(math.compare(f, 1.0)) < 0 ? 1 : 0
     println("float_range=" + strconv.itoa(ge0 * lt1))

@@ -6,7 +6,6 @@
 //   4. match 表达式对 enum 分派
 //   5. enum 作为函数参数和返回值
 //   6. 嵌套 enum（enum 内嵌 struct 字段）
-import std.strconv
 
 enum Status {
     Pending,
@@ -53,20 +52,20 @@ string status_name(Status s) {
 int main() {
     // ---------- 1. 自动递增判别值 ----------
     println("Status.Pending=")
-    println(strconv.itoa(int(Status.Pending)))   // 0
+    println(int(Status.Pending))   // 0
     println("Status.Running=")
-    println(strconv.itoa(int(Status.Running)))   // 1
+    println(int(Status.Running))   // 1
     println("Status.Done=")
-    println(strconv.itoa(int(Status.Done)))      // 2
+    println(int(Status.Done))      // 2
     println("Status.Failed=")
-    println(strconv.itoa(int(Status.Failed)))    // 3
+    println(int(Status.Failed))    // 3
 
     println("Priority.Low=")
-    println(strconv.itoa(int(Priority.Low)))     // 10
+    println(int(Priority.Low))     // 10
     println("Priority.Normal=")
-    println(strconv.itoa(int(Priority.Normal)))  // 11
+    println(int(Priority.Normal))  // 11
     println("Priority.High=")
-    println(strconv.itoa(int(Priority.High)))    // 100
+    println(int(Priority.High))    // 100
 
     // ---------- 2. int -> Enum 双向转换 ----------
     Status s1 = Status(1)
@@ -98,7 +97,7 @@ int main() {
     println("task_status=")
     println(status_name(t.st))                   // running
     println("task_pri=")
-    println(strconv.itoa(priority_value(t.pri))) // 100
+    println(priority_value(t.pri)) // 100
 
     // ---------- 6. 返回 enum 的函数 ----------
     Status r = next_status(Status.Done)

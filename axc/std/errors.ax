@@ -7,7 +7,7 @@
 //
 // 对标 Go errors。ax 层纯 ax 语法，无 C 原语包装。
 //
-// 导出函数命名采用 camelCase 风格，如 newError / errorIs / errorAs。
+// 导出函数命名采用 camelCase 风格，如 newError / Is / As。
 // ax 代码中通过 std.errors.newError(...) 调用模块级函数。
 
 // ---------- 模块级函数（camelCase 命名） ----------
@@ -23,21 +23,21 @@ error newError(string msg) {
 }
 
 /**
- * 函数名：errorIs
+ * 函数名：Is
  * 功能：判断 err 是否等于 target（比较 code 和 msg 是否相等）
  * 输入参数：err (error) - 被比较的 error；target (error) - 目标 error
  * 输出参数：int - 1 表示相等，0 表示不相等
  */
-int errorIs(error err, error target) {
+int Is(error err, error target) {
     return errors.is(err, target)
 }
 
 /**
- * 函数名：errorAs
+ * 函数名：As
  * 功能：尝试将 err 断言为 target 类型（将 err 复制到 target）
  * 输入参数：err (error) - 被断言的 error；target (ref error) - 断言结果输出目标
  * 输出参数：int - 1 表示断言成功，0 表示失败
  */
-int errorAs(error err, ref error target) {
+int As(error err, ref error target) {
     return errors.as(err, target)
 }

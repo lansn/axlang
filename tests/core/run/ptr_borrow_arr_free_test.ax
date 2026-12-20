@@ -1,0 +1,13 @@
+// 测试运行期 borrow tracking：&arr[0] 后 free(arr) → R_BORROW_ACTIVE（113）
+// 需 axc 运行时以 -DAX_RUNTIME_BORROW 编译才能启用。
+// 场景：取数组元素地址 &arr[0] 登记根对象 arr 的 borrow，随后 free(arr) 被拦截。
+// 预期：free(arr) 时检测到 arr 有活跃借用（&arr[0] 指向 arr 内部），触发 R_BORROW_ACTIVE（113）。
+int main() {
+    unsafe {
+        int[] arr = [1, 2, 3];
+        int* p = &arr[0];  // 登记 borrow：arr 被 p 借用（根对象 + 元素地址）
+        *p = 10;           // 通过 p 写入（确保 p 确实被使用）
+        free(arr);         // arr 有活跃借用 → R_BORROW_ACTIVE（113）
+    }
+    return 0
+}

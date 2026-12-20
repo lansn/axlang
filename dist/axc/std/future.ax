@@ -1,0 +1,67 @@
+// axc/std/future.ax —— axlang 标准库 future 模块
+// [EXT] 扩展标准库：Future<T> 类型与 ax_future_t C 运行时原语的 ax 层包装
+// 对标 Go 的 Future/Promise 模式，以及 Rust 的 std::future::Future
+// ax 层通过 extern "C" 声明 + unsafe 块调用 axrt C 原语。
+//
+// 注意：Future<T> 为 axlang 内建泛型类型，由编译器在 async fn 返回类型中自动
+// 包装（C 层映射为 ax_future_t*）。ax 语言 parser 暂不支持用户直接书写
+// `Future<T>` 作为变量/参数类型，因此本模块使用 int 作为 Future 句柄的占位符，
+// 在 C 层与 ax_future* 同为指针大小，可通过强制转换互操作。
+//
+// 导出函数命名采用 camelCase 风格，如 futureIsDone / futureDestroy。
+// ax 代码中通过 std.future.futureIsDone(...) 调用模块级函数。
+
+extern "C" {
+    // ax_future* 是 opaque 句柄指针，在 ax 层用 Future<T> 类型表示（C 层映射为 ax_future*）
+    // 注意：ax_future_is_done 返回 C int（32 位），ax 层用 int32 对应
+    int32 ax_future_is_done(Future<int> f);
+    void ax_future_destroy(Future<int> f);
+    // ax_future_result_int：获取 int64_t 结果，阻塞等待直至完成
+    // ax 层 ref int 参数在 C 层映射为 int64_t*，与 ax_future_result_int 的 out 参数一致
+    void ax_future_result_int(Future<int> f, ref int out);
+}
+
+// ---------- 模块级函数 ----------
+
+/**
+ * 函数名：futureIsDone
+ * 功能：查询 Future 是否已完成，非阻塞
+ * 输入参数：fut (Future<int>) - Future 句柄（由 async fn 返回或 C 层 ax_future_create 创建）
+ * 输出参数：bool - true 表示已完成
+ * 修订日期：2026-12-20
+ */
+bool futureIsDone(Future<int> fut) {
+    unsafe {
+        return ax_future_is_done(fut) != 0
+    }
+}
+
+/**
+ * 函数名：futureDestroy
+ * 功能：销毁 Future，释放用户数据区与句柄
+ * 输入参数：fut (Future<int>) - Future 句柄
+ * 输出参数：无
+ * 修订日期：2026-12-20
+ */
+void futureDestroy(Future<int> fut) {
+    unsafe {
+        ax_future_destroy(fut)
+    }
+}
+
+/**
+ * 函数名：futureResult
+ * 功能：阻塞等待 Future 完成并读取 int64_t 结果
+ * 输入参数：fut (Future<int>) - Future 句柄
+ * 输出参数：int - Future 存储的 int64_t 结果，若未设置结果则返回 0
+ * 说明：阻塞式，等待 future 完成后通过 ax_future_result_int 将结果拷贝出。
+ *       适用于 async fn 返回 Future<int> 的场景，如 `var v = futureResult(f)`。
+ * 修订日期：2026-12-20
+ */
+int futureResult(Future<int> fut) {
+    unsafe {
+        var out = 0
+        ax_future_result_int(fut, &mut out)
+        return out
+    }
+}

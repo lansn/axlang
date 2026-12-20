@@ -36,7 +36,7 @@ int main() {
         grade = 4
     }
     println("grade=")
-    println(strconv.itoa(grade))  // 2
+    println(grade)  // 2
 
     // ---------- 3. for range 0..5 (左闭右开: 0,1,2,3,4) ----------
     int sum = 0
@@ -44,7 +44,7 @@ int main() {
         sum = sum + i
     }
     println("for_range=")
-    println(strconv.itoa(sum))  // 10
+    println(sum)  // 10
 
     // ---------- 4. for range inclusive 0..=3 (0,1,2,3) ----------
     int sum2 = 0
@@ -52,7 +52,7 @@ int main() {
         sum2 = sum2 + i
     }
     println("for_range_incl=")
-    println(strconv.itoa(sum2))  // 6
+    println(sum2)  // 6
 
     // ---------- 5. for kv 遍历 map ----------
     map<string, int> m = {}
@@ -64,16 +64,16 @@ int main() {
         map_sum = map_sum + v
         println("kv=")
         println(k)
-        println(strconv.itoa(v))
+        println(v)
     }
     println("map_sum=")
-    println(strconv.itoa(map_sum))  // 60
+    println(map_sum)  // 60
 
     // ---------- 6. for 循环（条件形式） ----------
     int j = 0
     for ; j < 3; j = j + 1 {
         println("for_j=")
-        println(strconv.itoa(j))  // 0,1,2
+        println(j)  // 0,1,2
     }
 
     // ---------- 7-11. match 各种模式 ----------

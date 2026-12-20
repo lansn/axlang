@@ -4,13 +4,13 @@ import std.strconv
 
 int main() {
     println("abs(-5)=")
-    println(strconv.itoa(int(math.abs(float(-5)))))
+    println(int(math.abs(float(-5))))
     println("max(3,7)=")
-    println(strconv.itoa(int(math.max(float(3), float(7)))))
+    println(int(math.max(float(3), float(7))))
     println("min(3,7)=")
-    println(strconv.itoa(int(math.min(float(3), float(7)))))
+    println(int(math.min(float(3), float(7))))
     println("sqrt(16)=")
-    println(strconv.itoa(int(math.sqrt(float(16)))))
+    println(int(math.sqrt(float(16))))
     println("sin(0)=")
     println(strconv.formatFloat(float(math.sin(float(0)))))
     println("cos(0)=")

@@ -11,7 +11,6 @@
 //   9. 指针链：p1 -> p2 -> value
 // 预期输出：见 ptr_comprehensive_pass.out
 
-import std.strconv
 
 int global_val = 999
 
@@ -30,59 +29,59 @@ int main() {
     // ---------- 1. 基本取地址与解引用 ----------
     int a = 10
     int* p = &a
-    println(strconv.itoa(*p))   // 10
+    println(*p)   // 10
     *p = 100
-    println(strconv.itoa(a))    // 100
+    println(a)    // 100
 
     // ---------- 2. 指针重新赋值 ----------
     int b = 20
     p = &b
-    println(strconv.itoa(*p))   // 20
+    println(*p)   // 20
     *p = 200
-    println(strconv.itoa(b))    // 200
+    println(b)    // 200
 
     // ---------- 3. 指针作为参数，原地修改 ----------
     int c = 5
     add_via_ptr(&mut c, 3)
-    println(strconv.itoa(c))    // 8
+    println(c)    // 8
     add_via_ptr(&mut c, 10)
-    println(strconv.itoa(c))    // 18
+    println(c)    // 18
 
     // ---------- 4. 指针作为返回类型 ----------
     int* gp = get_global_ptr()
-    println(strconv.itoa(*gp))  // 999
+    println(*gp)  // 999
     *gp = 777
-    println(strconv.itoa(global_val))  // 777
+    println(global_val)  // 777
 
     // ---------- 5. 取地址后立即解引用 ----------
     int d = 42
-    println(strconv.itoa(*(&d)))  // 42
+    println(*(&d))  // 42
     *(&d) = 43
-    println(strconv.itoa(d))      // 43
+    println(d)      // 43
 
     // ---------- 6. 数组元素取地址 ----------
     int[3] arr = [10, 20, 30]
     int* pa = &arr[0]
-    println(strconv.itoa(*pa))   // 10
+    println(*pa)   // 10
     *pa = 100
-    println(strconv.itoa(arr[0]))  // 100
+    println(arr[0])  // 100
     int* pa2 = &arr[1]
     *pa2 = 200
-    println(strconv.itoa(arr[1]))  // 200
+    println(arr[1])  // 200
 
     // ---------- 7. 全局指针变量 ----------
     int* global_ptr = &global_val
-    println(strconv.itoa(*global_ptr))  // 777 (已被上面的 *gp = 777 修改)
+    println(*global_ptr)  // 777 (已被上面的 *gp = 777 修改)
     *global_ptr = 555
-    println(strconv.itoa(global_val))   // 555
+    println(global_val)   // 555
 
     // ---------- 8. 多级指针与嵌套解引用 ----------
     int e = 7
     int* pe = &e
     int** ppe = &pe
-    println(strconv.itoa(**ppe))   // 7
+    println(**ppe)   // 7
     **ppe = 77
-    println(strconv.itoa(e))       // 77
+    println(e)       // 77
 
     // ---------- 9. 指针链 ----------
     int f = 1
@@ -90,7 +89,7 @@ int main() {
     int** ppf = &pf
     int*** pppf = &ppf
     ***pppf = 999  // 三级解引用赋值
-    println(strconv.itoa(f))       // 999
+    println(f)       // 999
     free(arr)
 
     return 0

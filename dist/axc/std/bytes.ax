@@ -1,5 +1,5 @@
-// axc/std/bytes.ax —— axlang 标准库 bytes 模块（纯 ax 实现，无 extern "C")
-// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
+// axc/std/bytes.ax —— axlang 标准库 bytes 模块（纯 ax 实现，无 extern "C"）
+// [CORE] 核心标准库：必须扎实，E7013 零泄漏
 //
 // 对标 Go bytes。bytes 是 int8[]（uint8_t[] 数组），所有操作仅依赖
 // ax 层的数组方法（len/push/resize/直接索引）和元素比较，
@@ -21,17 +21,14 @@ bool contains(bytes s, bytes sub) {
     int m = sub.len()
     if m == 0 { return true }
     if n < m { return false }
-    int i = 0
-    while i <= n - m {
+    for int i = 0; i <= n - m; i++ {
         int j = 0
-        while j < m {
+        for ; j < m; j++ {
             if s[i + j] != sub[j] {
                 break
             }
-            j = j + 1
         }
         if j == m { return true }
-        i = i + 1
     }
     return false
 }
@@ -45,10 +42,8 @@ bool contains(bytes s, bytes sub) {
 bool equal(bytes a, bytes b) {
     int n = a.len()
     if n != b.len() { return false }
-    int i = 0
-    while i < n {
+    for i in 0..n {
         if a[i] != b[i] { return false }
-        i = i + 1
     }
     return true
 }
@@ -64,17 +59,14 @@ int index(bytes s, bytes sub) {
     int m = sub.len()
     if m == 0 { return 0 }
     if n < m { return -1 }
-    int i = 0
-    while i <= n - m {
+    for int i = 0; i <= n - m; i++ {
         int j = 0
-        while j < m {
+        for ; j < m; j++ {
             if s[i + j] != sub[j] {
                 break
             }
-            j = j + 1
         }
         if j == m { return i }
-        i = i + 1
     }
     return -1
 }
@@ -90,25 +82,21 @@ bytes[] split(bytes s, bytes sep) {
     int n = s.len()
     int m = sep.len()
     int start = 0
-    int i = 0
-    while i < n {
+    for int i = 0; i < n; {
         int j = 0
         int found = 1
-        while j < m {
+        for ; j < m; j++ {
             if i + j >= n || s[i + j] != sep[j] {
                 found = 0
                 break
             }
-            j = j + 1
         }
         if found == 1 {
             int segLen = i - start
             bytes segment = []
             segment.resize(segLen)
-            int k = 0
-            while k < segLen {
+            for k in 0..segLen {
                 segment[k] = s[start + k]
-                k = k + 1
             }
             result.push(segment)
             i = i + m
@@ -122,10 +110,8 @@ bytes[] split(bytes s, bytes sep) {
     if segLen > 0 || start == 0 {
         bytes segment = []
         segment.resize(segLen)
-        int k = 0
-        while k < segLen {
+        for k in 0..segLen {
             segment[k] = s[start + k]
-            k = k + 1
         }
         result.push(segment)
     }
@@ -142,7 +128,7 @@ bytes trimSpace(bytes s) {
     int n = s.len()
     int start = 0
     int end = n
-    while start < n {
+    for ; start < n; {
         int b = int(s[start])
         if b == 0x09 || b == 0x0A || b == 0x0B || b == 0x0C || b == 0x0D || b == 0x20 {
             start = start + 1
@@ -150,7 +136,7 @@ bytes trimSpace(bytes s) {
             break
         }
     }
-    while end > start {
+    for end > start {
         int b = int(s[end - 1])
         if b == 0x09 || b == 0x0A || b == 0x0B || b == 0x0C || b == 0x0D || b == 0x20 {
             end = end - 1
@@ -161,10 +147,8 @@ bytes trimSpace(bytes s) {
     int segLen = end - start
     bytes result = []
     result.resize(segLen)
-    int i = 0
-    while i < segLen {
+    for i in 0..segLen {
         result[i] = s[start + i]
-        i = i + 1
     }
     return result
 }
@@ -179,15 +163,13 @@ bytes toUpper(bytes s) {
     int n = s.len()
     bytes result = []
     result.resize(n)
-    int i = 0
-    while i < n {
+    for i in 0..n {
         int b = int(s[i])
         if b >= 0x61 && b <= 0x7A {  // 'a'-'z'
             result[i] = uint8(b - 0x20)
         } else {
             result[i] = uint8(b)
         }
-        i = i + 1
     }
     return result
 }
@@ -202,15 +184,13 @@ bytes toLower(bytes s) {
     int n = s.len()
     bytes result = []
     result.resize(n)
-    int i = 0
-    while i < n {
+    for i in 0..n {
         int b = int(s[i])
         if b >= 0x41 && b <= 0x5A {  // 'A'-'Z'
             result[i] = uint8(b + 0x20)
         } else {
             result[i] = uint8(b)
         }
-        i = i + 1
     }
     return result
 }
@@ -225,14 +205,235 @@ bytes repeat(bytes s, int count) {
     int n = s.len()
     bytes result = []
     result.resize(n * count)
-    int i = 0
-    while i < count {
-        int j = 0
-        while j < n {
+    for i in 0..count {
+        for j in 0..n {
             result[i * n + j] = s[j]
+        }
+    }
+    return result
+}
+
+/**
+ * 函数名：hasPrefix
+ * 功能：判断字节序列 s 是否以 prefix 开头（对标 Go bytes.HasPrefix）
+ * 输入参数：s (bytes) - 字节序列；prefix (bytes) - 前缀
+ * 输出参数：bool - true 表示是，false 表示否
+ * 修订日期：2026-12-20
+ */
+bool hasPrefix(bytes s, bytes prefix) {
+    int n = s.len()
+    int m = prefix.len()
+    if m == 0 { return true }
+    if n < m { return false }
+    for i in 0..m {
+        if s[i] != prefix[i] { return false }
+    }
+    return true
+}
+
+/**
+ * 函数名：hasSuffix
+ * 功能：判断字节序列 s 是否以 suffix 结尾（对标 Go bytes.HasSuffix）
+ * 输入参数：s (bytes) - 字节序列；suffix (bytes) - 后缀
+ * 输出参数：bool - true 表示是，false 表示否
+ * 修订日期：2026-12-20
+ */
+bool hasSuffix(bytes s, bytes suffix) {
+    int n = s.len()
+    int m = suffix.len()
+    if m == 0 { return true }
+    if n < m { return false }
+    int start = n - m
+    for i in 0..m {
+        if s[start + i] != suffix[i] { return false }
+    }
+    return true
+}
+
+/**
+ * 函数名：trimPrefix
+ * 功能：若字节序列 s 以 prefix 开头，去掉前缀并返回剩余部分；否则返回 s 原样（对标 Go bytes.TrimPrefix）
+ * 输入参数：s (bytes) - 字节序列；prefix (bytes) - 前缀
+ * 输出参数：bytes - 去掉前缀后的字节序列，或原序列
+ * 修订日期：2026-12-20
+ */
+bytes trimPrefix(bytes s, bytes prefix) {
+    int n = s.len()
+    int m = prefix.len()
+    if m == 0 { return s }
+    if n < m { return s }
+    for i in 0..m {
+        if s[i] != prefix[i] { return s }
+    }
+    int segLen = n - m
+    bytes result = []
+    result.resize(segLen)
+    for i in 0..segLen {
+        result[i] = s[m + i]
+    }
+    return result
+}
+
+/**
+ * 函数名：trimSuffix
+ * 功能：若字节序列 s 以 suffix 结尾，去掉后缀并返回剩余部分；否则返回 s 原样（对标 Go bytes.TrimSuffix）
+ * 输入参数：s (bytes) - 字节序列；suffix (bytes) - 后缀
+ * 输出参数：bytes - 去掉后缀后的字节序列，或原序列
+ * 修订日期：2026-12-20
+ */
+bytes trimSuffix(bytes s, bytes suffix) {
+    int n = s.len()
+    int m = suffix.len()
+    if m == 0 { return s }
+    if n < m { return s }
+    int start = n - m
+    for i in 0..m {
+        if s[start + i] != suffix[i] { return s }
+    }
+    bytes result = []
+    result.resize(start)
+    for i in 0..start {
+        result[i] = s[i]
+    }
+    return result
+}
+
+/**
+ * 函数名：trimLeft
+ * 功能：去掉字节序列 s 左侧所有在 cutset 中的字节（对标 Go bytes.TrimLeft）
+ * 输入参数：s (bytes) - 字节序列；cutset (bytes) - 字节集
+ * 输出参数：bytes - 去掉左侧字节后的字节序列
+ * 修订日期：2026-12-20
+ */
+bytes trimLeft(bytes s, bytes cutset) {
+    int n = s.len()
+    int start = 0
+    for start < n {
+        int b = int(s[start])
+        int found = 0
+        for j in 0..cutset.len() {
+            if b == int(cutset[j]) { found = 1; break }
+        }
+        if found == 0 { break }
+        start = start + 1
+    }
+    int segLen = n - start
+    bytes result = []
+    result.resize(segLen)
+    for i in 0..segLen {
+        result[i] = s[start + i]
+    }
+    return result
+}
+
+/**
+ * 函数名：trimRight
+ * 功能：去掉字节序列 s 右侧所有在 cutset 中的字节（对标 Go bytes.TrimRight）
+ * 输入参数：s (bytes) - 字节序列；cutset (bytes) - 字节集
+ * 输出参数：bytes - 去掉右侧字节后的字节序列
+ * 修订日期：2026-12-20
+ */
+bytes trimRight(bytes s, bytes cutset) {
+    int n = s.len()
+    int end = n
+    for end > 0 {
+        int b = int(s[end - 1])
+        int found = 0
+        for j in 0..cutset.len() {
+            if b == int(cutset[j]) { found = 1; break }
+        }
+        if found == 0 { break }
+        end = end - 1
+    }
+    bytes result = []
+    result.resize(end)
+    for i in 0..end {
+        result[i] = s[i]
+    }
+    return result
+}
+
+/**
+ * 函数名：join
+ * 功能：用 sep 连接字节序列数组 parts，返回连接后的字节序列（对标 Go bytes.Join）
+ * 输入参数：parts (bytes[][]) - 字节序列数组；sep (bytes) - 分隔符
+ * 输出参数：bytes - 连接后的字节序列
+ * 修订日期：2026-12-20
+ */
+bytes join(bytes[][] parts, bytes sep) {
+    int n = parts.len()
+    if n == 0 { return [] }
+    bytes result = []
+    int i = 0
+    while i < n {
+        if i > 0 {
+            int j = 0
+            while j < sep.len() {
+                result.push(sep[j])
+                j = j + 1
+            }
+        }
+        int j = 0
+        while j < parts[i].len() {
+            result.push(parts[i][j][0])
             j = j + 1
         }
         i = i + 1
     }
     return result
+}
+
+/**
+ * 函数名：indexByte
+ * 功能：返回字节 c 在字节序列 s 中首次出现的索引（对标 Go bytes.IndexByte）
+ * 输入参数：s (bytes) - 字节序列；c (int) - 待查找的字节值
+ * 输出参数：int - 首次出现的索引，未找到返回 -1
+ * 修订日期：2026-12-20
+ */
+int indexByte(bytes s, int c) {
+    int n = s.len()
+    for i in 0..n {
+        if int(s[i]) == c { return i }
+    }
+    return -1
+}
+
+/**
+ * 函数名：containsByte
+ * 功能：判断字节序列 s 是否包含字节 c（对标 Go bytes.ContainsByte）
+ * 输入参数：s (bytes) - 字节序列；c (int) - 待查找的字节值
+ * 输出参数：bool - true 表示包含，false 表示不包含
+ * 修订日期：2026-12-20
+ */
+bool containsByte(bytes s, int c) {
+    return indexByte(s, c) >= 0
+}
+
+/**
+ * 函数名：count
+ * 功能：返回子序列 sub 在 s 中非重叠出现的次数（对标 Go bytes.Count）
+ * 输入参数：s (bytes) - 字节序列；sub (bytes) - 子序列
+ * 输出参数：int - 出现次数
+ * 修订日期：2026-12-20
+ */
+int count(bytes s, bytes sub) {
+    int n = s.len()
+    int m = sub.len()
+    if m == 0 { return n + 1 }
+    if n < m { return 0 }
+    int cnt = 0
+    int i = 0
+    for i <= n - m {
+        int j = 0
+        for ; j < m; j++ {
+            if int(s[i + j]) != int(sub[j]) { break }
+        }
+        if j == m {
+            cnt = cnt + 1
+            i = i + m
+        } else {
+            i = i + 1
+        }
+    }
+    return cnt
 }

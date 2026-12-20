@@ -1,0 +1,4 @@
+range_1_to_5 sum= 10
+range_5_to_1 sum2= 0
+range_5_to_1_step_neg1 sum3= 14
+range_1_to_5_inclusive sum4= 15

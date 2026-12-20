@@ -3,8 +3,8 @@
 // 对标 Go os/signal，以及 C signal.h 信号处理。
 // ax 层仅包装 axrt C 原语，通过 extern "C" 声明 + unsafe 块调用。
 //
-// 导出函数命名采用 camelCase 风格，如 signal / ignore / reset / raise。
-// ax 代码中通过 std.signal.signal(...) 调用模块级函数。
+// 导出函数命名采用 camelCase 风格，如 handle / ignore / reset / raise。
+// ax 代码中通过 std.signal.handle(...) 调用模块级函数。
 
 extern "C" {
     /* 信号常量（与 C signal.h 保持一致） */
@@ -61,13 +61,13 @@ const int SIG_SETMASK = 2  // 设置掩码
 // ---------- 模块级函数（camelCase 命名） ----------
 
 /**
- * 函数名：signal
+ * 函数名：handle
  * 功能：为指定信号设置处理句柄（SIG_DFL 或 SIG_IGN）
  * 输入参数：signum (int) - 信号编号；handler (int) - 处理句柄（SIG_DFL/SIG_IGN）
  * 输出参数：int - 0 表示成功，非 0 表示失败
  * 修订日期：2026-12-01
  */
-int signal(int signum, int handler) {
+int handle(int signum, int handler) {
     unsafe {
         return ax_signal_signal(signum, handler)
     }

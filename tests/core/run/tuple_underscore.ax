@@ -6,7 +6,6 @@
 //   4. 混合：var (a, _, c) = get_triple() —— 忽略中间元素
 //   5. _ 占位符不应报 "未使用变量" 错误
 // 预期输出：见 tuple_underscore.out
-import std.strconv
 
 (int, string) get_pair() {
     return (42, "answer")
@@ -20,7 +19,7 @@ int main() {
     // ---------- 1. 忽略第二个元素 ----------
     var (a, _) = get_pair()
     println("underscore_second=")
-    println(strconv.itoa(a))   // 期望 42
+    println(a)   // 期望 42
 
     // ---------- 2. 忽略第一个元素 ----------
     var (_, b) = get_pair()
@@ -35,7 +34,7 @@ int main() {
     // ---------- 4. 忽略中间元素 ----------
     var (x, _, z) = get_triple()
     println("underscore_middle=")
-    println(strconv.itoa(x))   // 期望 10
+    println(x)   // 期望 10
     println(z)                 // 期望 thirty
 
     return 0

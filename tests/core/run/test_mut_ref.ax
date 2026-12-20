@@ -1,6 +1,6 @@
 // 测试 &mut 可变引用显式标记（P4-A）
 // &mut x 显式标记可变引用，类型为 Ptr(T)；可传给 ref（mut borrow）形参，
-// 也可作为独立表达式获取可变指针（需 unsafe）。
+// 也可作为独立表达式获取可变指针。
 import std.strconv
 
 void add_one(ref int x) {
@@ -15,11 +15,9 @@ int main() {
     println("a=");
     println(strconv.formatInt(a, 10));
 
-    // &mut 作为独立表达式：获取可变指针（需 unsafe）
-    unsafe {
-        int* p = &mut a;
-        *p = *p + 10;
-    }
+    // &mut 作为独立表达式：获取可变指针
+    int* p = &mut a;
+    *p = *p + 10;
     println("a2=");
     println(strconv.formatInt(a, 10));
 

@@ -29,18 +29,16 @@ extern "C" {
  */
 string join(string[] parts) {
     string result = ""
-    int i = 0
-    while i < parts.len() {
+    for i in 0..parts.len() {
         string part = parts[i]
         if part.len() > 0 {
             if result.len() > 0 {
-                if std.string.endsWith(result, "/") == 0 && std.string.startsWith(part, "/") == 0 {
+                if !std.string.endsWith(result, "/") && !std.string.startsWith(part, "/") {
                     result = result + "/"
                 }
             }
             result = result + part
         }
-        i = i + 1
     }
     return result
 }
@@ -58,13 +56,11 @@ string dir(string path) {
         return "."
     }
     string result = ""
-    int i = 0
-    while i < n - 1 {
+    for i in (0..n - 1) {
         if i > 0 {
             result = result + "/"
         }
         result = result + parts[i]
-        i = i + 1
     }
     free(parts)
     return result
@@ -127,13 +123,11 @@ string[] split(string path) {
     string[] parts = path.split("/")
     int n = parts.len()
     string dirPart = ""
-    int i = 0
-    while i < n - 1 {
+    for i in (0..n - 1) {
         if i > 0 {
             dirPart = dirPart + "/"
         }
         dirPart = dirPart + parts[i]
-        i = i + 1
     }
     string basePart = parts[n - 1]
     free(parts)
@@ -152,8 +146,7 @@ string clean(string path) {
     string[] parts = path.split("/")
     int n = parts.len()
     string[] result = []
-    int i = 0
-    while i < n {
+    for int i = 0; i < n; {
         string p = parts[i]
         if p.len() == 0 || p == "." {
             i = i + 1
@@ -162,10 +155,8 @@ string clean(string path) {
         if p == ".." {
             if result.len() > 0 && result[result.len() - 1] != ".." {
                 string[] newResult = []
-                int j = 0
-                while j < result.len() - 1 {
+                for j in (0..result.len() - 1) {
                     newResult.push(result[j])
-                    j = j + 1
                 }
                 result = newResult
             } else {
@@ -180,17 +171,15 @@ string clean(string path) {
     free(parts)
 
     string joined = ""
-    int j = 0
-    while j < result.len() {
+    for j in 0..result.len() {
         if j > 0 {
             joined = joined + "/"
         }
         joined = joined + result[j]
-        j = j + 1
     }
     free(result)
 
-    if std.string.startsWith(path, "/") == 1 && joined.len() > 0 {
+    if std.string.startsWith(path, "/") && joined.len() > 0 {
         joined = "/" + joined
     }
     if joined.len() == 0 {
@@ -203,9 +192,9 @@ string clean(string path) {
  * 函数名：isAbs
  * 功能：判断路径是否为绝对路径（以斜杠开头）
  * 输入参数：path (string) - 待判断的路径
- * 输出参数：int - 1 表示绝对路径，0 表示相对路径
+ * 输出参数：bool - true 表示绝对路径，false 表示相对路径
  */
-int isAbs(string path) {
+bool isAbs(string path) {
     return std.string.startsWith(path, "/")
 }
 

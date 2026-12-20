@@ -3,7 +3,6 @@
 // axlang 不支持多返回值，通过指针参数输出 gcd、x、y
 // 预期输出：见 mod_inverse_pass.out
 
-import std.strconv
 
 // ---------- 扩展欧几里得算法（递归） ----------
 // 求 g = gcd(a, b)，并通过 x, y 指针返回满足 a*x + b*y = g 的系数
@@ -44,23 +43,23 @@ int mod_inverse(int a, int m) {
 int main() {
     // ========== 有逆元的情况 ==========
     println("mod_inverse(3,10)=")
-    println(strconv.itoa(mod_inverse(3, 10)))   // 7
+    println(mod_inverse(3, 10))   // 7
 
     println("mod_inverse(7,10)=")
-    println(strconv.itoa(mod_inverse(7, 10)))   // 3
+    println(mod_inverse(7, 10))   // 3
 
     println("mod_inverse(5,22)=")
-    println(strconv.itoa(mod_inverse(5, 22)))   // 9
+    println(mod_inverse(5, 22))   // 9
 
     println("mod_inverse(17,43)=")
-    println(strconv.itoa(mod_inverse(17, 43)))  // 38
+    println(mod_inverse(17, 43))  // 38
 
     // ========== 无逆元的情况 ==========
     println("mod_inverse(2,4)=")
-    println(strconv.itoa(mod_inverse(2, 4)))    // -1
+    println(mod_inverse(2, 4))    // -1
 
     println("mod_inverse(6,9)=")
-    println(strconv.itoa(mod_inverse(6, 9)))    // -1
+    println(mod_inverse(6, 9))    // -1
 
     return 0
 }

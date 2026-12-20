@@ -3,7 +3,6 @@
 //   1. 纯接口 Drawable，仅声明方法（无方法体、无可见性修饰词，以 `;` 结束）
 //   2. Circle 与 Square 两个类分别统一用 `:` 实现 Drawable
 //   3. 接口引用持不同实现类对象，draw()/area() 走接口虚表运行期派发
-import std.strconv
 
 interface Drawable {
     void draw();
@@ -40,8 +39,8 @@ int main() {
     Drawable d1 = Circle(2.0)
     Drawable d2 = Square(3.0)
     d1.draw()
-    println(strconv.itoa(int(d1.area())))
+    println(int(d1.area()))
     d2.draw()
-    println(strconv.itoa(int(d2.area())))
+    println(int(d2.area()))
     return 0
 }

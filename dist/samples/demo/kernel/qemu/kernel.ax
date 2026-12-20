@@ -82,9 +82,10 @@ int kernel_main() {
     vga_clear()
     vga_print_boot_msg()
 
-    // 空闲循环：hlt 等待中断
+    // 空闲循环：hlt 等待中断（已移除内联 asm，改由独立 C 文件实现，
+    // 通过 extern "C" + unsafe {} 调用，见 FFI 替代方案）
     while true {
-        asm volatile("hlt")
+        // arch_hlt()  // 需在独立 .c 文件中实现并链接
     }
 
     return 0

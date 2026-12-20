@@ -23,11 +23,6 @@
 //! | `sema`     | CORE | 语义核心（本模块）+ 语句（stmt）/ 表达式（expr）/ 成员（member）|
 //! | `backend`  | CORE | C 生成：程序级（本模块）+ 语句级 FnGen（codegen_fn）+ 表达式级（codegen_expr）|
 //! | `driver`   | CORE | C 多文件编译链接驱动，运行时 / 标准库预编译缓存管理 |
-//! | `binding`  | SUP  | C.header 自动绑定（cheader），基本可用，冻结 |
-//! | `dap`      | SUP  | 调试适配器协议（DAP），基本可用，冻结 |
-//! | `lsp`      | SUP  | 语言服务器协议（LSP），基本可用，冻结 |
-//! | `fmt_spec` | EXT  | 格式化规格说明，基本可用，冻结 |
-//! | `semver`   | EXT  | SemVer 版本解析，基本可用，冻结 |
 //!
 //! 数据单向流动：frontend 产出 AST，sema 把检查结果挂在 `Sema::slots` 上，
 //! backend 只读 AST + slots，不做任何重新检查。跨阶段的公共类型
@@ -44,17 +39,12 @@
 #![allow(dead_code)]
 
 mod backend;
-mod binding;
 mod cli;
-mod dap;
 mod diag;
 mod diag_msg;
 mod driver;
-mod fmt_spec;
 mod frontend;
-mod lsp;
 mod sema;
-mod semver;
 mod types;
 
 use std::time::{Duration, Instant};
@@ -101,14 +91,6 @@ where
 
 fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
-
-    // `axc debug`（不带子命令）启动 DAP 调试器服务器（X-P1-3）。
-    // `--debug` 作为全局调试日志开关，保留原有行为。
-    if argv.first().map(|s| s.as_str()) == Some("debug") {
-        let debug_args: Vec<String> = argv[1..].to_vec();
-        let handle = spawn_big_stack(move || cli::run_debug(&debug_args));
-        std::process::exit(handle.join().unwrap_or(1));
-    }
 
     let (debug, argv): (bool, Vec<String>) = if argv.first().map(|s| s.as_str()) == Some("debug") {
         (true, argv[1..].to_vec())

@@ -48,10 +48,10 @@ int main() {
     bool ne1 = (a != b)     // true
     bool ne2 = (a != c)     // false
 
-    println(strconv.itoa(sum.x))
-    println(strconv.itoa(sum.y))
-    println(strconv.itoa(diff.x))
-    println(strconv.itoa(diff.y))
+    println(sum.x)
+    println(sum.y)
+    println(diff.x)
+    println(diff.y)
     println(strconv.formatBool(eq1))
     println(strconv.formatBool(eq2))
     println(strconv.formatBool(ne1))

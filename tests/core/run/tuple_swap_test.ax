@@ -1,10 +1,9 @@
-import std.strconv
 
 int main() {
     var a = 1
     var b = 2
     a, b = b, a
-    println(strconv.itoa(a))
-    println(strconv.itoa(b))
+    println(a)
+    println(b)
     return 0
 }

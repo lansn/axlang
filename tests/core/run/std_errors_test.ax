@@ -8,12 +8,12 @@ int main() {
     error e2 = errors.newError("boom")
     error e3 = errors.newError("other")
 
-    println("is_same=" + strconv.itoa(errors.errorIs(e1, e2)))
-    println("is_diff=" + strconv.itoa(errors.errorIs(e1, e3)))
+    println("is_same=" + strconv.itoa(errors.Is(e1, e2)))
+    println("is_diff=" + strconv.itoa(errors.Is(e1, e3)))
 
     error out = errors.newError("init")
-    int as_ok = errors.errorAs(e2, &mut out)
+    int as_ok = errors.As(e2, &mut out)
     println("as_ok=" + strconv.itoa(as_ok))
-    println("as_msg=" + strconv.itoa(errors.errorIs(out, e1)))
+    println("as_msg=" + strconv.itoa(errors.Is(out, e1)))
     return 0
 }

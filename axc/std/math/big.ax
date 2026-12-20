@@ -14,16 +14,16 @@ import std.strconv
 // ---------- 内部辅助函数（camelCase 命名） ----------
 
 /**
- * 函数名：bigStripSign
+ * 函数名：stripSign
  * 功能：去掉字符串前的负号，返回绝对值字符串
  * 输入参数：s (string) - 带符号或不带符号的数字字符串
  * 输出参数：string - 绝对值字符串
  * 修订日期：2026-12-02
  */
-string bigStripSign(string s) {
+string stripSign(string s) {
     if s.len() > 0 && (s.at(0) ?? "") == "-" {
         string result = ""
-        for i in 1..s.len().step(1) {
+        for i in 1..s.len() {
             result = result + (s.at(i) ?? "0")
         }
         return result
@@ -32,41 +32,43 @@ string bigStripSign(string s) {
 }
 
 /**
- * 函数名: bigStripLeadingZeros
+ * 函数名: stripLeadingZeros
  * 功能：去掉字符串前导零，保留至少一位
  * 输入参数：s (string) - 数字字符串
  * 输出参数：string - 去前导零后的字符串
  * 修订日期：2026-12-02
  */
-string bigStripLeadingZeros(string s) {
+string stripLeadingZeros(string s) {
     int i = 0
     // 顶层算子是 `&&`，不是 `<`，不触发 E3062，保持原写
     for i < s.len() - 1 && (s.at(i) ?? "") == "0" {
         i = i + 1
     }
     string result = ""
-    // C-style 空 init：i 已在前面声明，条件 `i < s.len()` 在 C-style 三段式 for 中不受 E3062 限制
-    for ; i < s.len(); i = i + 1 {
+    // 改用 while：C-style 三段式 for 缺少 init 时，transpiler 会把循环变量误初始化为 0，
+    // 导致内联后从位置 0 而非 i 开始复制，前导零未被去掉（math_big 除法/取模即此因）。
+    while i < s.len() {
         result = result + (s.at(i) ?? "0")
+        i = i + 1
     }
     return result
 }
 
 /**
- * 函数名：bigCmpAbs
+ * 函数名：cmpAbs
  * 功能：比较两个绝对值字符串的大小
  * 输入参数：a (string), b (string) - 绝对值数字字符串
  * 输出参数：int - 1 表示 a>b，0 表示 a=b，-1 表示 a<b
  * 修订日期：2026-12-02
  */
-int bigCmpAbs(string a, string b) {
+int cmpAbs(string a, string b) {
     if a.len() > b.len() {
         return 1
     }
     if a.len() < b.len() {
         return -1
     }
-    for i in 0..a.len().step(1) {
+    for i in 0..a.len() {
         string ca = a.at(i) ?? "0"
         string cb = b.at(i) ?? "0"
         if ca > cb {
@@ -80,13 +82,13 @@ int bigCmpAbs(string a, string b) {
 }
 
 /**
- * 函数名：bigAddAbs
+ * 函数名：addAbs
  * 功能：两个绝对值字符串相加（从低位到高位，处理进位）
  * 输入参数：a (string), b (string) - 绝对值数字字符串
  * 输出参数：string - 相加结果
  * 修订日期：2026-12-02
  */
-string bigAddAbs(string a, string b) {
+string addAbs(string a, string b) {
     // 确保 a 是较长的，简化索引
     if a.len() < b.len() {
         string tmp = a
@@ -112,17 +114,17 @@ string bigAddAbs(string a, string b) {
     if carry > 0 {
         result = strconv.itoa(carry) + result
     }
-    return bigStripLeadingZeros(result)
+    return stripLeadingZeros(result)
 }
 
 /**
- * 函数名：bigSubAbs
+ * 函数名：subAbs
  * 功能：两个绝对值字符串相减（要求 |a| >= |b|，从低位到高位，处理借位）
  * 输入参数：a (string), b (string) - 绝对值数字字符串，|a| >= |b|
  * 输出参数：string - 相减结果
  * 修订日期：2026-12-02
  */
-string bigSubAbs(string a, string b) {
+string subAbs(string a, string b) {
     string result = ""
     int borrow = 0
     int i = a.len() - 1
@@ -144,23 +146,23 @@ string bigSubAbs(string a, string b) {
         i = i - 1
         j = j - 1
     }
-    return bigStripLeadingZeros(result)
+    return stripLeadingZeros(result)
 }
 
 /**
- * 函数名：bigMulAbs
+ * 函数名：mulAbs
  * 功能：两个绝对值字符串相乘（长乘法，结果存入 int[] 数组）
  * 输入参数：a (string), b (string) - 绝对值数字字符串
  * 输出参数：string - 相乘结果
  * 修订日期：2026-12-02
  */
-string bigMulAbs(string a, string b) {
+string mulAbs(string a, string b) {
     if a == "0" || b == "0" {
         return "0"
     }
     int n = a.len() + b.len()
     int[] result = []
-    for k in 0..n.step(1) {
+    for k in 0..n {
         result.push(0)
     }
     int i = a.len() - 1
@@ -198,17 +200,17 @@ string bigMulAbs(string a, string b) {
 }
 
 /**
- * 函数名：bigDivAbs
+ * 函数名：divAbs
  * 功能：两个绝对值字符串相除（长除法，向零取整，商为整数）
  * 输入参数：a (string), b (string) - 绝对值数字字符串，b != "0"
  * 输出参数：string - 相除商（向零取整）
  * 修订日期：2026-12-02
  */
-string bigDivAbs(string a, string b) {
+string divAbs(string a, string b) {
     if b == "0" {
         return "0"
     }
-    // 内联比较 |a| 与 |b|（先比长度再逐位比），避免调用 bigCmpAbs（它会释放两个输入）
+    // 内联比较 |a| 与 |b|（先比长度再逐位比），避免调用 cmpAbs（它会释放两个输入）
     int aLen = a.len()
     int bLen = b.len()
     int cmp = 0
@@ -217,7 +219,7 @@ string bigDivAbs(string a, string b) {
     } else if aLen < bLen {
         cmp = -1
     } else {
-        for j in 0..aLen.step(1) {
+        for j in 0..aLen {
             string ca = a.at(j) ?? "0"
             string cb = b.at(j) ?? "0"
             if ca > cb { cmp = 1; break }
@@ -230,23 +232,19 @@ string bigDivAbs(string a, string b) {
     string result = ""
     string remainder = ""
     int i = 0
-    for ; i < aLen; i = i + 1 {
+    for ; i < aLen; i++ {
         remainder = remainder + (a.at(i) ?? "0")
-        // 内联去前导零（不调用 bigStripLeadingZeros，避免释放输入）
+        // 内联去前导零（不调用 stripLeadingZeros，避免释放输入）
         int nz = 0
         for nz < remainder.len() - 1 && (remainder.at(nz) ?? "") == "0" {
             nz = nz + 1
         }
         if nz > 0 {
-            string newRem = ""
-            for k in 0..remainder.len().step(1) {
-                newRem = newRem + (remainder.at(k) ?? "0")
-            }
-            remainder = newRem
+            remainder = stripLeadingZeros(remainder)
         }
         int count = 0
         // 内联减法循环：for remainder >= b，remainder -= b
-        // 不调用 bigCmpAbs / bigSubAbs，避免它们释放 remainder / b 导致后续 at() 访问 dangling pointer
+        // 不调用 cmpAbs / subAbs，避免它们释放 remainder / b 导致后续 at() 访问 dangling pointer
         for true {
             // 内联比较 remainder >= b
             int rLen = remainder.len()
@@ -256,7 +254,7 @@ string bigDivAbs(string a, string b) {
             } else if rLen < bLen {
                 subCmp = -1
             } else {
-                for j2 in 0..rLen.step(1) {
+                for j2 in 0..rLen {
                     string cr = remainder.at(j2) ?? "0"
                     string cb = b.at(j2) ?? "0"
                     if cr > cb { subCmp = 1; break }
@@ -294,11 +292,7 @@ string bigDivAbs(string a, string b) {
                 nz2 = nz2 + 1
             }
             if nz2 > 0 {
-                string newDiff = ""
-                for k2 in 0..diff.len().step(1) {
-                    newDiff = newDiff + (diff.at(k2) ?? "0")
-                }
-                diff = newDiff
+                diff = stripLeadingZeros(diff)
             }
             remainder = diff
             count = count + 1
@@ -307,7 +301,6 @@ string bigDivAbs(string a, string b) {
         if count > 0 || result != "" {
             result = result + strconv.itoa(count)
         }
-        i = i + 1
     }
     if result == "" {
         return "0"
@@ -316,13 +309,13 @@ string bigDivAbs(string a, string b) {
 }
 
 /**
- * 函数名：bigSignOf
+ * 函数名：signOf
  * 功能：判断字符串是否为负数（以 "-" 开头）
  * 输入参数：s (string) - 数字字符串
  * 输出参数：int - 1 表示负数，0 表示非负数
  * 修订日期：2026-12-02
  */
-int bigSignOf(string s) {
+int signOf(string s) {
     if s.len() > 0 && (s.at(0) ?? "") == "-" {
         return 1
     }
@@ -339,38 +332,38 @@ int bigSignOf(string s) {
  * 修订日期：2026-12-02
  */
 string add(string a, string b) {
-    // bigSignOf 会释放其输入，故对副本调用，保留原始 a/b 供 bigStripSign 使用
+    // signOf 会释放其输入，故对副本调用，保留原始 a/b 供 stripSign 使用
     string aCopy = a + ""
     string bCopy = b + ""
-    int aNeg = bigSignOf(aCopy)
-    int bNeg = bigSignOf(bCopy)
-    string aAbs = bigStripSign(a)
-    string bAbs = bigStripSign(b)
+    int aNeg = signOf(aCopy)
+    int bNeg = signOf(bCopy)
+    string aAbs = stripSign(a)
+    string bAbs = stripSign(b)
 
     if aNeg == 1 && bNeg == 1 {
-        return "-" + bigAddAbs(aAbs, bAbs)
+        return "-" + addAbs(aAbs, bAbs)
     }
     if aNeg == 1 {
-        int c = bigCmpAbs(bAbs, aAbs)
+        int c = cmpAbs(bAbs, aAbs)
         if c == 0 {
             return "0"
         }
         if c > 0 {
-            return bigSubAbs(bAbs, aAbs)
+            return subAbs(bAbs, aAbs)
         }
-        return "-" + bigSubAbs(aAbs, bAbs)
+        return "-" + subAbs(aAbs, bAbs)
     }
     if bNeg == 1 {
-        int c = bigCmpAbs(aAbs, bAbs)
+        int c = cmpAbs(aAbs, bAbs)
         if c == 0 {
             return "0"
         }
         if c > 0 {
-            return bigSubAbs(aAbs, bAbs)
+            return subAbs(aAbs, bAbs)
         }
-        return "-" + bigSubAbs(bAbs, aAbs)
+        return "-" + subAbs(bAbs, aAbs)
     }
-    return bigAddAbs(aAbs, bAbs)
+    return addAbs(aAbs, bAbs)
 }
 
 /**
@@ -384,14 +377,14 @@ string mul(string a, string b) {
     if a == "0" || b == "0" {
         return "0"
     }
-    // bigSignOf 会释放其输入，故对副本调用，保留原始 a/b 供 bigStripSign 使用
+    // signOf 会释放其输入，故对副本调用，保留原始 a/b 供 stripSign 使用
     string aCopy = a + ""
     string bCopy = b + ""
-    int aNeg = bigSignOf(aCopy)
-    int bNeg = bigSignOf(bCopy)
-    string aAbs = bigStripSign(a)
-    string bAbs = bigStripSign(b)
-    string prod = bigMulAbs(aAbs, bAbs)
+    int aNeg = signOf(aCopy)
+    int bNeg = signOf(bCopy)
+    string aAbs = stripSign(a)
+    string bAbs = stripSign(b)
+    string prod = mulAbs(aAbs, bAbs)
     if aNeg == 1 && bNeg == 0 || (aNeg == 0 && bNeg == 1) {
         return "-" + prod
     }
@@ -409,15 +402,15 @@ string div(string a, string b) {
     if b == "0" {
         return "0"
     }
-    // bigSignOf 会释放其输入，故对副本调用，保留原始 a/b 供 bigStripSign 使用
+    // signOf 会释放其输入，故对副本调用，保留原始 a/b 供 stripSign 使用
     string aCopy = a + ""
     string bCopy = b + ""
-    int aNeg = bigSignOf(aCopy)
-    int bNeg = bigSignOf(bCopy)
-    string aAbs = bigStripSign(a)
-    string bAbs = bigStripSign(b)
-    // bigDivAbs 会释放其两个输入，故传入 aAbs + "" / bAbs + "" 副本，保留 aAbs/bAbs
-    string quot = bigDivAbs(aAbs + "", bAbs + "")
+    int aNeg = signOf(aCopy)
+    int bNeg = signOf(bCopy)
+    string aAbs = stripSign(a)
+    string bAbs = stripSign(b)
+    // divAbs 会释放其两个输入，故传入 aAbs + "" / bAbs + "" 副本，保留 aAbs/bAbs
+    string quot = divAbs(aAbs + "", bAbs + "")
     if quot == "0" {
         return "0"
     }
@@ -438,16 +431,16 @@ string mod(string a, string b) {
     if b == "0" {
         return "0"
     }
-    // bigSignOf 会释放其输入，故对副本调用，保留原始 a 供 bigStripSign 使用
+    // signOf 会释放其输入，故对副本调用，保留原始 a 供 stripSign 使用
     string aCopy = a + ""
-    int aNeg = bigSignOf(aCopy)
-    string aAbs = bigStripSign(a)
-    string bAbs = bigStripSign(b)
+    int aNeg = signOf(aCopy)
+    string aAbs = stripSign(a)
+    string bAbs = stripSign(b)
     // 直接计算余数 r = aAbs % bAbs（长除法的一遍式，不经过商/乘积中间值，
-    // 避免 bigDivAbs→bigMulAbs→bigSubAbs 三层函数调用带来的内存损坏风险）。
-    // bigModAbs 会释放其两个输入，故传入 aAbs + "" / bAbs + "" 副本，保留原始 aAbs/bAbs
+    // 避免 divAbs→mulAbs→subAbs 三层函数调用带来的内存损坏风险）。
+    // modAbs 会释放其两个输入，故传入 aAbs + "" / bAbs + "" 副本，保留原始 aAbs/bAbs
     // 供后续返回路径使用。
-    string rem = bigModAbs(aAbs + "", bAbs + "")
+    string rem = modAbs(aAbs + "", bAbs + "")
     if rem == "0" {
         return "0"
     }
@@ -458,17 +451,17 @@ string mod(string a, string b) {
 }
 
 /**
- * 函数名：bigModAbs
+ * 函数名：modAbs
  * 功能：两个绝对值字符串取模（长除法一遍式，直接返回余数）
  * 输入参数：a (string), b (string) - 绝对值数字字符串，b != "0"
  * 输出参数：string - 取模余数
  * 修订日期：2026-12-03
  */
-string bigModAbs(string a, string b) {
+string modAbs(string a, string b) {
     if b == "0" {
         return "0"
     }
-    // 内联比较 |a| 与 |b|（先比长度再逐位比），避免调用 bigCmpAbs（它会释放两个输入）
+    // 内联比较 |a| 与 |b|（先比长度再逐位比），避免调用 cmpAbs（它会释放两个输入）
     int aLen = a.len()
     int bLen = b.len()
     int cmp = 0
@@ -477,7 +470,7 @@ string bigModAbs(string a, string b) {
     } else if aLen < bLen {
         cmp = -1
     } else {
-        for j in 0..aLen.step(1) {
+        for j in 0..aLen {
             string ca = a.at(j) ?? "0"
             string cb = b.at(j) ?? "0"
             if ca > cb { cmp = 1; break }
@@ -495,22 +488,18 @@ string bigModAbs(string a, string b) {
     // a > b，执行长除法，直接维护余数
     string remainder = ""
     int i = 0
-    for ; i < aLen; i = i + 1 {
+    for ; i < aLen; i++ {
         remainder = remainder + (a.at(i) ?? "0")
-        // 内联去前导零（不调用 bigStripLeadingZeros，避免释放输入）
+        // 内联去前导零（不调用 stripLeadingZeros，避免释放输入）
         int nz = 0
         for nz < remainder.len() - 1 && (remainder.at(nz) ?? "") == "0" {
             nz = nz + 1
         }
         if nz > 0 {
-            string newRem = ""
-            for k in 0..remainder.len().step(1) {
-                newRem = newRem + (remainder.at(k) ?? "0")
-            }
-            remainder = newRem
+            remainder = stripLeadingZeros(remainder)
         }
         // 内联减法循环：for remainder >= b，remainder -= b
-        // 不调用 bigCmpAbs / bigSubAbs，避免它们释放 remainder / b 导致后续 at() 访问 dangling pointer
+        // 不调用 cmpAbs / subAbs，避免它们释放 remainder / b 导致后续 at() 访问 dangling pointer
         for true {
             // 内联比较 remainder >= b
             int rLen = remainder.len()
@@ -520,7 +509,7 @@ string bigModAbs(string a, string b) {
             } else if rLen < bLen {
                 subCmp = -1
             } else {
-                for j2 in 0..rLen.step(1) {
+                for j2 in 0..rLen {
                     string cr = remainder.at(j2) ?? "0"
                     string cb = b.at(j2) ?? "0"
                     if cr > cb { subCmp = 1; break }
@@ -558,15 +547,10 @@ string bigModAbs(string a, string b) {
                 nz2 = nz2 + 1
             }
             if nz2 > 0 {
-                string newDiff = ""
-                for k2 in 0..diff.len().step(1) {
-                    newDiff = newDiff + (diff.at(k2) ?? "0")
-                }
-                diff = newDiff
+                diff = stripLeadingZeros(diff)
             }
             remainder = diff
         }
-        i = i + 1
     }
     return remainder
 }
@@ -579,8 +563,8 @@ string bigModAbs(string a, string b) {
  * 修订日期：2026-12-03
  */
 string gcd(string a, string b) {
-    string aAbs = bigStripSign(a)
-    string bAbs = bigStripSign(b)
+    string aAbs = stripSign(a)
+    string bAbs = stripSign(b)
     // gcd(a, 0) = |a|，gcd(0, b) = |b|
     if aAbs == "0" {
         return bAbs
@@ -594,5 +578,5 @@ string gcd(string a, string b) {
         aAbs = bAbs
         bAbs = rem
     }
-    return bigStripLeadingZeros(aAbs)
+    return stripLeadingZeros(aAbs)
 }

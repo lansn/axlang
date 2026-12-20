@@ -1,5 +1,4 @@
 // tests/run/queue_test.ax —— 队列（queue<T>：push/pop/tryPop/close）
-import std.strconv
 
 int main() {
     queue<int> q = queue<int>()
@@ -12,26 +11,26 @@ int main() {
     // pop 按 FIFO 顺序取出（队列非空时可用）
     int? v1 = q.pop()
     println("pop1=")
-    println(strconv.itoa(v1 ?? -1))
+    println(v1 ?? -1)
 
     int? v2 = q.pop()
     println("pop2=")
-    println(strconv.itoa(v2 ?? -1))
+    println(v2 ?? -1)
 
     int? v3 = q.pop()
     println("pop3=")
-    println(strconv.itoa(v3 ?? -1))
+    println(v3 ?? -1)
 
     // tryPop 在空队列时立即返回 null（非阻塞）
     int? v4 = q.tryPop()
     println("tryPop empty=")
-    println(strconv.itoa(v4 ?? -1))
+    println(v4 ?? -1)
 
     // 再 push 一个，tryPop 取出
     q.push(100)
     int? v5 = q.tryPop()
     println("tryPop=")
-    println(strconv.itoa(v5 ?? -1))
+    println(v5 ?? -1)
 
     q.close()
     println("queue close ok")

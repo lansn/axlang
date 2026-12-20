@@ -1,6 +1,5 @@
 // tests/run/macro_stringify_test.ax —— C 预处理器 # 字符串化运算符
 // 验证：#param 在宏体内将形参文本转为字符串字面量
-import std.strconv
 
 macro str_of(x) { #x }
 

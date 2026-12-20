@@ -2,7 +2,6 @@
 // 验证点：尾递归函数内部包含 while 循环，TCO 应仍然生效。
 // 预期：tail_with_loop(3,0) = 9（每次递归先检查 n>0，再循环加 3，递归 3 次）
 
-import std.strconv
 
 // 尾递归，函数体内包含 while 循环作为前置处理
 int tail_with_loop(int n, int acc) {
@@ -18,8 +17,8 @@ int tail_with_loop(int n, int acc) {
 
 int main() {
     println("tail_with_loop(3,0)=")
-    println(strconv.itoa(tail_with_loop(3, 0)))   // 9
+    println(tail_with_loop(3, 0))   // 9
     println("tail_with_loop(0,0)=")
-    println(strconv.itoa(tail_with_loop(0, 0)))   // 0
+    println(tail_with_loop(0, 0))   // 0
     return 0
 }

@@ -21,7 +21,6 @@ pub mod recursion;
 /// 后端查内建模块签名用（`json.Stringify` 的实参要按声明类型装箱）
 pub use expr::{module_sig, camel_member};
 
-use crate::binding::cheader;
 use crate::frontend::ast;
 use crate::frontend::ast::{EPtr, Expr, Item, N, Stmt};
 use crate::diag::Diags;
@@ -56,7 +55,7 @@ pub const INTERNAL_BUILTINS: [&str; 8] = [
 /// 不引入 ax 编译器内建能力。codegen 将模块方法调用映射为 ax_std_* 标准库 C 接口调用。
 /// 模块名统一以 `std.` 前缀开头，如 `std.string`、`std.file`、`std.sync`、`std.atomic`，
 /// 与用户库 import/use 方式一致。每个模块对应 axc/std/ 下的同名 .ax 文件。
-pub const STDLIB_MODULES: [&str; 54] = ["std.string", "std.file", "std.sync", "std.atomic", "std.io", "std.json", "std.os", "std.strconv", "std.math", "std.errors", "std.flag", "std.env", "std.time", "std.rand", "std.bytes", "std.bufio", "std.csv", "std.filepath", "std.slices", "std.base64", "std.hex", "std.crypto.sha1", "std.crypto.sha256", "std.hash", "std.log", "std.unicode.utf8", "std.unicode.utf16", "std.signal", "std.regexp", "std.compress.gzip", "std.compress.zlib", "std.compress.bzip2", "std.compress.flate", "std.compress.zip", "std.compress.tar", "std.crypto.md5", "std.crypto.aes", "std.crypto.hmac", "std.crypto.tls", "std.db.sqlite", "std.math.cmp", "std.encoding.base32", "std.path", "std.locale", "std.encoding.xml", "std.math.big", "std.net.url", "os.exec", "os.user", "std.iter", "std.net.http", "std.net.socket", "std.assert", "std.alloc"];
+pub const STDLIB_MODULES: [&str; 55] = ["std.string", "std.file", "std.sync", "std.atomic", "std.io", "std.json", "std.os", "std.strconv", "std.math", "std.errors", "std.flag", "std.env", "std.time", "std.rand", "std.bytes", "std.bufio", "std.csv", "std.filepath", "std.slices", "std.base64", "std.hex", "std.crypto.sha1", "std.crypto.sha256", "std.hash", "std.log", "std.unicode.utf8", "std.unicode.utf16", "std.signal", "std.regexp", "std.compress.gzip", "std.compress.zlib", "std.compress.bzip2", "std.compress.flate", "std.compress.zip", "std.compress.tar", "std.crypto.md5", "std.crypto.aes", "std.crypto.hmac", "std.crypto.tls", "std.db.sqlite", "std.math.cmp", "std.encoding.base32", "std.path", "std.locale", "std.encoding.xml", "std.math.big", "std.net.url", "os.exec", "os.user", "std.iter", "std.net.http", "std.net.socket", "std.assert", "std.alloc", "std.sort"];
 
 /// 兼容别名列表（现已清空）。编译器处于剧烈变动阶段，不保留单段兼容名：
 /// 用户必须统一使用 `std.*` 多段名导入标准库模块（如 `import std.file` 而非 `import file`）。
@@ -68,7 +67,7 @@ pub fn is_builtin_type_name(name: &str) -> bool {
         || matches!(
             name,
             "object" | "result" | "map" | "func" | "error" | "Rounding" | "range" | "Arena"
-                | "ArenaRef" | "string" | "Handle"
+                | "ArenaRef" | "string" | "Handle" | "Future"
         )
 }
 
@@ -353,9 +352,6 @@ pub struct VarInfo {
     /// `ref` / `ref const` 参数的 borrow 标记：`Some("mut")` 或 `Some("const")`，`None` 表示普通按值参数
     pub borrow: Option<String>,
     pub idx: usize,
-    /// ArenaRef 变量绑定的 region id（`ar.Alloc(x)` 的来源区域）。
-    /// 所有使用点必须位于该 region 的 arena 声明块内（O-18/E7006）。
-    pub arena_region: Option<u32>,
     /// 是否为 `for k < expr` / `for k <= expr` 的隐式 auto-counter 循环变量。
     /// 为 true 时，codegen 会生成 `v_k = 0` 初始化和循环体末尾的 `v_k++` 自动递增。
     pub auto_counter: bool,
@@ -376,7 +372,7 @@ impl std::fmt::Debug for ConstCell {
     }
 }
 
-    /// A3 函数属性集合（@inline/@noinline/@cold/@section/@weak/@alias）。
+    /// A3 函数属性集合（@inline/@noinline/@cold/@section/@weak）。
     /// None 表示无属性——绝大多数函数走 None，构造点零成本。
     #[derive(Clone, Debug, Default)]
     pub struct FnAttrs {
@@ -390,14 +386,8 @@ impl std::fmt::Debug for ConstCell {
         pub section: Option<String>,
         /// @weak：弱符号（可被其他 TU 覆盖；裸机默认 handler 场景）
         pub weak: bool,
-        /// @alias("name")：额外导出别名符号指向本函数（符号兼容层）
-        pub alias: Option<String>,
         /// @test：测试用例函数（axc test 收集执行；无参、void 返回）
         pub test: bool,
-        /// @simd：向量化友好函数（B3）——函数体内数值运算发射裸 C 运算符，
-        /// 绕过 ax_add_i64 等溢出检查包装，使 GCC -O2 能自动向量化定长数组循环。
-        /// 语义取舍：@simd 函数内的算术不产生溢出陷阱。
-        pub simd: bool,
     }
 
     pub struct FuncInfo<'a> {
@@ -424,8 +414,6 @@ impl std::fmt::Debug for ConstCell {
     pub is_nogc: bool,
     /// @deprecated：函数已弃用，引用时发 W1004 警告
     pub is_deprecated: bool,
-    /// P6-P2-T1：异步函数标记
-    pub is_async: bool,
     pub body: Option<&'a ast::Block>,
     /// 构造函数初始化列表 `: Base(args)`：直接父类名 + 实参（引用 AST 节点，生命周期 'a），
     /// codegen 在构造函数体开头发出父类构造调用；非构造函数为 None。
@@ -440,6 +428,8 @@ impl std::fmt::Debug for ConstCell {
     pub is_extern: bool,
     /// 导出符号：shared library 模式下会被放进导出列表（def/version script）
     pub is_export: bool,
+    /// P6 异步编程：async 函数，返回类型会被自动包装为 Future<T>
+    pub is_async: bool,
     /// 扩展方法标记：扩展方法不进入 vtable，后端生成独立 C 函数，首参为接收者。
     pub is_extension: bool,
     /// A3 函数属性；None = 无属性
@@ -498,8 +488,7 @@ pub struct TypeDef {
     pub methods: BTreeMap<String, usize>,
     pub ctors: HashMap<String, usize>,
     pub parent: Option<u32>,
-    pub impls: Vec<(u32, Vec<Ty>)>,
-    pub extends: Vec<u32>,
+    /// 单继承已保留（parent）；多重继承与接口已砍掉，移除 impls/extends。
     pub variants: Vec<String>,
     /// enum 判别值：显式值或自动递增（前值 + 1，首个为 0）。与 variants 按下标对齐。
     pub variant_vals: Vec<i64>,
@@ -513,9 +502,6 @@ pub struct TypeDef {
     pub bit_widths: Vec<Option<u32>>,
     /// A4：`@volatile` 字段标志，与 fields 按下标对齐（true 表示 C 层生成 volatile 限定符）
     pub field_volatile: Vec<bool>,
-    /// B1 const 泛型数组长度：与 fields 按下标对齐，Some(参数名) 表示该字段
-    /// 的定长数组长度由该 const 泛型参数提供（声明期占位 None，materialize 填充）。
-    pub field_const_params: Vec<Option<String>>,
     pub alias_target: Option<Ty>,
     pub alias_node: Option<ast::TPtr>,
     pub nested: BTreeMap<String, u32>,
@@ -588,6 +574,9 @@ pub struct Slot {
     /// `varinfo` 只保留最后一个变量，codegen 生成多个局部变量时会用错类型，
     /// 故按 names 顺序另存一份；单变量声明时为空（沿用 varinfo）。
     pub varinfos: Vec<Rc<RefCell<VarInfo>>>,
+    /// 阶段 2：sema 层控制的自动释放标记。对 string / 动态数组类型设为 true，
+    // 由 codegen 在 var_decl() 中读取，仅在 true 时 push StrFree / DropHelper。
+    pub auto_drop: bool,
     pub enum_variant: Option<(u32, String)>,
     pub const_value: Option<ConstVal>,
     /// 在 `try` 块内，本节点的 `result<T>` 被隐式展开为 `T`（等价于自动加了 `try`）。
@@ -611,9 +600,6 @@ pub struct Slot {
     /// `Print(x)` / `Println(x)` 的实参不是字符串但可直接插值：codegen 按
     /// `"{x}"` 的方式拼串输出（等价于隐式插值，不新增格式化能力）。
     pub interp_arg: bool,
-    /// 本表达式所属的 arena region（`new Arena()` 与 `ar.Alloc(x)` 记录；
-    /// ArenaRef 变量声明/赋值据此绑定 region 做逃逸检测）。
-    pub arena_region: Option<u32>,
     /// `is x as Type` 对联合类型的运行时窄化：目标类型及其在联合成员中的索引（0-based）。
     /// sema 在 check_is_type 中填写，codegen 据此生成 `{expr}.tag == {index}u`；
     /// sema 也据此在 cond_narrow 中记录变量在分支内的窄化类型。
@@ -668,27 +654,17 @@ pub struct Sema<'a> {
     pub consts: HashMap<String, Rc<ConstCell>>,
     pub globals: HashMap<String, Rc<RefCell<VarInfo>>>,
     pub imports: HashSet<String>,
-    /// B5：`import C.header("h")` 收集的去重头文件列表（发射 `#include <h>`）
-    pub c_headers: Vec<String>,
-    /// X-P1-4：`import C.bind("h")` 收集的去重头文件列表（解析头文件，发射 C 结构体/常量/函数原型）
-    pub c_bind_headers: Vec<String>,
     pub decl_order: Vec<&'a ast::N<Item>>,
     pub scope: Option<Rc<RefCell<ScopeNode>>>,
     pub current_func: Option<usize>,
     pub cur_class: Option<u32>,
     pub generic_env: HashMap<String, Ty>,
-    /// 当前 class/struct 的 const 泛型参数名集合，供 `resolve_type_g` 判断
-    /// 数组长度表达式是否为 const 参数标识符（声明期 N 无具体值，允许占位）。
-    pub const_param_names: HashSet<String>,
-    /// 最近一次被 `resolve_type_g` 标记为 const 参数占位的数组长度参数名，
-    /// 由 `resolve_typedef` 字段循环立即消费（写入 field_const_params）。
-    pub last_array_const_param: Option<String>,
     pub generic_cons: HashMap<String, Vec<String>>,
     pub narrow: Vec<HashMap<String, Ty>>,
     pub in_result: bool,
     pub in_main: bool,
-    /// P6-P2-T1：当前是否在 async 函数体内，>0 时允许使用 await
-    pub in_async_fn: u32,
+    /// P6 异步编程：当前是否在 `async` 函数体内，`await` 表达式仅在此为 true 时合法
+    pub in_async: bool,
     /// `try { }` 块的嵌套深度。>0 时 `throw` / `try` 有就地捕获目标，
     /// 不再要求所在函数返回 `result<...>`；同时 `result<T>` 可隐式展开为 `T`。
     pub try_depth: usize,
@@ -703,8 +679,16 @@ pub struct Sema<'a> {
     pub loop_depth: u32,
     pub loop_labels: Vec<String>,
     pub iter_targets: Vec<String>,
-    /// 当前 `unsafe` 块的嵌套深度。>0 时允许使用 `c_field`/`c_field_ptr`/`c_offset`
-    /// 等直接访问内存布局的原语；=0 时使用这些原语报 E7013。
+    /// 当前 `unsafe` 块的嵌套深度。>0 时允许使用 `c_field`/`c_field_ptr`/`c_offset`/`ptr_cast`
+    /// 等直接访问内存布局的 FFI 原语；=0 时使用这些原语报 E7013。
+    ///
+    /// 语义参考 Rust 的 `unsafe {}`：`unsafe {}` **只放宽**对 FFI/底层内存原语的使用限制，
+    /// **borrow checker 继续生效**。在 `unsafe {}` 块内：
+    /// - 普通指针操作（`*p`、`ptr[i]`、`&x`、`int*` 变量声明）在 safe 模式下已由 borrow
+    ///   checker 检查，不再依赖 `unsafe {}` 放宽；
+    /// - 借用规则（E7004 移动被借用变量、E7014 释放被借用对象、E7015 借用逃出作用域）
+    ///   在 `unsafe {}` 块内**继续强制执行**，不会被 `unsafe_depth` 绕过；
+    /// - 块退出时，块内新创建的 borrow 会被清除，防止借用逃出块（E7015 兜底）。
     pub unsafe_depth: usize,
     pub next_type_id: u32,
     /// 语义槽：键 = `(实例号 << 32) | 节点 id`。实例号 0 是"非泛型世界"；
@@ -745,17 +729,10 @@ pub struct Sema<'a> {
     pub stmt_uses: Vec<StmtUse>,
     /// 活跃借用表：place -> 借用强度（跨语句持久化，用于 free/作用域边界检查）
     pub active_borrows: HashMap<String, BorrowKind>,
-    /// 当前 arena 上下文：Some(arena_var 名) 表示正在 arena 块内，
-    /// 代码生成器据此在容器构造时使用 arena 分配（B4 Phase 3）。
-    pub current_arena: Option<String>,
     /// 探测模式（O-5 循环第一遍）：只收集"体内会 move 哪些外层变量"的
     /// 状态变化，不产出诊断、不计错误数。第二遍按最保守合并后的状态
     /// 正式检查，此时 use-after-move 才会在使用点报 E7001。
     pub probe: bool,
-    /// arena region 注册表：region id → 声明所在作用域（O-18 逃逸检测：
-    /// ArenaRef 的使用点必须在 region 作用域内或其后代）。
-    pub arena_regions: HashMap<u32, Rc<RefCell<ScopeNode>>>,
-    pub next_region: u32,
     pub checked_funcs: HashSet<usize>,
     /// 匿名函数合成的 FuncInfo 下标（文稿 4.1；codegen 据此生成顶层函数）
     pub anon_funcs: Vec<usize>,
@@ -852,20 +829,16 @@ impl<'a> Sema<'a> {
             consts: HashMap::new(),
             globals: HashMap::new(),
             imports: HashSet::new(),
-            c_headers: Vec::new(),
-            c_bind_headers: Vec::new(),
             decl_order: Vec::new(),
             scope: None,
             current_func: None,
             cur_class: None,
             generic_env: HashMap::new(),
-            const_param_names: HashSet::new(),
-            last_array_const_param: None,
             generic_cons: HashMap::new(),
             narrow: Vec::new(),
             in_result: false,
             in_main: false,
-            in_async_fn: 0,
+            in_async: false,
             in_defer: 0,
             try_depth: 0,
             try_loop_base: Vec::new(),
@@ -893,10 +866,7 @@ impl<'a> Sema<'a> {
             /// 借用在取地址 `&x` 时加入，在 `free(x)` 或作用域退出时移除
             /// 跨语句持久化（不随 scan_stmt_uses 清空）
             active_borrows: HashMap::new(),
-            current_arena: None,
             probe: false,
-            arena_regions: HashMap::new(),
-            next_region: 1,
             checked_funcs: HashSet::new(),
             anon_funcs: Vec::new(),
             extras: Vec::new(),
@@ -920,7 +890,6 @@ impl<'a> Sema<'a> {
             freestanding,
             interrupt_funcs: Vec::new(),
         };
-        sema.seed_builtin_ifaces();
         // 内建句柄类型（对标 Go sync，P2）：零字段结构体，支持 `Mutex()` / `RWMutex()` /
         // `WaitGroup()` / `Once()` / `Semaphore()` 零初始化构造，在表达式中作为类型名可被 lookup_type_name 解析。
         for name in ["Mutex", "RWMutex", "WaitGroup", "Once", "Semaphore", "Channel"] {
@@ -939,8 +908,7 @@ impl<'a> Sema<'a> {
                 methods: BTreeMap::new(),
                 ctors: HashMap::new(),
                 parent: None,
-                impls: Vec::new(),
-                extends: Vec::new(),
+                // 单继承已保留（parent）；多重继承与接口已砍掉，移除 impls/extends。
                 variants: Vec::new(),
                 variant_vals: Vec::new(),
                 is_packed: false,
@@ -948,7 +916,6 @@ impl<'a> Sema<'a> {
                 is_union: false,
                 bit_widths: Vec::new(),
                 field_volatile: Vec::new(),
-                field_const_params: Vec::new(),
                 alias_target: None,
                 alias_node: None,
                 nested: BTreeMap::new(),
@@ -959,116 +926,6 @@ impl<'a> Sema<'a> {
             sema.types.insert(name.to_string(), id);
         }
         sema
-    }
-
-    /// 内建 interface（文稿 7.1）：`Comparable` / `Hashable` / `Printable`
-    /// 预置在根模块，无需 import，用户不可重名声明（types 表占用 → E3018）。
-    /// 方法签名是占位 FuncInfo（无 body）：实现类必须提供实现，
-    /// `Comparable.compare(Self other)` 的 Self 在实现方写实现类类型即可（见
-    /// implement 签名对照处的 Self 放宽）。
-    fn seed_builtin_ifaces(&mut self) {
-        let mut ids: HashMap<&str, u32> = HashMap::new();
-        for name in ["Comparable", "Hashable", "Printable"] {
-            // id 约定 == typedefs 下标（见 new_typedef），预置的三条占 0..3
-            let id = self.typedefs.len() as u32;
-            self.next_type_id += 1;
-            self.typedefs.push(TypeDef {
-                id,
-                name: name.to_string(),
-                kind: "interface",
-                tok: dummy_tok(),
-                vis: "public".to_string(),
-                generics: Vec::new(),
-                is_abstract: false,
-                is_final: false,
-                fields: Vec::new(),
-                methods: BTreeMap::new(),
-                ctors: HashMap::new(),
-                parent: None,
-                impls: Vec::new(),
-                extends: Vec::new(),
-                variants: Vec::new(),
-                variant_vals: Vec::new(),
-                is_packed: false,
-                alignment: None,
-                is_union: false,
-                bit_widths: Vec::new(),
-                field_volatile: Vec::new(),
-                field_const_params: Vec::new(),
-                alias_target: None,
-                alias_node: None,
-                nested: BTreeMap::new(),
-                expanding: false,
-                is_data: false,
-            });
-            // typedef_mod 与 typedefs 平行：预置的三条都属于根模块
-            self.typedef_mod.push(None);
-            self.types.insert(name.to_string(), id);
-            ids.insert(name, id);
-        }
-        let sigs: [(&str, &str, Vec<(&str, Ty)>, Ty); 3] = [
-            (
-                "Comparable",
-                "compare",
-                vec![(
-                    "other",
-                    t_named(
-                        DefId::Id(*ids.get("Comparable").unwrap()),
-                        Vec::new(),
-                    ),
-                )],
-                t_int(),
-            ),
-            ("Hashable", "hash", vec![], t_uint()),
-            ("Printable", "toString", vec![], t_string()),
-        ];
-        for (iname, mname, params, ret) in sigs {
-            let owner = *ids.get(iname).unwrap();
-            let param_count = params.len();
-            let f = FuncInfo {
-            fn_attrs: None,
-                name: mname.to_string(),
-                tok: dummy_tok(),
-                module: String::new(),
-                owner: Some(owner),
-                params: params
-                    .iter()
-                    .map(|(n, t)| (n.to_string(), t.clone(), None))
-                    .collect(),
-                param_defaults: vec![None; param_count],
-                ret,
-                generics: Vec::new(),
-                vis: "public".to_string(),
-                is_static: false,
-                is_override: false,
-                is_abstract: false,
-                is_pure: false,
-                is_nothrow: false,
-                is_ref_return: false,
-                is_nogc: false,
-                is_deprecated: false,
-                is_async: false,
-                body: None,
-                ctor_init: None,
-                implicit: false,
-                gdepth: 0,
-                mangle: None,
-                is_extern: false,
-                is_export: false,
-                is_extension: false,
-                parent: None,
-                nested: BTreeMap::new(),
-                varargs: false,
-                acc_transform: None,
-                multi_rec_transform: None,
-                mutual_rec_transform: None,
-            };
-            self.funcs.push(f);
-            let fid = self.funcs.len() - 1;
-            self.typedefs[owner as usize]
-                .methods
-                .insert(mname.to_string(), fid);
-        }
     }
 
     // ------------------------------------------------------ 用户模块（文稿 9）
@@ -1475,8 +1332,7 @@ impl<'a> Sema<'a> {
             methods: BTreeMap::new(),
             ctors: HashMap::new(),
             parent: None,
-            impls: Vec::new(),
-            extends: Vec::new(),
+            // 单继承已保留（parent）；多重继承与接口已砍掉，移除 impls/extends。
             variants: Vec::new(),
                 variant_vals: Vec::new(),
                 is_packed: false,
@@ -1484,7 +1340,6 @@ impl<'a> Sema<'a> {
                 is_union: false,
                 bit_widths: Vec::new(),
                 field_volatile: Vec::new(),
-            field_const_params: Vec::new(),
             alias_target: None,
             alias_node: None,
             nested: BTreeMap::new(),
@@ -1506,64 +1361,22 @@ impl<'a> Sema<'a> {
         false
     }
 
-    pub fn implements(&self, class_id: u32, iface_id: u32) -> bool {
-        let mut cur = Some(class_id);
-        while let Some(c) = cur {
-            if let Some(d) = self.typedefs.get(c as usize) {
-                for &(iface_id_val, _) in &d.impls {
-                    if iface_id_val == iface_id {
-                        return true;
-                    }
-                    if let Some(id) = self.typedefs.get(iface_id_val as usize) {
-                        if id.extends.iter().any(|&e| e == iface_id) {
-                            return true;
-                        }
-                    }
-                }
-                cur = d.parent;
-            } else {
-                cur = None;
-            }
-        }
-        false
-    }
-
     /// 该类型的值能否直接进字符串插值——在 interp_supported 之外，
-    /// class / struct（含可空形式）实现内建 `Printable`（`toString()`）即可
-    /// （文稿 7.1 / 11.2，GAP #12 剩余部分的接入点）。
-    pub fn implements_printable(&self, t: &Ty) -> bool {
-        let cid = match &**t {
-            TyS::Named(DefId::Id(i), _) => *i,
-            TyS::Nullable(inner) => match &**inner {
-                TyS::Named(DefId::Id(i), _) => *i,
-                _ => return false,
-            },
-            _ => return false,
-        };
-        let pd = match self.types.get("Printable") {
-            Some(&p) => p,
-            None => return false,
-        };
-        let td = match self.typedefs.get(cid as usize) {
-            Some(td) => td,
-            None => return false,
-        };
-        // Printable 类型变量本身（接口引用，动态派发 to_string）
-        if td.kind == "interface" && cid == pd {
-            return true;
-        }
-        (td.kind == "class" || td.kind == "struct") && self.implements(cid, pd)
+    /// class / struct（含可空形式）可直接插值（已无 interface，按具体类型判定）。
+    pub fn implements_printable(&self, _t: &Ty) -> bool {
+        // 接口已移除，Printable 不再作为内建 trait，此处保留为 false，
+        // 调用方应仅依赖 interp_supported。
+        false
     }
 
     // ---------------------------------------------------------------- 收集
 
     /// 从声明的 attrs 中提取 `#[cfg(condition)]` 的条件原文；没有则返回 None。
-    /// 支持 FuncDecl / ConstDecl / InterfaceDecl / EnumDecl / TypeAlias / ExternBlock。
+    /// 支持 FuncDecl / ConstDecl / EnumDecl / TypeAlias / ExternBlock。
     fn cfg_attr<'b>(&self, item: &'b ast::N<Item>) -> Option<&'b str> {
         match &item.k {
             ast::Item::FuncDecl { attrs, .. }
             | ast::Item::ConstDecl { attrs, .. }
-            | ast::Item::InterfaceDecl { attrs, .. }
             | ast::Item::EnumDecl { attrs, .. }
             | ast::Item::TypeAlias { attrs, .. }
             | ast::Item::ExternBlock { attrs, .. } => {
@@ -1602,45 +1415,6 @@ impl<'a> Sema<'a> {
         false
     }
 
-    /// 递归展开 `static if`：评估编译期条件，只保留选中分支的 items 到 out，
-    /// 未选分支完全丢弃。嵌套的 `static if` 会被继续递归展开。
-    fn flatten_static_if(&mut self, items: &[&'a ast::N<Item>], out: &mut Vec<&'a ast::N<Item>>) {
-        for it in items {
-            match &it.k {
-                ast::Item::StaticIf { cond, then_items, else_items } => {
-                    let take_true = match self.eval_const(cond) {
-                        Some(crate::sema::ConstVal::Bool(b)) => b,
-                        Some(_) => {
-                            self.err(
-                                "E4002",
-                                &it.tok,
-                                "文稿 5.1",
-                                "`static if` 条件必须是编译期常量布尔值",
-                                &[],
-                            );
-                            false
-                        }
-                        None => {
-                            self.err(
-                                "E3061",
-                                &it.tok,
-                                "文稿 5.1",
-                                "`static if` 条件必须是编译期常量表达式",
-                                &[],
-                            );
-                            false
-                        }
-                    };
-                    let selected = if take_true { then_items } else { else_items };
-                    // 将选中分支的 items 按引用收集，继续递归展开（处理嵌套 static if）
-                    let selected_refs: Vec<&'a ast::N<Item>> = selected.iter().collect();
-                    self.flatten_static_if(&selected_refs, out);
-                }
-                _ => out.push(it),
-            }
-        }
-    }
-
     fn collect(&mut self) {
         // 模块处理顺序：extras（拓扑序，被导入者在前）→ 入口文件。
         // extras 的顶层符号以 `canon__name` 注册进共享表并记入导出表；
@@ -1659,12 +1433,8 @@ impl<'a> Sema<'a> {
             if let Some(p) = prefix.clone() {
                 self.mod_paths.insert(p, fpath);
             }
-            // 预处理：展开 static if（D 语言风格编译期条件编译），只保留选中分支的 items，
-            // 未选分支完全跳过（不注册符号、不进入 decl_order，backend 也不会生成代码）。
-            let item_refs: Vec<&'a ast::N<Item>> = m.items.iter().collect();
-            let mut flat_items: Vec<&'a ast::N<Item>> = Vec::new();
-            self.flatten_static_if(&item_refs, &mut flat_items);
-            for item in flat_items {
+            // 直接遍历模块 items（static if 已砍掉，无需展开）。
+            for item in m.items.iter() {
                 // 条件编译：#[cfg(...)] 条件不匹配则跳过该声明（不注册、不进入 decl_order，
                 // 因此 backend 也不会为其生成 C 代码）。
                 if let Some(cond) = self.cfg_attr(item) {
@@ -1679,7 +1449,6 @@ impl<'a> Sema<'a> {
                     | Item::ClassDecl { attrs, .. }
                     | Item::StructDecl { attrs, .. }
                     | Item::ConstDecl { attrs, .. }
-                    | Item::InterfaceDecl { attrs, .. }
                     | Item::EnumDecl { attrs, .. }
                     | Item::TypeAlias { attrs, .. }
                     | Item::ExternBlock { attrs, .. } => attrs,
@@ -1694,35 +1463,7 @@ impl<'a> Sema<'a> {
                         "`@threadLocal` 只能修饰变量声明，不能用于函数或类型声明", &[]);
                 }
                 match &item.k {
-                    Item::Import { path, alias, names, c_header, c_bind } => {
-                        // B5 C 头文件透传：不注册模块视图，直接记录（去重）供 C 层发射。
-                        // 头名只允许 C 头文件常见字符，防止 #include 注入。
-                        if let Some(h) = c_header {
-                            if h.is_empty()
-                                || !h.chars().all(|c| c.is_ascii_alphanumeric() || "._+-/".contains(c))
-                            {
-                                self.err("E3063", &item.tok, "B5",
-                                    "`C.header` 头名 `{0}` 非法（只允许字母数字与 . _ + - /）", &[h]);
-                            } else if !self.c_headers.contains(h) {
-                                self.c_headers.push(h.clone());
-                            }
-                            continue;
-                        }
-                        // X-P1-4 C 自动绑定：收集 bound 头文件名，并解析头文件将其中的
-                        // 函数注册为 ax `extern "C"` 外部函数，使 ax 代码可直接调用。
-                        if let Some(h) = c_bind {
-                            if h.is_empty()
-                                || !h.chars().all(|c| c.is_ascii_alphanumeric() || "._+-/".contains(c))
-                            {
-                                self.err("E3063", &item.tok, "X-P1-4",
-                                    "`C.bind` 头名 `{0}` 非法（只允许字母数字与 . _ + - /）", &[h]);
-                            } else if !self.c_bind_headers.contains(h) {
-                                self.c_bind_headers.push(h.clone());
-                                // 解析头文件，注册 extern 函数
-                                self.register_c_bind_functions(h, item);
-                            }
-                            continue;
-                        }
+                    Item::Import { path, alias, names } => {
                         let joined = path.join(".");
                         let view = alias.clone().unwrap_or_else(|| joined.clone());
                         // 标准库模块使用多段名（如 "std.string"），完整匹配 STDLIB_MODULES；
@@ -1765,7 +1506,6 @@ impl<'a> Sema<'a> {
                     }
                     Item::ClassDecl { .. }
                     | Item::StructDecl { .. }
-                    | Item::InterfaceDecl { .. }
                     | Item::EnumDecl { .. }
                     | Item::TypeAlias { .. } => {
                         self.decl_order.push(item);
@@ -1773,10 +1513,6 @@ impl<'a> Sema<'a> {
                         self.register_type(item);
                     }
                     Item::ConstDecl { .. } => {
-                        self.decl_order.push(item);
-                        self.decl_mod.push(prefix.clone());
-                    }
-                    Item::ExtensionDecl { .. } => {
                         self.decl_order.push(item);
                         self.decl_mod.push(prefix.clone());
                     }
@@ -1880,7 +1616,6 @@ impl<'a> Sema<'a> {
                                     is_used: false,
                                     borrow: None,
                                     idx: 0,
-                                    arena_region: None,
                                     auto_counter: false,
                                     known_len: None,
                                 }));
@@ -1902,9 +1637,6 @@ impl<'a> Sema<'a> {
                     // 宏声明：调用点已在 parse_module 后的宏展开阶段替换为
                     // 展开后的表达式，sema 不感知宏（P1 宏系统）
                     Item::MacroDecl { .. } => {}
-                    // macro_rules! 声明：同样在宏展开阶段处理，sema 不感知
-                    Item::MacroRulesDecl { .. } => {}
-                    Item::StaticIf { .. } => {} // 已在 flatten_static_if 中展开，此处不应遇到
                 }
             }
         }
@@ -1936,9 +1668,6 @@ impl<'a> Sema<'a> {
             }
             Item::StructDecl { vis, name, generics, attrs, .. } => {
                 (name, vis, generics, "struct", false, false, Some(attrs.as_slice()))
-            }
-            Item::InterfaceDecl { vis, name, generics, attrs, .. } => {
-                (name, vis, generics, "interface", false, false, Some(attrs.as_slice()))
             }
             Item::EnumDecl { vis, name, attrs, .. } => {
                 (name, vis, &Vec::new(), "enum", false, false, Some(attrs.as_slice()))
@@ -1985,7 +1714,7 @@ impl<'a> Sema<'a> {
     }
 
     fn register_func(&mut self, item: &'a ast::N<Item>) {
-        let (name, vis, generics, body, implicit, attrs, is_ref_return, is_async, is_export) =
+        let (name, vis, generics, body, implicit, attrs, is_ref_return, is_export, is_async) =
             match &item.k {
                 Item::FuncDecl {
                     vis,
@@ -1995,8 +1724,8 @@ impl<'a> Sema<'a> {
                     implicit,
                     attrs,
                     is_ref_return,
-                    is_async,
                     is_export,
+                    is_async,
                     ..
                 } => (
                     name,
@@ -2006,8 +1735,8 @@ impl<'a> Sema<'a> {
                     *implicit,
                     attrs,
                     *is_ref_return,
-                    *is_async,
                     *is_export,
+                    *is_async,
                 ),
                 _ => return,
             };
@@ -2087,20 +1816,7 @@ impl<'a> Sema<'a> {
                     has_fn_attr = true;
                     fn_attrs.test = true;
                 }
-                "simd" => {
-                    if !a.args.is_empty() {
-                        self.err(
-                            "E3060",
-                            &item.tok,
-                            "B3",
-                            "`@simd` 不接受参数",
-                            &[],
-                        );
-                    }
-                    has_fn_attr = true;
-                    fn_attrs.simd = true;
-                }
-                "section" | "alias" => {
+                "section" => {
                     if a.args.len() != 1 {
                         self.err(
                             "E3060",
@@ -2112,11 +1828,7 @@ impl<'a> Sema<'a> {
                     } else {
                         has_fn_attr = true;
                         let v = a.args[0].clone();
-                        if a.name == "section" {
-                            fn_attrs.section = Some(v);
-                        } else {
-                            fn_attrs.alias = Some(v);
-                        }
+                        fn_attrs.section = Some(v);
                     }
                 }
                 _ => {}
@@ -2184,8 +1896,6 @@ impl<'a> Sema<'a> {
                 );
             }
         }
-        // P6-P1-T1：在 fn_attrs 被 move 进 FuncInfo 前，先保存 alias 用于 func_by_name 注册
-        let oper_alias = fn_attrs.as_ref().and_then(|fa| fa.alias.clone());
         let f = FuncInfo {
             name: reg.clone(),
             tok: item.tok.clone(),
@@ -2207,7 +1917,6 @@ impl<'a> Sema<'a> {
             is_ref_return,
             is_nogc,
             is_deprecated,
-            is_async: is_async,
             body: Some(body),
             ctor_init: None,
             implicit,
@@ -2215,6 +1924,7 @@ impl<'a> Sema<'a> {
             mangle: None,
             is_extern: false,
             is_export,
+            is_async,
             fn_attrs,
             is_extension: false,
             parent: None,
@@ -2230,11 +1940,6 @@ impl<'a> Sema<'a> {
             self.interrupt_funcs.push(self.funcs.len() - 1);
         }
         self.func_by_name.entry(reg.clone()).or_default().push(self.funcs.len() - 1);
-        // P6-P1-T1：@alias("operator<op>") 也注册到 func_by_name，供 try_binary_operator_overload 查找
-        if let Some(alias_name) = oper_alias {
-            let areg = self.reg_name(&alias_name);
-            self.func_by_name.entry(areg).or_default().push(self.funcs.len() - 1);
-        }
         if let Some(canon) = self.export_canon() {
             self.mod_syms
                 .entry(canon.clone())
@@ -2288,7 +1993,6 @@ impl<'a> Sema<'a> {
             is_ref_return: false,
             is_nogc: false,
             is_deprecated: false,
-            is_async: false,
             body: None,
             ctor_init: None,
             implicit: false,
@@ -2296,6 +2000,7 @@ impl<'a> Sema<'a> {
             mangle: None,
             is_extern: true,
             is_export: false,
+            is_async: false,
             is_extension: false,
             parent: None,
             nested: BTreeMap::new(),
@@ -2318,113 +2023,6 @@ impl<'a> Sema<'a> {
         }
     }
 
-    // ---------------------------------------------------------------- X-P1-4 C.bind 自动绑定
-
-    /// 将 C 类型字符串转换为 ast::Ty（供 register_c_bind_functions 构造 FuncInfo 用）。
-    /// 映射规则与 cheader::c_to_ax_type 保持一致，指针类型递归处理。
-    fn c_type_to_ty(&self, ct: &str, tok: &Tok) -> ast::Ty {
-        let t = ct.trim();
-        // 指针类型：int*, char*, void *
-        if let Some(inner) = t.strip_suffix('*') {
-            let inner = inner.trim();
-            let inner_ty = if inner.is_empty() {
-                ast::Ty::Named { path: vec!["void".to_string()], args: vec![] }
-            } else {
-                self.c_type_to_ty(inner, tok)
-            };
-            return ast::Ty::Ptr { inner: Box::new(N { id: 0, tok: tok.clone(), k: inner_ty }) };
-        }
-        match t {
-            "void" => ast::Ty::Named { path: vec!["void".to_string()], args: vec![] },
-            "int" | "signed" | "signed int" | "unsigned" | "unsigned int" => {
-                ast::Ty::Named { path: vec!["int".to_string()], args: vec![] }
-            }
-            "short" | "signed short" | "unsigned short"
-            | "long" | "signed long" | "unsigned long" | "long long"
-            | "int8_t" | "int16_t" | "int32_t" | "int64_t"
-            | "uint8_t" | "uint16_t" | "uint32_t" | "uint64_t" => {
-                ast::Ty::Named { path: vec!["int".to_string()], args: vec![] }
-            }
-            "float" => ast::Ty::Named { path: vec!["float".to_string()], args: vec![] },
-            "double" => ast::Ty::Named { path: vec!["float".to_string()], args: vec![] },
-            "size_t" | "ssize_t" => ast::Ty::Named { path: vec!["int".to_string()], args: vec![] },
-            "char" | "signed char" | "unsigned char" => {
-                ast::Ty::Named { path: vec!["int".to_string()], args: vec![] }
-            }
-            _ => ast::Ty::Named { path: vec![t.to_string()], args: vec![] },
-        }
-    }
-
-    /// 将 C 类型字符串转换为 ast::TPtr（Box<N<ast::Ty>>）。
-    fn c_type_to_tptr(&self, ct: &str, tok: &Tok) -> ast::TPtr {
-        Box::new(N { id: 0, tok: tok.clone(), k: self.c_type_to_ty(ct, tok) })
-    }
-
-    /// 解析 C.bind 头文件，将其中的函数注册为 ax `extern "C"` 外部函数，
-    /// 使后续 ax 代码可直接调用绑定的 C 函数并通过类型检查。
-    fn register_c_bind_functions(&mut self, header_name: &str, item: &'a ast::N<Item>) {
-        let header_path = match find_bound_header(header_name, &self.path) {
-            Some(p) => p,
-            None => {
-                self.err(
-                    "E3063",
-                    &item.tok,
-                    "X-P1-4",
-                    &format!("无法找到 C.bind 头文件 `{}`", header_name),
-                    &[],
-                );
-                return;
-            }
-        };
-        let content = match std::fs::read_to_string(&header_path) {
-            Ok(c) => c,
-            Err(e) => {
-                self.err(
-                    "E3063",
-                    &item.tok,
-                    "X-P1-4",
-                    &format!(
-                        "无法读取 C.bind 头文件 `{}`：{}",
-                        header_path.display(),
-                        e
-                    ),
-                    &[],
-                );
-                return;
-            }
-        };
-        let decl = cheader::parse_header(&content);
-
-        for f in &decl.functions {
-            let name = &f.name;
-            // 避免重复注册（C 头不支持重载，同名即跳过）
-            if self.func_by_name.contains_key(name) {
-                continue;
-            }
-            let ret_ty = self.c_type_to_tptr(&f.ret, &item.tok);
-            let mut params: Vec<N<ast::Param>> = Vec::new();
-            for (idx, (ctype, pname)) in f.params.iter().enumerate() {
-                let param_ty = self.c_type_to_tptr(ctype, &item.tok);
-                let param_name = if pname.is_empty() {
-                    format!("arg{}", idx)
-                } else {
-                    pname.clone()
-                };
-                params.push(N {
-                    id: 0,
-                    tok: item.tok.clone(),
-                    k: ast::Param {
-                        borrow: None,
-                        ty: param_ty,
-                        name: param_name,
-                        varargs: false,
-                        default: None,
-                    },
-                });
-            }
-            self.register_extern_func(item, name, &ret_ty, &params);
-        }
-    }
 
     // ---------------------------------------------------------------- 类型解析
 
@@ -2534,6 +2132,16 @@ impl<'a> Sema<'a> {
                             }
                             let elem = self.resolve_type_g(&args[0], env);
                             return t_named(DefId::Name("queue"), vec![elem]);
+                        }
+                        "Future" => {
+                            // P6 异步编程：`Future<T>` 在 C 层映射为 `ax_future*` 句柄指针，
+                            // ax 层可直接书写 Future<T> 作为参数/变量/返回类型。
+                            if args.len() != 1 {
+                                self.err("E4035", &ast.tok, "G-1", "`Future` 需要 1 个类型实参（如 `Future<int>`）", &[]);
+                                return t_object();
+                            }
+                            let inner = self.resolve_type_g(&args[0], env);
+                            return t_future(inner);
                         }
                         _ => {}
                     }
@@ -2707,35 +2315,20 @@ impl<'a> Sema<'a> {
                 self.err("E3003", &ast.tok, "N-7", "未定义的类型 `{0}`", &[&path.join(".")]);
                 t_object()
             }
-            ast::Ty::ConstArg { value } => {
-                if *value > i64::MAX as i128 || *value < i64::MIN as i128 {
-                    self.err("E4035", &ast.tok, "B1", "const 泛型实参超出 int64 范围", &[]);
-                    return Rc::new(TyS::ConstArg(0));
-                }
-                Rc::new(TyS::ConstArg(*value as i64))
-            }
             ast::Ty::Array { elem, len } => {
                 let elem = self.resolve_type_g(elem, env);
                 let len = match len {
                     None => return t_array(elem, None),
                     Some(v) => v,
                 };
-                // 先尝试编译期常量折叠：const 泛型参数（如 N/R/C）已在 generic_env 中，
-                // eval_const 可直接读出，无需走 check_expr（否则标识符会按变量查找
-                // 并报 E3003 未定义）。仅在折叠失败时再走 check_expr（如 sizeof(T)
-                // 需语义检查填充槽，供 eval_const 二次读取）。
+                // 先尝试编译期常量折叠：类型参数已在 generic_env 中，
+                // eval_const 可直接读出，无需走 check_expr。
                 let v = match self.eval_const(&len) {
                     Some(ConstVal::Int(i)) => i,
                     _ => {
-                        // B1 const 泛型参数作为数组长度：声明期 N 无具体值（存为 TyS::Param 占位），
-                        // eval_const 找不到；若 len 是单段标识符且为 const 泛型参数名，
-                        // 声明期返回 None 作为占位（materialize 单态化时再按 const 实参填充）。
-                        if let ast::Expr::Path { segs, .. } = &len.k {
-                            if segs.len() == 1 && self.const_param_names.contains(&segs[0]) {
-                                self.last_array_const_param = Some(segs[0].clone());
-                                return t_array(elem, None);
-                            }
-                        }
+                        // 类型参数作为数组长度：声明期无具体值（存为 TyS::Param 占位），
+                        // eval_const 找不到；若 len 是单段标识符且为类型参数名，
+                        // 声明期返回 None 作为占位。
                         let _ = self.check_expr(&len, None);
                         match self.eval_const(&len) {
                             Some(ConstVal::Int(i)) => i,
@@ -2774,6 +2367,11 @@ impl<'a> Sema<'a> {
                 let r = self.resolve_type_g(ret, env);
                 t_fn(ps, r)
             }
+            /// P6 异步编程：`Future<T>`
+            ast::Ty::Future { inner } => {
+                let inner = self.resolve_type_g(inner, env);
+                t_future(inner)
+            }
             ast::Ty::Tuple { elems } => Rc::new(TyS::Tuple(
                 elems.iter().map(|e| self.resolve_type_g(e, env)).collect(),
             )),
@@ -2781,21 +2379,13 @@ impl<'a> Sema<'a> {
                 let inner = self.resolve_type_g(inner, env);
                 t_ptr(inner)
             }
-            ast::Ty::Autodrop { inner } => {
+            ast::Ty::Drop { inner } => {
                 let inner = self.resolve_type_g(inner, env);
-                t_autodrop(inner)
+                t_drop(inner)
             }
             ast::Ty::Slice { elem } => {
                 let elem = self.resolve_type_g(elem, env);
                 t_slice(elem)
-            }
-            ast::Ty::Vector { elem, lanes } => {
-                let elem = self.resolve_type_g(elem, env);
-                t_vector(elem, *lanes)
-            }
-            ast::Ty::Future { inner } => {
-                let inner = self.resolve_type_g(inner, env);
-                t_future(inner)
             }
             ast::Ty::Map { k, v } => {
                 let key = self.resolve_type_g(k, env);
@@ -2912,7 +2502,6 @@ impl<'a> Sema<'a> {
                 }
                 Item::ClassDecl { name, .. }
                 | Item::StructDecl { name, .. }
-                | Item::InterfaceDecl { name, .. }
                 | Item::EnumDecl { name, .. }
                 | Item::TypeAlias { name, .. } => {
                     let reg = self.reg_name(name);
@@ -2921,11 +2510,7 @@ impl<'a> Sema<'a> {
                     }
                 }
                 Item::ConstDecl { .. } => self.resolve_const_decl(item),
-                Item::ExtensionDecl { target_ty, methods, .. } => {
-                    self.resolve_extension_decl(target_ty, methods, item);
-                }
                 Item::StaticAssert { .. } => {}
-                Item::StaticIf { .. } => {} // 已在 collect 的 flatten_static_if 中展开，此处无需处理
                 Item::VarDecl { .. } => {}
                 Item::Import { .. } => {}
                 Item::ExternBlock { funcs, .. } => {
@@ -2945,8 +2530,6 @@ impl<'a> Sema<'a> {
                         }
                     }
                 Item::MacroDecl { .. } => {}
-                // macro_rules! 声明：在宏展开阶段处理，sema 不感知
-                Item::MacroRulesDecl { .. } => {}
             }
         }
         self.set_active_module(&None);
@@ -2958,7 +2541,9 @@ impl<'a> Sema<'a> {
             None => return,
         };
         let (params, ret, generics, is_async) = match &item.k {
-            Item::FuncDecl { params, ret, generics, is_async, .. } => (params, ret, generics, *is_async),
+            Item::FuncDecl { params, ret, generics, is_async, .. } => {
+                (params, ret, generics, *is_async)
+            }
             _ => return,
         };
         let old = self.generic_env.clone();
@@ -2987,27 +2572,14 @@ impl<'a> Sema<'a> {
         self.funcs[f].param_defaults = defaults;
         self.funcs[f].varargs = varargs;
         let ret_ty = self.resolve_type(ret);
-        self.funcs[f].ret = if is_async { t_future(ret_ty) } else { ret_ty };
-        // 声明期校验：约束必须是 interface 名（GX-07）
-        // 裸名约束需经 lookup_type_name 解析，才能识别跨模块导入的接口（#9）
-        for gp in generics {
-            for c in &gp.constraints {
-                if matches!(c.as_str(), "Comparable" | "Hashable" | "Printable") {
-                    continue;
-                }
-                let d = self.lookup_type_name(c, &item.tok);
-                match d {
-                    None => {
-                        self.err("E4036", &item.tok, "T-31", "约束 `{0}` 必须是 interface", &[&c]);
-                    }
-                    Some(did) => {
-                        if self.typedefs[did as usize].kind != "interface" {
-                            self.err("E4036", &item.tok, "T-31", "约束 `{0}` 必须是 interface", &[&c]);
-                        }
-                    }
-                }
-            }
-        }
+        // P6 异步编程：async 函数的返回类型自动包装为 Future<T>
+        // 例如 `async fn foo() int` 的 sema 层签名为 `Future<int>`
+        let ret_ty = if is_async {
+            crate::types::t_future(ret_ty)
+        } else {
+            ret_ty
+        };
+        self.funcs[f].ret = ret_ty;
         self.generic_env = old;
     }
 
@@ -3017,12 +2589,8 @@ impl<'a> Sema<'a> {
         // expand_alias）
         if let Item::TypeAlias { target, generics, .. } = &item.k {
             self.typedefs[d as usize].alias_node = Some(target.clone());
-            // B1：含 const 泛型参数的别名（如 `type Buffer<T, const N> = T[N]`）
-            // 在声明期 N 无具体值，target 的定长数组长度不可折叠——跳过此处
-            // 校验，真正展开在使用处 expand_alias 完成。
-            if generics.iter().any(|g| g.is_const) {
-                return;
-            }
+            // 泛型别名带自身参数环境，声明期校验 target 可解析；
+            // 真正展开在使用处 expand_alias 完成。
             let old = self.generic_env.clone();
             self.generic_env = generics
                 .iter()
@@ -3034,94 +2602,42 @@ impl<'a> Sema<'a> {
         }
         let kind = self.typedefs[d as usize].kind;
         let generics: Vec<ast::TypeParam> = match &item.k {
-            Item::ClassDecl { generics, .. } | Item::StructDecl { generics, .. } | Item::InterfaceDecl { generics, .. } => generics.clone(),
+            Item::ClassDecl { generics, .. } | Item::StructDecl { generics, .. } => generics.clone(),
             _ => Vec::new(),
         };
         self.generic_env = generics
             .iter()
             .map(|g| (g.name.clone(), Rc::new(TyS::Param(g.name.clone())) as Ty))
             .collect();
-        // B1 const 泛型参数名集：声明期解析字段 `T[N]` 时，N 作为数组长度
-        // 标识符可被识别（无具体值，允许占位，materialize 再填充）。
-        self.const_param_names = generics
-            .iter()
-            .filter(|g| g.is_const)
-            .map(|g| g.name.clone())
-            .collect();
-        // 类型参数约束校验：约束必须是 interface（#9 跨模块泛型约束）
-        for gp in &generics {
-            for c in &gp.constraints {
-                if matches!(c.as_str(), "Comparable" | "Hashable" | "Printable") {
-                    continue;
-                }
-                let did = self.lookup_type_name(c, &item.tok);
-                match did {
-                    None => {
-                        self.err("E4036", &item.tok, "T-31", "约束 `{0}` 必须是 interface", &[&c]);
-                    }
-                    Some(did) => {
-                        if self.typedefs[did as usize].kind != "interface" {
-                            self.err("E4036", &item.tok, "T-31", "约束 `{0}` 必须是 interface", &[&c]);
-                        }
-                    }
-                }
-            }
-        }
         self.cur_class = Some(d);
         if kind == "class" {
-            if let Item::ClassDecl { impls, .. } = &item.k {
-                // 方案 A：`:` 后所有超类型统一在 impls 中，由 sema 层按 kind 分拣：
-                // class 类型 → parent（最多一个）；interface 类型 → impls。
-                let mut class_parent: Option<u32> = None;
-                for st in impls {
-                    let it = self.resolve_type(st);
-                    match &*it {
-                        TyS::Named(DefId::Id(id), args) => {
-                            match self.typedefs.get(*id as usize) {
-                                Some(td) => match td.kind {
-                                    "class" => {
-                                        if class_parent.is_some() {
-                                            self.err(
-                                                "E3020",
-                                                &st.tok,
-                                                "文稿 6.2",
-                                                "一个类只能继承一个父类",
-                                                &[],
-                                            );
-                                        } else if td.is_final {
-                                            let parent_name = td.name.clone();
-                                            self.err(
-                                                "E3046",
-                                                &st.tok,
-                                                "文稿 6.2",
-                                                "不能继承 final 类 `{0}`",
-                                                &[&parent_name],
-                                            );
-                                        } else {
-                                            class_parent = Some(*id);
-                                        }
-                                    }
-                                    "interface" => {
-                                        self.typedefs[d as usize]
-                                            .impls
-                                            .push((*id, args.clone()));
-                                    }
-                                    _ => {
+            if let Item::ClassDecl { parent, .. } = &item.k {
+                // 单继承：`:` 后只允许一个 class 作为 parent（parser 已限制），
+                // 接口/多重继承已砍掉，不再处理 impls。
+                if let Some(p) = parent {
+                    let pt = self.resolve_type(p);
+                    match &*pt {
+                        TyS::Named(DefId::Id(pid), _) => {
+                            if let Some(td) = self.typedefs.get(*pid as usize) {
+                                if td.kind == "class" {
+                                    if td.is_final {
+                                        let parent_name = td.name.clone();
                                         self.err(
-                                            "E3020",
-                                            &st.tok,
+                                            "E3046",
+                                            &p.tok,
                                             "文稿 6.2",
-                                            "`:` 后面必须是 class 或 interface",
-                                            &[],
+                                            "不能继承 final 类 `{0}`",
+                                            &[&parent_name],
                                         );
+                                    } else {
+                                        self.typedefs[d as usize].parent = Some(*pid);
                                     }
-                                },
-                                None => {
+                                } else {
                                     self.err(
                                         "E3020",
-                                        &st.tok,
+                                        &p.tok,
                                         "文稿 6.2",
-                                        "无法解析类型",
+                                        "`:` 后面必须是 class",
                                         &[],
                                     );
                                 }
@@ -3130,31 +2646,12 @@ impl<'a> Sema<'a> {
                         _ => {
                             self.err(
                                 "E3020",
-                                &st.tok,
+                                &p.tok,
                                 "文稿 6.2",
-                                "无法解析类型",
+                                "无法解析父类类型",
                                 &[],
                             );
                         }
-                    }
-                }
-                self.typedefs[d as usize].parent = class_parent;
-            }
-        }
-        if kind == "interface" {
-            if let Item::InterfaceDecl { extends, .. } = &item.k {
-                for ext in extends {
-                    let it = self.resolve_type(ext);
-                    let idd = match &*it {
-                        TyS::Named(DefId::Id(id), _) => match self.typedefs.get(*id as usize) {
-                            Some(idd) if idd.kind == "interface" => Some(idd.id),
-                            _ => None,
-                        },
-                        _ => None,
-                    };
-                    match idd {
-                        Some(idd) => self.typedefs[d as usize].extends.push(idd),
-                        None => self.err("E3019", &ext.tok, "文稿 6.3", "interface 只能 extend interface", &[]),
                     }
                 }
             }
@@ -3268,14 +2765,12 @@ impl<'a> Sema<'a> {
                             if dup {
                                 self.err("E3004", &m.tok, "N-4", "字段 `{0}` 重复声明", &[&name]);
                             }
-                            let cp = self.last_array_const_param.take();
                             self.typedefs[d as usize].fields.push((
                                 name.clone(),
                                 ft.clone(),
                                 vis.clone(),
                                 idx,
                             ));
-                            self.typedefs[d as usize].field_const_params.push(cp);
                             self.typedefs[d as usize].bit_widths.push(*bit_width);
                             self.typedefs[d as usize].field_volatile.push(*volatile);
                             self.sl(m.id).field_idx = idx;
@@ -3319,12 +2814,12 @@ impl<'a> Sema<'a> {
                                 is_ref_return: false,
                                 is_nogc: false,
                                 is_deprecated: false,
-                                is_async: false,
                                 implicit: false,
                                 gdepth: 0,
                                 mangle: None,
                                 is_extern: false,
                                 is_export: false,
+                                is_async: false,
                                 is_extension: false,
                                 parent: Some(d as usize),
                                 nested: BTreeMap::new(),
@@ -3358,25 +2853,6 @@ impl<'a> Sema<'a> {
                             self.funcs[fid].param_defaults = defaults;
                             self.funcs[fid].ret = self.resolve_type(ret);
                             self.generic_env = saved_env;
-                            // 方法级约束校验（同 resolve_func_sig：约束必须是 interface）
-                            for tp in targs {
-                                for c in &tp.constraints {
-                                    if matches!(c.as_str(), "Comparable" | "Hashable" | "Printable") {
-                                        continue;
-                                    }
-                                    let cd = self.lookup_type_name(c, &m.tok);
-                                    match cd {
-                                        None => {
-                                            self.err("E4036", &m.tok, "T-31", "约束 `{0}` 必须是 interface", &[&c]);
-                                        }
-                                        Some(did) => {
-                                            if self.typedefs[did as usize].kind != "interface" {
-                                                self.err("E4036", &m.tok, "T-31", "约束 `{0}` 必须是 interface", &[&c]);
-                                            }
-                                        }
-                                    }
-                                }
-                            }
                             let dup = self.typedefs[d as usize].methods.contains_key(name);
                             if dup {
                                 self.err("E3004", &m.tok, "N-4", "方法 `{0}` 重复声明", &[&name]);
@@ -3406,12 +2882,12 @@ impl<'a> Sema<'a> {
                                 is_ref_return: false,
                                 is_nogc: false,
                                 is_deprecated: false,
-                                is_async: false,
                                 implicit: false,
                                 gdepth: 0,
                                 mangle: None,
                                 is_extern: false,
                                 is_export: false,
+                                is_async: false,
                                 is_extension: false,
                                 parent: Some(d as usize),
                                 nested: BTreeMap::new(),
@@ -3463,7 +2939,7 @@ impl<'a> Sema<'a> {
         }
         // @data：自动生成 equals/hashCode/toString（用户若已显式定义同名方法则不覆盖）
         if self.typedefs[d as usize].is_data
-            && (kind == "class" || kind == "struct" || kind == "interface" || kind == "enum")
+            && (kind == "class" || kind == "struct" || kind == "enum")
         {
             // enum 在 C 层为 uint32_t，其 Ty 是 TyS::Enum；其余使用 TyS::Named
             let self_ty: Ty = if kind == "enum" {
@@ -3477,8 +2953,8 @@ impl<'a> Sema<'a> {
                 (
                     "equals".to_string(),
                     t_bool(),
-                    if kind == "enum" || kind == "interface" {
-                        // enum：C 层为 uint32_t，interface：C 层为胖指针 struct，other 都按值传递，不带 borrow
+                    if kind == "enum" {
+                        // enum：C 层为 uint32_t，other 按值传递，不带 borrow
                         vec![("other".to_string(), self_ty.clone(), None)]
                     } else {
                         vec![("other".to_string(), self_ty.clone(), Some("const".to_string()))]
@@ -3510,12 +2986,12 @@ impl<'a> Sema<'a> {
                     is_ref_return: false,
                     is_nogc: false,
                     is_deprecated: false,
-                    is_async: false,
                     implicit: false,
                     gdepth: 0,
                     mangle: None,
                     is_extern: false,
                     is_export: false,
+                    is_async: false,
                     is_extension: false,
                     parent: Some(d as usize),
                     nested: BTreeMap::new(),
@@ -3531,62 +3007,6 @@ impl<'a> Sema<'a> {
                 self.typedefs[d as usize].methods.insert(mname.clone(), fid);
             }
         }
-        if kind == "interface" {
-            if let Item::InterfaceDecl { methods, .. } = &item.k {
-                for m in methods {
-                    let f = FuncInfo {
-            fn_attrs: None,
-                        name: m.k.name.clone(),
-                        tok: m.tok.clone(),
-                        module: self.cur_mod_prefix.clone().unwrap_or_default(),
-                        owner: Some(d),
-                        params: Vec::new(),
-                        param_defaults: Vec::new(),
-                        ret: t_void(),
-                        generics: Vec::new(),
-                        vis: "public".to_string(),
-                        is_static: false,
-                        is_override: false,
-                        is_abstract: false,
-                        is_pure: false,
-                        is_nothrow: false,
-                        is_ref_return: false,
-                        is_nogc: false,
-                        is_deprecated: false,
-                        is_async: false,
-                        implicit: false,
-                gdepth: 0,
-                mangle: None,
-                is_extern: false,
-                is_export: false,
-                is_extension: false,
-                parent: Some(d as usize),
-                nested: BTreeMap::new(),
-                        body: m.k.default_body.as_ref(),
-                        ctor_init: None,
-                        varargs: false,
-                        acc_transform: None,
-                        multi_rec_transform: None,
-                        mutual_rec_transform: None,
-                    };
-                    self.funcs.push(f);
-                    let fid = self.funcs.len() - 1;
-                    let mut ps = Vec::new();
-                    let mut defaults: Vec<Option<EPtr>> = Vec::new();
-                    for p in &m.k.params {
-                        let ty = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, p.k.varargs);
-                        ps.push((p.k.name.clone(), ty, p.k.borrow.clone()));
-                        defaults.push(p.k.default.clone());
-                    }
-                    self.funcs[fid].params = ps;
-                    self.funcs[fid].param_defaults = defaults;
-                    self.funcs[fid].ret = self.resolve_type(&m.k.ret);
-                    self.typedefs[d as usize]
-                        .methods
-                        .insert(m.k.name.clone(), fid);
-                }
-            }
-        }
         // 嵌套类型
         let members_opt: Option<&Vec<ast::N<ast::Member>>> = match &item.k {
             Item::ClassDecl { members, .. } | Item::StructDecl { members, .. } => Some(members),
@@ -3600,7 +3020,6 @@ impl<'a> Sema<'a> {
                             (name, "class", generics, *is_abstract, *is_final)
                         }
                         Item::StructDecl { name, generics, .. } => (name, "struct", generics, false, false),
-                        Item::InterfaceDecl { name, generics, .. } => (name, "interface", generics, false, false),
                         Item::EnumDecl { name, .. } => (name, "enum", &Vec::new(), false, false),
                         Item::TypeAlias { name, generics, .. } => (name, "alias", generics, false, false),
                         _ => continue,
@@ -3657,7 +3076,7 @@ impl<'a> Sema<'a> {
             }
         };
         let td = &self.typedefs[target_id as usize];
-        if td.kind != "class" && td.kind != "struct" && td.kind != "interface" && td.kind != "enum" {
+        if td.kind != "class" && td.kind != "struct" && td.kind != "enum" {
             self.err("E3003", &item.tok, "N-7", "扩展目标必须是类/struct/interface/enum 类型", &[]);
             return;
         }
@@ -3721,7 +3140,6 @@ impl<'a> Sema<'a> {
                 is_ref_return: false,
                 is_nogc: false,
                 is_deprecated: false,
-                is_async: false,
                 body: Some(body),
                 ctor_init: None,
                 implicit: false,
@@ -3729,6 +3147,7 @@ impl<'a> Sema<'a> {
                 mangle: None,
                 is_extern: false,
                 is_export: false,
+                is_async: false,
                 is_extension: true,
                 parent: Some(target_id as usize),
                 nested: BTreeMap::new(),
@@ -4023,16 +3442,6 @@ impl<'a> Sema<'a> {
                 }
             }
         }
-        // 扩展方法体：扩展方法作为 Item::ExtensionDecl 注册，不会被上方的 FuncDecl 循环检查，
-        // 需在此统一语义检查，确保方法体内的 `this.<方法>`、`this.<字段>` 能正确解析到目标
-        // 类型的成员（尤其接口扩展方法里的 this.draw() 走 vtable 派发）。
-        for f in 0..self.funcs.len() {
-            let fi = &self.funcs[f];
-            if fi.is_extension && fi.body.is_some() {
-                self.set_active_module(&Some(fi.module.clone()));
-                self.check_func(f);
-            }
-        }
         self.set_active_module(&None);
         // Phase 1: 先检查类（跳过 E3037/E3008，避免无 main 时掩盖其他类错误）
         let n = self.typedefs.len() as u32;
@@ -4168,7 +3577,7 @@ impl<'a> Sema<'a> {
             return;
         }
         self.checked_funcs.insert(f);
-        let (params, ret, name, tok, owner, generics, body) = {
+        let (params, ret, name, tok, owner, generics, body, is_async) = {
             let fi = &self.funcs[f];
             (
                 fi.params.clone(),
@@ -4178,6 +3587,7 @@ impl<'a> Sema<'a> {
                 fi.owner,
                 fi.generics.clone(),
                 fi.body,
+                fi.is_async,
             )
         };
         let fi_gdepth = self.funcs[f].gdepth;
@@ -4192,6 +3602,8 @@ impl<'a> Sema<'a> {
         self.current_func = Some(f);
         self.cur_class = owner;
         self.cur_gdepth = fi_gdepth;
+        let saved_in_async = self.in_async;
+        self.in_async = is_async;
         // 实例函数的槽写入按实例号隔离（同一模板的多个实例互不覆盖）
         let saved_inst = self.cur_inst;
         let saved_try_depth = self.try_depth;
@@ -4244,7 +3656,6 @@ impl<'a> Sema<'a> {
                     is_used: false,
                     borrow: borrow.clone(),
                     idx: i,
-                    arena_region: None,
                     auto_counter: false,
                     known_len: None,
                 })),
@@ -4253,14 +3664,12 @@ impl<'a> Sema<'a> {
         let saved_narrow = std::mem::replace(&mut self.narrow, vec![HashMap::new()]);
         let saved_in_result = self.in_result;
         let saved_in_main = self.in_main;
-        let saved_in_async = self.in_async_fn;
         let saved_in_defer = self.in_defer;
         let saved_loop_depth = self.loop_depth;
         let saved_labels = std::mem::take(&mut self.loop_labels);
         let saved_iters = std::mem::take(&mut self.iter_targets);
         self.in_result = matches!(&*ret, TyS::Result(_));
         self.in_main = name == "main";
-        self.in_async_fn = if self.funcs[f].is_async { 1 } else { 0 };
         self.in_defer = 0;
         self.loop_depth = 0;
         // ctor：子类若有直接父类，构造函数必须通过 `: Base(args)` 初始化列表
@@ -4319,7 +3728,7 @@ impl<'a> Sema<'a> {
                         if vi.is_param || vi.is_const || vi.name.starts_with('_') {
                             continue;
                         }
-                        // autodrop 指针由后端在作用域退出时自动 ax_free，不触发 E7013。
+                        // drop 指针由后端在作用域退出时自动 ax_free，不触发 E7013。
                         // 此外，backend var_decl 已为 Str/Nullable/变长数组/Map/Result/
                         // Object/Error/Slice/class/interface/内建句柄等注册 defer DropHelper/StrFree，
                         // 作用域退出时自动释放，无需用户手写 free/defer free，故也不触发 E7013。
@@ -4400,7 +3809,7 @@ impl<'a> Sema<'a> {
         self.narrow = saved_narrow;
         self.in_result = saved_in_result;
         self.in_main = saved_in_main;
-        self.in_async_fn = saved_in_async;
+        self.in_async = saved_in_async;
         self.in_defer = saved_in_defer;
         self.loop_depth = saved_loop_depth;
         self.loop_labels = saved_labels;
@@ -4500,14 +3909,7 @@ impl<'a> Sema<'a> {
                     self.err("E3009", &ctor_tok, "文稿 6.1", "constructor `{0}` 没有给字段 `{1}` 赋值", &[&ctor_name, &fn_]);
                 }
             }
-            // override 检查（父类方法优先，其次 interface 声明）
-            let mut iface_names = HashSet::new();
-            let impls = self.typedefs[d as usize].impls.clone();
-            for &(iface_id, _) in &impls {
-                for (n, _) in self.all_iface_methods(iface_id) {
-                    iface_names.insert(n);
-                }
-            }
+            // override 检查（父类方法优先）
             let parent = self.typedefs[d as usize].parent;
             let methods: Vec<(String, usize)> = self.typedefs[d as usize]
                 .methods
@@ -4553,8 +3955,8 @@ impl<'a> Sema<'a> {
                             self.err("E3019", &m_tok, "文稿 6.2", "覆写 `{0}` 的签名与父类不一致", &[&mname]);
                         }
                     }
-                } else if m_ov && !iface_names.contains(mname) {
-                    self.err("E3016", &m_tok, "文稿 6.2", "`override` 没有对应的父类或 interface 方法", &[]);
+                } else if m_ov {
+                    self.err("E3016", &m_tok, "文稿 6.2", "`override` 没有对应的父类方法", &[]);
                 }
             }
             // 非抽象类必须实现父类的所有抽象方法
@@ -4575,153 +3977,36 @@ impl<'a> Sema<'a> {
                     }
                 }
             }
-            // interface 实现
-            for &(iface_id, ref iface_args) in &impls {
-                // 构建接口类型形参 → 实参的替换映射：
-                // interface I<T> 中的 T 被替换为 class Box<T> 声明处的 T，
-                // 或 class BoxInt : I<int> 中的 int，以便与类方法签名比较。
-                let iface_td = &self.typedefs[iface_id as usize];
-                let subst: HashMap<String, Ty> = iface_td
-                    .generics
+        }
+            if kind == "struct" {
+                let names: Vec<String> = self.typedefs[d as usize]
+                    .fields
                     .iter()
-                    .zip(iface_args.iter())
-                    .map(|((name, _), arg)| (name.clone(), arg.clone()))
+                    .map(|f| f.0.clone())
                     .collect();
-                for (iname, sig) in self.all_iface_methods(iface_id) {
-                    // 只沿父类链找实现——不能用 find_method：它的兜底会把
-                    // interface 方法签名本身返回回来（类接收者调 interface
-                    // 独有方法的路径），缺实现检测会被它骗成 Some。
-                    let mut m: Option<usize> = None;
-                    let mut cur = Some(d);
-                    while let Some(c) = cur {
-                        let td = &self.typedefs[c as usize];
-                        if let Some(&x) = td.methods.get(&iname) {
-                            m = Some(x);
-                            break;
-                        }
-                        cur = td.parent;
-                    }
-                    // 对 interface 方法签名应用类型实参替换，再与类方法比较。
-                    let iface_func = &self.funcs[sig];
-                    let sub_params: Vec<(String, Ty, Option<String>)> = iface_func
-                        .params
-                        .iter()
-                        .map(|(pn, ty, borrow)| {
-                            (pn.clone(), self.subst_ty(ty, &subst), borrow.clone())
-                        })
-                        .collect();
-                    let sub_ret = self.subst_ty(&iface_func.ret, &subst);
-                    match m {
-                        None => {
-                            if self.funcs[sig].body.is_none() {
-                                self.err("E3019", &tok, "文稿 6.3", "类 `{0}` 没有实现 interface 方法 `{1}`", &[&name, &iname]);
-                            }
-                        }
-                        Some(m) => {
-                            let same = {
-                                let a = &self.funcs[m];
-                                let params_match =
-                                    a.params.len() == sub_params.len()
-                                        && a.params.iter().zip(sub_params.iter()).all(
-                                            |(pa, pb)| {
-                                                if pa.1 == pb.1 {
-                                                    return true;
-                                                }
-                                                match (&*pa.1, &*pb.1) {
-                                                    (
-                                                        TyS::Named(DefId::Id(c), _),
-                                                        TyS::Named(DefId::Id(i), _),
-                                                    ) => {
-                                                        *c == d
-                                                            && self
-                                                                .typedefs
-                                                                .get(*i as usize)
-                                                                .map_or(
-                                                                    false,
-                                                                    |td| {
-                                                                        td.kind
-                                                                            == "interface"
-                                                                    },
-                                                                )
-                                                    }
-                                                    _ => false,
-                                                }
-                                            },
-                                        );
-                                params_match && a.ret == sub_ret
-                            };
-                            if !same {
-                                let m_tok = self.funcs[m].tok.clone();
-                                self.err("E3019", &m_tok, "文稿 6.3", "方法 `{0}` 与 interface 签名不一致", &[&iname]);
-                            }
-                        }
-                    }
+                let mut sorted = names.clone();
+                sorted.sort();
+                sorted.dedup();
+                if sorted.len() != names.len() {
+                    self.err("E3004", &tok, "N-4", "struct 字段重名", &[]);
                 }
             }
-        }
-        if kind == "struct" {
-            let names: Vec<String> = self.typedefs[d as usize]
-                .fields
-                .iter()
-                .map(|f| f.0.clone())
-                .collect();
-            let mut sorted = names.clone();
-            sorted.sort();
-            sorted.dedup();
-            if sorted.len() != names.len() {
-                self.err("E3004", &tok, "N-4", "struct 字段重名", &[]);
-            }
-        }
-        // 方法体（泛型模板的体不在此查——实例化后按具体类型重查，GX-04）
-        let is_template = !self.typedefs[d as usize].generics.is_empty();
-        if !is_template {
-            let mut holders: Vec<usize> = self
-                .typedefs[d as usize]
-                .methods
-                .values()
-                .copied()
-                .collect();
-            for &cf in self.typedefs[d as usize].ctors.values() {
-                holders.push(cf);
-            }
-            if kind == "interface" {
-                for (_, sig) in self.all_iface_methods(d) {
-                    holders.push(sig);
+            // 方法体（泛型模板的体不在此查——实例化后按具体类型重查，GX-04）
+            let is_template = !self.typedefs[d as usize].generics.is_empty();
+            if !is_template {
+                let mut holders: Vec<usize> = self
+                    .typedefs[d as usize]
+                    .methods
+                    .values()
+                    .copied()
+                    .collect();
+                for &cf in self.typedefs[d as usize].ctors.values() {
+                    holders.push(cf);
+                }
+                for f in holders {
+                    self.check_func(f);
                 }
             }
-            for f in holders {
-                self.check_func(f);
-            }
-        }
-    }
-
-    pub fn all_iface_methods(&self, d: u32) -> Vec<(String, usize)> {
-        let mut out: Vec<(String, usize)> = Vec::new();
-        let mut seen = HashSet::new();
-        self.all_iface_methods_rec(d, &mut seen, &mut out);
-        out
-    }
-
-    fn all_iface_methods_rec(
-        &self,
-        d: u32,
-        seen: &mut HashSet<u32>,
-        out: &mut Vec<(String, usize)>,
-    ) {
-        if !seen.insert(d) {
-            return;
-        }
-        if let Some(td) = self.typedefs.get(d as usize) {
-            for (name, m) in &td.methods {
-                match out.iter_mut().find(|(n, _)| n == name) {
-                    Some(e) => e.1 = *m,
-                    None => out.push((name.clone(), *m)),
-                }
-            }
-            for &e in &td.extends {
-                self.all_iface_methods_rec(e, seen, out);
-            }
-        }
     }
 
     pub fn find_method(&self, d: u32, name: &str) -> Option<usize> {
@@ -4734,26 +4019,6 @@ impl<'a> Sema<'a> {
                 cur = td.parent;
             } else {
                 cur = None;
-            }
-        }
-        // interface 自身的 extends 链也是方法来源（B extend A 时 b.a_method()）
-        if let Some(td) = self.typedefs.get(d as usize) {
-            if td.kind == "interface" {
-                let exts = td.extends.clone();
-                for e in exts {
-                    if let Some(m) = self.find_method(e, name) {
-                        return Some(m);
-                    }
-                }
-            }
-        }
-        if let Some(td) = self.typedefs.get(d as usize) {
-            for &(i, _) in &td.impls {
-                for (n, m) in self.all_iface_methods(i) {
-                    if n == name {
-                        return Some(m);
-                    }
-                }
             }
         }
         None
@@ -4921,14 +4186,6 @@ impl<'a> Sema<'a> {
                     out.push(format!("  extends: {}", pd.name));
                 }
             }
-            if !td.impls.is_empty() {
-                let ifs: Vec<String> = td
-                    .impls
-                    .iter()
-                    .filter_map(|&(i, _)| self.typedefs.get(i as usize).map(|d| d.name.clone()))
-                    .collect();
-                out.push(format!("  implements: {}", ifs.join(", ")));
-            }
             for (fname, fty, _, _) in &td.fields {
                 out.push(format!("  field {}: {}", fname, self.ts(fty)));
             }
@@ -5029,9 +4286,6 @@ impl<'a> AssignCtx for Sema<'a> {
     fn is_subclass(&self, sub_id: u32, super_id: u32) -> bool {
         Sema::is_subclass(self, sub_id, super_id)
     }
-    fn implements(&self, class_id: u32, iface_id: u32) -> bool {
-        Sema::implements(self, class_id, iface_id)
-    }
 }
 
 // ---------------------------------------------------------------- 入口
@@ -5065,28 +4319,3 @@ pub fn analyze_multi<'a>(
     s
 }
 
-/// X-P1-4：查找 C.bind 头文件。
-/// 搜索顺序：入口文件所在目录 → 当前工作目录 → axc 同目录的 axc/ 标准库目录。
-fn find_bound_header(header_name: &str, entry_path: &str) -> Option<std::path::PathBuf> {
-    let candidates: Vec<std::path::PathBuf> = vec![
-        // 入口文件所在目录
-        std::path::Path::new(entry_path)
-            .parent()
-            .unwrap_or(std::path::Path::new("."))
-            .join(header_name),
-        // 当前工作目录
-        std::path::Path::new(".").join(header_name),
-        // axc 同目录的 axc/ 标准库目录
-        {
-            let mut p = std::env::current_exe().ok()?;
-            p.pop(); // exe 所在目录
-            p.join("axc").join(header_name)
-        },
-    ];
-    for cand in candidates {
-        if cand.is_file() {
-            return Some(cand);
-        }
-    }
-    None
-}

@@ -6,7 +6,6 @@
 //   alignof(类型)（既有能力回归：int/int32）
 //   alignof(变量)（新支持：局部变量 / struct 变量——消歧生成 _Alignof(CType)）
 //   alignof(表达式)（新支持）
-import std.strconv
 
 class Point {
     int x
@@ -20,17 +19,17 @@ struct Vec2 {
 }
 
 int main() {
-    println(strconv.itoa(sizeof(int)))
-    println(strconv.itoa(sizeof(string)))
-    println(strconv.itoa(sizeof(bool)))
-    println(strconv.itoa(sizeof(decimal)))
-    println(strconv.itoa(sizeof(Point)))
+    println(sizeof(int))
+    println(sizeof(string))
+    println(sizeof(bool))
+    println(sizeof(decimal))
+    println(sizeof(Point))
     int v = 42
-    println(strconv.itoa(sizeof(v)))
-    println(strconv.itoa(alignof(int)))
-    println(strconv.itoa(alignof(int32)))
-    println(strconv.itoa(alignof(v)))
-    println(strconv.itoa(alignof(Vec2)))
-    println(strconv.itoa(alignof(v + 1)))
+    println(sizeof(v))
+    println(alignof(int))
+    println(alignof(int32))
+    println(alignof(v))
+    println(alignof(Vec2))
+    println(alignof(v + 1))
     return 0
 }

@@ -1,7 +1,6 @@
 // tests/run/path_test.ax —— 标准库 path 模块测试用例
 // 对标 Go path 包（斜杠分隔路径）
 
-import std.strconv
 import std.path
 
 int main() {
@@ -77,11 +76,11 @@ int main() {
 
     // path.isAbs 测试
     println("isAbs(/a/b)=")
-    println(strconv.itoa(std.path.isAbs("/a/b")))
+    println(std.path.isAbs("/a/b"))
     // 期望: 1
 
     println("isAbs(a/b)=")
-    println(strconv.itoa(std.path.isAbs("a/b")))
+    println(std.path.isAbs("a/b"))
     // 期望: 0
 
     return 0

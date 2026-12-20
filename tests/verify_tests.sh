@@ -57,7 +57,7 @@ expect_rc_for() {
         |Robust-RT-arr-pop-empty.ax|Robust-RT-div-zero-int.ax|Robust-RT-empty-arr.ax\
         |Robust-RT-float-inf.ax|Robust-RT-int64-min-neg.ax|Robust-RT-map-missing-key.ax\
         |Robust-RT-narrow-oor.ax        |Robust-RT-shift-neg.ax|Robust-RT-shift-oor.ax\
-        |array_bounds.ax|int_overflow.ax) echo "2" ;;
+        |array_bounds.ax|int_overflow.ax|ptr_use_after_free_test.ax) echo "2" ;;
         *) echo "0" ;;
     esac
 }

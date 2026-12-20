@@ -29,11 +29,11 @@ extern "C" {
  */
 string join(string[] parts) {
     string result = ""
-    for i in 0..parts.len().step(1) {
+    for i in 0..parts.len() {
         string part = parts[i]
         if part.len() > 0 {
             if result.len() > 0 {
-                if std.string.endsWith(result, "/") == 0 && std.string.startsWith(part, "/") == 0 {
+                if !std.string.endsWith(result, "/") && !std.string.startsWith(part, "/") {
                     result = result + "/"
                 }
             }
@@ -56,7 +56,7 @@ string dir(string path) {
         return "."
     }
     string result = ""
-    for i in (0..n - 1).step(1) {
+    for i in (0..n - 1) {
         if i > 0 {
             result = result + "/"
         }
@@ -123,7 +123,7 @@ string[] split(string path) {
     string[] parts = path.split("/")
     int n = parts.len()
     string dirPart = ""
-    for i in (0..n - 1).step(1) {
+    for i in (0..n - 1) {
         if i > 0 {
             dirPart = dirPart + "/"
         }
@@ -155,7 +155,7 @@ string clean(string path) {
         if p == ".." {
             if result.len() > 0 && result[result.len() - 1] != ".." {
                 string[] newResult = []
-                for j in (0..result.len() - 1).step(1) {
+                for j in (0..result.len() - 1) {
                     newResult.push(result[j])
                 }
                 result = newResult
@@ -171,7 +171,7 @@ string clean(string path) {
     free(parts)
 
     string joined = ""
-    for j in 0..result.len().step(1) {
+    for j in 0..result.len() {
         if j > 0 {
             joined = joined + "/"
         }
@@ -179,7 +179,7 @@ string clean(string path) {
     }
     free(result)
 
-    if std.string.startsWith(path, "/") == 1 && joined.len() > 0 {
+    if std.string.startsWith(path, "/") && joined.len() > 0 {
         joined = "/" + joined
     }
     if joined.len() == 0 {
@@ -192,9 +192,9 @@ string clean(string path) {
  * 函数名：isAbs
  * 功能：判断路径是否为绝对路径（以斜杠开头）
  * 输入参数：path (string) - 待判断的路径
- * 输出参数：int - 1 表示绝对路径，0 表示相对路径
+ * 输出参数：bool - true 表示绝对路径，false 表示相对路径
  */
-int isAbs(string path) {
+bool isAbs(string path) {
     return std.string.startsWith(path, "/")
 }
 

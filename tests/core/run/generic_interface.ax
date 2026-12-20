@@ -1,6 +1,5 @@
 // tests/core/run/generic_interface.ax —— 泛型接口 interface I<T>
 // 覆盖：泛型接口声明、接口方法签名中使用类型参数、多类型参数接口
-import std.strconv
 
 interface I<T> {
     int getValue();

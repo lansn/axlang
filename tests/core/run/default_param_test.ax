@@ -4,7 +4,6 @@
 //   2. 多参数部分有默认值：g(5) 用 b=10 默认值
 //   3. 所有参数都有默认值：h()、h(5)、h(5,6) 均可
 //   4. 默认值与非默认参数混合：i(1) 用 b=10,c=20 默认值
-import std.strconv
 
 int add_default(int x = 10) {
     return x
@@ -23,15 +22,15 @@ int mixed(int a, int b = 10, int c = 20) {
 }
 
 int main() {
-    println(strconv.itoa(add_default()))
-    println(strconv.itoa(add_default(7)))
-    println(strconv.itoa(mul_two(3)))
-    println(strconv.itoa(mul_two(3, 4)))
-    println(strconv.itoa(all_default()))
-    println(strconv.itoa(all_default(5)))
-    println(strconv.itoa(all_default(5, 6)))
-    println(strconv.itoa(mixed(1)))
-    println(strconv.itoa(mixed(1, 2)))
-    println(strconv.itoa(mixed(1, 2, 3)))
+    println(add_default())
+    println(add_default(7))
+    println(mul_two(3))
+    println(mul_two(3, 4))
+    println(all_default())
+    println(all_default(5))
+    println(all_default(5, 6))
+    println(mixed(1))
+    println(mixed(1, 2))
+    println(mixed(1, 2, 3))
     return 0
 }

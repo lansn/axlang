@@ -16,13 +16,11 @@ import std.strconv
 // 将单个字符按百分比编码（%HH），保留字母、数字及 -_.~ 等不编码字符。
 string pctEncodeChar(string ch) {
     string unreserved = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~"
-    int i = 0
-    while i < unreserved.len() {
+    for i in 0..unreserved.len() {
         string c = unreserved.at(i) ?? ""
         if c == ch {
             return ch
         }
-        i = i + 1
     }
     // 非保留字符：获取字符码点并 %HH 编码
     int code = int(ch.codepointAt(0) ?? 0)
@@ -42,9 +40,6 @@ string pctEncodeChar(string ch) {
  * 修订日期：2026-12-03
  */
 string[] parseUrl(string url) {
-    string[] result = []
-    result.resize(3)
-
     // 分离 scheme 和其余部分：url.split("://") -> ["http", "host:port/path"]
     string[] schemeParts = url.split("://")
     string rest = schemeParts[1]
@@ -56,12 +51,10 @@ string[] parseUrl(string url) {
 
     // 重建 path（确保以 "/" 开头，无路径时默认 "/")
     string path = ""
-    int i = 1
     int n = pathParts.len()
-    while i < n {
+    for i in 1..n {
         path = path + "/"
         path = path + pathParts[i]
-        i = i + 1
     }
     if path == "" {
         path = "/"
@@ -77,9 +70,7 @@ string[] parseUrl(string url) {
     }
     free(hostParts)
 
-    result[0] = host
-    result[1] = portStr
-    result[2] = path
+    string[] result = [host, portStr, path]
     return result
 }
 
@@ -92,15 +83,13 @@ string[] parseUrl(string url) {
  */
 string urlEncode(string s) {
     string result = ""
-    int i = 0
-    while i < s.len() {
+    for i in 0..s.len() {
         string ch = s.at(i) ?? ""
         if ch == " " {
             result = result + "%20"
         } else {
             result = result + pctEncodeChar(ch)
         }
-        i = i + 1
     }
     return result
 }

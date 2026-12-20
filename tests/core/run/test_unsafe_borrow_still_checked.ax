@@ -1,0 +1,11 @@
+// EXPECT: E7014
+// 验证：borrow checker 在 `unsafe {}` 块内**继续生效`。
+// 在 unsafe 块内，释放被借用的变量仍应报 E7014。
+int main() {
+    int[] arr = [1, 2, 3];
+    unsafe {
+        int[]* p = &arr   // arr 被 p 借用（active_borrows 登记 arr）
+        free(arr)         // E7014：arr 正在被借用，不能释放
+    }
+    return 0
+}

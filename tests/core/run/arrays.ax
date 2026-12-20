@@ -1,5 +1,4 @@
 // tests/run/arrays.ax —— 数组
-import std.strconv
 
 int main() {
     var arr = [0, 0, 0, 0, 0]
@@ -13,11 +12,11 @@ int main() {
         total = total + arr[i]
     }
     println("total=")
-    println(strconv.itoa(total))
+    println(total)
     println("arr[0]=")
-    println(strconv.itoa(arr[0]))
+    println(arr[0])
     println("arr[4]=")
-    println(strconv.itoa(arr[4]))
+    println(arr[4])
     free(arr)
     return 0
 }

@@ -5,7 +5,9 @@ import std.io
 
 int* bad_return_local() {
     int x = 10
-    return &x  // E7011：x 随函数结束而释放
+    unsafe {
+        return &x  // E7011：x 随函数结束而释放
+    }
 }
 
 int main() {

@@ -1,23 +1,22 @@
 // tests/run/rand_test.ax —— 标准库 std.crypto.rand（加密安全随机数）。所有函数采用 camelCase 命名。
-import std.strconv
 import std.crypto.rand
 
 int main() {
     // 测试 rand.intN(n)：[0, n) 范围随机整数
     println("rand.intN(100)=")
     int r1 = std.crypto.rand.intN(100)
-    println(strconv.itoa(r1))
+    println(r1)
 
     println("rand.intN(1000)=")
     int r2 = std.crypto.rand.intN(1000)
-    println(strconv.itoa(r2))
+    println(r2)
 
     // 测试 rand.bytes(n)：n 个随机字节
     println("rand.bytes(16)=")
     int[] b1 = std.crypto.rand.bytes(16)
     int i1 = 0
     for i1 < 16 {
-        println(strconv.itoa(b1[i1]))
+        println(b1[i1])
         i1 = i1 + 1
     }
 
@@ -25,7 +24,7 @@ int main() {
     println("rand.read(buf)=")
     int[] buf = [0, 0, 0, 0, 0, 0, 0, 0]
     int n = std.crypto.rand.read(buf)
-    println(strconv.itoa(n))
+    println(n)
     // 注意：read 会消耗 buf 的所有权，之后不能再访问 buf
     free(b1)
 

@@ -1,0 +1,35 @@
+// tests/run/drop_test.ax —— drop 指针修饰符运行时测试
+// 验证点：
+//   1. drop int* = null 离开作用域自动释放，退化为空操作，不崩溃
+//   2. drop 指针在嵌套作用域中独立生命周期
+//   3. 普通 int* 不带 drop 不受影响（可正常使用，由用户负责释放）
+import std.strconv
+
+int main() {
+    unsafe {
+        // ---------- 1. drop int* = null ----------
+        {
+            drop int* p = null
+        } // p 为 null，自动释放退化为空操作，不崩溃
+
+        // ---------- 2. 嵌套作用域中多个 drop 指针 ----------
+        {
+            drop int* a = null
+            drop int* b = null
+            {
+                drop int* c = null
+            } // c 离开作用域自动释放
+        } // a、b 离开作用域自动释放
+
+        // ---------- 3. 普通 int* 不受 drop 影响 ----------
+        {
+            int x = 7
+            int* p = &x
+            println(strconv.itoa(*p))   // 7
+            *p = 21
+            println(strconv.itoa(x))    // 21
+        } // p 是普通指针，指向栈变量，无需释放
+    }
+    println("done")
+    return 0
+}

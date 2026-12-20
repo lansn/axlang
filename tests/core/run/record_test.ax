@@ -11,12 +11,12 @@ int main() {
     map<string, int> r = {}
     r["version"] = 1
     println("version=")
-    println(strconv.itoa(r["version"]))
+    println(r["version"])
 
     // 字段更新
     r["version"] = 2
     println("version2=")
-    println(strconv.itoa(r["version"]))
+    println(r["version"])
 
     // record 相等比较（逐字段，避免 map == 编译错误）
     map<string, int> r1 = { a: 1, b: 2 }

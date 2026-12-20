@@ -17,13 +17,12 @@ use std::path::Path;
 use crate::frontend::ast;
 use crate::backend;
 use crate::driver::compile;
-use crate::dap::server::DapServer;
 use crate::diag::Diags;
 use crate::frontend::lexer;
 use crate::frontend::parser;
 use crate::backend::san;
 use crate::sema::{self, ExtraMod};
-use crate::semver::{SemVer, VersionReq};
+use semver::{SemVer, VersionReq};
 use serde_json::Value;
 
 // ---------------------------------------------------------------- 用户模块加载
@@ -188,10 +187,7 @@ fn load_module_rec(
     stack.push(joined.to_string());
     // 先加载它导入的用户模块（拓扑序：被导入者先进 arena）
     for item in &m.items {
-        if let ast::Item::Import { path, c_header, c_bind, .. } = &item.k {
-            // B5：C.header 是 #include 透传，不是 ax 模块
-            // X-P1-4：C.bind 是自动绑定，也不是 ax 模块
-            if c_header.is_some() || c_bind.is_some() { continue; }
+        if let ast::Item::Import { path, .. } = &item.k {
             let j = path.join(".");
             if !sema::INTERNAL_BUILTINS.contains(&path[0].as_str()) {
                 load_module_rec(
@@ -315,10 +311,7 @@ fn load_user_imports<'a>(
         deps_map.insert(dep.name.clone(), if dir.is_dir() { Some(dir) } else { None });
     }
     for item in &entry.items {
-        if let ast::Item::Import { path, c_header, c_bind, .. } = &item.k {
-            // B5：C.header 是 #include 透传，不是 ax 模块
-            // X-P1-4：C.bind 是自动绑定，也不是 ax 模块
-            if c_header.is_some() || c_bind.is_some() { continue; }
+        if let ast::Item::Import { path, .. } = &item.k {
             let j = path.join(".");
             if !sema::INTERNAL_BUILTINS.contains(&path[0].as_str()) {
                 load_module_rec(
@@ -535,76 +528,63 @@ fn find_compiler_in_dir(dir: &Path, kind: CompilerKind) -> Option<std::path::Pat
 }
 
 /// 从配置文件读取指定 KEY 的值（JSON 格式）。
-fn read_cc_config(key: &str) -> Option<String> {
+/// 配置文件采用扁平 key-value 结构：{"KEY": "VALUE", ...}
+/// 支持无限数量的配置项，每个键对应一个字符串值。
+pub fn read_cc_config(key: &str) -> Option<String> {
     let config_path = cc_config_path()?;
     let content = std::fs::read_to_string(&config_path).ok()?;
-    // 简单 JSON 解析：按行查找 "KEY": "VALUE" 模式
-    for line in content.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with("//") || line.starts_with('#') {
-            continue;
-        }
-        // 匹配 "KEY": "VALUE" 或 "KEY": VALUE
-        let pattern = format!("\"{}\"", key);
-        if let Some(idx) = line.find(&pattern) {
-            let after = &line[idx + pattern.len()..];
-            let after = after.trim_start();
-            if after.starts_with(':') {
-                let val = after[1..].trim_start();
-                // 去掉尾部的逗号
-                let val = val.trim_end_matches(',').trim();
-                // 去掉引号
-                if let Some(v) = val.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
-                    return Some(v.to_string());
-                } else {
-                    return Some(val.to_string());
-                }
-            }
-        }
-    }
-    None
+    let entries: std::collections::BTreeMap<String, String> = serde_json::from_str(&content).ok()?;
+    entries.get(key).cloned()
 }
 
 /// 将 KEY=VALUE 写入配置文件（JSON 格式，更新已有 key，或追加新行）。
 /// 类似 `go env -w KEY=VALUE` 的持久化机制。
-fn write_cc_config(key: &str, value: &str) {
+/// 配置文件采用扁平 key-value 结构，支持无限数量的配置项。
+pub fn write_cc_config(key: &str, value: &str) {
     if let Some(config_path) = cc_config_path() {
-        // 确保目录存在（axc_exe_dir 已存在，无需 create_dir_all）
         let mut entries: std::collections::BTreeMap<String, String> =
             std::collections::BTreeMap::new();
         if let Ok(content) = std::fs::read_to_string(&config_path) {
-            // 简单解析现有 JSON
-            for line in content.lines() {
-                let line = line.trim();
-                if line.is_empty() || line.starts_with('{') || line.starts_with('}') {
-                    continue;
-                }
-                if line.starts_with("//") || line.starts_with('#') {
-                    continue;
-                }
-                // 去掉尾部逗号
-                let line = line.trim_end_matches(',').trim();
-                if let Some((k, v)) = line.split_once(':') {
-                    let k = k.trim().trim_matches('"');
-                    let v = v.trim().trim_matches('"');
-                    entries.insert(k.to_string(), v.to_string());
-                }
+            if let Ok(parsed) =
+                serde_json::from_str::<std::collections::BTreeMap<String, String>>(&content)
+            {
+                entries = parsed;
             }
         }
         entries.insert(key.to_string(), value.to_string());
-        // 序列化为 JSON
-        let mut json = String::from("{\n");
-        let mut first = true;
-        for (k, v) in &entries {
-            if !first {
-                json.push_str(",\n");
+        let json = serde_json::to_string_pretty(&entries).unwrap_or_else(|_| {
+            // 回退：手写紧凑 JSON
+            let mut s = String::from("{\n");
+            let mut first = true;
+            for (k, v) in &entries {
+                if !first {
+                    s.push_str(",\n");
+                }
+                s.push_str(&format!("  \"{}\": \"{}\"", escape_json(k), escape_json(v)));
+                first = false;
             }
-            json.push_str(&format!("  \"{}\": \"{}\"", k, v));
-            first = false;
-        }
-        json.push_str("\n}\n");
+            s.push_str("\n}\n");
+            s
+        });
         let _ = std::fs::write(&config_path, json);
     }
+}
+
+/// 转义 JSON 字符串中的特殊字符，防止注入或破坏 JSON 结构。
+fn escape_json(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// 默认 C 编译器查找逻辑。
@@ -1701,23 +1681,6 @@ fn copy_dir_recursive(src: &std::path::Path, dst: &std::path::Path) -> std::io::
     Ok(())
 }
 
-/// `axc lsp` 子命令：启动语言服务器，通过 stdin/stdout 进行 JSON-RPC 通信。
-/// 供 VS Code、Vim、Emacs 等编辑器/IDE 集成。
-///
-/// Phase 1 当前支持：initialize / initialized / shutdown / exit，
-/// 以及 textDocument/didOpen/didChange/didClose 骨架（与 SemanticCache 集成）。
-/// 后续阶段将加 publishDiagnostics、go-to-definition、hover 等。
-pub fn run_lsp(_opts: &Opts) -> i32 {
-    let mut server = crate::lsp::server::LspServer::new();
-    match server.run() {
-        Ok(()) => 0,
-        Err(e) => {
-            eprintln!("axc lsp: 服务器退出，错误：{e}");
-            1
-        }
-    }
-}
-
 /// 版本是否是 40 位十六进制 commit sha。
 fn is_commit_sha(v: &str) -> bool {
     v.len() == 40 && v.chars().all(|c| c.is_ascii_hexdigit())
@@ -2376,24 +2339,6 @@ fn run_compile_std(opts: &Opts) -> i32 {
     0
 }
 
-/// `axc debug` 子命令（X-P1-3 调试器集成）：启动 DAP 调试器服务器，
-/// 通过 stdin/stdout 与 IDE（VS Code 等）进行 JSON-RPC 通信。
-/// 用法：`axc debug [被调试程序路径] [程序参数...]`
-pub fn run_debug(debug_args: &[String]) -> i32 {
-    eprintln!("axc debug: 启动 DAP 调试器服务器...");
-    if !debug_args.is_empty() {
-        eprintln!("axc debug: 被调试程序：{}", debug_args.join(" "));
-    }
-    let mut server = DapServer::new();
-    match server.run() {
-        Ok(()) => 0,
-        Err(e) => {
-            eprintln!("axc debug: 服务器退出：{e}");
-            1
-        }
-    }
-}
-
 /// `axc run` / `axc build` / `axc check` 主分发：解析参数、加载模块、语义分析、C 代码生成、编译链接运行。
 pub fn run(argv: &[String]) -> i32 {
     let mut opts = parse_args(argv);
@@ -2434,18 +2379,6 @@ pub fn run(argv: &[String]) -> i32 {
         }
         return crate::frontend::fmt::run_fmt(&opts.files, opts.out.as_deref());
     }
-    // `axc lsp` 子命令（C3 工具链三件套之三）：语言服务器协议。
-    // 通过 stdin/stdout 进行 JSON-RPC 通信，供 IDE/编辑器集成。
-    if opts.cmd == "lsp" {
-        return run_lsp(&opts);
-    }
-
-    // `axc debug` 子命令（X-P1-3 调试器集成）：启动 DAP 调试器服务器。
-    // debug 子命令不经过 Opts 解析（由 main.rs 拦截），此处作为兜底保留。
-    if opts.cmd == "debug" {
-        return run_debug(&opts.files);
-    }
-
     // `axc get` 子命令（C1 包管理）：按 package.json [deps] 拉取/更新依赖到 vendor/
     // 并维护 package.lock 版本锁定。不需要 file 参数。
     if opts.cmd == "get" {

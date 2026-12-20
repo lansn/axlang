@@ -7,7 +7,7 @@ int main() {
     m["b"] = 2
     int v = m["a"]
     println("m[a]=")
-    println(strconv.itoa(v))
+    println(v)
     bool has = m["b"] != 0
     println("has b=")
     println(strconv.formatBool(has))

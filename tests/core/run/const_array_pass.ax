@@ -1,13 +1,12 @@
 // tests/run/const_array_pass.ax —— const 数组字面量支持测试
-import std.strconv
 
 int main() {
     // const int 数组
     const int[3] nums = [1, 2, 3]
-    println(strconv.itoa(nums[0]))
-    println(strconv.itoa(nums[1]))
-    println(strconv.itoa(nums[2]))
-    println(strconv.itoa(nums.len()))
+    println(nums[0])
+    println(nums[1])
+    println(nums[2])
+    println(nums.len())
 
     // const string 数组
     const string[2] words = ["hello", "world"]
@@ -27,7 +26,7 @@ int main() {
 
     // 使用 const 数组元素在表达式中
     var x = nums[0] + nums[1] + nums[2]
-    println(strconv.itoa(x))
+    println(x)
 
     return 0
 }
