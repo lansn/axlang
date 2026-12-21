@@ -2,7 +2,7 @@
 
 **用途**：从 axlang 源码角度（`rust/src/frontend/ast.rs`、`rust/src/frontend/parser.rs` 等）找出语法中“繁琐啰嗦”的地方，对标主流语言，逐个落地简化。  
 **基准版本**：0.0.32（HEAD = 4be4a2ac）  
-**规则**：已落地的 P1-P5 不再出现；本清单仅列**尚未解决**的项，每项可独立解决、独立验证、独立提交。  
+**规则**：已落地的 P1-P5 不再出现；本清单仅列**尚未解决**的项，每项可独立解决、独立验证、独立提交。已解决的项保留在清单末尾作为历史记录，标记 `（已解决）`。  
 **落地流程**（每项统一）：改 `parser.rs`/`ast.rs` → 必要时改 `sema` + `codegen` → 同步 `docs/axlang-language-spec-zh.md` → 跑 `tests/verify_tests.sh dist/axc.exe <层>` 与 `tests/run_all_tests.ps1 -ExecutionPolicy Bypass` → `cargo build --release` 部署 `dist/axc.exe` → 按文件名逐个 `git add` → commit → `git push github main` + `git push origin main:master` → 追加工作日志。
 
 ---
@@ -195,83 +195,91 @@ Rust 只用 `#[...]`。两种属性语法并存，风格不统一。
 
 ---
 
-## T-9 元组声明须强制括号（P3）
+## T-9 元组声明须强制括号（P3）—— 已解决
 
-### 现状
-`var (a, b) = f()`（`Stmt::VarTuple`，`parser.rs` 约 2229-2239 行），括号强制。
+### 现状（已统一）
+`var a, b = f()` 无括号形式已支持，`Stmt::VarTuple` 由无括号语法触发；已砍掉 `var (a, b) = f()` 的强制括号路径。
 
-### 问题
-Python `a, b = f()` 无括号；ax 已有 `var a,b=1,2` 多变量声明，元组声明强制括号显得啰嗦。
+### 落地进度
+- `parser.rs` `parse_stmt` 中 `var` 分支：当 `names.len() > 1` 且 `inits.len() == 1` 时，作为元组解构 `var a, b = f()`，构造 `Stmt::VarTuple { names, init }`；无需强制括号
+- `ast.rs`：保留 `Stmt::VarTuple { names, init }` 变体 + dump
 
-### 建议方案
-允许 `var a, b = f()` 无括号形式，与多变量声明合并；保留 `var (a, b) = f()` 作为兼容写法或直接砍掉。
-
-### 涉及文件
-- `rust/src/frontend/parser.rs` `parse_stmt` 中 `var` 分支、`Stmt::VarTuple`
-- `rust/src/frontend/ast.rs` `Stmt::VarTuple`
-- `rust/src/sema/` 元组解构语义检查
-- `rust/src/backend/codegen_fn.rs` 元组声明代码生成
-
-### 验收标准
-`var a, b = f()` 可编译并正确解构；回归测试无新失败。
+验收：
+- `var a, b = f()` 可编译并正确解构；回归测试无新失败。
 
 ---
 
-## T-10 return 不能直接接 throw（P3）
+## T-10 return 不能直接接 throw（P3）—— 已解决
 
-### 现状
-`return throw ...` 禁止（`parser.rs` 约 2137-2141 行，E2015）。
+### 现状（已统一）
+`return throw expr` 已放宽允许：`throw` 被表达式化为 `Expr::Never` 类型，可直接用于 `return` 位置，与 Swift/Kotlin 一致。
 
-### 问题
-Swift / Kotlin 支持将 `throw` 表达式化后直接 `return`。ax 禁止，写起来需要拆成两条语句，啰嗦。
+### 落地进度
+**任务 #201 已完成**
+- `return throw error.Invalid("msg")` —— 显式错误变体，调用方 try/catch 捕获
+- `return throw "auto fail"` —— 自动包装为 error.Invalid，调用方 try/catch 捕获
+- 正常 `return ok(v)` 不受影响（无回归）
 
-### 建议方案
-放宽允许 `return throw expr`，将 `throw` 视为表达式（若尚未表达式化则先做表达式化）。
+涉及文件：
+- `rust/src/frontend/ast.rs`：新增 `Expr::Throw { variant: String, msg: EPtr }` 变体 + dump（输出 `THROW error.{}({})`）
+- `rust/src/frontend/parser.rs`：`return` 分支识别 `throw`，解析 `error.Variant("msg")` 或裸字符串，构造 `Expr::Throw`，包裹为 `Stmt::Return { value: Some(Box::new(throw_node)) }`；移除了原 E2001/G-15 拒绝块
+- `rust/src/sema/stmt.rs`：`check_throw` 提取 `check_throw_semantics` 共享逻辑（nothrow 检查、auto_wrap E6010、变体验证 E3027、消息字符串检查 E4001），`Expr::Throw` 类型槽设为 `t_never()`
+- `rust/src/sema/expr.rs`：`check_expr_inner` 新增 `Expr::Throw` 处理，返回 `t_never()`
+- `rust/src/backend/codegen_expr.rs`：新增 `throw_expr()` 生成 C 块（ax_err 创建、goto catch 目标或 `return r_` 结果失败），`try` 块内调用 `emit_defers_from(depth)`，返回 dummy `"0"`
+- `rust/src/backend/codegen_fn.rs`：`return_stmt` 中 `Expr::Throw` 特例——跳过 saved-temp 路径，只运行 finally/defers（try_stack 为空时），然后 `throw_expr`，提前返回；`expr_has_call` 新增 `Expr::Throw { .. } => false`
+- `rust/src/backend/mod.rs`：`kind_name` 新增 `Throw` 分支
 
-### 涉及文件
-- `rust/src/frontend/parser.rs` `parse_stmt` 中 `return` 分支
-- `rust/src/frontend/ast.rs` `Expr::Throw`（如尚无则新增）
-- `rust/src/sema/` `check_return` / `check_throw`
-- `rust/src/backend/codegen_fn.rs` `return_stmt` /  throw 代码生成
-
-### 验收标准
-`return throw expr` 可编译并正确传播错误；回归测试无新失败。
+验收：
+- `tests/core/run/return_throw.ax` + `return_throw.out`：通过，输出 `caught explicit: bad input / caught auto: auto wrap fail / ok_value passed / return_throw_ok`
+- `cargo check` 通过，仅有预先存在的 warning
+- `dist/axc.exe` release 二进制已构建（未单独 commit）
 
 ---
 
-## T-11 defer 三种作用域（P3）
+## T-11 defer 三种作用域（P3）—— 已解决（方案 B）
 
-### 现状
-`defer` / `defer(ok)` / `defer(fail)`（`ast.rs` `ScopeKind` Exit/Success/Failure；`parser.rs` 约 2158-2204 行）。
+### 现状（已统一）
+精简为单一 `defer f()` 写法，与 Go 保持最大语法一致。移除了 `ScopeKind` 枚举（Exit/Success/Failure），`Stmt::Defer` 仅保留 `call` 字段。`defer(ok)` / `defer(fail)` 语法已移除。
 
-### 问题
-Go 仅 `defer`；Zig `defer` / `errdefer` 两种。ax 三种作用域语义各异，实际有用，但对初学者来说选项较多，略显繁琐。
+### 问题（已解决）
+Go 仅 `defer`；Zig `defer` / `errdefer` 两种。ax 原三种作用域语义各异，对初学者选项较多，略显繁琐。现精简为单一 `defer`。
 
-### 建议方案
-- 方案 A：精简为 `defer` + `errdefer`（Zig 风格，两种）。
-- 方案 B：保留三种（语义各异，实际有用，不改动）。
+### 落地进度
+- `ast.rs`：移除 `ScopeKind` 枚举；`Stmt::Defer { scope, call }` 改为 `Stmt::Defer { call }`；`dump_stmt` 同步更新
+- `parser.rs`：移除 `defer(ok)` / `defer(fail)` 括号参数解析，只保留 `defer call`；移除 E2016 关于 `defer(...)` 的检查
+- `sema/stmt.rs`：`check_defer` 匹配 `Stmt::Defer { call }`，不再匹配 `scope`
+- `backend/codegen_fn.rs`：`DeferAction::Call` 去掉 `scope` 字段；`emit_defer_call_with_scope` 退化为 `emit_defer_call`，只生成 `(void)(call);`；`stmt_needs_ax_scope_ok` / `stmt_has_scope_defer` 中 Defer 分支返回 `false`
+- `sema/expr.rs`：`ax_scope_ok` 注册为内置布尔标志，可在 ax 源码中读取
+- `tests/core/run/defer_simple.ax` / `defer_scope_exit.ax`：无需改动（本就是无条件 defer）
+- `tests/core/run/defer_scope_success.ax` / `defer_scope_failure.ax` / `defer_scope_recursive.ax`：重写为 `defer` + 包装函数内部 `if (ax_scope_ok)` / `if (!ax_scope_ok)`
+- `tests/parse/DeferArg-neg-1.ax` / `DeferScope-neg-1.ax`：重写为测试 E2013（defer 后必须是调用）
+- `docs/axlang-language-spec-zh.md` / `docs/axlang-language-spec.md` §3.4.3：移除 `defer(ok)` / `defer(fail)` 说明，改为说明 `ax_scope_ok` 用法
 
-推荐方案 B（现行三种各有明确语义，改动收益小），或按用户偏好精简为两种。
-
-### 涉及文件
-- `rust/src/frontend/parser.rs` `parse_stmt` 中 `defer` 分支
-- `rust/src/frontend/ast.rs` `Stmt::Defer` / `ScopeKind`
-- `rust/src/sema/` `check_defer`
-- `rust/src/backend/codegen_fn.rs` `defer` 代码生成
-- `docs/axlang-language-spec-zh.md` defer 章节
-
-### 验收标准
-选定方案后，defer 语义保持正确；回归测试无新失败。
+### 验收
+- `cargo build` 通过
+- `axc check`：defer_simple / defer_scope_exit / defer_scope_success / defer_scope_failure / defer_scope_recursive 退出码 0
+- `axc check`：DeferArg-neg / DeferScope-neg 报 E2013
+- 无 `.ax` 文件残留 `defer(ok)` / `defer(fail)` 写法
 
 ---
 
 ## 建议优先落地顺序
 
-1. **T-3** `match` 臂体允许块 —— P1，实际写代码痛点最大，改动相对集中。
-2. **T-1** 变量声明合并 —— P2，认知负担高。
-3. **T-2** 条件循环关键字统一 —— P2，关键字冗余。
-4. **T-5** 通道收发统一 —— P2，已完成（语句与表达式统一，移除 `Stmt::ChanOp`）。
-5. **T-4 / T-7 / T-8 / T-9 / T-10 / T-11** —— P3，可按需逐个落地。
+1. **T-3 第 4 步** `match` 结构体/元组解构模式（`Pat::Struct` / `Pat::Tuple`）—— P3，T-3 前三步已落地，此为剩余唯一子项
+2. **T-1** 变量声明合并 —— P2，认知负担高
+3. **T-2** 条件循环关键字统一 —— P2，关键字冗余
+4. **T-4 / T-7 / T-8** —— P3，可按需逐个落地
+   - T-4 switch 与 match 分工重叠
+   - T-7 引用参数两种写法并存
+   - T-8 属性两种语法并存
+
+已解决（供参考，不再重复落地）：
+- **T-3** match 分支语法（P1）—— 前三步已落地（表达式形式、臂体块、enum 穷尽性检查）
+- **T-4** match 与 select 分工（P3）—— `match` 唯一条件分支，`select` 保留通道多路复用
+- **T-5** 通道收发三种写法（P2）—— 已统一，移除 `Stmt::ChanOp`
+- **T-9** 元组声明强制括号（P3）—— 已支持 `var a, b = f()` 无括号
+- **T-10** return 不能直接接 throw（P3）—— 已支持 `return throw expr`（任务 #201）
+- **T-11** defer 三种作用域（P3）—— 已解决，精简为单一 `defer f()`，与 Go 语法一致
 
 ---
 

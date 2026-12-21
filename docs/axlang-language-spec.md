@@ -788,14 +788,15 @@ try {
 ```ax
 defer file.close();
 defer println("cleanup");
-defer(ok) commit();
-defer(fail) rollback();
 ```
 
 - `defer` must be followed by a call (`E2013`).
-- With no parenthesized argument it always runs (on scope exit, including the throwing path).
-- `defer(ok)` runs only on the success path (no throw), `defer(fail)` only on the failure path (throw); the condition is wrapped inside the deferred call by the compiler with a conditional expression (`ax_scope_ok`), introducing no extra keyword or built-in function.
-- The `scope` keyword and the `defer scope(ok|fail|exit)` form have been removed (`E2016`).
+- Runs on scope exit, including the throwing path (consistent with Go's `defer`).
+- To distinguish success/failure paths, read the compiler-builtin boolean flag `ax_scope_ok` inside the deferred function (`false` on `throw`, restored to `true` after `catch`):
+  - `if (ax_scope_ok) { ... }`: runs only on the success path
+  - `if (!ax_scope_ok) { ... }`: runs only on the failure path
+- The `scope` keyword and `defer scope(...)` form have been removed (`E2016`).
+- The `defer(ok)` / `defer(fail)` syntax has been removed; use the `ax_scope_ok` check above instead.
 
 #### 3.4.4 match Patterns
 

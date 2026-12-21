@@ -1,7 +1,7 @@
 // 验证 defer 在作用域正常退出和抛错路径都执行（与传统 defer 一致，等价于 defer 无条件执行）
 import std.strconv
 
-int g_flag = 0
+var g_flag = 0
 
 void mark() {
     g_flag = 1

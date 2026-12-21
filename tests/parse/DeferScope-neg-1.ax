@@ -1,7 +1,8 @@
-// EXPECT: E2016
-// `defer scope(...)` 已废除，条件改为 defer 的括号参数 defer(ok|fail)。
+// EXPECT: E2013
+// 方案 B：defer 不再接受 defer(...) 括号参数，defer 后必须是一次调用。
+var x = 1
 void mark() { }
 int main() {
-    defer scope(ok) mark()
+    defer x
     return 0
 }

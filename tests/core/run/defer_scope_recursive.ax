@@ -1,47 +1,56 @@
 // tests/core/run/defer_scope_recursive.ax
-// 验证 ax_scope_ok 在嵌套块、抛错、catch 恢复中的递归传播
+// 方案 B：单一 defer 写法。验证 ax_scope_ok 在嵌套块、抛错、catch 恢复中的递归传播。
 // 预期：
-//   path_ok:    defer(ok) 执行，defer(fail) 不执行  → ok=1, fail=0
-//   path_fail:  defer(ok) 不执行，defer(fail) 执行  → ok=0, fail=1
-//   nested:     内层抛错，内层 defer(fail) 执行，外层 defer(ok) 不执行 → ok=0, fail=1
-//   path_catch: catch 后 ax_scope_ok 恢复为 true，后续 defer(ok) 执行 → ok=1, fail=0
+//   path_ok:    set_ok_if_ok 执行，set_fail_if_fail 不执行  → ok=1, fail=0
+//   path_fail:  set_ok_if_ok 不执行，set_fail_if_fail 执行  → ok=0, fail=1
+//   nested:     内层抛错，内层 set_fail_if_fail 执行，外层 set_ok_if_ok 不执行 → ok=0, fail=1
+//   path_catch: catch 后 ax_scope_ok 恢复为 true，set_ok_if_ok 执行 → ok=1, fail=0
 
-bool g_ok = false
-bool g_fail = false
+var g_ok = false
+var g_fail = false
 
-void set_ok() { g_ok = true }
-void set_fail() { g_fail = true }
+void set_ok_if_ok() {
+    if (ax_scope_ok) {
+        g_ok = true
+    }
+}
 
-// 正常返回：defer(ok) 应执行，defer(fail) 不应执行
+void set_fail_if_fail() {
+    if (!ax_scope_ok) {
+        g_fail = true
+    }
+}
+
+// 正常返回：set_ok_if_ok 应执行，set_fail_if_fail 不应执行
 result<int> path_ok() {
-    defer(ok) set_ok()
-    defer(fail) set_fail()
+    defer set_ok_if_ok()
+    defer set_fail_if_fail()
     return ok(1)
 }
 
-// 抛错：defer(ok) 不应执行，defer(fail) 应执行
+// 抛错：set_ok_if_ok 不应执行，set_fail_if_fail 应执行
 result<int> path_fail() {
-    defer(ok) set_ok()
-    defer(fail) set_fail()
+    defer set_ok_if_ok()
+    defer set_fail_if_fail()
     throw error.Invalid("fail")
 }
 
-// 嵌套块：内层抛错，内层 defer(fail) 执行，外层 defer(ok) 不应执行
+// 嵌套块：内层抛错，内层 set_fail_if_fail 执行，外层 set_ok_if_ok 不应执行
 result<int> nested_blocks() {
     {
-        defer(ok) set_ok()
+        defer set_ok_if_ok()
         {
-            defer(fail) set_fail()
+            defer set_fail_if_fail()
             throw error.Invalid("deep fail")
         }
     }
     return ok(2)
 }
 
-// catch 后 ax_scope_ok 恢复为 true，后续的 defer(ok) 应执行
+// catch 后 ax_scope_ok 恢复为 true，后续的 set_ok_if_ok 应执行
 result<int> path_catch() {
-    defer(ok) set_ok()
-    defer(fail) set_fail()
+    defer set_ok_if_ok()
+    defer set_fail_if_fail()
     try {
         throw error.Invalid("inner")
     } catch error e {

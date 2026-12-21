@@ -38,8 +38,8 @@ pub struct TryCtx<'a> {
 /// 区域变量离开作用域时 `ax_arena_free` 一次性释放区域内全部对象）。
 #[derive(Clone)]
 pub enum DeferAction<'a> {
-    /// 用户 `defer scope(...) <call>`：scope 决定在成功/失败/退出时是否执行
-    Call { call: &'a ast::EPtr, scope: ast::ScopeKind },
+    /// 用户 `defer <call>`：作用域退出时总是执行（与 Go 的 defer 一致）。
+    Call { call: &'a ast::EPtr },
     /// 局部 string 变量离开作用域自动释放（内存泄漏治理 Phase 1）
     StrFree(String),
     /// 局部数组变量离开作用域自动释放（Phase 2：drop_helper 名 + C 左值）
@@ -383,7 +383,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
     pub fn body(&mut self, _want_ret: bool) -> String {
         self.lines = vec![self.signature()];
         self.ind = 1;
-        // 若函数中有 defer(ok|fail)、throw 或 try/catch，需在入口声明 ax_scope_ok 标志
+        // 若函数中有 throw 或 try/catch，需在入口声明 ax_scope_ok 标志
         if self.f.body.map_or(false, |b| Self::needs_ax_scope_ok(b)) {
             self.emit("bool ax_scope_ok = true;".to_string());
         }
@@ -675,11 +675,8 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             Stmt::Return { .. } => self.return_stmt(s),
             Stmt::Throw { .. } => self.throw_stmt(s),
             Stmt::TryCatch(_) => self.try_catch_stmt(s),
-            Stmt::Defer { scope, call } => {
-                self.defers.last_mut().unwrap().push(DeferAction::Call {
-                    call,
-                    scope: scope.clone(),
-                });
+            Stmt::Defer { call } => {
+                self.defers.last_mut().unwrap().push(DeferAction::Call { call });
             }
             Stmt::Break { .. } => self.break_stmt(s, true),
             Stmt::Continue { .. } => self.break_stmt(s, false),
@@ -2437,6 +2434,19 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         }
 
         let ret = self.f.ret.clone();
+        // `return throw expr`：throw 是 Never 表达式，codegen 块内已含 return/goto，
+        // 无需走正常的返回值物化路径，仅按 finally/defers 展开后直接生成 throw 块。
+        if let Some(v) = value {
+            if matches!(&v.k, ast::Expr::Throw { .. }) {
+                if self.try_stack.is_empty() {
+                    self.emit_finally_chain();
+                    self.emit_defers(None);
+                }
+                self.throw_expr(v);
+                return;
+            }
+        }
+
         // Phase 3 内存治理：统一"先求值落临时 → finally/defer → return"。
         // defers 会释放局部 string/array/map（StrFree/DropHelper），若返回值
         // 表达式仍引用它们（`return s` / `return a + b` / `return f(aAbs, bAbs)`
@@ -2662,7 +2672,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
     }
 
     /// 检查函数体中是否需要声明 ax_scope_ok 标志。
-    /// 需要声明的情况：含 defer(ok|fail)、含 throw、或含 try/catch。
+    /// 需要声明的情况：含 throw、或含 try/catch。（defer 已简化为单一写法，不再需要 ax_scope_ok）
     pub fn needs_ax_scope_ok(block: &'a ast::Block) -> bool {
         Self::block_needs_ax_scope_ok(block)
     }
@@ -2679,10 +2689,11 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
     fn stmt_needs_ax_scope_ok(s: &'a ast::N<ast::Stmt>) -> bool {
         match &s.k {
             ast::Stmt::Block(b) => Self::block_needs_ax_scope_ok(b),
-            ast::Stmt::Defer { scope, .. } => {
-                matches!(scope, ast::ScopeKind::Success | ast::ScopeKind::Failure)
-            }
+            ast::Stmt::Defer { .. } => false,
             ast::Stmt::Throw { .. } => true,
+            ast::Stmt::Return { value } => {
+                value.as_ref().map_or(false, |e| matches!(&e.k, ast::Expr::Throw { .. }))
+            }
             ast::Stmt::TryCatch { .. } => true,
             ast::Stmt::If(n) => {
                 Self::block_needs_ax_scope_ok(&n.then_)
@@ -2717,9 +2728,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
     fn stmt_has_scope_defer(s: &'a ast::N<ast::Stmt>) -> bool {
         match &s.k {
             ast::Stmt::Block(b) => Self::block_has_scope_defer(b),
-            ast::Stmt::Defer { scope, .. } => {
-                matches!(scope, ast::ScopeKind::Success | ast::ScopeKind::Failure)
-            }
+            ast::Stmt::Defer { .. } => false,
             ast::Stmt::If(n) => {
                 Self::block_has_scope_defer(&n.then_)
                     || n.els.as_ref().map_or(false, |e| Self::if_tail_has_scope_defer(e))
@@ -2794,7 +2803,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     || n.catches.iter().any(|c| self.block_has_call(&c.body))
                     || n.finally.as_ref().map_or(false, |f| self.block_has_call(f))
             }
-            ast::Stmt::Defer { scope: _, call } => self.expr_has_call(call),
+            ast::Stmt::Defer { call } => self.expr_has_call(call),
             ast::Stmt::Break { .. } | ast::Stmt::Continue { .. } => false,
             ast::Stmt::Unsafe { body } => self.block_has_call(body),
             ast::Stmt::With { expr, body, .. } => {
@@ -2904,6 +2913,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             }
             ast::Expr::Range { lo, hi, .. } => self.expr_has_call(lo) || self.expr_has_call(hi),
             ast::Expr::Try { inner } => self.expr_has_call(inner),
+            ast::Expr::Throw { .. } => false,
             ast::Expr::ChanRecv { chan } => self.expr_has_call(chan),
             ast::Expr::ChanSend { chan, value } => {
                 self.expr_has_call(chan) || self.expr_has_call(value)
@@ -3143,7 +3153,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
 
     pub(super) fn emit_defer_action(&mut self, a: &DeferAction<'a>) {
         match a {
-            DeferAction::Call { call, scope } => self.emit_defer_call_with_scope(call, scope),
+            DeferAction::Call { call } => self.emit_defer_call(call),
             DeferAction::StrFree(v) => {
                 // 运行期 borrow tracking：free 前检查是否有活跃借用 → R_BORROW_ACTIVE（113）
                 // ax_str_free 释放的是 string 结构体内部的堆缓冲区（ax_str_data(v)），
@@ -3177,25 +3187,13 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         }
     }
 
-    fn emit_defer_call_with_scope(&mut self, call: &'a ast::EPtr, scope: &ast::ScopeKind) {
+    fn emit_defer_call(&mut self, call: &'a ast::EPtr) {
         let v = self.gen(call, None, false, true);
         if v.is_empty() || v == "0" {
             return;
         }
-        match scope {
-            ast::ScopeKind::Exit => {
-                // 传统 defer：作用域退出时总是执行
-                self.emit(format!("(void)({});", v));
-            }
-            ast::ScopeKind::Success => {
-                // defer(ok)：仅在成功路径（未抛错）执行；条件表达式包在调用内部
-                self.emit(format!("if (ax_scope_ok) {{ (void)({}); }}", v));
-            }
-            ast::ScopeKind::Failure => {
-                // defer(fail)：仅在失败路径（抛错）执行；条件表达式包在调用内部
-                self.emit(format!("if (!ax_scope_ok) {{ (void)({}); }}", v));
-            }
-        }
+        // 传统 defer：作用域退出时总是执行（与 Go 的 defer 一致）
+        self.emit(format!("(void)({});", v));
     }
 
     fn break_stmt(&mut self, s: &'a ast::N<Stmt>, is_break: bool) {

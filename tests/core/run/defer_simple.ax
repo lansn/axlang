@@ -3,7 +3,7 @@
 // 新手推荐写法：defer free(tx) 总是执行，足够覆盖大多数场景
 import std.strconv
 
-int g_flag = 0
+var g_flag = 0
 
 void mark() {
     g_flag = 1

@@ -801,14 +801,15 @@ try {
 ```ax
 defer file.close();
 defer println("cleanup");
-defer(ok) commit();
-defer(fail) rollback();
 ```
 
 - `defer` 后必须是一次调用（`E2013`）。
-- 无括号参数时总执行（作用域退出，含抛错路径）。
-- `defer(ok)` 仅在成功路径（未抛错）执行，`defer(fail)` 仅在失败路径（抛错）执行；条件由编译器在延迟调用内部用条件表达式（`ax_scope_ok`）包裹，不引入额外关键字或内建函数。
-- `scope` 关键字与 `defer scope(ok|fail|exit)` 写法已废除（`E2016`）。
+- 作用域退出时总是执行（与 Go 的 `defer` 一致，含抛错路径）。
+- 若需区分成功/失败路径，可在被延迟调用的函数内部读取编译器内置布尔标志 `ax_scope_ok`（`throw` 时为 `false`，`catch` 后恢复为 `true`）：
+  - `if (ax_scope_ok) { ... }`：仅在成功路径执行
+  - `if (!ax_scope_ok) { ... }`：仅在失败路径执行
+- `scope` 关键字与 `defer scope(...)` 写法已废除（`E2016`）。
+- `defer(ok)` / `defer(fail)` 写法已移除，请改用上述 `ax_scope_ok` 判断。
 
 #### 3.4.4 match 模式
 

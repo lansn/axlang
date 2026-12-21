@@ -1986,9 +1986,21 @@ fn is_static_const_init(e: &Expr) -> bool {
                 return Ok(Some(self.nn(t, Stmt::Return { value: None })));
             }
             if self.at("throw") {
-                let tk = self.tok(0).clone();
-                return self.fail("E2001", &tk, "G-15", "`throw` 本身是语句，不能作为 return 的表达式", &[])
-                .map(Some);
+                self.advance(); // consume 'throw'
+                self.nl();
+                let tt = t.clone();
+                // `throw` 作为表达式：throw error.Variant("msg") 或 throw "msg"
+                let (variant, msg) = if self.at("IDENT") && self.tok(0).text() == "error" {
+                    let (variant, msg) = self.parse_error_ctor_parts()?;
+                    (variant, msg)
+                } else {
+                    let msg = self.parse_expr()?;
+                    (String::new(), msg)
+                };
+                let throw_node = self.nn(tt, Expr::Throw { variant, msg });
+                return Ok(Some(self.nn(t, Stmt::Return {
+                    value: Some(Box::new(throw_node)),
+                })));
             }
             let v = self.parse_expr()?;
             return Ok(Some(self.nn(t, Stmt::Return { value: Some(v) })));
@@ -2009,49 +2021,10 @@ fn is_static_const_init(e: &Expr) -> bool {
         if k == "defer" {
             self.advance();
             self.nl();
-            // `defer call`（总执行）/ `defer(ok) call`（仅成功路径）/
-            // `defer(fail) call`（仅失败路径）。`scope` 关键字已废除，ok/fail
-            // 由 codegen 用条件表达式包在 defer 调用内部处理。
-            let scope = if self.accept("(").is_some() {
-                self.nl();
-                let kind = if self.at("IDENT") {
-                    let tk = self.tok(0).clone();
-                    match tk.text() {
-                        "ok" => { self.advance(); ScopeKind::Success }
-                        "fail" => { self.advance(); ScopeKind::Failure }
-                        _ => {
-                            self.err("E2016", Some(&tk), "D2-01", "`defer(...)` 只接受 ok / fail", &[]);
-                            self.advance(); // 消费非法参数，避免级联 E2001
-                            ScopeKind::Exit
-                        }
-                    }
-                } else {
-                    let tk = self.tok(0).clone();
-                    self.err("E2016", Some(&tk), "D2-01", "`defer(...)` 只接受 ok / fail", &[]);
-                    ScopeKind::Exit
-                };
-                self.nl();
-                self.expect(")", None)?;
-                self.nl();
-                kind
-            } else if self.at("IDENT") && self.tok(0).text() == "scope" {
-                // 旧写法 `defer scope(ok|fail|exit) call` 已废除：给明确迁移提示，
-                // 并消费掉整个 scope(...) 以免后面产生级联错误。
-                let tk = self.tok(0).clone();
-                self.err("E2016", Some(&tk), "D2-01", "`defer scope(...)` 已废除，请改用 `defer(ok|fail) call`（或省略括号直接 `defer call`）", &[]);
-                self.advance();
-                if self.accept("(").is_some() {
-                    self.nl();
-                    while !self.at(")") && !self.at("EOF") { self.advance(); }
-                    self.expect(")", None)?;
-                }
-                self.nl();
-                ScopeKind::Exit
-            } else {
-                ScopeKind::Exit
-            };
+            // `defer call`：作用域退出时总是执行（与 Go 的 defer 一致）。
+            // 若需区分成功/失败路径，可在被延迟调用的函数内部读取 ax_scope_ok 标志。
             let call = self.parse_expr()?;
-            return Ok(Some(self.nn(t, Stmt::Defer { scope, call })));
+            return Ok(Some(self.nn(t, Stmt::Defer { call })));
         }
         if k == "break" {
             self.advance();

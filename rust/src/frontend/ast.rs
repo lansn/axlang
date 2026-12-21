@@ -232,23 +232,6 @@ pub struct Block {
     pub stmts: Vec<SPtr>,
 }
 
-/// `defer` 的执行条件（由 `defer(ok)` / `defer(fail)` 指定，省略则 Exit）。
-/// - Exit：作用域退出时总是执行（与传统 defer 一致）
-/// - Success：仅在成功路径（未抛错）执行
-/// - Failure：仅在失败路径（抛错）执行
-#[derive(Clone, Debug, PartialEq)]
-pub enum ScopeKind {
-    Exit,
-    Success,
-    Failure,
-}
-
-impl Default for ScopeKind {
-    fn default() -> Self {
-        ScopeKind::Exit
-    }
-}
-
 /// `select` 的单个分支：`case <chanop> { body }`。`op` 为 `"<-"`，方向由
 /// sema/codegen 按操作数类型判断（lhs 为 Channel 发送，rhs 为 Channel 接收）。
 #[derive(Clone, Debug)]
@@ -326,12 +309,10 @@ pub enum Stmt {
     ///
     /// 块内 `throw` 与失败展开都跳到本块的 catch 链，而不是返回调用方。
     TryCatch(Box<TryCatchNode>),
-    /// `defer call`：作用域退出时总是执行。
-    /// `defer(ok) call`：仅在成功路径（未抛错）执行。
-    /// `defer(fail) call`：仅在失败路径（抛错）执行。
-    /// `scope` 关键字已废除，条件由 codegen 在 defer 调用内部用条件表达式包裹。
+    /// `defer call`：作用域退出时总是执行（与 Go 的 defer 一致）。
+    /// 若需区分成功/失败路径，可在被延迟调用的函数内部读取
+    /// 编译器内置布尔标志 `ax_scope_ok`（`throw` 时为 `false`，`catch` 后恢复为 `true`）。
     Defer {
-        scope: ScopeKind,
         call: EPtr,
     },
     Break {
@@ -512,6 +493,9 @@ pub enum Expr {
     Coalesce { lhs: EPtr, rhs: EPtr },
     Range { lo: EPtr, hi: EPtr, inclusive: bool },
     Try { inner: EPtr },
+    /// `throw error.Variant("msg")` 作为表达式（类型为 Never，不产出正常值）。
+    /// 用于 `return throw expr` 等语法位置。
+    Throw { variant: String, msg: EPtr },
     /// `new T(...)` / `new T<args>(...)`（P1 泛型特化：显式类型实参）
     New { path: Vec<String>, targs: Vec<TPtr>, args: Vec<N<Arg>> },
     If(Box<IfNode>),
@@ -927,13 +911,8 @@ fn dump_stmt(s: &Stmt, tok: &Tok, ind: usize, out: &mut Vec<String>) {
                 dump_block(f, ind + 1, out);
             }
         }
-        Stmt::Defer { scope, call } => {
-            let scope_str = match scope {
-                ScopeKind::Exit => "EXIT",
-                ScopeKind::Success => "SUCCESS",
-                ScopeKind::Failure => "FAILURE",
-            };
-            w(out, ind, format!("DEFER {} {}", scope_str, ex(call)))
+        Stmt::Defer { call } => {
+            w(out, ind, format!("DEFER {}", ex(call)))
         }
         Stmt::Break { label } => w(
             out,
@@ -1230,6 +1209,7 @@ pub fn ex(e: &EPtr) -> String {
             ex(hi)
         ),
         Expr::Try { inner } => format!("TRY({})", ex(inner)),
+        Expr::Throw { variant, msg } => format!("THROW error.{}({})", variant, ex(msg)),
         Expr::New { path, targs, args } => {
             let ta = if targs.is_empty() {
                 String::new()

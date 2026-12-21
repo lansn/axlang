@@ -6,6 +6,7 @@
 
 use crate::frontend::ast;
 use crate::frontend::ast::{Expr, IfTail, Stmt};
+use crate::frontend::lexer::Tok;
 use crate::sema::{BorrowKind, ConstVal, Res, ScopeNode, Sema, StmtUse, UseKind, VarInfo, VarState};
 use crate::types::*;
 use std::cell::RefCell;
@@ -1787,11 +1788,19 @@ impl<'a> Sema<'a> {
             Stmt::Throw { variant, msg } => (variant, msg),
             _ => return,
         };
+        self.check_throw_semantics(variant, msg, &s.tok);
+        self.sl(s.id).ty = Some(t_never());
+    }
+
+    /// 共享的 throw 语义检查（供 `Stmt::Throw` 与 `Expr::Throw` 复用）。
+    /// 检查：nothrow 函数禁止、auto_wrap 要求 result<T>/try 块、错误变体合法性、
+    /// 消息必须为 string。不设置类型槽，由调用方自行设置。
+    pub(crate) fn check_throw_semantics(&mut self, variant: &str, msg: &ast::EPtr, tok: &Tok) {
         let auto_wrap = variant.is_empty();
         if let Some(f) = self.current_func {
             if self.funcs[f].is_nothrow {
                 let fname = self.funcs[f].name.clone();
-                self.err("E6014", &s.tok, "文稿 10.1", "`nothrow` 函数 `{0}` 内不能 `throw`", &[&fname]);
+                self.err("E6014", tok, "文稿 10.1", "`nothrow` 函数 `{0}` 内不能 `throw`", &[&fname]);
                 return;
             }
         }
@@ -1800,22 +1809,21 @@ impl<'a> Sema<'a> {
             // - 在 try 块内：错误通过 goto 跳转到 catch，不要求函数返回 result<T>
             // - 在 try 块外：必须在返回 result<T> 的函数内，自动包装为失败值返回
             if self.try_depth == 0 && !self.in_result {
-                self.err("E6010", &s.tok, "文稿 10.1", "`throw \"msg\"` 自动包装要求所在函数返回 result<...>（或在 try 块内使用）", &[]);
+                self.err("E6010", tok, "文稿 10.1", "`throw \"msg\"` 自动包装要求所在函数返回 result<...>（或在 try 块内使用）", &[]);
                 return;
             }
         } else if !self.in_result && !self.in_main && self.try_depth == 0 {
-            self.err("E6010", &s.tok, "文稿 10.1", "`throw` 只能出现在返回 result<...> 的函数内或 try 块内（main 除外）", &[]);
+            self.err("E6010", tok, "文稿 10.1", "`throw` 只能出现在返回 result<...> 的函数内或 try 块内（main 除外）", &[]);
         }
         let t = self.check_expr(msg, Some(&t_string()));
         if t != t_string() {
             self.err("E4001", &msg.tok, "T-5", "`throw` 的消息必须是 string", &[]);
         }
         if !auto_wrap {
-            if !matches!(variant.as_str(), "NotFound" | "Invalid" | "Money" | "IO") {
-                self.err("E3027", &s.tok, "文稿 10.1", "未知的错误变体 `error.{0}`（可用：NotFound/Invalid/Money/IO）", &[&variant]);
+            if !matches!(variant, "NotFound" | "Invalid" | "Money" | "IO") {
+                self.err("E3027", tok, "文稿 10.1", "未知的错误变体 `error.{0}`（可用：NotFound/Invalid/Money/IO）", &[&variant]);
             }
         }
-        self.sl(s.id).ty = Some(t_never());
     }
 
     /// `try { } catch (error e) { } finally { }`
@@ -1879,7 +1887,7 @@ impl<'a> Sema<'a> {
 
     fn check_defer(&mut self, s: &ast::SPtr) {
         let call = match &s.k {
-            Stmt::Defer { scope: _, call } => call,
+            Stmt::Defer { call } => call,
             _ => return,
         };
         if !matches!(&call.k, Expr::Call { .. } | Expr::MethodCall { .. } | Expr::SafeCall { .. }) {

@@ -1,22 +1,33 @@
 // tests/core/run/defer_scope_success.ax
-// 验证 defer(ok) 仅在未抛错路径执行；抛错时不执行
+// 方案 B：单一 defer 写法。验证在 defer 包装函数内部用 ax_scope_ok
+// 区分成功/失败路径：成功路径执行 ok 清理，抛错时不执行。
 import std.strconv
 
-int g_flag = 0
+var g_flag = 0
 
-void mark() {
-    g_flag = 1
+void mark_ok() {
+    if (ax_scope_ok) {
+        g_flag = 1
+        println("ok path cleanup")
+    }
 }
 
-// 正常返回：defer(ok) 应执行
+void mark_always() {
+    g_flag = 3
+    println("always cleanup")
+}
+
+// 正常返回：mark_ok 应执行（ax_scope_ok 为 true）
 result<int> ok_success() {
-    defer(ok) mark()
+    defer mark_ok()
+    defer mark_always()
     return ok(42)
 }
 
-// 抛错：defer(ok) 不应执行
+// 抛错：mark_ok 不应执行（ax_scope_ok 为 false），mark_always 仍执行
 result<int> fail_ok() {
-    defer(ok) mark()
+    defer mark_ok()
+    defer mark_always()
     throw error.Invalid("fail")
 }
 

@@ -479,6 +479,10 @@ impl<'a> Sema<'a> {
                 t_range()
             }
             Expr::Try { .. } => self.check_try(e),
+            Expr::Throw { variant, msg } => {
+                self.check_throw_semantics(variant, msg, &e.tok);
+                t_never()
+            }
             // `sizeof(Type|expr)` / `alignof(Type|expr)`：内建函数，返回 int。
             // 类型形式：resolve 实参类型，存入 sizeof_ty / align_of_ty，不再在 C 代码中出现实参。
             // 表达式形式：检查操作数，取其类型存入槽；实参本身不参与运行时求值。
@@ -1532,6 +1536,12 @@ impl<'a> Sema<'a> {
                 &[],
             );
             return t_string();
+        }
+        // 编译器内置布尔标志：`throw` 时为 false，`catch` 后恢复为 true。
+        // 用于在 defer 包装函数内部手动区分成功/失败路径（方案 B：单一 defer 写法）。
+        if name == "ax_scope_ok" {
+            self.sl(e.id).res = Some(Res::Builtin(name.clone()));
+            return t_bool();
         }
         self.err("E3003", &e.tok, "N-5", "未定义的标识符 `{0}`", &[&name]);
         t_object()
