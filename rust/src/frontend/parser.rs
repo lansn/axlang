@@ -182,7 +182,7 @@ impl<'a> Parser<'a> {
             return Ok(self.advance());
         }
         const KEYWORDS: &[&str] = &[
-            "var", "const", "class", "type", "if", "for", "while", "return", "try",
+            "var", "const", "class", "type", "if", "for", "return", "try",
             "throw", "defer", "import", "static", "as",
             "in", "else", "this",
             "struct", "union", "enum", "override",

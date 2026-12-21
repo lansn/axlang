@@ -112,6 +112,32 @@ Go 仅 `var`/`:=`；Rust 仅 `let`/`let mut`/`const`；Swift 仅 `var`/`let`。a
 
 ---
 
+## T-2 条件循环关键字统一（P2）—— 已解决（方案 A）
+
+### 现状（已统一）
+axlang 只保留 `for` 一个循环关键字，覆盖所有循环形式：
+- `for cond { }`：条件循环，等价于其他语言的 `while cond { }`
+- `for v in iter { }`：单变量遍历
+- `for k, v in iter { }`：键值遍历
+- `for init; cond; step { }`：三段式 C 风格循环
+- `for { }`：死循环
+
+`while` / `loop` / `until` / `repeat` / `do` 等多余循环关键字均未提供。
+
+### 问题（已解决）
+`while` 此前处于"悬空"状态：在 `parser.rs` `expect_ident` 的保留字列表里（不能作为变量名），但 lexer 里不是关键字，没有 `parse_while`，无法写 `while cond { }`。这不是干净的语法设计。
+
+### 落地进度
+- `rust/src/frontend/parser.rs`：`expect_ident` 的 `KEYWORDS` 常量中移除了 "`while`"，`while` 现可作为普通标识符使用
+- 所有测试文件均已使用 `for` 表达循环，无 `while` 关键字实际使用（仅在注释中作为概念提及）
+
+### 验收
+- `var while = 42` 可正常编译并运行（`while` 作为普通变量名）
+- `for cond { }` 条件循环正常工作（`tests/ext/run/for_while_cond_test.ax`、`for_cond_regression_test.ax` 通过）
+- 回归测试无新失败
+
+---
+
 
 ## T-5 通道收发三种写法（P2） —— 已完成
 
@@ -274,8 +300,8 @@ Go 仅 `defer`；Zig `defer` / `errdefer` 两种。ax 原三种作用域语义�
 ## 建议优先落地顺序
 
 1. **T-1** 变量声明合并 —— P2，认知负担高
-2. **T-2** 条件循环关键字统一 —— P2，关键字冗余
 已解决（供参考，不再重复落地）：
+- **T-2** 条件循环关键字统一（P2）—— 只保留 `for` 一个循环关键字，`while` 移出保留字列表，可作普通标识符
 - **T-3** match 分支语法（P1）—— 全四步已落地（表达式形式、臂体块、enum 穷尽性检查、结构体/元组解构模式）
 - **T-4** match 与 select 分工（P3）—— `match` 唯一条件分支，`select` 保留通道多路复用
 - **T-4** switch 与 match 分工重叠（P3）—— `switch`/`case`/`default` 关键字已从 `match` 中移除，`match` 统一为条件分支关键字；AST 节点命名仍为 `SwitchNode`/`Switch` 属遗留命名，不影响语法
