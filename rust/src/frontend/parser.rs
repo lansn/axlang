@@ -1940,8 +1940,8 @@ fn is_static_const_init(e: &Expr) -> bool {
             let n = self.parse_if()?;
             return Ok(Some(self.nn(t, Stmt::If(Box::new(n)))));
         }
-        if k == "switch" {
-            let n = self.parse_switch()?;
+        if k == "match" {
+            let n = self.parse_match()?;
             return Ok(Some(self.nn(t, Stmt::Switch(Box::new(n)))));
         }
         if k == "for" {
@@ -2573,17 +2573,17 @@ fn is_static_const_init(e: &Expr) -> bool {
         Ok(ForStep::Expr { expr })
     }
 
-    fn parse_switch(&mut self) -> PResult<SwitchNode> {
-        let t = self.expect("switch", None)?;
+    fn parse_match(&mut self) -> PResult<SwitchNode> {
+        let t = self.expect("match", None)?;
         self.nl();
 
-        // switch 条件支持子表达式括号（如 `switch (a+b) { ... }`），
+        // match 条件支持子表达式括号（如 `match (a+b) { ... }`），
         // 括号由表达式解析器（parse_paren_or_anon）正常处理。
-        // `switch {` 仍表示 expressionless switch（无条件表达式）。
+        // `match {` 仍表示 expressionless match（无条件表达式，等价 if 链）。
 
         // 判断是否有表达式：
-        //   `switch {` —— expressionless（无表达式 switch）
-        //   `switch expr {` —— 有表达式但省略括号（Go 风格）
+        //   `match {` —— expressionless（无表达式 match）
+        //   `match expr {` —— 有表达式但省略括号
         let scrutinee = if self.at("{") {
             None
         } else {
@@ -2600,11 +2600,11 @@ fn is_static_const_init(e: &Expr) -> bool {
             if self.at("}") {
                 break;
             }
-            // default 分支
-            if self.at("default") {
-                let dtk = self.advance();
+            // _ 分支（通配符，原 default）：pats 为空表示兜底
+            if self.at("_") {
+                let wtk = self.advance();
                 self.nl();
-                self.expect(":", None)?;
+                self.expect("=>", None)?;
                 self.nl();
                 let mut body = self.parse_block()?;
                 let mut fallthrough = false;
@@ -2618,33 +2618,30 @@ fn is_static_const_init(e: &Expr) -> bool {
                         }
                     }
                 }
-                arms.push(SwitchArm { tok: dtk, pats: Vec::new(), body, fallthrough });
+                arms.push(SwitchArm { tok: wtk, pats: Vec::new(), body, fallthrough });
                 self.nl();
                 continue;
             }
-            // case 分支：case v1, v2, ...: （值 switch，每个值可为任意表达式）
-            //       或 case T [x]: （类型 switch，T 为类型名，可选绑定名 x）
-            let ctk = self.expect("case", None)?;
-            self.nl();
-
+            // 值分支：v1, v2, ... => { body }
+            // 或者类型分支：T [x] => { body }（类型 switch，T 为类型名，可选绑定名 x）
             let mut pats: Vec<N<Pat>> = Vec::new();
             loop {
-                // 类型 switch：case 后跟 RESERVED_TYPES 中的类型名
+                // 类型 match：值后跟 RESERVED_TYPES 中的类型名
                 if self.at("IDENT") && RESERVED_TYPES.contains(&self.tok(0).text()) {
                     let ty = self.parse_type()?;
-                    // 可选绑定名：case string x: 或 case string x,
+                    // 可选绑定名：int x => 或 int x,
                     let bind = if self.at("IDENT")
-                        && (self.tok(1).is(":") || self.tok(1).is(","))
+                        && (self.tok(1).is("=>") || self.tok(1).is(","))
                     {
                         Some(self.advance().text().to_string())
                     } else {
                         None
                     };
-                    pats.push(self.nn(ctk.clone(), Pat::Type { ty, bind: bind.unwrap_or_default() }));
+                    pats.push(self.nn(t.clone(), Pat::Type { ty, bind: bind.unwrap_or_default() }));
                 } else {
-                    // 值 switch：case 后接受任意表达式
+                    // 值 match：接受任意表达式
                     let expr = self.parse_expr()?;
-                    pats.push(self.nn(ctk.clone(), Pat::Lit { expr }));
+                    pats.push(self.nn(t.clone(), Pat::Lit { expr }));
                 }
                 self.nl();
                 if self.accept(",").is_none() {
@@ -2654,7 +2651,7 @@ fn is_static_const_init(e: &Expr) -> bool {
             }
 
             self.nl();
-            self.expect(":", None)?;
+            self.expect("=>", None)?;
             self.nl();
             let mut body = self.parse_block()?;
 
@@ -2671,7 +2668,7 @@ fn is_static_const_init(e: &Expr) -> bool {
                 }
             }
 
-            arms.push(SwitchArm { tok: ctk, pats, body, fallthrough });
+            arms.push(SwitchArm { tok: t.clone(), pats, body, fallthrough });
             self.nl();
         }
         self.nl();
@@ -3273,21 +3270,31 @@ fn is_static_const_init(e: &Expr) -> bool {
                     e = self.ne(tok, Expr::SafeAccess { recv: e, name })?;
                 }
             } else if self.at("[") {
-                // 类型字面量：`int[]`、`string[]` 等空数组初始化（方案 A）
+                // 类型字面量：`int[]`、`string[]`、`int[][]` 等空数组初始化（方案 A）
                 // 当 receiver 为单段 Path（类型名）且紧跟 `[]` 时，解析为 ArrayTypeLit。
+                // 支持多维：`int[][]` → ArrayTypeLit { elem_ty: Ty::Array { elem: Ty::Named("int"), len: None }, len: None }。
                 // 否则进入下面的 Index 分支（数组/切片下标访问）。
                 if let Expr::Path { segs, .. } = &e.k {
                     if segs.len() == 1 && self.tok(1).is("]") {
-                        self.advance(); // consume '['
-                        self.nl();
-                        self.expect("]", None)?;
-                        let elem_ty = self.ne(
+                        // 解析基础类型名（如 `int`、`string`）
+                        let mut elem_ty = self.ne(
                             e.tok.clone(),
                             Ty::Named {
                                 path: vec![segs[0].clone()],
                                 args: Vec::new(),
                             },
                         )?;
+                        // 循环消费连续的 []，构建多维空数组类型（int[][]、string[][] 等）
+                        while self.at("[") && self.tok(1).is("]") {
+                            self.advance(); // consume '['
+                            self.nl();
+                            self.expect("]", None)?;
+                            let inner = elem_ty;
+                            elem_ty = self.ne(
+                                e.tok.clone(),
+                                Ty::Array { elem: inner, len: None },
+                            )?;
+                        }
                         let tok = e.tok.clone();
                         return self.ne(tok, Expr::ArrayTypeLit { elem_ty });
                     }
@@ -3518,8 +3525,8 @@ fn is_static_const_init(e: &Expr) -> bool {
             let n = self.parse_if()?;
             return self.ne(t, Expr::If(Box::new(n)));
         }
-        if k == "switch" {
-            let n = self.parse_switch()?;
+        if k == "match" {
+            let n = self.parse_match()?;
             return self.ne(t, Expr::Switch(Box::new(n)));
         }
         if k == "this" {
