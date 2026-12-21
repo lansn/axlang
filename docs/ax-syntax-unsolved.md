@@ -60,9 +60,17 @@
   - `tests/core/run/switch_expr_test.ax` 回归通过（输出 `x=20, y=100, z=30`）
   - `cargo build --release` 部署 `dist/axc.exe`，回归测试无新失败
 
-**第 4 步（待做）：结构体/元组解构模式**
-- 新增 `Pat::Struct` / `Pat::Tuple`，支持 `Color.Red =>` 风格的模式扩展
-- 预期语法：`match p { Point{x, y} => { ... } (a, b) => { ... } }`
+**第 4 步：结构体/元组解构模式 —— 已解决**
+- 已落地 `Pat::Struct` / `Pat::Tuple`，支持 `Point { x: 0, y: 0 }`、`(0, 0)` 等解构模式
+- 语法：`match p { Point { x: 0, y: 0 } => { ... } (a, b) => { ... } }`，字段可简写为 `x`（等价 `x: x`），`_` 为通配符
+- 落地文件：
+  - `rust/src/frontend/ast.rs`：`Pat` 枚举新增 `Pat::Struct` / `Pat::Tuple` + `dump_pat` 序列化
+  - `rust/src/frontend/parser.rs`：`parse_single_pattern` 支持 `(p1, p2, ...)` 和 `Type { f: p }`；`parse_match` 值分支优先调用 `parse_single_pattern`
+  - `rust/src/sema/member.rs`：`check_pattern` 新增 Struct/Tuple 语义检查；`check_switch` 支持 `Named`/`Tuple` scrutinee；修复 borrow 冲突与重复字面量误判
+  - `rust/src/backend/codegen_expr.rs`：if-chain 路径生成解构模式 C 代码，新增 `pat_cond_at` / `pat_cond_at_idx` / `emit_struct_field_binds` / `emit_tuple_elem_binds`
+  - `rust/src/frontend/expand.rs`：`pat()` gensym 新增 Struct/Tuple 递归处理
+- 测试：`tests/core/run/struct_tuple_pattern.ax` + `struct_tuple_pattern.out`（输出与基线完全一致）
+- 提交：`5fab2fc1`（`git push github main` 已推送）
 
 ---
 
@@ -265,16 +273,15 @@ Go 仅 `defer`；Zig `defer` / `errdefer` 两种。ax 原三种作用域语义�
 
 ## 建议优先落地顺序
 
-1. **T-3 第 4 步** `match` 结构体/元组解构模式（`Pat::Struct` / `Pat::Tuple`）—— P3，T-3 前三步已落地，此为剩余唯一子项
-2. **T-1** 变量声明合并 —— P2，认知负担高
-3. **T-2** 条件循环关键字统一 —— P2，关键字冗余
-4. **T-4 / T-7 / T-8** —— P3，可按需逐个落地
+1. **T-1** 变量声明合并 —— P2，认知负担高
+2. **T-2** 条件循环关键字统一 —— P2，关键字冗余
+3. **T-4 / T-7 / T-8** —— P3，可按需逐个落地
    - T-4 switch 与 match 分工重叠
    - T-7 引用参数两种写法并存
    - T-8 属性两种语法并存
 
 已解决（供参考，不再重复落地）：
-- **T-3** match 分支语法（P1）—— 前三步已落地（表达式形式、臂体块、enum 穷尽性检查）
+- **T-3** match 分支语法（P1）—— 全四步已落地（表达式形式、臂体块、enum 穷尽性检查、结构体/元组解构模式）
 - **T-4** match 与 select 分工（P3）—— `match` 唯一条件分支，`select` 保留通道多路复用
 - **T-5** 通道收发三种写法（P2）—— 已统一，移除 `Stmt::ChanOp`
 - **T-9** 元组声明强制括号（P3）—— 已支持 `var a, b = f()` 无括号
@@ -294,4 +301,8 @@ Go 仅 `defer`；Zig `defer` / `errdefer` 两种。ax 原三种作用域语义�
 6. 按文件名逐个 `git add` → commit → `git push github main` + `git push origin main:master`。
 7. 在本清单中将该项状态改为 `已解决`，并追加工作日志。
 
-请选定第一个要解决的项（建议从 T-3 开始），我直接着手改代码。
+## 工作日志
+
+- 2026-12-21：T-3 第 4 步（结构体/元组解构模式 `Pat::Struct` / `Pat::Tuple`）全部落地并提交 `5fab2fc1`，已推送 GitHub `main`。随同提交 `dist/axc.exe` release 二进制 `6e1cd751`。本清单已将 T-3 第 4 步标记为已解决，并移至历史记录。
+
+请选定第一个要解决的项（建议从 T-1 开始），我直接着手改代码。
