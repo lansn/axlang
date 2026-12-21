@@ -39,8 +39,21 @@
 - 方案 A：`match` 臂体允许块 `{ stmt... }`，块内最后一条表达式作为臂体值
 - 与 `switch` 臂体块风格统一
 
-**第 3 步（待做）：基于 enum 的穷尽性检查**
+**第 3 步：基于 enum 的穷尽性检查 —— 已完成**
 - 当 `scrutinee` 是 enum 类型时，sema 检查所有变体是否被 `case` 覆盖
+- `case Color.Red:` 形式的 enum 变体 case 被语义检查并记录已覆盖变体
+- 若无 `default` 且缺少变体，报 E4046：`enum `switch` 缺少对变体 `{0}.{1}` 的分支（缺少 `default` 兜底）`
+- 有 `default` 时视为穷尽，不再检查缺少变体
+- 重复变体报 E6006（不可达）
+- 后端 `switch_stmt` if 链路径支持 `Pat::Enum`，生成 `sv == <判别值>` 比较
+- 涉及文件：
+  - `rust/src/sema/member.rs`：`check_switch` 新增 `Pat::Enum` 处理 + enum 穷尽性检查（E4046）
+  - `rust/src/backend/codegen_expr.rs`：`switch_stmt` if 链路径处理 `Pat::Enum`，生成 enum 判别值比较
+- 验收：
+  - `tests/core/run/switch_enum.ax` 通过，输出 `green\ndefault2\ndefault-only\ndone`
+  - `tests/core/run/sema_switch_missing_default.ax` 报 E4046（负用例）
+  - `tests/core/run/switch_expr_test.ax` 回归通过（输出 `x=20, y=100, z=30`）
+  - `cargo build --release` 部署 `dist/axc.exe`，回归测试无新失败
 
 **第 4 步（待做）：结构体/元组解构模式**
 - 新增 `Pat::Struct` / `Pat::Tuple`，支持 `case Point{x,y}:` / `case (a,b):`

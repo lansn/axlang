@@ -2396,6 +2396,7 @@ impl<'a> Sema<'a> {
         }
 
         let mut seen_case_vals: Vec<String> = Vec::new();
+        let mut seen_enum_variants: HashSet<String> = HashSet::new();
         let mut has_default = false;
         let is_c_switch = matches!(&*st, TyS::Int(..) | TyS::Enum(..));
         // 表达式 switch：收集每个臂体的值类型，用于推断统一返回类型
@@ -2457,7 +2458,7 @@ impl<'a> Sema<'a> {
                     }
                 }
             } else {
-                // 值 switch：每个 pat 必须是 Pat::Lit（parser 已保证）
+                // 值 switch：每个 pat 为 Pat::Lit（值）或 Pat::Enum（enum 变体）
                 for pat in &arm.pats {
                     match &pat.k {
                         ast::Pat::Lit { expr } => {
@@ -2503,6 +2504,88 @@ impl<'a> Sema<'a> {
                                     seen_case_vals.push(v);
                                 }
                             }
+                            // enum 变体 case（如 `case Status.Pending:`）：check_expr 已把
+                            // Path 解析为 enum 成员，enum_variant 槽位里记录了 (enum_id, variant)
+                            if let TyS::Enum(enum_id) = &*lit_ty {
+                                if let Some((d, variant)) = self.sl(expr.id).enum_variant.clone() {
+                                    if *enum_id == d {
+                                        let key = format!("{}#{}", d, variant);
+                                        let enum_name = self.typedefs[d as usize].name.clone();
+                                        if seen_enum_variants.contains(&key) {
+                                            self.err(
+                                                "E6006",
+                                                &pat.tok,
+                                                "文稿 5.4",
+                                                "该分支不可达（`{0}.{1}` 已覆盖）",
+                                                &[&enum_name, &variant],
+                                            );
+                                        }
+                                        seen_enum_variants.insert(key);
+                                    }
+                                }
+                            }
+                        }
+                        ast::Pat::Enum { ty, variant } => {
+                            // enum 变体 case：`case Status.Pending:`
+                            let name = ty.join(".");
+                            let d = match self.lookup_type_name(&name, &pat.tok) {
+                                Some(d) if self.typedefs[d as usize].kind == "enum" => d,
+                                _ => {
+                                    self.err(
+                                        "E3003",
+                                        &pat.tok,
+                                        "N-18",
+                                        "`{0}` 不是 enum",
+                                        &[&name],
+                                    );
+                                    continue;
+                                }
+                            };
+                            if !self.typedefs[d as usize].variants.contains(variant) {
+                                self.err(
+                                    "E3003",
+                                    &pat.tok,
+                                    "文稿 6.4",
+                                    "enum `{0}` 没有成员 `{1}`",
+                                    &[&name, variant],
+                                );
+                                continue;
+                            }
+                            // 判断表达式必须是同一 enum 类型
+                            match &*st {
+                                TyS::Enum(enum_id) => {
+                                    if *enum_id != d {
+                                        self.err(
+                                            "E4001",
+                                            &pat.tok,
+                                            "文稿 5.4",
+                                            "`case {0}.{1}` 与 `switch` 判断表达式类型 {2} 不匹配",
+                                            &[&name, variant, &self.ts(&st)],
+                                        );
+                                    }
+                                }
+                                _ => {
+                                    self.err(
+                                        "E4001",
+                                        &pat.tok,
+                                        "文稿 5.4",
+                                        "`case {0}.{1}` 要求 `switch` 判断表达式为 enum 类型，得到 {2}",
+                                        &[&name, variant, &self.ts(&st)],
+                                    );
+                                }
+                            }
+                            // 记录已覆盖的变体（供穷尽性检查）
+                            let key = format!("{}#{}", d, variant);
+                            if seen_enum_variants.contains(&key) {
+                                self.err(
+                                    "E6006",
+                                    &pat.tok,
+                                    "文稿 5.4",
+                                    "该分支不可达（`{0}.{1}` 已覆盖）",
+                                    &[&name, variant],
+                                );
+                            }
+                            seen_enum_variants.insert(key);
                         }
                         _ => {
                             self.err(
@@ -2536,6 +2619,26 @@ impl<'a> Sema<'a> {
                 self.check_block(&arm.body, true);
             }
             self.pop_scope();
+        }
+
+        // enum 穷尽性检查：scrutinee 为 enum 且无 default 时，所有变体必须被 case 覆盖
+        if let TyS::Enum(enum_id) = &*st {
+            if !has_default {
+                let enum_name = self.typedefs[*enum_id as usize].name.clone();
+                let variants = self.typedefs[*enum_id as usize].variants.clone();
+                for variant in &variants {
+                    let key = format!("{}#{}", enum_id, variant);
+                    if !seen_enum_variants.contains(&key) {
+                        self.err(
+                            "E4046",
+                            tok,
+                            "文稿 5.4",
+                            "enum `switch` 缺少对变体 `{0}.{1}` 的分支（缺少 `default` 兜底）",
+                            &[&enum_name, variant],
+                        );
+                    }
+                }
+            }
         }
 
         if is_expr {

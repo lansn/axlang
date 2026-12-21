@@ -1,5 +1,5 @@
 // tests/core/run/sema_switch_missing_default.ax —— switch 穷举枚举但缺少分支（负用例）
-// EXPECT: E3003
+// EXPECT: E4046
 
 enum Color {
     Red,

@@ -20,7 +20,7 @@ int main() {
         }
     }
 
-    // enum switch，无匹配无 default -> 无输出
+    // enum switch，部分覆盖但有 default -> 兜底生效
     var c2 = Color.Red
     switch c2 {
         case Color.Green: {
@@ -28,6 +28,9 @@ int main() {
         }
         case Color.Blue: {
             println("blue2")
+        }
+        default: {
+            println("default2")
         }
     }
 

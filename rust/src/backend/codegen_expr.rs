@@ -5800,7 +5800,33 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                                 lit
                             }
                         }
-                        _ => unreachable!(), // parser 已保证都是 Pat::Lit
+                        ast::Pat::Enum { ty: _, variant } => {
+                            // enum 变体 case：sv == <判别值>（C 层 enum 为 uint32_t，变体值即判别值）
+                            let discr = match &*st {
+                                TyS::Enum(enum_id) => {
+                                    let td = self.cg.s.typedefs.get(*enum_id as usize);
+                                    match td {
+                                        Some(td) => {
+                                            let idx = td
+                                                .variants
+                                                .iter()
+                                                .position(|v| v == variant)
+                                                .unwrap_or(0);
+                                            let val = td
+                                                .variant_vals
+                                                .get(idx)
+                                                .copied()
+                                                .unwrap_or(idx as i64);
+                                            val.to_string()
+                                        }
+                                        None => "0".to_string(),
+                                    }
+                                }
+                                _ => "0".to_string(),
+                            };
+                            format!("{} == {}", sv, discr)
+                        }
+                        _ => unreachable!(), // parser 已保证都是 Pat::Lit 或 Pat::Enum
                     })
                     .collect();
                 Some(conds.join(" || "))
