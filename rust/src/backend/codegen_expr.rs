@@ -8,7 +8,7 @@ use crate::backend::{cstr, san, tag_of, AX_FAIL, AX_OK};
 use crate::sema::{ConstVal, camel_member};
 use crate::types::*;
 
-use super::codegen_fn::{BinInfo, DeferAction, FnGen};
+use super::codegen_fn::{BinInfo, DeferAction, FnGen, err_kind_code};
 
 /// enum 变体 → 判别值的 C 常量（显式判别值优先，回退到下标；P0-4）。
 fn variant_val(td: Option<&crate::sema::TypeDef>, var: &str) -> u32 {
@@ -495,6 +495,12 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             }
             Expr::Range { .. } => "0".to_string(),
             Expr::Try { .. } => self.try_expr(e),
+            Expr::Throw { .. } => {
+                if inline {
+                    return "0".to_string();
+                }
+                self.throw_expr(e)
+            }
             Expr::SizeOf { .. } | Expr::AlignOf { .. } | Expr::OffsetOf { .. } => self.call(e, want),
             Expr::Call { .. } => {
                 self.call(e, want)
@@ -1677,6 +1683,44 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         let rv = self.declare(&res_ty, &inner_c);
         self.emit_try_branch(&rv, &res_ty);
         format!("{}.u.ok", rv)
+    }
+
+    /// `throw error.Variant("msg")` 作为表达式（Never 类型）。
+    /// 生成与 `throw_stmt` 相同的 C 块（ax_err + goto/return），但不负责 defers
+    ///（由调用方 return_stmt 或 throw_stmt 自行处理），返回 dummy `"0"`。
+    pub fn throw_expr(&mut self, e: &'a ast::EPtr) -> String {
+        let (variant, msg) = match &e.k {
+            Expr::Throw { variant, msg } => (variant, msg),
+            _ => unreachable!(),
+        };
+        let code: u32 = err_kind_code(variant);
+        let msg_c = self.gen(msg, Some(&t_string()), false, false);
+        self.emit("{".to_string());
+        self.ind += 1;
+        self.emit("ax_scope_ok = false;".to_string());
+        self.emit(format!("ax_err e_ = ax_err_new({}, {});", code, msg_c));
+        if let Some((err_var, target, depth)) = self
+            .try_stack
+            .last()
+            .map(|c| (c.err_var.clone(), c.target.clone(), c.defers_depth))
+        {
+            // 有就地捕获目标：展开块内 defers，把错误交给 catch，不离开函数
+            self.emit_defers_from(depth);
+            self.emit(format!("{} = e_;", err_var));
+            self.emit(format!("goto {};", target));
+        } else if self.is_main {
+            self.emit("ax_write_stderr(e_.msg); ax_write_stderr(AX_S(\"\\n\"));".to_string());
+            self.emit("return 1;".to_string());
+        } else {
+            let rt = self.f.ret.clone();
+            let rtc = self.cg.ct(&rt);
+            self.emit(format!("{} r_ = {{0}};", rtc));
+            self.emit(format!("r_.tag = {}; r_.u.err = e_;", crate::backend::AX_FAIL));
+            self.emit("return r_;".to_string());
+        }
+        self.ind -= 1;
+        self.emit("}".to_string());
+        "0".to_string()
     }
 
     /// 展开失败时的分支：在 `try` 块内跳 catch，否则照旧返回 `fail`（main 打印后退出 1）。

@@ -57,6 +57,7 @@ pub fn kind_name(e: &ast::Expr) -> &'static str {
         ast::Expr::Coalesce { .. } => "Coalesce",
         ast::Expr::Range { .. } => "Range",
         ast::Expr::Try { .. } => "Try",
+        ast::Expr::Throw { .. } => "Throw",
         ast::Expr::New { .. } => "New",
         ast::Expr::If(_) => "IfExpr",
         ast::Expr::AnonFunc { .. } => "AnonFunc",
