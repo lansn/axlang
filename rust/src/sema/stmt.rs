@@ -2330,13 +2330,16 @@ impl<'a> Sema<'a> {
 
     /// 后端 var_decl 已为该类型注册 DropHelper/StrFree，作用域退出自动释放，
     /// 无需用户手写 free/defer free，故不触发 E7013。
-    /// 覆盖：Object、Map、Drop、Str、所有 Array（固定数组无堆缓冲也无需释放）、
+    /// 覆盖：Object、Map、Drop、Error、Str、Nullable、Result、Slice、Handle、
+    /// 所有 Array（固定数组无堆缓冲也无需释放）、
     /// class 类型、以及 is_ref 为 true 的引用类型。
     pub fn ty_auto_drop_backend(&self, t: &Ty) -> bool {
         // Nullable(_) 在 backend var_decl 中同样注册 DropHelper（ax_drop_N 递归
         // 释放 has 时的载荷），作用域退出即自动释放，不触发 E7013。
         matches!(&**t,
             TyS::Object | TyS::Map(..) | TyS::Drop(_) | TyS::Str | TyS::Nullable(_)
+            | TyS::Error | TyS::Result(..) | TyS::Slice(_)
         ) || self.is_ref(t)
+            || matches!(&**t, TyS::Named(DefId::Name("Handle"), _))
     }
 }
