@@ -275,14 +275,12 @@ Go 仅 `defer`；Zig `defer` / `errdefer` 两种。ax 原三种作用域语义�
 
 1. **T-1** 变量声明合并 —— P2，认知负担高
 2. **T-2** 条件循环关键字统一 —— P2，关键字冗余
-3. **T-4 / T-7 / T-8** —— P3，可按需逐个落地
-   - T-4 switch 与 match 分工重叠
-   - T-7 引用参数两种写法并存
-   - T-8 属性两种语法并存
-
 已解决（供参考，不再重复落地）：
 - **T-3** match 分支语法（P1）—— 全四步已落地（表达式形式、臂体块、enum 穷尽性检查、结构体/元组解构模式）
 - **T-4** match 与 select 分工（P3）—— `match` 唯一条件分支，`select` 保留通道多路复用
+- **T-4** switch 与 match 分工重叠（P3）—— `switch`/`case`/`default` 关键字已从 `match` 中移除，`match` 统一为条件分支关键字；AST 节点命名仍为 `SwitchNode`/`Switch` 属遗留命名，不影响语法
+- **T-7** 引用参数两种写法并存（P3）—— 函数参数层面仅保留 `ref mut` / `ref const`，`&mut`/`&const` 作为参数修饰符已移除（表达式层面的 `&x` 取地址另议，不冲突）
+- **T-8** 属性两种语法并存（P3）—— 属性语法统一为 `@attr(args)`，`#[cfg]` 已被 `@cfg` 取代，无 `#[...]` 解析
 - **T-5** 通道收发三种写法（P2）—— 已统一，移除 `Stmt::ChanOp`
 - **T-9** 元组声明强制括号（P3）—— 已支持 `var a, b = f()` 无括号
 - **T-10** return 不能直接接 throw（P3）—— 已支持 `return throw expr`（任务 #201）
@@ -304,5 +302,6 @@ Go 仅 `defer`；Zig `defer` / `errdefer` 两种。ax 原三种作用域语义�
 ## 工作日志
 
 - 2026-12-21：T-3 第 4 步（结构体/元组解构模式 `Pat::Struct` / `Pat::Tuple`）全部落地并提交 `5fab2fc1`，已推送 GitHub `main`。随同提交 `dist/axc.exe` release 二进制 `6e1cd751`。本清单已将 T-3 第 4 步标记为已解决，并移至历史记录。
+- 2026-12-21：将 T-4（switch 与 match 分工重叠）、T-7（引用参数两种写法并存）、T-8（属性两种语法并存）标记为已解决。源码核实确认：`switch`/`case`/`default` 已从 `match` 中移除；函数参数仅保留 `ref mut`/`ref const`；属性统一为 `@attr(args)`，无 `#[...]` 解析。提交 `b4a26620` 已随文档一并推送。
 
 请选定第一个要解决的项（建议从 T-1 开始），我直接着手改代码。
