@@ -2217,9 +2217,6 @@ void Reset_Handler(void) {
                 crate::frontend::ast::Stmt::For { body, .. } => {
                     self.collect_locals_from_stmts(&body.stmts, names);
                 }
-                crate::frontend::ast::Stmt::While { body, .. } => {
-                    self.collect_locals_from_stmts(&body.stmts, names);
-                }
                 crate::frontend::ast::Stmt::TryCatch(_) => {}
                 crate::frontend::ast::Stmt::Unsafe { body } => {
                     self.collect_locals_from_stmts(&body.stmts, names);
@@ -2368,7 +2365,6 @@ void Reset_Handler(void) {
                 self.if_node_contains_await(n)
             }
             crate::frontend::ast::Stmt::For { body, .. } => self.stmts_contain_await(&body.stmts),
-            crate::frontend::ast::Stmt::While { body, .. } => self.stmts_contain_await(&body.stmts),
             crate::frontend::ast::Stmt::Unsafe { body } => self.stmts_contain_await(&body.stmts),
             crate::frontend::ast::Stmt::VarDecl { inits, .. } => {
                 inits.iter().any(|e| self.expr_contains_await(e))

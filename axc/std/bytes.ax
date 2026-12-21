@@ -365,16 +365,16 @@ bytes join(bytes[][] parts, bytes sep) {
     if n == 0 { return [] }
     bytes result = []
     int i = 0
-    while i < n {
+    for i < n {
         if i > 0 {
             int j = 0
-            while j < sep.len() {
+            for j < sep.len() {
                 result.push(sep[j])
                 j = j + 1
             }
         }
         int j = 0
-        while j < parts[i].len() {
+        for j < parts[i].len() {
             result.push(parts[i][j][0])
             j = j + 1
         }

@@ -58,32 +58,6 @@ Go 仅 `var`/`:=`；Rust 仅 `let`/`let mut`/`const`；Swift 仅 `var`/`let`。a
 
 ---
 
-## T-2 条件循环两个关键字完全等价（P2）
-
-### 现状
-`for cond { }` 与 `while cond { }` 并入同一 `Stmt::While { cond, body }`（`ast.rs` 约 308-311 行；`parser.rs` `parse_for` 约 2814-2824 行，`parse_while` 约 2596-2608 行）。两个关键字语义完全一样。
-
-### 问题
-Go 只用 `for` 一种关键字覆盖全部循环；Rust `loop`/`while`/`for` 三种各有明确区别。ax 两个关键字完全等价，没有分工价值，只是冗余。
-
-### 建议方案
-- 方案 A：砍掉 `for cond { }`，统一用 `while cond { }`；`for` 仅保留三段式和区间遍历。
-- 方案 B：砍掉 `while`，统一用 `for`（Go 风格，源码层面一个关键字覆盖死循环/条件循环/遍历循环）。
-
-推荐方案 A（改动小，`while` 语义更直白）。
-
-### 涉及文件
-- `rust/src/frontend/parser.rs` `parse_for`、`parse_while`
-- `rust/src/frontend/ast.rs` `Stmt::While` / `Stmt::For`
-- `rust/src/sema/` `check_while` / `check_for`
-- `rust/src/backend/codegen_fn.rs` `while_stmt` / `for_stmt`
-- `rust/src/frontend/lexer.rs` `KEYWORDS`（如砍 `while` 则移除）
-- `docs/axlang-language-spec-zh.md` 循环章节
-
-### 验收标准
-选定一方案后，另一关键字可被废弃或移除；回归测试无新失败；`--dump=ast` 输出一致。
-
----
 
 ## T-5 通道收发三种写法（P2）
 

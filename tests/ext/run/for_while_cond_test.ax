@@ -75,20 +75,20 @@ int main() {
     }
     print("for_C6 f6=", f6, "\n")
 
-    // ============ while：C1(true) 和 C6(false) ============
+    // ============ for：C1(true) 和 C6(false) ============
 
     int w1 = 0
-    while 1 & 2 == 0 || 3 > 2 {
+    for 1 & 2 == 0 || 3 > 2 {
         w1 = w1 + 1
         if w1 > 2 { break }
     }
-    print("while_C1 w1=", w1, "\n")
+    print("for_C1 w1=", w1, "\n")
 
     int w6 = 0
-    while 1 == 2 || 3 == 4 {
+    for 1 == 2 || 3 == 4 {
         w6 = 99
     }
-    print("while_C6 w6=", w6, "\n")
+    print("for_C6 w6=", w6, "\n")
 
     // ============ switch：C1(true) ============
     // switch arm body 是语句块，用三元表达式体现复合条件

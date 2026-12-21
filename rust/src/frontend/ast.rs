@@ -304,10 +304,6 @@ pub enum Stmt {
         kind: ForKind,
         body: Block,
     },
-    While {
-        cond: EPtr,
-        body: Block,
-    },
     /// `go f()`：Go 风格协程启动语句，在新线程中执行 `call`，不等待结果（fire-and-forget）。
     /// 与 `thread(f, ctx)` + `handle.join()` 的多步调用对等，用户层面只需一行。
     Go {
@@ -913,11 +909,6 @@ fn dump_stmt(s: &Stmt, tok: &Tok, ind: usize, out: &mut Vec<String>) {
         Stmt::For { label, kind, body } => {
             let _ = label;
             w(out, ind, format!("FOR {}", dump_for_kind(kind)));
-            dump_block(body, ind + 1, out);
-        }
-        Stmt::While { cond, body, .. } => {
-            let kw = if tok.text() == "for" { "for" } else { "while" };
-            w(out, ind, format!("WHILE({}) cond={}", kw, ex(cond)));
             dump_block(body, ind + 1, out);
         }
         Stmt::Return { value } => w(

@@ -315,7 +315,7 @@ impl<'a> Sema<'a> {
         match &s.k {
             Stmt::Return { .. } | Stmt::Throw { .. } | Stmt::Break { .. } => true,
             Stmt::Continue { .. } => false,
-            Stmt::While { .. } => false,
+            Stmt::For { .. } => false,
             Stmt::Block(b) => self.block_leaves_loop(b),
             Stmt::If(n) => {
                 let then_ok = self.block_leaves_loop(&n.then_);
@@ -447,7 +447,6 @@ impl<'a> Sema<'a> {
                 self.check_switch(s.id, &s.tok, n);
             }
             Stmt::For { .. } => self.check_for(s),
-            Stmt::While { .. } => self.check_while(s),
             Stmt::Go { call } => self.check_go(s, call),
             Stmt::ChanOp { op, lhs, rhs } => self.check_chanop(s, op, lhs, rhs),
             Stmt::Select { cases, default } => self.check_select(s, cases, default),
@@ -787,21 +786,6 @@ impl<'a> Sema<'a> {
         if let Some((_, last_v)) = declared.last() {
             self.sl(s.id).varinfo = Some(last_v.clone());
         }
-    }
-
-    // ---------------------------------------------------------------- while
-
-    fn check_while(&mut self, s: &ast::SPtr) {
-        let (cond, body) = match &s.k {
-            Stmt::While { cond, body } => (cond, body),
-            _ => return,
-        };
-
-        // 普通条件循环：`while cond { ... }`、`for cond {}` 或 `for { }`（cond=true，死循环）
-        self.check_cond(cond, "while");
-        self.loop_depth += 1;
-        self.check_loop_body(body, &[]);
-        self.loop_depth -= 1;
     }
 
     // ---------------------------------------------------------------- go (协程启动)
@@ -1791,7 +1775,6 @@ impl<'a> Sema<'a> {
                     _ => self.block_assigns_var(body, var),
                 }
             }
-            ast::Stmt::While { body, .. } => self.block_assigns_var(body, var),
             _ => false,
         }
     }

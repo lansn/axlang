@@ -601,7 +601,7 @@ impl<'a> Parser<'a> {
         match self.parse_func(attrs, vis, is_export, false) {
             Ok(it) => Ok(vec![it]),
             Err(e) => {
-                if self.at("if") || self.at("for") || self.at("while") || self.at("return") {
+                if self.at("if") || self.at("for") || self.at("return") {
                     self.err("E2011", Some(&e.tok), "文稿 9.1", "模块级只能是声明或 import，不能出现语句", &[]);
                 }
                 Err(e)
@@ -614,7 +614,7 @@ impl<'a> Parser<'a> {
     /// 与 `int f(...)`、`map<string, int> m = {}` 区分开——先跳类型前缀，再看后面是什么。
     fn top_is_stmt(&self) -> bool {
         const KW: &[&str] = &[
-            "if", "for", "while", "go", "select", "unsafe", "with", "switch", "return", "break", "continue", "defer", "throw", "try", "var", "static",
+            "if", "for", "go", "select", "unsafe", "with", "switch", "return", "break", "continue", "defer", "throw", "try", "var", "static",
         ];
         if KW.iter().any(|k| self.at(k)) {
             return true;
@@ -2079,10 +2079,6 @@ fn is_static_const_init(e: &Expr) -> bool {
             let f = self.parse_for(None)?;
             return Ok(Some(self.nn(t, f.k)));
         }
-        if k == "while" {
-            let w = self.parse_while()?;
-            return Ok(Some(self.nn(t, w.k)));
-        }
         if k == "go" {
             // `go f()` / `go f`：Go 风格协程启动，在新线程中执行调用，不等待返回。
             // `ctx` 参数可选：不传实参时由 codegen 传 NULL（0）作为上下文。
@@ -2297,7 +2293,7 @@ fn is_static_const_init(e: &Expr) -> bool {
                 // `:=` 后必须有初值；允许续行（`i :=\n  42`），但若续行后已是
                 // 下一条语句/块结尾，则给 E3002 而不是让 parse_expr 报 E2001。
                 const STMT_START: &[&str] = &[
-                    "return", "if", "for", "while", "var", "const", "defer",
+                    "return", "if", "for", "var", "const", "defer",
                     "throw", "break", "continue", "}", ";", "EOF",
                 ];
                 if STMT_START.contains(&self.tok(0).kind.as_str()) {
@@ -2589,20 +2585,6 @@ fn is_static_const_init(e: &Expr) -> bool {
 
     // ---------------- D 语言风格 static if ----------------
 
-    fn parse_while(&mut self) -> PResult<N<Stmt>> {
-        let t = self.expect("while", None)?;
-        self.nl();
-        // while 条件支持子表达式括号（如 `while (a+b)*c || d`），
-        // 括号由表达式解析器（parse_paren_or_anon）正常处理。
-        let cond = self.parse_expr()?;
-        self.nl();
-        let body = self.parse_branch("while 的分支体")?;
-        Ok(self.nn(
-            t,
-            Stmt::While { cond, body },
-        ))
-    }
-
     /// `select { case ch <- v: { ... }; case v <- ch: { ... }; default: { ... } }`：
     /// Go 风格通道多路复用。每个 case 为一个通道收发操作 + 块体，default 为可选的
     /// 就绪为空时的分支。方向与 ChanOp 一致：lhs 为 Channel 为发送，rhs 为
@@ -2679,17 +2661,12 @@ fn is_static_const_init(e: &Expr) -> bool {
         self.nl();
         if self.at("{") {
             let body = self.parse_block()?;
-            // `for { }` 死循环并入 Stmt::While，cond 为恒真布尔字面量
-            // 先 clone tok，再移动 t 给 nn，避免 E0382
-            let cond_tok = t.clone();
+            // `for { }` 死循环：CStyle 全空，cond=None 表示恒真（由 codegen 生成死循环）
             return Ok(self.nn(
                 t,
-                Stmt::While {
-                    cond: Box::new(N {
-                        id: 0,
-                        tok: cond_tok,
-                        k: Expr::BoolLit { value: true },
-                    }),
+                Stmt::For {
+                    label,
+                    kind: ForKind::CStyle { init: None, cond: None, step: None },
                     body,
                 },
             ));
@@ -2718,17 +2695,13 @@ fn is_static_const_init(e: &Expr) -> bool {
             self.nl();
             let body = self.parse_block()?;
             // `for ; ; { }`（CStyle 全空，init/cond/step 均为 None）语义与 `for { }`
-            // 相同（死循环），并入 Stmt::While，避免两条无限循环 AST/语义/代码生成路径。
+            // 相同（死循环），直接生成 Stmt::For::CStyle 全空。
             if init.is_none() && cond.is_none() && step.is_none() {
-                let cond_tok = t.clone();
                 return Ok(self.nn(
                     t,
-                    Stmt::While {
-                        cond: Box::new(N {
-                            id: 0,
-                            tok: cond_tok,
-                            k: Expr::BoolLit { value: true },
-                        }),
+                    Stmt::For {
+                        label,
+                        kind: ForKind::CStyle { init: None, cond: None, step: None },
                         body,
                     },
                 ));
@@ -2811,12 +2784,19 @@ fn is_static_const_init(e: &Expr) -> bool {
             // 条件循环：`for cond { ... }`，等价于旧 `while cond { ... }`
             // 条件表达式支持子表达式括号（如 `for (a+b)*c || d`），
             // 括号由表达式解析器（parse_paren_or_anon）正常处理。
-            // `for cond { }` 是条件循环，等价于 `while cond { }`；
+            // `for cond { }` 是条件循环，生成 CStyle { init: None, cond: Some(cond), step: None }；
             // 所有关系运算符（> >= < <= != == 等）均可作为条件，不再区别对待。
             let cond = self.parse_expr()?;
             self.nl();
             let body = self.parse_block()?;
-            Ok(self.nn(t, Stmt::While { cond, body }))
+            Ok(self.nn(
+                t,
+                Stmt::For {
+                    label,
+                    kind: ForKind::CStyle { init: None, cond: Some(cond), step: None },
+                    body,
+                },
+            ))
         }
     }
 

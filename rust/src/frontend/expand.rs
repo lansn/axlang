@@ -271,10 +271,6 @@ impl<'a> Expander<'a> {
                 }
                 self.expand_block(body, d, depth);
             }
-            Stmt::While { cond, body, .. } => {
-                self.expand_expr(cond, d, depth);
-                self.expand_block(body, d, depth);
-            }
             Stmt::Return { value: Some(v) } => self.expand_expr(v, d, depth),
             Stmt::Throw { msg, .. } => self.expand_expr(msg, d, depth),
             Stmt::TryCatch(n) => {
@@ -352,10 +348,6 @@ impl<'a> Expander<'a> {
         match &mut s.k {
             Stmt::Block(bb) => self.splice_frags(bb, frags, d),
             Stmt::If(n) => self.splice_if(n, frags, d),
-            Stmt::While { cond, body, .. } => {
-                self.splice_tree(cond, frags, d);
-                self.splice_frags(body, frags, d);
-            }
             Stmt::For { kind, body, .. } => {
                 match kind {
                     ForKind::Range { lo, hi, step, .. } => {
@@ -766,12 +758,6 @@ impl Hyg {
                     }
                 }
             }
-            Stmt::While { cond, body, .. } => {
-                self.expr(cond);
-                self.push();
-                self.block(body);
-                self.pop();
-            }
             Stmt::Return { value: Some(v) } => self.expr(v),
             Stmt::Throw { msg, .. } => self.expr(msg),
             Stmt::TryCatch(n) => {
@@ -1083,7 +1069,6 @@ fn renumber_child_stmts(k: &mut Stmt, next_id: &mut u32) {
             }
         }
         Stmt::For { label: _, body, .. } => renumber_block(body, next_id),
-        Stmt::While { body, .. } => renumber_block(body, next_id),
         Stmt::TryCatch(n) => {
             renumber_block(&mut n.body, next_id);
             for c in n.catches.iter_mut() {
@@ -1293,10 +1278,6 @@ fn walk_stmt_children(s: &mut Stmt, f: &mut dyn FnMut(&mut EPtr)) {
                     }
                 }
             }
-            walk_block_children(body, f);
-        }
-        Stmt::While { cond, body, .. } => {
-            f(cond);
             walk_block_children(body, f);
         }
         Stmt::Return { value: Some(v) } => f(v),

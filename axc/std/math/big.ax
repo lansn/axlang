@@ -45,9 +45,8 @@ string stripLeadingZeros(string s) {
         i = i + 1
     }
     string result = ""
-    // 改用 while：C-style 三段式 for 缺少 init 时，transpiler 会把循环变量误初始化为 0，
-    // 导致内联后从位置 0 而非 i 开始复制，前导零未被去掉（math_big 除法/取模即此因）。
-    while i < s.len() {
+    // for i < s.len() 条件循环（统一 for/while）：i 在外层声明，循环体内递增。
+    for i < s.len() {
         result = result + (s.at(i) ?? "0")
         i = i + 1
     }

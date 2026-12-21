@@ -213,13 +213,14 @@ impl<'a> Sema<'a> {
                 None
             }
             Stmt::Block(b) => Self::find_expr_in_block(b, id),
-            Stmt::While { cond, body, .. } => {
-                if cond.id == id {
-                    return Some(&cond);
+            Stmt::For { kind, body, .. } => {
+                if let ast::ForKind::CStyle { cond: Some(cond), .. } = kind {
+                    if cond.id == id {
+                        return Some(&cond);
+                    }
                 }
                 Self::find_expr_in_block(body, id)
             }
-            Stmt::For { body, .. } => Self::find_expr_in_block(body, id),
             _ => None,
         }
     }
@@ -314,7 +315,7 @@ impl<'a> Sema<'a> {
                         return true;
                     }
                 }
-                Stmt::While { body, .. } | Stmt::For { body, .. } => {
+                Stmt::For { body, .. } => {
                     if self.has_defer_or_try(body) {
                         return true;
                     }
@@ -794,11 +795,12 @@ impl<'a> Sema<'a> {
                 }
             }
             ast::Stmt::Block(b) => self.collect_callee_fids_from_block(b, fids),
-            ast::Stmt::While { cond, body, .. } => {
-                self.collect_callee_fids_from_expr(cond, fids);
+            ast::Stmt::For { kind, body, .. } => {
+                if let ast::ForKind::CStyle { cond: Some(cond), .. } = kind {
+                    self.collect_callee_fids_from_expr(cond, fids);
+                }
                 self.collect_callee_fids_from_block(body, fids);
             }
-            ast::Stmt::For { body, .. } => self.collect_callee_fids_from_block(body, fids),
             _ => {}
         }
     }
@@ -1074,7 +1076,7 @@ impl<'a> Sema<'a> {
                 ast::Stmt::Block(b) => {
                     self.collect_mut_rec_sites_from_block(b, fid, func_idx_in_env, sites);
                 }
-                ast::Stmt::While { body, .. } | ast::Stmt::For { body, .. } => {
+                ast::Stmt::For { body, .. } => {
                     self.collect_mut_rec_sites_from_block(body, fid, func_idx_in_env, sites);
                 }
                 _ => {}

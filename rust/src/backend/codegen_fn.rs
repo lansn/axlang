@@ -668,7 +668,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             Stmt::If(_) => self.if_stmt_stmt(s),
             Stmt::Switch(_) => self.switch_stmt_stmt(s),
             Stmt::For { .. } => self.for_stmt(s),
-            Stmt::While { .. } => self.while_stmt(s),
             Stmt::Go { call } => self.go_stmt(s, call),
             Stmt::ChanOp { op, lhs, rhs } => self.chanop_stmt(s, op, lhs, rhs),
             Stmt::Select { cases, default } => self.select_stmt(s, cases, default),
@@ -2578,7 +2577,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 false
             }
             Stmt::Block(b) => self.detect_tail_recursion(b),
-            Stmt::While { body, .. } => self.detect_tail_recursion(body),
             Stmt::For { body, .. } => self.detect_tail_recursion(body),
             _ => false,
         }
@@ -2691,7 +2689,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     || n.els.as_ref().map_or(false, |e| Self::if_tail_needs_ax_scope_ok(e))
             }
             ast::Stmt::For { body, .. } => Self::block_needs_ax_scope_ok(body),
-            ast::Stmt::While { body, .. } => Self::block_needs_ax_scope_ok(body),
             ast::Stmt::Unsafe { body } => Self::block_needs_ax_scope_ok(body),
             ast::Stmt::With { body, .. } => Self::block_needs_ax_scope_ok(body),
             _ => false,
@@ -2733,7 +2730,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     || n.finally.as_ref().map_or(false, |f| Self::block_has_scope_defer(f))
             }
             ast::Stmt::For { body, .. } => Self::block_has_scope_defer(body),
-            ast::Stmt::While { body, .. } => Self::block_has_scope_defer(body),
             ast::Stmt::Unsafe { body } => Self::block_has_scope_defer(body),
             ast::Stmt::With { body, .. } => Self::block_has_scope_defer(body),
             _ => false,
@@ -2788,9 +2784,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             }
             ast::Stmt::For { kind, body, .. } => {
                 self.for_kind_has_call(kind) || self.block_has_call(body)
-            }
-            ast::Stmt::While { cond, body, .. } => {
-                self.expr_has_call(cond) || self.block_has_call(body)
             }
             ast::Stmt::Return { value } => {
                 value.as_ref().map_or(false, |e| self.expr_has_call(e))
@@ -3505,56 +3498,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 self.emit("}".to_string());
             }
         }
-    }
-
-    /// while 循环：前测条件 `while (cond) { body }`。
-    /// continue 跳到 `_cont` 后落到 `}`，再重新判断条件；break 跳到 `_brk` 退出循环。
-    /// `while` 节点本身不携带标签，因此只承接 unlabeled break/continue。
-    ///
-    /// 结构上必须把条件求值放进循环体：`cond()` 对复杂子表达式（数组/字符串/map
-    /// 元素读取等）会先 emit 临时再引用（如 `tN = v_i; ... ax_arr_at(..., tN)`)。
-    /// 若临时落在 `while (...)` 之外，下标等求值结果会被快照成循环入口时的旧值，
-    /// 循环体内对下标变量的更新不生效（历史 bug：`while r[i] == 0` 永远读 r[0]）。
-    /// 改写为 `while (1) { <cond temps>; if (!(cond)) goto brk; <body>; cont: ; }`
-    /// 后，每轮迭代都重新求值。
-    fn while_stmt(&mut self, s: &'a ast::N<Stmt>) {
-        let (cond, body) = match &s.k {
-            Stmt::While { cond, body, .. } => (cond, body),
-            _ => unreachable!(),
-        };
-
-        // 普通条件循环：`while cond { ... }` 或 `for cond {}`
-        // 不再对 `for i < expr` / `for i <= expr` 做自动计数器代码生成。
-        self.emit("while (1) {".to_string());
-        let lab = self.tmpn();
-        // 为条件表达式压入 defer 帧，收集条件中产生的临时变量（如 at() 返回的
-        // string?）。条件求值后立即物化为布尔临时、释放该帧，再分支；这样
-        // break/continue/条件为假 的路径都不会跳过条件临时的 drop。
-        // 循环体自身的帧由 block() 在出口时展开；break/continue 通过
-        // emit_defers_from(loop_labels depth) 展开尚未弹出的体帧。
-        self.defers.push(Vec::new());
-        let cond_frame_depth = self.defers.len() - 1;
-        self.loop_labels
-            .push((None, cond_frame_depth, lab.clone()));
-        self.ind += 1;
-        let cond_c = self.cond(cond);
-        // 将条件结果物化为布尔临时，以便在释放条件帧（连同其中的条件临时）
-        // 后仍可据此分支，避免条件临时超出作用域或被 goto 跳过。
-        let cond_tmp = self.tmpn();
-        self.emit(format!("int64_t {} = ({});", cond_tmp, cond_c));
-        // 释放条件帧：条件临时（如 at() 的 string?）在此 drop，不随循环迭代累积。
-        let cond_frame = self.defers.pop().unwrap();
-        for act in cond_frame.iter().rev() {
-            self.emit_defer_action(&act);
-        }
-        self.emit(format!("if (!({})) goto {}_brk;", cond_tmp, lab));
-        self.block(Some(body), None, None);
-        // continue 跳到这里：回到 while(1) 顶部重新求值条件
-        self.emit(format!("{}_cont: ;", lab));
-        self.ind -= 1;
-        self.emit("}".to_string());
-        self.loop_labels.pop();
-        self.emit(format!("{}_brk: ;", lab));
     }
 
     /// `unsafe { ... }`：不安全块，在 C 层直接展开块内容（C 本身即不安全）。
