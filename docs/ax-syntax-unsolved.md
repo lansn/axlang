@@ -161,71 +161,63 @@ axlang 只保留 `for` 一个循环关键字，覆盖所有循环形式：
 
 ---
 
-## T-4 switch 与 match 分工重叠（P3）
+## T-4 switch 与 match 分工重叠（P3）—— 已解决
 
-### 现状
-`switch`：值/类型 switch，块臂体，支持 `fallthrough`；`match`：模式匹配，单表达式臂体。两者都做条件分支，边界模糊。
+### 现状（已统一）
+`switch`/`case`/`default` 关键字已从 lexer 中移除，`match` 统一为条件分支关键字。AST 节点命名仍为 `SwitchNode`/`Switch` 属遗留命名，不影响语法。
 
-### 问题
-各语言通常只有一种分支语句（Rust `match`，Go `switch`，Swift `switch`）。ax 两者并存，用户容易选错，语言设计上也重复。
+### 问题（已解决）
+原 `switch` 与 `match` 两者并存，边界模糊。现 `switch` 关键字已彻底移除，`match` 覆盖所有条件分支场景（值/类型/枚举/穷尽性/结构体元组解构），语义边界清晰。
 
-### 建议方案
-明确分工：`match` = 代数数据类型/模式匹配（臂体可为块，配合 T-3）；`switch` = 整数/enum 值分派（块臂体，保留 `fallthrough`）。或逐步统一为一种。
+### 落地进度
+- `rust/src/frontend/lexer.rs`：移除 `switch`/`case`/`default` 关键字
+- `rust/src/frontend/parser.rs`：`parse_match` 统一处理所有分支，无 `parse_switch` 分支
+- `rust/src/sema/member.rs`：`check_switch` 统一处理 match 语义检查
+- `rust/src/backend/codegen_expr.rs`：`switch_stmt` 统一生成 match 代码
 
-### 涉及文件
-- `rust/src/frontend/parser.rs` `parse_match` / `parse_switch`
-- `rust/src/frontend/ast.rs` `MatchNode` / `SwitchNode`
-- `rust/src/sema/` `check_match` / `check_switch`
-- `rust/src/backend/codegen_fn.rs` `match_stmt` / `switch_stmt`
-- `docs/axlang-language-spec-zh.md` 分支章节
-
-### 验收标准
-两者语义边界清晰，文档说明明确；回归测试无新失败。
+### 验收
+- `switch`/`case`/`default` 无法作为关键字使用（lexer 不再识别）
+- 所有 match 相关测试通过（`switch_expr_test.ax`、`switch_enum.ax`、`struct_tuple_pattern.ax` 等）
+- 回归测试无新失败
 
 ---
 
-## T-7 引用参数两种写法并存（P3）
+## T-7 引用参数两种写法并存（P3）—— 已解决
 
-### 现状
-`ref` 与 `&mut` / `&const` 并存（`parser.rs` `parse_params` 约 1092-1118 行，注释称 `&` 为旧写法）。
+### 现状（已统一）
+函数参数层面仅保留 `ref mut` / `ref const`，`&mut`/`&const` 作为参数修饰符已移除（表达式层面的 `&x` 取地址另议，不冲突）。
 
-### 问题
-Rust 仅 `&mut`/`&const`，无 `ref` 关键字。两种写法功能重复，用户困惑该用哪个。
+### 问题（已解决）
+原 `ref` 与 `&mut`/`&const` 并存，两种写法功能重复。现统一为 `ref mut` / `ref const`，与 ax 现有 `ref` 关键字体系一致。
 
-### 建议方案
-废除 `&mut`/`&const` 旧写法，统一 `ref mut` / `ref const`；或反过来，砍掉 `ref` 统一 `&mut`/`&const`。推荐统一为 `ref mut`/`ref const`（与 ax 现有 `ref` 关键字体系一致）。
+### 落地进度
+- `rust/src/frontend/parser.rs` `parse_params`：仅识别 `ref` 关键字作为参数 borrow 修饰符（`ref mut` / `ref const` / `ref`），不再识别 `&mut`/`&const`
+- `rust/src/frontend/lexer.rs`：`&` 仅作为运算符（取地址/按位与），非关键字，不参与参数修饰符解析
+- `rust/src/frontend/ast.rs` `Param.borrow`：保留 `None` | `"mut"` | `"const"`
 
-### 涉及文件
-- `rust/src/frontend/parser.rs` `parse_params`
-- `rust/src/frontend/ast.rs` `Param`
-- `rust/src/sema/` 参数类型检查
-- `rust/src/backend/codegen_fn.rs` 函数签名代码生成
-- `docs/axlang-language-spec-zh.md` 函数参数章节
-
-### 验收标准
-选定一种写法后，另一种废弃或移除；函数引用参数能正常编译；回归测试无新失败。
+### 验收
+- `fn foo(ref mut x: int)` / `fn foo(ref const x: int)` 可正常编译
+- `fn foo(&mut x: int)` 等旧写法不再被识别为参数修饰符
+- 回归测试无新失败
 
 ---
 
-## T-8 属性两种语法并存（P3）
+## T-8 属性两种语法并存（P3）—— 已解决
 
-### 现状
-`@os` / `@packed` 等用 `@attr(args)`；`#[cfg(...)]` 用 `#[ ]`（`parser.rs` `parse_top_item` 约 348-467 行）。
+### 现状（已统一）
+属性语法统一为 `@attr(args)`，`#[cfg]` 已被 `@cfg` 取代，无 `#[...]` 解析。
 
-### 问题
-Rust 只用 `#[...]`。两种属性语法并存，风格不统一。
+### 问题（已解决）
+原 `@os`/`@packed` 等用 `@attr(args)`，`#[cfg(...)]` 用 `#[ ]`，两种属性语法并存。现统一为 `@attr(args)`。
 
-### 建议方案
-统一为 `#[...]`，或统一为 `@...`。推荐统一为 `#[...]`（与 Rust 生态一致，且 `cfg` 条件编译已用此形式）。
+### 落地进度
+- `rust/src/frontend/parser.rs` `parse_top_item`：仅识别 `ATTR` token（`@attr(args)` 形式），不再解析 `#[...]` 语法
+- `@cfg(freestanding)` 等条件编译属性已迁移为 `@attr(args)` 形式
 
-### 涉及文件
-- `rust/src/frontend/parser.rs` 属性解析入口
-- `rust/src/frontend/ast.rs` `Attr`
-- `rust/src/sema/` 属性语义检查
-- `docs/axlang-language-spec-zh.md` 属性章节
-
-### 验收标准
-属性语法统一；现有属性（`@volatile`、`@threadLocal`、`@arena`、`@os`、`@packed` 等）均可用统一语法表达；回归测试无新失败。
+### 验收
+- `@volatile`、`@threadLocal`、`@arena`、`@os`、`@packed`、`@cfg` 等属性均可用 `@attr(args)` 形式表达
+- `#[...]` 语法不再被识别
+- 回归测试无新失败
 
 ---
 
