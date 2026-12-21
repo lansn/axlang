@@ -1,49 +1,49 @@
 import std.log
 import std.strconv
 
-// 任务 859：#[cfg] 条件编译范围扩展到 ConstDecl / InterfaceDecl / EnumDecl / TypeAlias / ExternBlock
+// 任务 859：@cfg 条件编译范围扩展到 ConstDecl / InterfaceDecl / EnumDecl / TypeAlias / ExternBlock
 // hosted + 非 arm target（本机默认）：not(freestanding) 分支生效，freestanding 分支被剔除。
 
-#[cfg(not(freestanding))]
+@cfg(not(freestanding))
 const int CFG_CONST_ACTIVE = 100
 
-#[cfg(freestanding)]
+@cfg(freestanding)
 const int CFG_CONST_INACTIVE = 999
 
-#[cfg(not(freestanding))]
+@cfg(not(freestanding))
 interface ICfgActive {
     void say()
 }
 
-#[cfg(freestanding)]
+@cfg(freestanding)
 interface ICfgInactive {
     void say()
 }
 
-#[cfg(not(freestanding))]
+@cfg(not(freestanding))
 enum ECfgActive {
     A = 1,
     B = 2,
 }
 
-#[cfg(freestanding)]
+@cfg(freestanding)
 enum ECfgInactive {
     X = 10,
     Y = 20,
 }
 
-#[cfg(not(freestanding))]
+@cfg(not(freestanding))
 type TCfgActive = int
 
-#[cfg(freestanding)]
+@cfg(freestanding)
 type TCfgInactive = int
 
-#[cfg(not(freestanding))]
+@cfg(not(freestanding))
 extern "C" {
     int cfg_puts(string s);
 }
 
-#[cfg(freestanding)]
+@cfg(freestanding)
 extern "C" {
     int cfg_puts_inactive(string s);
 }

@@ -11,12 +11,12 @@ void timer_isr() {
     log.print("timer irq")
 }
 
-#[cfg(freestanding)]
+@cfg(freestanding)
 int main() {
     return 0
 }
 
-#[cfg(not(freestanding))]
+@cfg(not(freestanding))
 int main() {
     log.print("hosted build: ISRs present but inert")
     return 0

@@ -347,8 +347,44 @@ impl<'a> Parser<'a> {
         let mut attrs: Vec<Attr> = Vec::new();
         while self.at("ATTR") {
             let t = self.advance();
-            if t.text() != "os" && t.text() != "arch" && t.text() != "pure" && t.text() != "nothrow" && t.text() != "nogc" && t.text() != "deprecated" && t.text() != "packed" && t.text() != "align" && t.text() != "interrupt" && t.text() != "mmio" && t.text() != "inline" && t.text() != "noinline" && t.text() != "cold" && t.text() != "section" && t.text() != "weak" && t.text() != "volatile" && t.text() != "threadLocal" && t.text() != "test" && t.text() != "data" {
-                self.err("E3029", Some(&t), "L-23", "未知属性 `@{0}`（只支持 @os、@arch、@pure、@nothrow、@nogc、@deprecated、@packed、@align、@interrupt、@mmio、@inline、@noinline、@cold、@section、@weak、@volatile、@threadLocal、@test、@data）", &[&t.text()]);
+            let name = t.text().to_string();
+            // @cfg(freestanding) / @cfg(not(freestanding)) / @cfg(target = "arm") —— 条件编译
+            if name == "cfg" {
+                self.expect("(", None)?;
+                self.nl();
+                let mut cond = String::new();
+                if !self.at(")") {
+                    let mut depth: u32 = 1;
+                    while depth > 0 && !self.at("EOF") {
+                        let tk = self.advance();
+                        if tk.is("(") { depth += 1; }
+                        else if tk.is(")") { depth -= 1; }
+                        if depth > 0 {
+                            if !cond.is_empty() { cond.push(' '); }
+                            let s = if tk.is("STR") {
+                                if let TokVal::Str(parts) = &tk.val {
+                                    if parts.len() == 1 {
+                                        if let StrPart::Text(txt) = &parts[0] {
+                                            format!("\"{}\"", txt)
+                                        } else { tk.text().to_string() }
+                                    } else { tk.text().to_string() }
+                                } else { tk.text().to_string() }
+                            } else {
+                                tk.text().to_string()
+                            };
+                            cond.push_str(&s);
+                        }
+                        self.nl();
+                    }
+                } else {
+                    self.advance(); // consume ')'
+                }
+                attrs.push(Attr { tok: t.clone(), name: "cfg".to_string(), args: vec![cond] });
+                self.nl();
+                continue;
+            }
+            if name != "os" && name != "arch" && name != "pure" && name != "nothrow" && name != "nogc" && name != "deprecated" && name != "packed" && name != "align" && name != "interrupt" && name != "mmio" && name != "inline" && name != "noinline" && name != "cold" && name != "section" && name != "weak" && name != "volatile" && name != "threadLocal" && name != "test" && name != "data" {
+                self.err("E3029", Some(&t), "L-23", "未知属性 `@{0}`（只支持 @os、@arch、@pure、@nothrow、@nogc、@deprecated、@packed、@align、@interrupt、@mmio、@inline、@noinline、@cold、@section、@weak、@volatile、@threadLocal、@test、@data、@cfg）", &[&name]);
             }
             let mut args = Vec::new();
             if self.accept("(").is_some() {
@@ -416,53 +452,7 @@ impl<'a> Parser<'a> {
                 }
                 self.expect(")", None)?;
             }
-            attrs.push(Attr { tok: t.clone(), name: t.text().to_string(), args });
-            self.nl();
-        }
-        // #[cfg(...)] 条件编译属性；中断服务程序使用 @interrupt 属性（P2）：复用 Attr 结构
-        // @interrupt 不带参数，sema 端按 name=="interrupt" 识别并注册到 interrupt_funcs。
-        while self.at("POUND") {
-            let pound_tok = self.advance();
-            self.expect("[", None)?;
-            let attr_tok = self.expect_ident("属性名")?;
-            let attr_name = attr_tok.text().to_string();
-            if attr_name == "cfg" {
-                // #[cfg(freestanding) / #[cfg(not(freestanding))] 条件编译
-                let mut cond = String::new();
-                self.expect("(", None)?;
-                self.nl();
-                if !self.at(")") {
-                    // 读取条件原文直到匹配的 ')'（支持嵌套括号，如 not(all(...))）
-                    let mut depth: u32 = 1;
-                    while depth > 0 && !self.at("EOF") {
-                        let t = self.advance();
-                        if t.is("(") { depth += 1; }
-                        else if t.is(")") { depth -= 1; }
-                        if depth > 0 {
-                            if !cond.is_empty() { cond.push(' '); }
-                            // STR 字面量：t.text() 返回空，需从 TokVal::Str 中取文本并加引号
-                            let s = if t.is("STR") {
-                                if let TokVal::Str(parts) = &t.val {
-                                    if parts.len() == 1 {
-                                        if let StrPart::Text(txt) = &parts[0] {
-                                            format!("\"{}\"", txt)
-                                        } else { t.text().to_string() }
-                                    } else { t.text().to_string() }
-                                } else { t.text().to_string() }
-                            } else {
-                                t.text().to_string()
-                            };
-                            cond.push_str(&s);
-                        }
-                        self.nl();
-                    }
-                }
-                // while 循环已读取并消耗匹配的 ')'，无需再 expect(")")
-                self.expect("]", None)?;
-                attrs.push(Attr { tok: pound_tok.clone(), name: "cfg".to_string(), args: vec![cond] });
-            } else {
-                self.err("E3029", Some(&attr_tok), "L-23", "未知属性 #[{0}]（只支持 #[cfg(...)]）", &[&attr_name]);
-            }
+            attrs.push(Attr { tok: t.clone(), name, args });
             self.nl();
         }
         // B2 编译期断言：`static_assert(cond, "msg");`（顶层，轻量档）。
@@ -2087,24 +2077,14 @@ fn is_static_const_init(e: &Expr) -> bool {
         }
         if k == "var" {
             self.advance();
-            if self.at("(") {
-                self.advance();
-                let mut names = vec![self.expect_ident_or_underscore_name("变量名")?];
-                while self.accept(",").is_some() {
-                    names.push(self.expect_ident_or_underscore_name("变量名")?);
-                }
-                self.expect(")", None)?;
-                self.expect("=", None)?;
-                self.nl();
-                let init = self.parse_expr()?;
-                return Ok(Some(self.nn(t, Stmt::VarTuple { names, init })));
-            }
-            // 支持 `var a,b=1,2`：多个变量名（逗号分隔）+ 多个初值（逗号分隔）
+            // 支持 `var a, b = 1, 2`：多个变量名（逗号分隔）+ 多个初值（逗号分隔）
             // `var` 是类型推断关键字，必须有初值（否则无法推断，E3002）。
-            let mut names = vec![self.expect_ident("变量名")?.text().to_string()];
+            // 当 names.len() > 1 且 inits.len() == 1 时，作为元组解构：var a, b = f()
+            // 已砍掉 var (a, b) = f() 的强制括号路径（Stmt::VarTuple 由无括号语法触发）。
+            let mut names = vec![self.expect_ident_or_underscore_name("变量名")?];
             while self.accept(",").is_some() {
                 self.nl();
-                names.push(self.expect_ident("变量名")?.text().to_string());
+                names.push(self.expect_ident_or_underscore_name("变量名")?);
             }
             if !self.at("=") {
                 let tk = self.tok(0).clone();
@@ -2116,6 +2096,11 @@ fn is_static_const_init(e: &Expr) -> bool {
             while self.accept(",").is_some() {
                 self.nl();
                 inits.push(self.parse_expr()?);
+            }
+            // 元组解构：var a, b = f()（多个名字，单个表达式初值）
+            if names.len() > 1 && inits.len() == 1 {
+                let init = inits.into_iter().next().unwrap();
+                return Ok(Some(self.nn(t, Stmt::VarTuple { names, init })));
             }
             if names.len() != inits.len() {
                 let tk = self.tok(0).clone();
