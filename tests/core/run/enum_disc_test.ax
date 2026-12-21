@@ -29,31 +29,31 @@ int main() {
     // switch 表达式按判别值分派
     Mode m = Mode.On
     string s
-    switch m {
-        case Mode.Off: { s = "Off" }
-        case Mode.On: { s = "On" }
-        case Mode.Fast: { s = "Fast" }
+    match m {
+        Mode.Off => { s = "Off" }
+        Mode.On => { s = "On" }
+        Mode.Fast => { s = "Fast" }
     }
-    println("switch Mode.On:")
+    println("match Mode.On:")
     println(s)
     // int → enum（Mode(7) 应命中 Fast=7）
     Mode m2 = Mode(7)
     string s2
-    switch m2 {
-        case Mode.Off: { s2 = "Off" }
-        case Mode.On: { s2 = "On" }
-        case Mode.Fast: { s2 = "Fast" }
+    match m2 {
+        Mode.Off => { s2 = "Off" }
+        Mode.On => { s2 = "On" }
+        Mode.Fast => { s2 = "Fast" }
     }
-    println("switch Mode(7):")
+    println("match Mode(7):")
     println(s2)
     // 往返：enum → int → enum
     int raw = int(Reg.GPIOB)
     Reg r = Reg(raw)
     string s3
-    switch r {
-        case Reg.GPIOA: { s3 = "A" }
-        case Reg.GPIOB: { s3 = "B" }
-        case Reg.GPIOC: { s3 = "C" }
+    match r {
+        Reg.GPIOA => { s3 = "A" }
+        Reg.GPIOB => { s3 = "B" }
+        Reg.GPIOC => { s3 = "C" }
     }
     println("Reg roundtrip GPIOB:")
     println(s3)

@@ -8,36 +8,36 @@ enum Color {
 int main() {
     // enum switch，所有分支命中
     var c = Color.Green
-    switch c {
-        case Color.Red: {
+    match c {
+        Color.Red=> {
             println("red")
         }
-        case Color.Green: {
+        Color.Green=> {
             println("green")
         }
-        case Color.Blue: {
+        Color.Blue=> {
             println("blue")
         }
     }
 
     // enum switch，部分覆盖但有 default -> 兜底生效
     var c2 = Color.Red
-    switch c2 {
-        case Color.Green: {
+    match c2 {
+        Color.Green=> {
             println("green2")
         }
-        case Color.Blue: {
+        Color.Blue=> {
             println("blue2")
         }
-        default: {
+        _ => {
             println("default2")
         }
     }
 
     // enum switch，只有 default
     var c3 = Color.Red
-    switch c3 {
-        default: {
+    match c3 {
+        _ => {
             println("default-only")
         }
     }

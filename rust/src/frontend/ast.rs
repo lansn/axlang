@@ -393,9 +393,9 @@ pub struct CatchArm {
     pub body: Block,
 }
 
-/// `switch (expr) { case v: ...; default: ...; }` 语句节点。
+/// `match (expr) { v => ...; _ => ...; }` 语句节点。
 /// 分支体为语句块（Block），与 match 的单表达式臂体不同。
-/// `scrutinee: None` 表示无表达式的 switch（`switch { case cond: ... }`，等价 if 链）。
+/// `scrutinee: None` 表示无表达式的 match（`match { cond => ... }`，等价 if 链）。
 #[derive(Clone, Debug)]
 pub struct SwitchNode {
     pub scrutinee: Option<EPtr>,
@@ -405,11 +405,11 @@ pub struct SwitchNode {
 #[derive(Clone, Debug)]
 pub struct SwitchArm {
     pub tok: Tok,
-    /// 空 vec 表示 `default` 分支；非空表示 `case v1, v2, ...:`（值 switch，pat 为 Pat::Lit）
-    /// 或 `case T [x]:`（类型 switch，pat 为 Pat::Type，可选绑定变量 x）
+    /// 空 vec 表示 `_`（通配符/兜底）分支；非空表示 `v1, v2, ... =>`（值 match，pat 为 Pat::Lit）
+    /// 或 `T [x] =>`（类型 match，pat 为 Pat::Type，可选绑定变量 x）
     pub pats: Vec<N<Pat>>,
     pub body: Block,
-    /// `fallthrough`：落入下一个分支（仅 int/enum C switch 路径有效；无表达式 switch / if 链路径禁止）
+    /// `fallthrough`：落入下一个分支（仅 int/enum C match 路径有效；无表达式 match / if 链路径禁止）
     pub fallthrough: bool,
 }
 
@@ -515,8 +515,8 @@ pub enum Expr {
     /// `new T(...)` / `new T<args>(...)`（P1 泛型特化：显式类型实参）
     New { path: Vec<String>, targs: Vec<TPtr>, args: Vec<N<Arg>> },
     If(Box<IfNode>),
-    /// `switch expr { case ... }` 作为表达式：每个臂体块的最后一条表达式作为分支值，
-    /// 整个 switch 产生一个值。与 Stmt::Switch 复用 SwitchNode，sema/codegen
+    /// `match expr { ... => ... }` 作为表达式：每个臂体块的最后一条表达式作为分支值，
+    /// 整个 match 产生一个值。与 Stmt::Switch 复用 SwitchNode，sema/codegen
     /// 根据上下文区分语句形式（void）与表达式形式（有返回值）。
     Switch(Box<SwitchNode>),
     AnonFunc { params: Vec<N<Param>>, body: Block },
@@ -874,21 +874,21 @@ fn dump_stmt(s: &Stmt, tok: &Tok, ind: usize, out: &mut Vec<String>) {
         }
         Stmt::If(n) => dump_if(n, ind, out),
         Stmt::Switch(n) => {
-            w(out, ind, format!("SWITCH cond={}", n.scrutinee.as_ref().map_or_else(|| "<none>".to_string(), |e| ex(e))));
+            w(out, ind, format!("MATCH cond={}", n.scrutinee.as_ref().map_or_else(|| "<none>".to_string(), |e| ex(e))));
             for arm in &n.arms {
                 if arm.pats.is_empty() {
-                    w(out, ind + 1, "DEFAULT".to_string());
+                    w(out, ind + 1, "_".to_string());
                 } else {
             let cases: Vec<String> = arm.pats.iter().map(|p| match &p.k {
-                Pat::Lit { expr } => format!("CASE {}", ex(expr)),
+                Pat::Lit { expr } => format!("{}", ex(expr)),
                 Pat::Type { ty, bind } => {
                     if bind.is_empty() {
-                        format!("CASE {}", ex_ty(ty))
+                        format!("{}", ex_ty(ty))
                     } else {
-                        format!("CASE {} {}", ex_ty(ty), bind)
+                        format!("{} {}", ex_ty(ty), bind)
                     }
                 }
-                _ => "CASE ?".to_string(),
+                _ => "?".to_string(),
             }).collect();
                     w(out, ind + 1, cases.join(", "));
                 }
@@ -1254,7 +1254,7 @@ pub fn ex(e: &EPtr) -> String {
             format!("STATIC_ASSERT({}, {})", ex(cond), m)
         }
         Expr::If(n) => format!("IF({}){{...}}", ex(&n.cond)),
-        Expr::Switch(n) => format!("SWITCH-EXPR cond={}", n.scrutinee.as_ref().map_or_else(|| "<none>".to_string(), |e| ex(e))),
+        Expr::Switch(n) => format!("MATCH-EXPR cond={}", n.scrutinee.as_ref().map_or_else(|| "<none>".to_string(), |e| ex(e))),
         Expr::AnonFunc { params, .. } => format!("ANON{}", dump_params(params)),
         Expr::BlockLit { .. } => "BLOCK-LIT".to_string(),
         Expr::IsType { kind, .. } => format!("is({})", kind),

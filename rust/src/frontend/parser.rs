@@ -593,7 +593,7 @@ impl<'a> Parser<'a> {
     /// 不需在此识别。
     fn top_is_stmt(&self) -> bool {
         const KW: &[&str] = &[
-            "if", "for", "go", "select", "unsafe", "with", "switch", "return", "break", "continue", "defer", "throw", "try", "var",
+            "if", "for", "go", "select", "unsafe", "with", "match", "return", "break", "continue", "defer", "throw", "try", "var",
         ];
         if KW.iter().any(|k| self.at(k)) {
             return true;

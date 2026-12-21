@@ -2338,8 +2338,6 @@ impl<'a> Sema<'a> {
 
     // ---------------------------------------------------------------- match
 
-    // ---------------------------------------------------------------- switch
-
     pub fn check_switch(
         &mut self,
         mid: u32,
@@ -2349,24 +2347,24 @@ impl<'a> Sema<'a> {
     ) {
         let st = match &n.scrutinee {
             Some(s) => self.check_expr(s, None),
-            None => t_bool(), // 无表达式 switch：视为 bool 条件链，不检查判断表达式类型
+            None => t_bool(), // 无表达式 match：视为 bool 条件链，不检查判断表达式类型
         };
         self.sl(mid).scrut_ty = Some(st.clone());
 
-        // 是否为类型 switch：任意一臂含 Pat::Type
+        // 是否为类型 match：任意一臂含 Pat::Type
         let is_type_switch = n
             .arms
             .iter()
             .any(|arm| arm.pats.iter().any(|pat| matches!(&pat.k, ast::Pat::Type { .. })));
 
-        // 类型 switch：判断表达式必须是 object 或 类/具名类型
+        // 类型 match：判断表达式必须是 object 或 类/具名类型
         if is_type_switch {
             if n.scrutinee.is_none() {
                 self.err(
                     "E4028",
                     tok,
                     "文稿 5.4",
-                    "类型 `switch` 需要一个 object/类 类型的判断表达式",
+                    "类型 `match` 需要一个 object/类 类型的判断表达式",
                     &[],
                 );
             } else if !matches!(&*st, TyS::Object | TyS::Named(..) | TyS::Union(_)) {
@@ -2374,12 +2372,12 @@ impl<'a> Sema<'a> {
                     "E4028",
                     tok,
                     "文稿 5.4",
-                    "类型 `switch` 的判断表达式必须是 object、类或联合类型，得到 {0}",
+                    "类型 `match` 的判断表达式必须是 object、类或联合类型，得到 {0}",
                     &[&self.ts(&st)],
                 );
             }
         } else if n.scrutinee.is_some() {
-            // 值 switch：int/string/bool/enum/result（enum 走 C switch）
+            // 值 match：int/string/bool/enum/result（enum 走 C match）
             let supported = matches!(
                 &*st,
                 TyS::Int(..) | TyS::Str | TyS::Bool | TyS::Enum(..) | TyS::Result(_)
@@ -2389,7 +2387,7 @@ impl<'a> Sema<'a> {
                     "E4028",
                     tok,
                     "文稿 5.4",
-                    "`switch` 的判断表达式必须是 int/string/bool/enum/result，得到 {0}",
+                    "`match` 的判断表达式必须是 int/string/bool/enum/result，得到 {0}",
                     &[&self.ts(&st)],
                 );
             }
@@ -2399,24 +2397,24 @@ impl<'a> Sema<'a> {
         let mut seen_enum_variants: HashSet<String> = HashSet::new();
         let mut has_default = false;
         let is_c_switch = matches!(&*st, TyS::Int(..) | TyS::Enum(..));
-        // 表达式 switch：收集每个臂体的值类型，用于推断统一返回类型
+        // 表达式 match：收集每个臂体的值类型，用于推断统一返回类型
         let mut arm_tys: Vec<Ty> = Vec::new();
         for arm in &n.arms {
             self.push_scope();
             if arm.pats.is_empty() {
-                // default 分支
+                // _ 分支
                 if has_default {
                     self.err(
                         "E4029",
                         &arm.tok,
                         "文稿 5.4",
-                        "`switch` 不能有多个 `default` 分支",
+                        "`match` 不能有多个 `_` 分支",
                         &[],
                     );
                 }
                 has_default = true;
             } else if is_type_switch {
-                // 类型 switch：每个 pat 应为 Pat::Type，匹配运行时 tag，可选绑定变量
+                // 类型 match：每个 pat 应为 Pat::Type，匹配运行时 tag，可选绑定变量
                 for pat in &arm.pats {
                     match &pat.k {
                         ast::Pat::Type { ty, bind } => {
@@ -2442,7 +2440,7 @@ impl<'a> Sema<'a> {
                                 "E4030",
                                 &pat.tok,
                                 "文稿 5.4",
-                                "类型 `switch` 的 `case` 不能是值，应写为 `case 类型名 绑定变量:`",
+                                "类型 `match` 的 `case` 不能是值，应写为 `case 类型名 绑定变量:`",
                                 &[],
                             );
                         }
@@ -2458,14 +2456,14 @@ impl<'a> Sema<'a> {
                     }
                 }
             } else {
-                // 值 switch：每个 pat 为 Pat::Lit（值）或 Pat::Enum（enum 变体）
+                // 值 match：每个 pat 为 Pat::Lit（值）或 Pat::Enum（enum 变体）
                 for pat in &arm.pats {
                     match &pat.k {
                         ast::Pat::Lit { expr } => {
                             // 检查 case 值与 scrutinee 类型匹配
                             let lit_ty = self.check_expr(expr, Some(&st));
                             if n.scrutinee.is_none() {
-                                // 无表达式 switch：case 条件必须是 bool
+                                // 无表达式 match：case 条件必须是 bool
                                 if !matches!(&*lit_ty, TyS::Never | TyS::Void)
                                     && !matches!(&*lit_ty, TyS::Bool)
                                 {
@@ -2473,7 +2471,7 @@ impl<'a> Sema<'a> {
                                         "E4030",
                                         &pat.tok,
                                         "文稿 5.4",
-                                        "无表达式 `switch` 的 `case` 条件必须是 bool，得到 {0}",
+                                        "无表达式 `match` 的 `case` 条件必须是 bool，得到 {0}",
                                         &[&self.ts(&lit_ty)],
                                     );
                                 }
@@ -2484,7 +2482,7 @@ impl<'a> Sema<'a> {
                                     "E4030",
                                     &pat.tok,
                                     "文稿 5.4",
-                                    "`case` 值类型与 `switch` 判断表达式不匹配：{0} vs {1}",
+                                    "`case` 值类型与 `match` 判断表达式不匹配：{0} vs {1}",
                                     &[&self.ts(&lit_ty), &self.ts(&st)],
                                 );
                             }
@@ -2559,7 +2557,7 @@ impl<'a> Sema<'a> {
                                             "E4001",
                                             &pat.tok,
                                             "文稿 5.4",
-                                            "`case {0}.{1}` 与 `switch` 判断表达式类型 {2} 不匹配",
+                                            "`case {0}.{1}` 与 `match` 判断表达式类型 {2} 不匹配",
                                             &[&name, variant, &self.ts(&st)],
                                         );
                                     }
@@ -2569,7 +2567,7 @@ impl<'a> Sema<'a> {
                                         "E4001",
                                         &pat.tok,
                                         "文稿 5.4",
-                                        "`case {0}.{1}` 要求 `switch` 判断表达式为 enum 类型，得到 {2}",
+                                        "`case {0}.{1}` 要求 `match` 判断表达式为 enum 类型，得到 {2}",
                                         &[&name, variant, &self.ts(&st)],
                                     );
                                 }
@@ -2599,29 +2597,29 @@ impl<'a> Sema<'a> {
                     }
                 }
             }
-            // fallthrough 仅在 int/enum C switch 路径允许（类型 switch / 无表达式 / if 链均禁止）
+            // fallthrough 仅在 int/enum C match 路径允许（类型 match / 无表达式 / if 链均禁止）
             if arm.fallthrough && !is_c_switch {
                 self.err(
                     "E4040",
                     &arm.tok,
                     "文稿 5.4",
-                    "`fallthrough` 只能用于 int/enum 类型的 `switch` 分支",
+                    "`fallthrough` 只能用于 int/enum 类型的 `match` 分支",
                     &[],
                 );
             }
-            // 表达式 switch：检查臂体块的最后一条表达式作为分支值
+            // 表达式 match：检查臂体块的最后一条表达式作为分支值
             if is_expr {
                 if let Some(arm_val_ty) = self.check_switch_arm_value(&arm.body, &arm.tok) {
                     arm_tys.push(arm_val_ty);
                 }
             } else {
-                // 语句 switch：臂体是语句块，不产生表达式类型
+                // 语句 match：臂体是语句块，不产生表达式类型
                 self.check_block(&arm.body, true);
             }
             self.pop_scope();
         }
 
-        // enum 穷尽性检查：scrutinee 为 enum 且无 default 时，所有变体必须被 case 覆盖
+        // enum 穷尽性检查：scrutinee 为 enum 且无 _ 时，所有变体必须被 case 覆盖
         if let TyS::Enum(enum_id) = &*st {
             if !has_default {
                 let enum_name = self.typedefs[*enum_id as usize].name.clone();
@@ -2633,7 +2631,7 @@ impl<'a> Sema<'a> {
                             "E4046",
                             tok,
                             "文稿 5.4",
-                            "enum `switch` 缺少对变体 `{0}.{1}` 的分支（缺少 `default` 兜底）",
+                            "enum `match` 缺少对变体 `{0}.{1}` 的分支（缺少 `_` 兜底）",
                             &[&enum_name, variant],
                         );
                     }
@@ -2642,13 +2640,13 @@ impl<'a> Sema<'a> {
         }
 
         if is_expr {
-            // 表达式 switch：推断统一返回类型
+            // 表达式 match：推断统一返回类型
             if arm_tys.is_empty() {
                 self.err(
                     "E4041",
                     tok,
                     "文稿 5.4",
-                    "表达式 `switch` 至少需要一个 `case` 分支",
+                    "表达式 `match` 至少需要一个 `case` 分支",
                     &[],
                 );
             } else {
@@ -2659,7 +2657,7 @@ impl<'a> Sema<'a> {
                             "E4042",
                             tok,
                             "文稿 5.4",
-                            "表达式 `switch` 第 {0} 个分支返回值类型不一致：{1} vs {2}",
+                            "表达式 `match` 第 {0} 个分支返回值类型不一致：{1} vs {2}",
                             &[
                                 &format!("{}", i + 1),
                                 &self.ts(base_ty),
@@ -2675,7 +2673,7 @@ impl<'a> Sema<'a> {
         }
     }
 
-    /// 表达式 switch：检查臂体块的最后一条表达式，返回其类型（出错时已记录诊断，返回 None）
+    /// 表达式 match：检查臂体块的最后一条表达式，返回其类型（出错时已记录诊断，返回 None）
     fn check_switch_arm_value(
         &mut self,
         body: &ast::Block,
@@ -2686,7 +2684,7 @@ impl<'a> Sema<'a> {
                 "E4043",
                 tok,
                 "文稿 5.4",
-                "表达式 `switch` 的 `case` 臂体不能为空，需以表达式结尾",
+                "表达式 `match` 的 `case` 臂体不能为空，需以表达式结尾",
                 &[],
             );
             return None;
@@ -2702,7 +2700,7 @@ impl<'a> Sema<'a> {
                     "E4043",
                     tok,
                     "文稿 5.4",
-                    "表达式 `switch` 的 `case` 臂体须以单一表达式结尾（如 `=> { 10 }`）",
+                    "表达式 `match` 的 `case` 臂体须以单一表达式结尾（如 `=> { 10 }`）",
                     &[],
                 );
                 None

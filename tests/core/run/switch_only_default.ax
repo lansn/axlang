@@ -3,15 +3,15 @@
 int main() {
     // 只有 default，无 case
     var x = 99
-    switch x {
-        default: {
+    match x {
+        _ => {
             println("only-default")
         }
     }
 
     // expressionless switch，只有 default
-    switch {
-        default: {
+    match {
+        _ => {
             println("exprless-only-default")
         }
     }

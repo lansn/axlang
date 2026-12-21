@@ -4,42 +4,42 @@ int main() {
     // 外层 int switch，内层 string switch
     var x = 2
     var s = "hello"
-    switch x {
-        case 1: {
+    match x {
+        1=> {
             println("outer-one")
         }
-        case 2: {
-            switch s {
-                case "hello": {
+        2=> {
+            match s {
+                "hello"=> {
                     println("inner-hello")
                 }
-                case "world": {
+                "world"=> {
                     println("inner-world")
                 }
-                default: {
+                _ => {
                     println("inner-other")
                 }
             }
         }
-        default: {
+        _ => {
             println("outer-other")
         }
     }
 
     // 嵌套 expressionless switch
     var flag = true
-    switch {
-        case flag: {
-            switch x {
-                case 2: {
+    match {
+        flag=> {
+            match x {
+                2=> {
                     println("nested-exprless-2")
                 }
-                default: {
+                _ => {
                     println("nested-exprless-default")
                 }
             }
         }
-        default: {
+        _ => {
             println("nested-exprless-outer-default")
         }
     }

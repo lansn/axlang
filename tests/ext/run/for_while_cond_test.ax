@@ -93,20 +93,20 @@ int main() {
     // ============ switch：C1(true) ============
     // switch arm body 是语句块，用三元表达式体现复合条件
     int m1
-    switch 42 {
-        default: { m1 = (1 & 2 == 0 || 3 > 2) ? 71 : 0 }
+    match 42 {
+        _ => { m1 = (1 & 2 == 0 || 3 > 2) ? 71 : 0 }
     }
     print("switch_C1 m1=", m1, "\n")
 
     // ============ switch：C1(true) ============
     int s1 = 0
-    switch 5 {
-        case 5: {
+    match 5 {
+        5 => {
             if 1 & 2 == 0 || 3 > 2 {
                 s1 = 51
             }
         }
-        default: {
+        _ => {
             s1 = 0
         }
     }

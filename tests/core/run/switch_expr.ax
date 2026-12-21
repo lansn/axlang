@@ -8,60 +8,60 @@ string get_str() {
 }
 
 int main() {
-    // 非字面量 case：函数调用作为 case 值
+    // 非字面量 case：函数调用作为 值
     var x = 2
-    switch x {
-        case get_val(): {
+    match x {
+        get_val()=> {
             println("matched-func")
         }
-        default: {
+        _ => {
             println("other")
         }
     }
 
     // 非字面量 case：算术表达式
     var y = 5
-    switch y {
-        case 2 + 3: {
+    match y {
+        2 + 3=> {
             println("matched-expr")
         }
-        default: {
+        _ => {
             println("other")
         }
     }
 
     // 混合字面量和非字面量（走 if 链）
     var z = 7
-    switch z {
-        case 1: {
+    match z {
+        1=> {
             println("one")
         }
-        case get_val() + 1: {
+        get_val() + 1=> {
             println("three-via-func")
         }
-        default: {
+        _ => {
             println("other")
         }
     }
 
     // 多值非字面量（走 if 链）
     var w = 10
-    switch w {
-        case get_val(), get_val() * 5: {
+    match w {
+        get_val(), get_val() * 5=> {
             println("matched-multi")
         }
-        default: {
+        _ => {
             println("other")
         }
     }
 
     // 字符串非字面量 case
     var s = "hello"
-    switch s {
-        case get_str(): {
+    match s {
+        get_str()=> {
             println("matched-str-func")
         }
-        default: {
+        _ => {
             println("other")
         }
     }

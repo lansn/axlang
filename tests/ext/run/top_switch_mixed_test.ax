@@ -1,10 +1,10 @@
 // 测试顶层 switch 无括号 + 与其他顶层语句混合
 int x = 0
-switch 42 {
-    case 42: {
+match 42 {
+    42 => {
         x = 42
     }
-    default: {
+    _ => {
         x = 0
     }
 }

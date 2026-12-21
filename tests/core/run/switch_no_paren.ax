@@ -4,54 +4,54 @@ int main() {
     int x = 2
 
     // switch 省略括号：switch x { ... }
-    switch x {
-        case 1: {
+    match x {
+        1=> {
             println("one")
         }
-        case 2: {
+        2=> {
             println("two")
         }
-        default: {
+        _ => {
             println("other")
         }
     }
 
     // switch 省略括号 + 多值 case
-    switch x {
-        case 1, 2, 3: {
+    match x {
+        1, 2, 3=> {
             println("one-two-three")
         }
-        default: {
+        _ => {
             println("other")
         }
     }
 
     // switch 省略括号 + 表达式 case
-    switch x {
-        case 1 + 1: {
+    match x {
+        1 + 1=> {
             println("expr-match")
         }
-        default: {
+        _ => {
             println("other")
         }
     }
 
     // switch 省略括号 + expressionless（无表达式）
-    switch {
-        case x > 0: {
+    match {
+        x > 0=> {
             println("exprless-pos")
         }
-        default: {
+        _ => {
             println("exprless-other")
         }
     }
 
     // switch 带括号（原有行为，必须仍然工作）
-    switch x {
-        case 2: {
+    match x {
+        2=> {
             println("paren-two")
         }
-        default: {
+        _ => {
             println("paren-other")
         }
     }

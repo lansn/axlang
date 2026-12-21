@@ -3,14 +3,14 @@ import std.io
 // 多个 default 分支，应报 E4029
 int main() {
     var x = 1
-    switch x {
-        case 1: {
+    match x {
+        1 => {
             io.writeLine("one")
         }
-        default: {
+        _ => {
             io.writeLine("default1")
         }
-        default: {
+        _ => {
             io.writeLine("default2")
         }
     }

@@ -3,28 +3,28 @@
 int main() {
     var v = 2
     // switch 作为表达式：每个臂体块的最后一条表达式作为分支值
-    var x = switch v {
-        case 1: { 10 }
-        case 2: { 20 }
-        default: { 0 }
+    var x = match v {
+        1 => { 10 }
+        2 => { 20 }
+        _ => { 0 }
     }
     println("x=")
     println(x)
 
     // 无表达式 switch 作为表达式（if 链）
     var flag = true
-    var y = switch {
-        case flag: { 100 }
-        default: { 200 }
+    var y = match {
+        flag => { 100 }
+        _ => { 200 }
     }
     println("y=")
     println(y)
 
     // 多值 case
-    var z = switch v {
-        case 1, 2: { 30 }
-        case 3, 4: { 40 }
-        default: { 50 }
+    var z = match v {
+        1, 2 => { 30 }
+        3, 4 => { 40 }
+        _ => { 50 }
     }
     println("z=")
     println(z)

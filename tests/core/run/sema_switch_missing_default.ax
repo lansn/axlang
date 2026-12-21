@@ -1,4 +1,4 @@
-// tests/core/run/sema_switch_missing_default.ax —— switch 穷举枚举但缺少分支（负用例）
+// tests/core/run/sema_switch_missing_default.ax —— match 穷举枚举但缺少分支（负用例）
 // EXPECT: E4046
 
 enum Color {
@@ -9,8 +9,8 @@ enum Color {
 
 int main() {
     var c = Color.Red
-    switch c {
-        case Color.Red: {
+    match c {
+        Color.Red => {
             io.writeLine("red")
         }
     }

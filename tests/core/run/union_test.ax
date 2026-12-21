@@ -21,17 +21,17 @@ int main() {
     // ---------- 2. switch 对联合类型（穷举 Pat::Type） ----------
     int|string w = 100
     int sum
-    switch w {
-        case int a: { sum = a }
-        case string b: { sum = 1 }
+    match w {
+        int a => { sum = a }
+        string b => { sum = 1 }
     }
     println("switch_int=")
     println(sum)  // 100
 
     w = "x"
-    switch w {
-        case int a: { sum = a }
-        case string b: { sum = 1 }
+    match w {
+        int a => { sum = a }
+        string b => { sum = 1 }
     }
     println("switch_str=")
     println(sum)  // 1

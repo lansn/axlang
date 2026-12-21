@@ -12,15 +12,15 @@ enum Color {
     Blue
 }
 
-int switch_color(Color c) {
-    switch c {
-        case Color.Red: {
+int match_color(Color c) {
+    match c {
+        Color.Red => {
             return 1
         }
-        case Color.Green: {
+        Color.Green => {
             return 2
         }
-        case Color.Blue: {
+        Color.Blue => {
             return 3
         }
     }
@@ -29,11 +29,11 @@ int switch_color(Color c) {
 
 int main() {
     // switch
-    println("switch Red=")
+    println("match Red=")
     println(switch_color(Color.Red))
-    println("switch Green=")
+    println("match Green=")
     println(switch_color(Color.Green))
-    println("switch Blue=")
+    println("match Blue=")
     println(switch_color(Color.Blue))
 
     // for 循环（range）

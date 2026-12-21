@@ -27,11 +27,11 @@ struct Task {
 }
 
 Status next_status(Status s) {
-    switch s {
-        case Status.Pending: { return Status.Running }
-        case Status.Running: { return Status.Done }
-        case Status.Done: { return Status.Failed }
-        case Status.Failed: { return Status.Pending }
+    match s {
+        Status.Pending=> { return Status.Running }
+        Status.Running=> { return Status.Done }
+        Status.Done=> { return Status.Failed }
+        Status.Failed=> { return Status.Pending }
     }
     return Status.Pending
 }
@@ -41,11 +41,11 @@ int priority_value(Priority p) {
 }
 
 string status_name(Status s) {
-    switch s {
-        case Status.Pending: { return "pending" }
-        case Status.Running: { return "running" }
-        case Status.Done: { return "done" }
-        case Status.Failed: { return "failed" }
+    match s {
+        Status.Pending=> { return "pending" }
+        Status.Running=> { return "running" }
+        Status.Done=> { return "done" }
+        Status.Failed=> { return "failed" }
     }
     return "pending"
 }
