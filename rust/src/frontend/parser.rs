@@ -2598,8 +2598,16 @@ fn is_static_const_init(e: &Expr) -> bool {
                     pats.push(self.nn(t.clone(), Pat::Type { ty, bind: bind.unwrap_or_default() }));
                 } else {
                     // 值 match：接受任意表达式
-                    let expr = self.parse_expr()?;
-                    pats.push(self.nn(t.clone(), Pat::Lit { expr }));
+                    // 若是结构体/元组解构模式（`Type { ... }` 或 `(p, p, ...)`），优先按模式解析
+                    let pat = if self.at("(")
+                        || (self.at("IDENT") && self.tok(1).is("{"))
+                    {
+                        self.parse_single_pattern()?
+                    } else {
+                        let expr = self.parse_expr()?;
+                        self.nn(t.clone(), Pat::Lit { expr })
+                    };
+                    pats.push(pat);
                 }
                 self.nl();
                 if self.accept(",").is_none() {
@@ -2675,6 +2683,28 @@ fn is_static_const_init(e: &Expr) -> bool {
             }
             return Ok(self.nn(t, Pat::Lit { expr: lo }));
         }
+        // 元组解构模式：`(p1, p2, ...)`；单元素括号 `(p)` 降级为内层模式
+        if self.at("(") {
+            self.advance();
+            let mut pats = Vec::new();
+            loop {
+                self.nl();
+                if self.at(")") {
+                    break;
+                }
+                pats.push(self.parse_single_pattern()?);
+                self.nl();
+                if self.accept(",").is_none() {
+                    break;
+                }
+            }
+            self.nl();
+            self.expect(")", None)?;
+            if pats.len() == 1 {
+                return Ok(pats.into_iter().next().unwrap());
+            }
+            return Ok(self.nn(t, Pat::Tuple { pats }));
+        }
         if t.is("IDENT") {
             // ok(x) / fail(x)
             if (t.text() == "ok" || t.text() == "fail") && self.tok(1).is("(") {
@@ -2685,6 +2715,41 @@ fn is_static_const_init(e: &Expr) -> bool {
                 let is_ok = t.text() == "ok";
                 return Ok(self.nn(t, Pat::Result { is_ok, bind }));
             }
+            // 结构体解构模式：`Type { f1: p1, f2: p2 }` 或 `mod.Type { f1: p1 }`
+            // 先尝试解析类型路径，若紧跟 `{` 则为结构体模式，否则回溯
+            let m = self.mark();
+            let mut path = vec![self.advance().text().to_string()];
+            while self.at(".") && self.tok(1).is("IDENT") {
+                self.advance();
+                path.push(self.advance().text().to_string());
+            }
+            if self.at("{") {
+                self.advance(); // {
+                let mut fields = Vec::new();
+                loop {
+                    self.nl();
+                    if self.at("}") {
+                        break;
+                    }
+                    let field_name_tok = self.expect_ident("字段名")?;
+                    let field_name = field_name_tok.text().to_string();
+                    let pat = if self.accept(":").is_some() {
+                        self.parse_single_pattern()?
+                    } else {
+                        // 字段简写：`x` 等价于 `x: x`
+                        self.nn(field_name_tok, Pat::Bind { name: field_name.clone() })
+                    };
+                    fields.push((field_name, pat));
+                    self.nl();
+                    if self.accept(",").is_none() {
+                        break;
+                    }
+                }
+                self.nl();
+                self.expect("}", None)?;
+                return Ok(self.nn(t, Pat::Struct { ty: path, fields }));
+            }
+            self.reset(m);
             // 枚举成员：Path '.' ident
             if self.tok(1).is(".") {
                 let save = self.p;

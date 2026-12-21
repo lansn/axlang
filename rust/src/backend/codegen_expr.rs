@@ -5821,6 +5821,78 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         let sv = sv_opt.as_deref().unwrap_or("");
         let mut chain_open = false;
         for arm in &n.arms {
+            // 结构体/元组解构模式：需绑定字段/元素变量，条件由子模式中的字面量决定
+            if arm.pats.iter().any(|pat| {
+                matches!(&pat.k, ast::Pat::Struct { .. } | ast::Pat::Tuple { .. })
+            }) {
+                let mut conds: Vec<String> = Vec::new();
+                for pat in &arm.pats {
+                    match &pat.k {
+                        ast::Pat::Struct { ty: _, fields } => {
+                            for (field_name, field_pat) in fields {
+                                if let Some(c) = self.pat_cond_at(&sv, field_name, field_pat) {
+                                    conds.push(c);
+                                }
+                            }
+                        }
+                        ast::Pat::Tuple { pats: inner } => {
+                            for (i, elem_pat) in inner.iter().enumerate() {
+                                if let Some(c) = self.pat_cond_at_idx(&sv, i, elem_pat, &st) {
+                                    conds.push(c);
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                let cond = if conds.is_empty() {
+                    None
+                } else {
+                    Some(conds.join(" && "))
+                };
+                let kw = match &cond {
+                    None => {
+                        if chain_open {
+                            "else {".to_string()
+                        } else {
+                            "{".to_string()
+                        }
+                    }
+                    Some(c) => {
+                        if chain_open {
+                            format!("else if ({}) {{", c)
+                        } else {
+                            format!("if ({}) {{", c)
+                        }
+                    }
+                };
+                self.emit(kw);
+                self.ind += 1;
+                // 绑定字段/元素变量
+                for pat in &arm.pats {
+                    match &pat.k {
+                        ast::Pat::Struct { ty: _, fields } => {
+                            self.emit_struct_field_binds(&sv, &st, fields);
+                        }
+                        ast::Pat::Tuple { pats: inner } => {
+                            self.emit_tuple_elem_binds(&sv, &st, inner);
+                        }
+                        _ => {}
+                    }
+                }
+                if let (Some(w), Some(ov)) = (want, out_var) {
+                    self.block(Some(&arm.body), Some(w), Some(ov));
+                } else {
+                    for sp in &arm.body.stmts {
+                        self.stmt(sp);
+                    }
+                }
+                self.ind -= 1;
+                self.emit("}".to_string());
+                chain_open = true;
+                continue;
+            }
+
             let cond: Option<String> = if arm.pats.is_empty() {
                 None // default -> else
             } else {
@@ -5904,6 +5976,109 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             self.ind -= 1;
             self.emit("}".to_string());
             chain_open = true;
+        }
+    }
+
+    // ---------- 结构体/元组解构模式：辅助代码生成 ----------
+
+    /// 计算结构体字段模式在访问路径 `sv.f_<field_name>` 处的条件表达式。
+    /// 仅对字面量子模式生成等式检查；绑定/通配符子模式返回 None（总是匹配）。
+    fn pat_cond_at(
+        &mut self,
+        sv: &str,
+        field_name: &str,
+        pat: &'a ast::N<ast::Pat>,
+    ) -> Option<String> {
+        let access = format!("{}.f_{}", sv, san(field_name));
+        match &pat.k {
+            ast::Pat::Wild | ast::Pat::Bind { .. } => None,
+            ast::Pat::Lit { expr } => {
+                let lit = self.gen(expr, None, false, false);
+                Some(format!("{} == {}", access, lit))
+            }
+            _ => None,
+        }
+    }
+
+    /// 计算元组元素模式在访问路径 `sv.f<idx>` 处的条件表达式。
+    fn pat_cond_at_idx(
+        &mut self,
+        sv: &str,
+        idx: usize,
+        pat: &'a ast::N<ast::Pat>,
+        _st: &Ty,
+    ) -> Option<String> {
+        let access = format!("{}.f{}", sv, idx);
+        match &pat.k {
+            ast::Pat::Wild | ast::Pat::Bind { .. } => None,
+            ast::Pat::Lit { expr } => {
+                let lit = self.gen(expr, None, false, false);
+                Some(format!("{} == {}", access, lit))
+            }
+            _ => None,
+        }
+    }
+
+    /// 为结构体模式的各字段声明绑定变量：`ctype bind = sv.f_<field>;`
+    /// 仅对 `Pat::Bind` 子模式生成声明，`Pat::Wild` 跳过，其余子模式不绑定。
+    fn emit_struct_field_binds(
+        &mut self,
+        sv: &str,
+        st: &Ty,
+        fields: &[(String, ast::N<ast::Pat>)],
+    ) {
+        // 从 scrutinee 类型推断字段类型
+        let td_id = match &**st {
+            TyS::Named(crate::types::DefId::Id(id), _) => Some(*id),
+            _ => None,
+        };
+        for (field_name, field_pat) in fields {
+            let field_ty = td_id
+                .and_then(|id| self.cg.s.typedefs.get(id as usize))
+                .and_then(|td| {
+                    td.fields.iter().find(|(fn_, _, _, _)| fn_ == field_name).map(|(_, ft, _, _)| ft.clone())
+                })
+                .unwrap_or_else(|| t_object());
+            match &field_pat.k {
+                ast::Pat::Bind { name } => {
+                    let ct = self.cg.ct(&field_ty);
+                    let lv = self.lv(name);
+                    self.emit(format!(
+                        "{} {} = {}.f_{};",
+                        ct,
+                        lv,
+                        sv,
+                        san(field_name)
+                    ));
+                }
+                ast::Pat::Wild => {}
+                _ => {}
+            }
+        }
+    }
+
+    /// 为元组模式的各元素声明绑定变量：`ctype bind = sv.f<idx>;`
+    fn emit_tuple_elem_binds(
+        &mut self,
+        sv: &str,
+        st: &Ty,
+        pats: &[ast::N<ast::Pat>],
+    ) {
+        let elems = match &**st {
+            TyS::Tuple(elems) => elems.clone(),
+            _ => Vec::new(),
+        };
+        for (i, elem_pat) in pats.iter().enumerate() {
+            let elem_ty = elems.get(i).cloned().unwrap_or_else(|| t_object());
+            match &elem_pat.k {
+                ast::Pat::Bind { name } => {
+                    let ct = self.cg.ct(&elem_ty);
+                    let lv = self.lv(name);
+                    self.emit(format!("{} {} = {}.f{};", ct, lv, sv, i));
+                }
+                ast::Pat::Wild => {}
+                _ => {}
+            }
         }
     }
 

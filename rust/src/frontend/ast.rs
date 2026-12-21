@@ -594,8 +594,13 @@ pub enum Pat {
     Wild,
     Bind { name: String },
     /// 多值替代模式：`1,3,6 =>` 表示任意一个匹配即可
-    /// 子模式仅限非绑定模式（Lit / Range / Enum / Wild），不含 Bind/Type/Result
+    /// 子模式仅限非绑定模式（Lit / Range / Enum / Wild），不含 Bind/Type/Result/Struct/Tuple
     Multi { pats: Vec<N<Pat>> },
+    /// 结构体解构模式：`Point { x: 1, y: p }`
+    /// ty 为类型全路径（如 ["geom", "Point"]），fields 为字段名到子模式的映射
+    Struct { ty: Vec<String>, fields: Vec<(String, N<Pat>)> },
+    /// 元组解构模式：`(a, b, c)` 或 `(1, 2)`
+    Tuple { pats: Vec<N<Pat>> },
 }
 
 // ---------------------------------------------------------------- dump
@@ -1031,6 +1036,16 @@ fn dump_pat(p: &N<Pat>) -> String {
         Pat::Bind { name } => name.clone(),
         Pat::Multi { pats } => {
             pats.iter().map(dump_pat).collect::<Vec<_>>().join(",")
+        }
+        Pat::Struct { ty, fields } => {
+            let fs: Vec<String> = fields
+                .iter()
+                .map(|(name, pat)| format!("{}: {}", name, dump_pat(pat)))
+                .collect();
+            format!("{} {{ {} }}", ty.join("."), fs.join(", "))
+        }
+        Pat::Tuple { pats } => {
+            format!("({})", pats.iter().map(dump_pat).collect::<Vec<_>>().join(", "))
         }
     }
 }

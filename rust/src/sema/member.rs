@@ -2377,10 +2377,11 @@ impl<'a> Sema<'a> {
                 );
             }
         } else if n.scrutinee.is_some() {
-            // 值 match：int/string/bool/enum/result（enum 走 C match）
+            // 值 match：int/string/bool/enum/result/struct/tuple（struct/tuple 走解构模式）
             let supported = matches!(
                 &*st,
                 TyS::Int(..) | TyS::Str | TyS::Bool | TyS::Enum(..) | TyS::Result(_)
+                    | TyS::Named(..) | TyS::Tuple(_)
             );
             if !supported {
                 self.err(
@@ -2584,6 +2585,12 @@ impl<'a> Sema<'a> {
                                 );
                             }
                             seen_enum_variants.insert(key);
+                        }
+                        ast::Pat::Struct { .. } | ast::Pat::Tuple { .. } => {
+                            // 结构体/元组解构模式：委派给 check_pattern 做类型与字段检查
+                            let mut seen_variants: HashSet<String> = HashSet::new();
+                            let mut seen_lits: HashSet<String> = HashSet::new();
+                            self.check_pattern(pat, &st, &mut seen_variants, &mut seen_lits, has_default);
                         }
                         _ => {
                             self.err(
@@ -2860,11 +2867,83 @@ impl<'a> Sema<'a> {
                 }
                 self.declare(name, st.clone(), false, &p.tok);
             }
+            ast::Pat::Struct { ty, fields } => {
+                let name = ty.join(".");
+                let d = match self.lookup_type_name(&name, &p.tok) {
+                    Some(d) if self.typedefs[d as usize].kind == "class"
+                        || self.typedefs[d as usize].kind == "struct" => d,
+                    _ => {
+                        self.err("E3003", &p.tok, "N-18", "`{0}` 不是 class 或 struct", &[&name]);
+                        return;
+                    }
+                };
+                // 结构体模式的类型须与 match 值类型一致（或 match 值为 object，允许任何结构体）
+                let st_ty_ok = match &**st {
+                    TyS::Named(DefId::Id(sid), _) => *sid == d,
+                    TyS::Object => true,
+                    _ => false,
+                };
+                if !st_ty_ok {
+                    self.err("E4001", &p.tok, "文稿 5.3", "结构体模式 `{0}` 与 match 值类型 {1} 不一致", &[&name, &self.ts(st)]);
+                    // 仍继续检查字段，以便后续绑定能正确声明
+                }
+                let td = &self.typedefs[d as usize];
+                // 先把字段类型复制出来，避免在循环中同时持有 td 的不可变借用和对 self 的可变借用
+                let field_tys: Vec<Option<Ty>> = fields.iter().map(|(field_name, _)| {
+                    td.fields.iter()
+                        .find(|(fn_, _, _, _)| fn_ == field_name)
+                        .map(|(_, ft, _, _)| ft.clone())
+                }).collect();
+                for (i, (field_name, field_pat)) in fields.iter().enumerate() {
+                    match &field_tys[i] {
+                        Some(ft) => {
+                            // 每个字段用独立的 seen 集，避免不同字段上的相同字面量被误判为重复
+                            let mut field_seen_variants: HashSet<String> = HashSet::new();
+                            let mut field_seen_lits: HashSet<String> = HashSet::new();
+                            self.check_pattern(field_pat, ft, &mut field_seen_variants, &mut field_seen_lits, has_wild);
+                        }
+                        None => {
+                            self.err("E4001", &field_pat.tok, "文稿 5.3", "结构体 `{0}` 没有字段 `{1}`", &[&name, field_name]);
+                        }
+                    }
+                }
+                if has_wild {
+                    self.err("E6006", &p.tok, "文稿 5.3", "`_` 之后还有分支，不可达", &[]);
+                }
+            }
+            ast::Pat::Tuple { pats } => {
+                let elems = match &**st {
+                    TyS::Tuple(elems) => elems.clone(),
+                    _ => {
+                        self.err("E4001", &p.tok, "文稿 5.3", "元组模式只能用于元组类型，得到 {0}", &[&self.ts(st)]);
+                        return;
+                    }
+                };
+                if pats.len() != elems.len() {
+                    self.err("E4001", &p.tok, "文稿 5.3", "元组模式元素个数 {0} 与元组类型 {1} 不一致", &[&pats.len(), &elems.len()]);
+                    // 按较短的一方检查，避免越界
+                    let n = pats.len().min(elems.len());
+                    for i in 0..n {
+                        self.check_pattern(&pats[i], &elems[i], seen_variants, seen_lits, has_wild);
+                    }
+                    return;
+                }
+                for (i, (pat, elem_ty)) in pats.iter().zip(elems.iter()).enumerate() {
+                    // 每个元素用独立的 seen 集，避免不同元素上的相同字面量被误判为重复
+                    let mut elem_seen_variants: HashSet<String> = HashSet::new();
+                    let mut elem_seen_lits: HashSet<String> = HashSet::new();
+                    self.check_pattern(pat, elem_ty, &mut elem_seen_variants, &mut elem_seen_lits, has_wild);
+                }
+                if has_wild {
+                    self.err("E6006", &p.tok, "文稿 5.3", "`_` 之后还有分支，不可达", &[]);
+                }
+            }
             ast::Pat::Multi { pats } => {
                 for sp in pats {
                     match &sp.k {
-                        ast::Pat::Bind { .. } | ast::Pat::Type { .. } | ast::Pat::Result { .. } => {
-                            self.err("E4001", &sp.tok, "文稿 5.3", "多值模式 `a,b,c =>` 中不允许绑定模式（`{0} x`、`ok(x)`、`类型 x`）", &[&sp.tok.text()]);
+                        ast::Pat::Bind { .. } | ast::Pat::Type { .. } | ast::Pat::Result { .. }
+                        | ast::Pat::Struct { .. } | ast::Pat::Tuple { .. } => {
+                            self.err("E4001", &sp.tok, "文稿 5.3", "多值模式 `a,b,c =>` 中不允许绑定模式（`{0} x`、`ok(x)`、`类型 x`、结构体/元组解构）", &[&sp.tok.text()]);
                         }
                         _ => {}
                     }

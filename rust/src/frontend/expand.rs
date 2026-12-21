@@ -858,6 +858,16 @@ impl Hyg {
                     self.pat(&mut q.k);
                 }
             }
+            Pat::Struct { fields, .. } => {
+                for (_, field_pat) in fields.iter_mut() {
+                    self.pat(&mut field_pat.k);
+                }
+            }
+            Pat::Tuple { pats, .. } => {
+                for q in pats.iter_mut() {
+                    self.pat(&mut q.k);
+                }
+            }
             Pat::Enum { .. } | Pat::Wild => {}
         }
     }

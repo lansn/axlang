@@ -1,0 +1,51 @@
+// tests/core/run/struct_tuple_pattern.ax —— match 中的结构体/元组解构模式
+// 验证点：
+//   1. 结构体解构：Point { x: 0, y: 0 } 字面量匹配
+//   2. 结构体解构：Point { x: 0, y: _ } 部分通配符
+//   3. 结构体解构：Point { x: _, y: _ } 全通配符（兜底）
+//   4. 元组解构：(0, 0) 字面量匹配
+//   5. 元组解构：(0, _) / (_, 0) 部分通配符
+//   6. 元组解构：(_, _) 全通配符（兜底）
+
+struct Point {
+    int x
+    int y
+}
+
+string point_kind(Point p) {
+    return match p {
+        Point { x: 0, y: 0 } => { "origin" }
+        Point { x: 0, y: _ } => { "y-axis" }
+        Point { x: _, y: 0 } => { "x-axis" }
+        Point { x: _, y: _ } => { "other" }
+    }
+}
+
+string pair_kind((int, int) p) {
+    return match p {
+        (0, 0) => { "origin" }
+        (0, _) => { "y-axis" }
+        (_, 0) => { "x-axis" }
+        (_, _) => { "other" }
+    }
+}
+
+int main() {
+    println("p1=")
+    println(point_kind(Point(0, 0)))
+    println("p2=")
+    println(point_kind(Point(0, 5)))
+    println("p3=")
+    println(point_kind(Point(3, 0)))
+    println("p4=")
+    println(point_kind(Point(7, 9)))
+    println("t1=")
+    println(pair_kind((0, 0)))
+    println("t2=")
+    println(pair_kind((0, 5)))
+    println("t3=")
+    println(pair_kind((3, 0)))
+    println("t4=")
+    println(pair_kind((7, 9)))
+    return 0
+}
