@@ -2,7 +2,7 @@
 // 覆盖：同一行、多行、嵌套、else-if 链，分支体均用 {}
 
 int main() {
-    int x = 5
+    var x = 5
 
     // 同一行 if-else（分支带 {}）
     if x > 0 { println("same-line-pos") } else { println("same-line-neg") }

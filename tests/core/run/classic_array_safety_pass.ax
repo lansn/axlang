@@ -5,7 +5,7 @@
 
 int main() {
     var arr = [100, 200, 300, 400, 500]
-    int len = arr.len()
+    var len = arr.len()
 
     // ---------- 合法边界访问 ----------
     // 下边界：索引 0

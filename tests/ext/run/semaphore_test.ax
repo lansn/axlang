@@ -15,8 +15,8 @@ import std.time
 
 Semaphore sem
 Mutex mu
-int concurrent = 0
-int maxSeen = 0
+var concurrent = 0
+var maxSeen = 0
 
 void worker(object ctx) {
     unsafe {
@@ -44,12 +44,12 @@ int main() {
         std.sync.semaphoreInit(&mut sem, 2)
 
         // tryAcquire：前两次成功，第三次计数为 0 立即失败
-        bool a = std.sync.semaphoreTryAcquire(&mut sem)
-        bool b = std.sync.semaphoreTryAcquire(&mut sem)
-        bool c = std.sync.semaphoreTryAcquire(&mut sem)
-        int n1 = 0
-        int n2 = 0
-        int n3 = 0
+        var a = std.sync.semaphoreTryAcquire(&mut sem)
+        var b = std.sync.semaphoreTryAcquire(&mut sem)
+        var c = std.sync.semaphoreTryAcquire(&mut sem)
+        var n1 = 0
+        var n2 = 0
+        var n3 = 0
         if a { n1 = 1 }
         if b { n2 = 1 }
         if c { n3 = 1 }

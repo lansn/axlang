@@ -16,7 +16,7 @@ int main() {
     println(arr[1])
     println(arr[2])
     println(arr[3])
-    int idx = std.sort.searchInts(arr, 3)
+    var idx = std.sort.searchInts(arr, 3)
     println("search_int(3)=")
     println(idx)
 
@@ -32,7 +32,7 @@ int main() {
     println(sarr[1])
     println(sarr[2])
     println(sarr[3])
-    int sidx = std.sort.searchStrings(sarr, "cherry")
+    var sidx = std.sort.searchStrings(sarr, "cherry")
     println("search_str(cherry)=")
     println(sidx)
 

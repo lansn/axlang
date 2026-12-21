@@ -3,7 +3,7 @@
 
 int main() {
     println("int64_max=")
-    int64 a = 9223372036854775807
+    var a = 9223372036854775807
     println(a)
 
     // 溢出：INT64_MAX + 1，ax_add_i64 将触发 R_OVERFLOW trap，程序退出

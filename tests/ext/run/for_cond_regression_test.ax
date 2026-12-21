@@ -7,15 +7,15 @@
 import std.base64
 
 // > —— base64.ax decode 中实际使用的形式
-int p = 8
+var p = 8
 for p > 0 {
-    int cp = "SGVsbG8=".codepointAt(p - 1) ?? 0
+    var cp = "SGVsbG8=".codepointAt(p - 1) ?? 0
     if cp == 61 { p = p - 1 } else { break }
 }
 print("for_gt p=", p)
 
 // >=
-int a = 0
+var a = 0
 for a >= -2 {
     a = a - 1
     if a < -5 { break }
@@ -23,21 +23,21 @@ for a >= -2 {
 print("for_ge a=", a)
 
 // < —— 之前报 E3062，现在应通过（循环体内显式 b = b + 1）
-int b = 0
+var b = 0
 for b < 3 {
     b = b + 1
 }
 print("for_lt b=", b)
 
 // <= —— 之前报 E3062，现在应通过（循环体内显式 c = c + 1）
-int c = 0
+var c = 0
 for c <= 3 {
     c = c + 1
 }
 print("for_le c=", c)
 
 // !=
-int e = 0
+var e = 0
 for e != 5 {
     e = e + 1
     if e > 10 { break }
@@ -45,13 +45,13 @@ for e != 5 {
 print("for_ne e=", e)
 
 // == （对照）
-int q = 0
+var q = 0
 for q == 0 {
     q = 1
 }
 print("for_eq q=", q)
 
 // base64 往返（确认 decode 里的 codepointAt 组合无误）
-string enc = base64.encode([72, 101, 108, 108, 111])
+var enc = base64.encode([72, 101, 108, 108, 111])
 int[] dec = base64.decode(enc)
 print("base64 enc=", enc, " dec.len=", dec.len())

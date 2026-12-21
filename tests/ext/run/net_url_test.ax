@@ -19,10 +19,10 @@ int main() {
     println("parseUrl4 host=" + p4[0] + " port=" + p4[1] + " path=" + p4[2])
 
     // ---------- urlEncode：空格和特殊字符 ----------
-    string e1 = std.net.url.urlEncode("hello world")
+    var e1 = std.net.url.urlEncode("hello world")
     println("urlEncode1=" + e1)
 
-    string e2 = std.net.url.urlEncode("a/b?c=d&e=f")
+    var e2 = std.net.url.urlEncode("a/b?c=d&e=f")
     println("urlEncode2=" + e2)
     free(p1)
     free(p2)

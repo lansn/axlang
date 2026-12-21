@@ -1,5 +1,5 @@
-int n = 3
-int p = 0
+var n = 3
+var p = 0
 for p < n + 1 {
     print(p)
     print(" ")

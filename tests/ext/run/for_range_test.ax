@@ -1,27 +1,27 @@
 // 验证 for i in lo..hi 范围遍历
 int main() {
-    int sum = 0;
+    var sum = 0;
     // 正向范围：1..5 应该遍历 1,2,3,4
     for i in 1..5 {
         sum = sum + i;
     }
     print("range_1_to_5 sum=", sum, "\n");
 
-    int sum2 = 0;
+    var sum2 = 0;
     // 反向范围（正步长）：5..1 不应执行（5 < 1 为假）
     for i in 5..1 {
         sum2 = sum2 + i;
     }
     print("range_5_to_1 sum2=", sum2, "\n");
 
-    int sum3 = 0;
+    var sum3 = 0;
     // 反向范围（负步长）：5..1.step(-1) 应该遍历 5,4,3,2
     for i in 5..1.step(-1) {
         sum3 = sum3 + i;
     }
     print("range_5_to_1_step_neg1 sum3=", sum3, "\n");
 
-    int sum4 = 0;
+    var sum4 = 0;
     // 包含右端点：1..=5 应该遍历 1,2,3,4,5
     for i in 1..=5 {
         sum4 = sum4 + i;

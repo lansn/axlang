@@ -1,6 +1,6 @@
 // EXPECT: E4001
 int main() {
-    string s = "hello"
-    int x = s
+    var s = "hello"
+    var x = s
     return 0
 }

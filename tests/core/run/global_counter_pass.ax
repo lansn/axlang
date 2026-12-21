@@ -4,8 +4,8 @@
 
 
 // ---------- 模块级全局变量（文件顶层声明） ----------
-int counter = 0
-int total = 100
+var counter = 0
+var total = 100
 
 // ---------- 累加函数 ----------
 void add_counter(int delta) {

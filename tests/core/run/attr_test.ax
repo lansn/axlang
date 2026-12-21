@@ -33,7 +33,7 @@ int weakDefault() {
 int main() {
     println(std.strconv.formatInt(fastAdd(20, 22), 10))     // 42
     println(std.strconv.formatInt(weakDefault(), 10))       // 22
-    int v = slowMul(2, 10) + coldPath()                          // 20 + 20 = 40
+    var v = slowMul(2, 10) + coldPath()                          // 20 + 20 = 40
     println(std.strconv.formatInt(v, 10))                   // 40
     return 0
 }

@@ -1,6 +1,6 @@
 // tests/run/ptr_return_pass.ax —— 指针返回类型：int* 可作参数与返回类型
 
-int global_val = 42
+var global_val = 42
 
 // 返回指向全局变量的指针（安全，全局变量生命周期贯穿整个程序）
 int* get_global_ptr() {
@@ -15,7 +15,7 @@ int* pass_through(int* p) {
 int main() {
     int* gp = get_global_ptr()
     println(*gp)   // 42
-    int local = 7
+    var local = 7
     int* lp = pass_through(&mut local)    // &x 作为实参传递
     println(*lp)   // 7
     return 0

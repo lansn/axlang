@@ -5,7 +5,7 @@ void add_one(ref int x) {
 }
 
 int main() {
-    int a = 0;
+    var a = 0;
     add_one(&a);  // 错误：应写 add_one(&mut a)
     return 0;
 }

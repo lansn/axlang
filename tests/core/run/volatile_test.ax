@@ -6,10 +6,10 @@ import std.strconv
 
 // 全局 volatile 变量（模块级 @volatile 声明）
 @volatile
-int gCounter = 0
+var gCounter = 0
 
 // 普通全局对照
-int gPlain = 0
+var gPlain = 0
 
 int main() {
     // 局部 volatile 变量

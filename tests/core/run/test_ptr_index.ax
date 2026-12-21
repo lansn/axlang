@@ -3,14 +3,14 @@ import std.strconv
 
 int main() {
     unsafe {
-        int x = 42;
+        var x = 42;
         int* p = &x;
-        int v0 = p[0];
+        var v0 = p[0];
         println("v0=")
         println(strconv.formatInt(v0, 10))
 
         p[0] = 100;
-        int v1 = p[0];
+        var v1 = p[0];
         println("v1=")
         println(strconv.formatInt(v1, 10))
     }

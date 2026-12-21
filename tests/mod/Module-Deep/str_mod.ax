@@ -6,14 +6,14 @@ import std.string
 const int MOD_STR_VERSION = 2
 
 int str_len(string s) {
-    string t = s
-    int r = std.string.len(t)
+    var t = s
+    var r = std.string.len(t)
     return r
 }
 
 string str_repeat(string s, int n) {
-    string r = ""
-    int i = 0
+    var r = ""
+    var i = 0
     for ; i < n; i = i + 1 {
         r = r + s
     }
@@ -21,9 +21,9 @@ string str_repeat(string s, int n) {
 }
 
 int str_has_prefix(string s, string prefix) {
-    string t = s
-    string p = prefix
-    int r = std.string.startsWith(t, p)
+    var t = s
+    var p = prefix
+    var r = std.string.startsWith(t, p)
     return r
 }
 

@@ -19,7 +19,7 @@ int main() {
     free(emo)
 
     // decode 往返
-    string back = std.unicode.utf16.decode(hi)
+    var back = std.unicode.utf16.decode(hi)
     println("decode=" + back)
 
     // runeCount：BMP 字符按 1，补充平面按 2
@@ -28,7 +28,7 @@ int main() {
 
     // 代理对 decode：手工构造 [0xD83D, 0xDE00] → 😀，只断言 decode 不崩溃且非空
     int[] pair = [55357, 56832]
-    string emoji = std.unicode.utf16.decode(pair)
+    var emoji = std.unicode.utf16.decode(pair)
     println("pair_len=" + strconv.itoa(emoji.len()))
     return 0
 }

@@ -45,13 +45,13 @@ int main() {
 
     // 测试 2：数组 + volatile
     RegArray arr
-    int i = 0
+    var i = 0
     for ; i < 4; i = i + 1 {
         arr.data[i] = i * 10
     }
     arr.count = 4
     println("arr.count=" + strconv.itoa(arr.count))
-    int j = 0
+    var j = 0
     for ; j < 4; j = j + 1 {
         println("arr.data[" + strconv.itoa(j) + "]=" + strconv.itoa(arr.data[j]))
     }

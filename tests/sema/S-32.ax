@@ -4,7 +4,7 @@
 import std.io
 
 int main() {
-    int x = 5
+    var x = 5
     if x == null {
         io.writeLine("null cmp")
     }

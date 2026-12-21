@@ -3,15 +3,15 @@
 // 与 s.at(i) 等价，但 s.at(i) 仍返回 string?（需 ?? ""）
 
 int main() {
-    string s = "Axlang";
-    int n = s.len();
+    var s = "Axlang";
+    var n = s.len();
     println("len=");
     println(n);
 
     // 逐字符遍历，用 s[i] 直接访问（无需 ?? "?")
-    int i = 0;
+    var i = 0;
     for ; i < n; i = i + 1 {
-        string ch = s[i];
+        var ch = s[i];
         println("s[");
         println(i);
         println("]=");
@@ -19,14 +19,14 @@ int main() {
     }
 
     // 越界直接返回 ""（无需 ?? "OUT"）
-    string oob = s[100];
+    var oob = s[100];
     println("oob=[" + oob + "]");  // 应输出 "oob=[]"
 
     // s[i] 与 s.at(i) 对有效索引等价
-    int j = 0;
+    var j = 0;
     for ; j < n; j = j + 1 {
-        string a = s[j];
-        string b = s.at(j) ?? "";
+        var a = s[j];
+        var b = s.at(j) ?? "";
         if a != b {
             println("mismatch at ");
             println(j);
@@ -36,8 +36,8 @@ int main() {
     println("s[i] == s.at(i) OK");
 
     // 空字符串访问返回 ""
-    string empty = "";
-    string e = empty[0];
+    var empty = "";
+    var e = empty[0];
     println("empty[0]=[" + e + "]");  // 应输出 "empty[0]=[]"
 
     // 可直接用于 println，无需 ?? ""
@@ -45,7 +45,7 @@ int main() {
     println(s[5]);  // 应输出 "g"
 
     // 可用于字符串拼接
-    string r = "x" + s[2] + "z";
+    var r = "x" + s[2] + "z";
     println(r);  // 应输出 "xlz"
 
     return 0;

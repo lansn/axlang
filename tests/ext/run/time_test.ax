@@ -2,7 +2,7 @@
 import std.time
 
 int main() {
-    int64 ms = time.nowMs()
+    var ms = time.nowMs()
     println("nowMs=")
     println(ms)
     return 0

@@ -72,7 +72,7 @@ int main() {
 
     // ---------- 9. 作用域内 string 自动释放 ----------
     {
-        string tmp = "hello"
+        var tmp = "hello"
         println("tmp=")
         println(tmp)           // 期望 hello
     } // tmp 离开作用域自动 free，不 crash

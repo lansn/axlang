@@ -3,7 +3,7 @@ import std.strconv
 
 int main() {
     var h = unique.make(42)
-    string u = strconv.itoa(unique.value(h))
+    var u = strconv.itoa(unique.value(h))
     println("unique.value(make(42))=")
     println(u)
     return 0

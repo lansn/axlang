@@ -10,7 +10,7 @@ import std.strconv
 
 int compute(int n) {
     // 纯计算路径：整数运算
-    int sum = 0
+    var sum = 0
     for i in 0..n.step(1) {
         sum = sum + i * i
     }
@@ -19,18 +19,18 @@ int compute(int n) {
 
 int main() {
     // 1. 纯算术
-    int a = compute(10)   // sum i*i, i in 0..9 = 285
+    var a = compute(10)   // sum i*i, i in 0..9 = 285
     // 2. 字符串操作（裸机子集：axrt_str 无 OS 依赖；repeat 是 string 的方法）
-    string s = "ab".repeat(4) + "c"   // "ababababc"（9 字符）
+    var s = "ab".repeat(4) + "c"   // "ababababc"（9 字符）
     // 3. strconv
-    string num = strconv.formatInt(285, 10)
+    var num = strconv.formatInt(285, 10)
     // 4. 比较链路（memcmp，axrt_bm 提供）
-    bool eq = s == "ababababc"
-    int cmp = std.string.compare(s, "ababababc")
+    var eq = s == "ababababc"
+    var cmp = std.string.compare(s, "ababababc")
 
     // 验证结果写入退出码约定：
     //   0 = 全部通过；非 0 = 失败位标记（1/2/4/8 对应四项检查）
-    int rc = 0
+    var rc = 0
     if a != 285 { rc = rc + 1 }
     if std.string.startsWith(s, "abab") != 1 || std.string.endsWith(s, "abc") != 1 { rc = rc + 2 }
     if num != "285" { rc = rc + 4 }

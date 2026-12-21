@@ -3,11 +3,11 @@ int main() {
     // object 判断表达式：运行时携带类型 tag
     object o = "hello"
     match o {
-        string s=> {
+        var s=> {
             println("string")
             println(s)
         }
-        int x=> {
+        var x=> {
             println("int")
             println(x)
         }
@@ -18,11 +18,11 @@ int main() {
 
     object n = 42
     match n {
-        int x=> {
+        var x=> {
             println("int42")
             println(x)
         }
-        string s=> {
+        var s=> {
             println("string")
             println(s)
         }

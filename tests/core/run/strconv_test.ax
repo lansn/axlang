@@ -2,13 +2,13 @@
 import std.strconv
 
 int main() {
-    string s = strconv.itoa(42)
+    var s = strconv.itoa(42)
     println("itoa(42)=")
     println(s)
-    string b = strconv.formatBool(true)
+    var b = strconv.formatBool(true)
     println("formatBool(true)=")
     println(b)
-    string f = strconv.formatFloat(3.14)
+    var f = strconv.formatFloat(3.14)
     println("formatFloat(3.14)=")
     println(f)
     return 0

@@ -2,7 +2,7 @@
 // 验证 `thread(func)` 的 ctx 参数可选，不传时默认 NULL（0）
 import std.sync
 
-int result = 0
+var result = 0
 Mutex mu
 
 void worker(object ctx) {

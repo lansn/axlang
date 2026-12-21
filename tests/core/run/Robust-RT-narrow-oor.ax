@@ -3,7 +3,7 @@
 
 int main() {
     println("narrow=")
-    int8 v = int8(300)
+    var v = int8(300)
     println(int(v))
     println("should_not_reach")
     return 0

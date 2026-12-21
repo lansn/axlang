@@ -79,7 +79,7 @@ int main() {
 
     // ---------- 5. 可空与非空显式转换 ----------
     int? v = 7
-    int plain = int(v ?? 0)                                // 7
+    var plain = int(v ?? 0)                                // 7
     println("plain=")
     println(plain)
 

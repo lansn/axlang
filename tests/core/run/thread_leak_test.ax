@@ -27,19 +27,19 @@ class Node {
     }
 }
 
-int doneCount = 0
+var doneCount = 0
 Mutex mu
 
 void worker(object ctx) {
     // 每线程独立的 arena：函数退出时 ax_arena_free 整体释放
     var ar = Arena()
-    int arenaAcc = 0
+    var arenaAcc = 0
 
-    int acc = 0
-    int i = 0
+    var acc = 0
+    var i = 0
     for ; i < 150; i = i + 1 {
         // 字符串拼接：每轮产生多个临时堆分配
-        string s = "worker-" + strconv.itoa(i) + "-payload-abcdefg"
+        var s = "worker-" + strconv.itoa(i) + "-payload-abcdefg"
         acc = acc + s.len()
 
         // map 增删：键与桶的堆分配

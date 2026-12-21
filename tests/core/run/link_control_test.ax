@@ -10,7 +10,7 @@ extern "C" {
 }
 
 int main() {
-    int r = 0
+    var r = 0
     unsafe {
         r = ax_link_control_add(20, 11)
     }

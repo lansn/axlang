@@ -4,7 +4,7 @@ import std.string
 int main() {
     // --- split ---
     string[] parts = std.string.split("a,b,c", ",")
-    int pLen = parts.len()
+    var pLen = parts.len()
     println("split_len=")
     println(pLen)
     // parts[0]="a", parts[1]="b", parts[2]="c"
@@ -17,7 +17,7 @@ int main() {
 
     // split 空分隔符：按单字符分割
     string[] chars = std.string.split("abc", "")
-    int cLen = chars.len()
+    var cLen = chars.len()
     println("split_empty_len=")
     println(cLen)
     println("split_empty_0=")
@@ -29,7 +29,7 @@ int main() {
 
     // --- fields ---
     string[] f1 = std.string.fields("  hello   world  ")
-    int f1Len = f1.len()
+    var f1Len = f1.len()
     println("fields_len=")
     println(f1Len)
     println("fields_0=")
@@ -38,27 +38,27 @@ int main() {
     println(f1[1])
 
     string[] f2 = std.string.fields("single")
-    int f2Len = f2.len()
+    var f2Len = f2.len()
     println("fields_single_len=")
     println(f2Len)
     println("fields_single_0=")
     println(f2[0])
 
     string[] f3 = std.string.fields("   ")
-    int f3Len = f3.len()
+    var f3Len = f3.len()
     println("fields_space_len=")
     println(f3Len)
 
     // --- trimPrefix ---
-    string tp1 = std.string.trimPrefix("hello world", "hello ")
+    var tp1 = std.string.trimPrefix("hello world", "hello ")
     println("trimPrefix_match=")
     println(tp1)
 
-    string tp2 = std.string.trimPrefix("hello world", "bye ")
+    var tp2 = std.string.trimPrefix("hello world", "bye ")
     println("trimPrefix_nomatch=")
     println(tp2)
 
-    string tp3 = std.string.trimPrefix("hello", "hello")
+    var tp3 = std.string.trimPrefix("hello", "hello")
     println("trimPrefix_full=")
     println(tp3)
 

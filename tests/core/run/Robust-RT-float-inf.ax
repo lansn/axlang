@@ -4,10 +4,10 @@
 import std.strconv
 
 int main() {
-    float a = 1.0
-    float b = 0.0
+    var a = 1.0
+    var b = 0.0
     println("fdiv=")
-    float r = a / b
+    var r = a / b
     println(strconv.formatFloat(r))
     println("should_not_reach")
     return 0

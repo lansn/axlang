@@ -6,9 +6,9 @@
 //   4. {n:.0} 对整数不保留小数位（整数上 :.0 等价于不加格式）
 //   5. {x} 无格式说明符，按默认显示
 int main() {
-    float x = 3.14159
-    float y = 2.71828
-    int n = 42
+    var x = 3.14159
+    var y = 2.71828
+    var n = 42
     println("val={x:.2}")
     println("pi={x:.3}")
     println("e={y:.1}")

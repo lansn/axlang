@@ -2,8 +2,8 @@
 // 验证：同一行写法的分支体用 {} 包裹，多种形式均合法
 
 int main() {
-    bool ok = true
-    bool no = false
+    var ok = true
+    var no = false
 
     // 同一行 if-else，分支带花括号
     if ok { println("a1") } else { println("b1") }

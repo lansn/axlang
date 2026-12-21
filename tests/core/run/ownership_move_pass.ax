@@ -8,8 +8,8 @@
 
 int main() {
     // ---------- 1. 标量（copy 类型）：按值拷贝，不受 move 影响 ----------
-    int a = 10
-    int b = a           // a 被拷贝（非 move），a 仍为 Live
+    var a = 10
+    var b = a           // a 被拷贝（非 move），a 仍为 Live
     println("scalar_a=")
     println(a)   // 合法：a 仍可使用
     println("scalar_b=")

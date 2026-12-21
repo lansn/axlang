@@ -8,31 +8,31 @@
 import std.strconv
 
 int main() {
-    decimal price = 19.99d
-    decimal qty = 3d
-    decimal total = price * qty
+    var price = 19.99d
+    var qty = 3d
+    var total = price * qty
     println("total_cents=")
     println(int(total * 100d))
 
-    decimal tax = total * 0.13d
+    var tax = total * 0.13d
     println("tax_cents=")
     println(int(tax * 100d))
 
-    decimal grand = total + tax
+    var grand = total + tax
     println("grand_cents=")
     println(int(grand * 100d))
 
-    bool gt = grand > 20.00d
+    var gt = grand > 20.00d
     println("grand>20=")
     println(strconv.formatBool(gt))
 
     // decimal 与 int 显式转换（以分为单位）
-    int cents = int(grand * 100d)
+    var cents = int(grand * 100d)
     println("cents=")
     println(cents)
 
     // decimal 除法
-    decimal half = grand / 2d
+    var half = grand / 2d
     println("half_cents=")
     println(int(half * 100d))
 

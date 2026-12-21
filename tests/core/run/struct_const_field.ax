@@ -11,11 +11,11 @@ struct Buffer<T, const N> {
 
 int main() {
     Buffer<int, 4> b = Buffer<int, 4>([10, 20, 30, 40])
-    int sum4 = b.buf[0] + b.buf[1] + b.buf[2] + b.buf[3]
+    var sum4 = b.buf[0] + b.buf[1] + b.buf[2] + b.buf[3]
     println(sum4)
 
     Buffer<int, 3> c = Buffer<int, 3>([1, 2, 3])
-    int sum3 = c.buf[0] + c.buf[1] + c.buf[2]
+    var sum3 = c.buf[0] + c.buf[1] + c.buf[2]
     println(sum3)
 
     return 0

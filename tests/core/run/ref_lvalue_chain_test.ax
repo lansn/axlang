@@ -23,7 +23,7 @@ class Bumper {
     static void bump2(ref int v) { v = v + 2000 }
 }
 
-int g_tag = 5
+var g_tag = 5
 
 void bump(ref int v) { v = v + 1000 }
 
@@ -43,7 +43,7 @@ int main() {
     bump(o.inner.v)      // class 链字段
     Bumper.bump2(o.inner.v)  // 静态方法 ref 形参
 
-    int q = 7
+    var q = 7
     int* pq = &q
     bump(*pq)            // 指针解引用
 

@@ -13,10 +13,10 @@ int main() {
     vector<int, 4> z = [1, 2, 3, 9];
     println(x[0]);                              // 1
     println(x[3]);                              // 4
-    int r1 = 0;
+    var r1 = 0;
     if x == y { r1 = 1 } else { r1 = 0 }
     println(r1);                                // 1 (相等)
-    int r2 = 0;
+    var r2 = 0;
     if x == z { r2 = 1 } else { r2 = 0 }
     println(r2);                                // 0 (不相等)
     return 0

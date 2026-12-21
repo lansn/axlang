@@ -4,11 +4,11 @@ import std.atomic
 // A6 原子内存序测试：release/acquire 旗语、relaxed 计数、acq_rel CAS、非法序归一化。
 // 内存序常量取 C11 memory_order 枚举值（atomic.ordXxx）。
 
-int data = 0
-int flag = 0
-int counter = 0
-int casVal = 5
-int badOrder = 0
+var data = 0
+var flag = 0
+var counter = 0
+var casVal = 5
+var badOrder = 0
 
 // 场景 1：release/acquire 旗语——子线程普通写 data 后 release 置 flag，
 // 主线程 acquire 自旋读 flag，happens-before 保证看到 data 的完整写入。
@@ -30,7 +30,7 @@ int main() {
     unsafe {
         var t0 = thread(flagWorker, 0)
         // join 前自旋 acquire 读 flag：真实旗语使用模式
-        int spins = 0
+        var spins = 0
         for atomic.loadIntOrd(&mut flag, atomic.ordAcquire) == 0 && spins < 100000000 {
             spins = spins + 1
         }
@@ -61,12 +61,12 @@ int main() {
         println(strconv.formatInt(atomic.loadIntOrd(&mut counter, atomic.ordSeqCst), 10))
 
         // 场景 3：acq_rel CAS
-        bool ok = atomic.compareAndSwapIntOrd(&mut casVal, 5, 99, atomic.ordAcqRel)
+        var ok = atomic.compareAndSwapIntOrd(&mut casVal, 5, 99, atomic.ordAcqRel)
         println("cas ok (期望 1):")
         println(strconv.formatInt(if ok { 1 } else { 0 }, 10))
         println("casVal (期望 99):")
         println(strconv.formatInt(atomic.loadIntOrd(&mut casVal, atomic.ordSeqCst), 10))
-        bool ok2 = atomic.compareAndSwapIntOrd(&mut casVal, 5, 77, atomic.ordAcqRel)
+        var ok2 = atomic.compareAndSwapIntOrd(&mut casVal, 5, 77, atomic.ordAcqRel)
         println("cas2 ok (期望 0，旧值不匹配):")
         println(strconv.formatInt(if ok2 { 1 } else { 0 }, 10))
 

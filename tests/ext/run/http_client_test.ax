@@ -6,31 +6,31 @@ import std.strconv
 
 int main() {
     // ---------- HTTP GET ----------
-    int httpStatus = http.getStatus("http://example.com/", 10000)
+    var httpStatus = http.getStatus("http://example.com/", 10000)
     println("http_get_status=" + strconv.itoa(httpStatus))
 
     // ---------- HTTP GET body ----------
-    string httpBody = http.get("http://example.com/")
+    var httpBody = http.get("http://example.com/")
     println("http_get_body_len=" + strconv.itoa(httpBody.len()))
 
     // ---------- HTTP POST ----------
-    int httpPostStatus = http.postStatus("http://example.com/", "application/json", "{\"test\":1}")
+    var httpPostStatus = http.postStatus("http://example.com/", "application/json", "{\"test\":1}")
     println("http_post_status=" + strconv.itoa(httpPostStatus))
 
     // ---------- HTTPS GET ----------
-    int httpsStatus = http.getStatus("https://example.com/", 10000)
+    var httpsStatus = http.getStatus("https://example.com/", 10000)
     println("https_get_status=" + strconv.itoa(httpsStatus))
 
     // ---------- HTTPS GET body ----------
-    string httpsBody = http.get("https://example.com/")
+    var httpsBody = http.get("https://example.com/")
     println("https_get_body_len=" + strconv.itoa(httpsBody.len()))
 
     // ---------- HTTPS POST ----------
-    int httpsPostStatus = http.postStatus("https://example.com/", "application/json", "{\"test\":1}")
+    var httpsPostStatus = http.postStatus("https://example.com/", "application/json", "{\"test\":1}")
     println("https_post_status=" + strconv.itoa(httpsPostStatus))
 
     // ---------- 无效 URL / 连接失败 ----------
-    int badStatus = http.getStatus("http://127.0.0.1:1/", 2000)
+    var badStatus = http.getStatus("http://127.0.0.1:1/", 2000)
     println("bad_connect_status=" + strconv.itoa(badStatus))
 
     return 0

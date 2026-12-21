@@ -12,7 +12,7 @@ import std.filepath
 int main() {
     // 1. 失败句柄（open 不存在的文件）：readAll 空串 / write -1 / close no-op，全程不崩溃
     File bad = file.open("no_such_file_xyz_12345.txt")
-    string s0 = file.readAll(bad)
+    var s0 = file.readAll(bad)
     if s0 == "" {
         println("read_invalid=empty")
     } else {
@@ -36,7 +36,7 @@ int main() {
     file.write(f1, "B")
     file.close(f1)
     File r1 = file.open("fh_trunc.txt")
-    string t1 = file.readAll(r1)
+    var t1 = file.readAll(r1)
     file.close(r1)
     if t1 == "B" {
         println("create_trunc=1")
@@ -49,7 +49,7 @@ int main() {
     file.write(f2, "CD")
     file.close(f2)
     File r2 = file.open("fh_trunc.txt")
-    string t2 = file.readAll(r2)
+    var t2 = file.readAll(r2)
     file.close(r2)
     if t2 == "BCD" {
         println("append=1")
@@ -59,11 +59,11 @@ int main() {
 
     // 5. writeLine 返回字节数（含换行），内容为 "hi\n"（rtc 一律二进制模式，无 CRLF 改写）
     File f3 = file.create("fh_wl.txt")
-    int wn = file.writeLine(f3, "hi")
+    var wn = file.writeLine(f3, "hi")
     file.close(f3)
     println("writeline_bytes=" + strconv.itoa(wn))
     File r3 = file.open("fh_wl.txt")
-    string t3 = file.readAll(r3)
+    var t3 = file.readAll(r3)
     file.close(r3)
     if t3 == "hi\n" {
         println("writeline_content=1")
@@ -73,7 +73,7 @@ int main() {
 
     // 6. rename / exists / isFile 生命周期
     file.writeAll("fh_a.txt", "R")
-    int rn = file.rename("fh_a.txt", "fh_b.txt")
+    var rn = file.rename("fh_a.txt", "fh_b.txt")
     println("rename_rc=" + strconv.itoa(rn))
     println("rename_old_gone=" + strconv.itoa(file.exists("fh_a.txt") == 0 ? 1 : 0))
     println("rename_new_isfile=" + strconv.itoa(file.isFile("fh_b.txt")))
@@ -81,7 +81,7 @@ int main() {
     // 7. remove 后 reopen 失败（返回失败句柄，readAll 空串）
     file.remove("fh_b.txt")
     File r4 = file.open("fh_b.txt")
-    string s4 = file.readAll(r4)
+    var s4 = file.readAll(r4)
     file.close(r4)
     if s4 == "" {
         println("reopen_removed=empty")
@@ -91,11 +91,11 @@ int main() {
 
     // 8. tempFile 句柄可写；文件名含时间戳，用 glob 清理
     File tf = file.tempFile(".", "fh_tmp_")
-    int tw = file.write(tf, "T")
+    var tw = file.write(tf, "T")
     file.close(tf)
     println("tempfile_write=" + strconv.itoa(tw))
     string[] tmps = filepath.glob("fh_tmp_*.tmp")
-    int cleaned = 0
+    var cleaned = 0
     for x in tmps {
         file.remove(x)
         cleaned = cleaned + 1

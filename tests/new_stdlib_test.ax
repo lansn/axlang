@@ -48,7 +48,7 @@ int main() {
     io.writeLine(strconv.itoa(std.slices.sumInt(c)))
 
     // ---------- base64 测试 ----------
-    string b64 = std.base64.encode([72, 101, 108, 108, 111])
+    var b64 = std.base64.encode([72, 101, 108, 108, 111])
     io.write("base64_encode = ")
     io.writeLine(b64)
 
@@ -57,7 +57,7 @@ int main() {
     io.writeLine(strconv.itoa(std.slices.sumInt(dec)))
 
     // ---------- hex 测试 ----------
-    string h = std.hex.encode([72, 101, 108, 108, 111])
+    var h = std.hex.encode([72, 101, 108, 108, 111])
     io.write("hex_encode = ")
     io.writeLine(h)
 

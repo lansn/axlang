@@ -35,36 +35,36 @@ class Pair<T> {
 int main() {
     // 非泛型类宿主：显式类型实参
     Holder h = Holder(1)
-    int r1 = h.pick<int>(100, 200)
+    var r1 = h.pick<int>(100, 200)
     println("r1=" + strconv.itoa(r1))
 
     // 非泛型类宿主：从实参推断
-    int r2 = h.pick(11, 22)
+    var r2 = h.pick(11, 22)
     println("r2=" + strconv.itoa(r2))
 
     // 同一方法多实例并存（int / string）
-    string r3 = h.pick("a", "b")
+    var r3 = h.pick("a", "b")
     println("r3=" + r3)
 
     // 静态泛型方法：显式 + 推断
-    int r4 = Holder.identity<int>(42)
+    var r4 = Holder.identity<int>(42)
     println("r4=" + strconv.itoa(r4))
-    int r5 = Holder.identity(43)
+    var r5 = Holder.identity(43)
     println("r5=" + strconv.itoa(r5))
-    string r6 = Holder.first("x", "y")
+    var r6 = Holder.first("x", "y")
     println("r6=" + r6)
 
     // 泛型类宿主 + 泛型方法叠加：类实参（int）∪ 方法实参（string）
     Pair<int> p = Pair<int>(7, 8)
-    string r7 = p.pick("hello", "world")
+    var r7 = p.pick("hello", "world")
     println("r7=" + r7)
 
     // 泛型类宿主：方法实参推断
-    int r8 = p.pick(9, 10)
+    var r8 = p.pick(9, 10)
     println("r8=" + strconv.itoa(r8))
 
     // 方法实例与类实例的组合复用（同一 pick<int> 二次调用命中已物化实例）
-    int r9 = p.pick(1, 2)
+    var r9 = p.pick(1, 2)
     println("r9=" + strconv.itoa(r9))
     free(h)
     free(p)

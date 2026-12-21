@@ -1,19 +1,19 @@
 // tests/run/control_flow.ax —— if/else/for
 
 int main() {
-    int x = 5
+    var x = 5
     if x > 0 {
         println("pos")
     } else {
         println("non-pos")
     }
-    int sum = 0
+    var sum = 0
     for i in 0..5.step(1) {
         sum = sum + i
     }
     println("sum=")
     println(sum)
-    int j = 0
+    var j = 0
     for ; j < 3; j = j + 1 {
         println("j=")
         println(j)

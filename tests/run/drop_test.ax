@@ -23,7 +23,7 @@ int main() {
 
         // ---------- 3. 普通 int* 不受 drop 影响 ----------
         {
-            int x = 7
+            var x = 7
             int* p = &x
             println(strconv.itoa(*p))   // 7
             *p = 21

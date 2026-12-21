@@ -13,7 +13,7 @@ int main() {
     println(max2(9, 2))
     println(greeting())
     println(square(5))
-    int sum = 0
+    var sum = 0
     for i in 0..4.step(1) {
         sum = sum + double(i)
     }

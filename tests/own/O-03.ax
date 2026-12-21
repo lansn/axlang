@@ -1,7 +1,7 @@
 // EXPECT: E3007
 // 字段不能有初值
 class MyClass {
-    int x = 5
+    var x = 5
 }
 
 int main() {

@@ -22,12 +22,12 @@ async fn int noop() {
 int main() {
     // 调用 async fn，获得 Future 句柄，用 futureResult 阻塞读取结果
     var f1 = get_forty_two()
-    int v1 = std.future.futureResult(f1)
+    var v1 = std.future.futureResult(f1)
     print(v1)
     print("\n")
 
     var f2 = add_one(6)
-    int v2 = std.future.futureResult(f2)
+    var v2 = std.future.futureResult(f2)
     print(v2)
     print("\n")
 

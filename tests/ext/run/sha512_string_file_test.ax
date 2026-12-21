@@ -7,7 +7,7 @@ int main() {
     // SHA512("") = cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e
     println("sha512_sumString(\"\")=")
     int[] d1 = std.crypto.sha512.sumString("")
-    int i1 = 0
+    var i1 = 0
     for i1 < 64 {
         println(d1[i1])
         i1 = i1 + 1
@@ -16,7 +16,7 @@ int main() {
     // SHA512("a") = ff0bc5285... 
     println("sha512_sumString(\"a\")=")
     int[] d2 = std.crypto.sha512.sumString("a")
-    int i2 = 0
+    var i2 = 0
     for i2 < 64 {
         println(d2[i2])
         i2 = i2 + 1
@@ -25,7 +25,7 @@ int main() {
     // SHA512("abc") = af25... 
     println("sha512_sumString(\"abc\")=")
     int[] d3 = std.crypto.sha512.sumString("abc")
-    int i3 = 0
+    var i3 = 0
     for i3 < 64 {
         println(d3[i3])
         i3 = i3 + 1
@@ -34,7 +34,7 @@ int main() {
     // SHA512("message digest") = ?
     println("sha512_sumString(\"message digest\")=")
     int[] d4 = std.crypto.sha512.sumString("message digest")
-    int i4 = 0
+    var i4 = 0
     for i4 < 64 {
         println(d4[i4])
         i4 = i4 + 1
@@ -42,14 +42,14 @@ int main() {
 
     // SHA512 文件测试：先写入临时文件，再用 sumFile 读取并哈希
     println("sha512_sumFile(临时文件)=")
-    int w = std.file.writeAll("sha512_tmp_test.txt", "message digest")
+    var w = std.file.writeAll("sha512_tmp_test.txt", "message digest")
     int[] d5 = std.crypto.sha512.sumFile("sha512_tmp_test.txt")
-    int i5 = 0
+    var i5 = 0
     for i5 < 64 {
         println(d5[i5])
         i5 = i5 + 1
     }
-    int r = std.file.remove("sha512_tmp_test.txt")
+    var r = std.file.remove("sha512_tmp_test.txt")
     w; r;                                          // 引用以避免 W1005
     free(d1)
     free(d2)

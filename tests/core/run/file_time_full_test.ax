@@ -15,7 +15,7 @@ import std.time
 int main() {
     unsafe {
         // ---------- std.file ----------
-        string p = "ft_full_data.txt"
+        var p = "ft_full_data.txt"
         println("exists0=")
         println(file.exists(p))
         File f = file.create(p)
@@ -34,7 +34,7 @@ int main() {
         file.writeLine(g, "appended")
         file.close(&g)
         File h = file.open(p)
-        string all = file.readAll(h)
+        var all = file.readAll(h)
         file.close(&h)
         println("content=")
         println(all)
@@ -69,7 +69,7 @@ int main() {
         println("cleanupTemp=")
         println(file.exists("ft_full_ren.txt") == 0 ? "1" : "0")
         // ---------- std.time ----------
-        int ms = time.nowMs()
+        var ms = time.nowMs()
         time t = time.unixMilli(ms)
         println("unixMs=")
         println(t.unixMs() == ms ? "1" : "0")

@@ -2,11 +2,11 @@
 // 预期：-INT64_MIN 触发 R_OVERFLOW trap，退出码 2
 
 int main() {
-    int64 a = -9223372036854775808
+    var a = -9223372036854775808
     println("min=")
     println(a)
     println("neg=")
-    int64 r = -a
+    var r = -a
     println(r)
     println("should_not_reach")
     return 0

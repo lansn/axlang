@@ -1,7 +1,7 @@
 // tests/run/control_no_paren.ax —— if/for 省略括号（Go 风格）
 
 int main() {
-    int x = 5
+    var x = 5
 
     // if 省略括号
     if x > 0 {
@@ -23,7 +23,7 @@ int main() {
     }
 
     // for 省略括号 + 块（条件形式，等价于旧 while）
-    int i = 0
+    var i = 0
     for ; i < 3; i = i + 1 {
         println("for-no-paren")
     }

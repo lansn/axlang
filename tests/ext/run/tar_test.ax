@@ -8,13 +8,13 @@ int main() {
 
     // 写入第一条记录：hello.txt
     println("tar.write1=")
-    int r1 = tar.write(f, "hello.txt", [72, 101, 108, 108, 111])  // "Hello"
+    var r1 = tar.write(f, "hello.txt", [72, 101, 108, 108, 111])  // "Hello"
     println(r1)
     println("tar.write1 end")
 
     // 写入第二条记录：world.txt
     println("tar.write2=")
-    int r2 = tar.write(f, "world.txt", [119, 111, 114, 108, 100])  // "World"
+    var r2 = tar.write(f, "world.txt", [119, 111, 114, 108, 100])  // "World"
     println(r2)
     println("tar.write2 end")
 

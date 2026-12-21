@@ -14,7 +14,7 @@ int vadd(int n) {
     for i in 0..n.step(1) {
         c[i] = a[i] + b[i]
     }
-    int result = c[0] + c[n-1]
+    var result = c[0] + c[n-1]
     free(a)
     free(b)
     free(c)
@@ -29,7 +29,7 @@ float vscale(int n) {
     for i in 0..n.step(1) {
         c[i] = a[i] + b[i]
     }
-    float result = c[0] + c[n-1]
+    var result = c[0] + c[n-1]
     free(a)
     free(b)
     free(c)

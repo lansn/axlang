@@ -1,5 +1,5 @@
 // EXPECT: E1004
 int main() {
-    string s = "\q"
+    var s = "\q"
     return 0
 }

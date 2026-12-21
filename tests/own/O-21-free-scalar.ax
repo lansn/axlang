@@ -1,7 +1,7 @@
 // EXPECT: W2001
 // Route A：free 已废除，资源随作用域自动释放；对标量调用 free 只触发 W2001 警告
 int main() {
-    int x = 5
+    var x = 5
     free(x)
     return 0
 }

@@ -1,6 +1,6 @@
 
 int main() {
-    int x = 1
+    var x = 1
     if x > 100 {
         unreachable()
     }

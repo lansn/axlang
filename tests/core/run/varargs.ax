@@ -10,10 +10,10 @@ void printAll(string prefix, ...) {
 }
 
 int main() {
-    int r1 = sum(10)
+    var r1 = sum(10)
     println("r1 done")
     
-    int r2 = sum(10, 20, 30)
+    var r2 = sum(10, 20, 30)
     println("r2 done")
     
     printAll("hello")

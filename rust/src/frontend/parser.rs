@@ -2109,6 +2109,46 @@ fn is_static_const_init(e: &Expr) -> bool {
         }
         // 显式类型局部变量声明（int x = 1 等）已废除，统一用 `var x = 1`。
         // IDENT 开头的非关键字语句一律走表达式路径。
+        // 拒绝 `Type name = ...` 形式的显式类型局部变量声明，避免被误解析为表达式语句。
+        if k == "IDENT" && self.tok(1).is("IDENT") {
+            let type_tok = self.tok(0).clone();
+            let name_tok = self.tok(1).clone();
+            self.err(
+                "E4001",
+                Some(&type_tok),
+                "T-1",
+                "显式类型局部变量声明 `{0} {1}` 已废除，请使用 `var {1} = ...` 进行类型推断",
+                &[&type_tok.text(), &name_tok.text()],
+            );
+            // 消耗类型名和变量名，避免级联错误
+            self.advance();
+            self.advance();
+            self.nl();
+            // 若后面是 `=`，跳过初值表达式直到行尾/分号/右花括号
+            if self.at("=") {
+                self.advance();
+                self.nl();
+                while !self.at("NL") && !self.at(";") && !self.at("}") && !self.at("EOF") {
+                    self.advance();
+                }
+            }
+            let lhs = self.ne(
+                t.clone(),
+                Expr::Path {
+                    segs: vec![type_tok.text().to_string()],
+                    args: Vec::new(),
+                },
+            )?;
+            return Ok(Some(self.nn(
+                t,
+                Stmt::Simple {
+                    lhs,
+                    op: None,
+                    rhs: None,
+                    incdec: None,
+                },
+            )));
+        }
         // 兜底：属性未被声明消费（走到表达式路径）→ @volatile/@threadLocal 误用
         if !stmt_attrs.is_empty() {
             let at = &stmt_attrs[0].tok;

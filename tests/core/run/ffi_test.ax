@@ -7,7 +7,7 @@ extern "C" {
 
 int main() {
     unsafe {
-        int rc = puts("hello from axlang FFI");
+        var rc = puts("hello from axlang FFI");
         if rc < 0 {
             return 1
         }

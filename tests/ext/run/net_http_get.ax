@@ -4,15 +4,15 @@
 import std.net.http
 
 int main() {
-    string url = "http://example.com/api/data"
-    string body = http.get(url)
-    int status = http.getStatus(url, 10000)
+    var url = "http://example.com/api/data"
+    var body = http.get(url)
+    var status = http.getStatus(url, 10000)
     
-    string postUrl = "http://example.com/api/submit"
-    string contentType = "application/json"
-    string postBody = "{\"key\":\"value\"}"
-    string postResp = http.post(postUrl, contentType, postBody)
-    int postStatus = http.postStatus(postUrl, contentType, postBody)
+    var postUrl = "http://example.com/api/submit"
+    var contentType = "application/json"
+    var postBody = "{\"key\":\"value\"}"
+    var postResp = http.post(postUrl, contentType, postBody)
+    var postStatus = http.postStatus(postUrl, contentType, postBody)
     
     println(body)
     println(postResp)

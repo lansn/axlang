@@ -5,20 +5,20 @@
 import std.strconv
 
 int f_int(bool c) {
-    int x = if c { 42 }  // c 为假时，else 路径产出零值 0
+    var x = if c { 42 }  // c 为假时，else 路径产出零值 0
     return x
 }
 
 string f_str(bool c) {
-    string s = if c { "hi" }  // c 为假时，else 路径产出空字符串 ""
+    var s = if c { "hi" }  // c 为假时，else 路径产出空字符串 ""
     return s
 }
 
 int main() {
-    int a = f_int(true)
-    int b = f_int(false)
-    string sa = f_str(true)
-    string sb = f_str(false)
+    var a = f_int(true)
+    var b = f_int(false)
+    var sa = f_str(true)
+    var sb = f_str(false)
 
     println("a=" + strconv.itoa(a))
     println("b=" + strconv.itoa(b))

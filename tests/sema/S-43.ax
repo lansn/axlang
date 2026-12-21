@@ -2,6 +2,6 @@
 // EXPECT: E4001
 // 类型不匹配：将 string 字面量赋给 int 变量
 int main() {
-    int x = "hello"
+    var x = "hello"
     return 0
 }

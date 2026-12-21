@@ -5,7 +5,7 @@ int main() {
     map<string, int> m = {}
     m["a"] = 1
     println("missing=")
-    int v = m["missing"]
+    var v = m["missing"]
     println(v)
     println("should_not_reach")
     free(m)

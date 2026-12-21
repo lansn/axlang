@@ -6,8 +6,8 @@ struct Point {
 }
 
 int main() {
-    int x = 10
-    int y = 20
+    var x = 10
+    var y = 20
     // 简写初始化（有目标类型 Point）
     Point p1 = { x, y }
     if p1.x != 10 {

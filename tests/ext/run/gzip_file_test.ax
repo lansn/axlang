@@ -6,13 +6,13 @@ import std.compress.gzip
 int main() {
     // 测试 compressFile：源文件不存在，应返回 -1
     println("gzip.compressFile(noexist)=")
-    int r1 = gzip.compressFile("nonexistent_src.gz", "nonexistent_dst.gz")
+    var r1 = gzip.compressFile("nonexistent_src.gz", "nonexistent_dst.gz")
     println(r1)
     println("gzip.compressFile end")
 
     // 测试 decompressFile：源文件不存在，应返回 -1
     println("gzip.decompressFile(noexist)=")
-    int r2 = gzip.decompressFile("nonexistent_src.gz", "nonexistent_dst.out")
+    var r2 = gzip.decompressFile("nonexistent_src.gz", "nonexistent_dst.out")
     println(r2)
     println("gzip.decompressFile end")
 

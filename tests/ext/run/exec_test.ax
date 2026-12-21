@@ -4,17 +4,17 @@ import os.exec
 
 int main() {
     println("exec.command=")
-    int c = os.exec.command("echo", [])
+    var c = os.exec.command("echo", [])
     println(c)
     println("exec.command end")
 
     println("exec.run=")
-    int r = os.exec.run(c)
+    var r = os.exec.run(c)
     println(r)
     println("exec.run end")
 
     println("exec.output=")
-    string o = os.exec.output(c)
+    var o = os.exec.output(c)
     println(o)
     println("exec.output end")
 

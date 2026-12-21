@@ -7,19 +7,19 @@ import {
 }
 
 int main() {
-    int c = std.string.compare("abc", "abd")
+    var c = std.string.compare("abc", "abd")
     println("string.compare(abc,abd)=")
     println(c)
 
-    int c2 = std.string.compare("abc", "abc")
+    var c2 = std.string.compare("abc", "abc")
     println("string.compare(abc,abc)=")
     println(c2)
 
-    int parsed = strconv.parseInt("255", 10)
+    var parsed = strconv.parseInt("255", 10)
     println("parseInt(255)=")
     println(parsed)
 
-    string hex = strconv.formatInt(255, 16)
+    var hex = strconv.formatInt(255, 16)
     println("formatInt(255,16)=")
     println(hex)
 

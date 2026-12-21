@@ -4,9 +4,9 @@ import std.string
 int main() {
     // 块内声明多个 string 变量，退出时应自动释放
     {
-        string a = "hello";
-        string b = "world";
-        string c = std.string.at(a, 0);
+        var a = "hello";
+        var b = "world";
+        var c = std.string.at(a, 0);
         print("a=", a, "\n");
         print("b=", b, "\n");
         print("c=", c, "\n");
@@ -15,8 +15,8 @@ int main() {
 
     // 再声明一批，验证反复 auto_drop 正常
     {
-        string x = "foo";
-        string y = "bar";
+        var x = "foo";
+        var y = "bar";
         print("x=", x, "\n");
         print("y=", y, "\n");
     }

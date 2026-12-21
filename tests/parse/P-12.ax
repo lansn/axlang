@@ -1,7 +1,7 @@
 // EXPECT: E2025
 // 块嵌套深度上限负例：1030 层 if 块超过 MAX_BLOCK_DEPTH=1024，应报 E2025 而非 stack overflow。
 int main() {
- int x = 1
+ var x = 1
  if x > 0 { x = x + 1
  if x > 0 { x = x + 1
  if x > 0 { x = x + 1

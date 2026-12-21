@@ -16,27 +16,27 @@ class User {
 
 int main() {
     // user1 是 User?，持有非 null profile
-    Profile p = Profile("alice")
+    var p = Profile("alice")
     User? user1 = User(p)
-    string name1 = user1?.profile?.name ?? "guest"
+    var name1 = user1?.profile?.name ?? "guest"
     println("name1=")
     println(name1)
 
     // user2 是 User?，持有 null profile
     User? user2 = User(null)
-    string name2 = user2?.profile?.name ?? "guest"
+    var name2 = user2?.profile?.name ?? "guest"
     println("name2=")
     println(name2)
 
     // user3 是 null，直接短路
     User? user3 = null
-    string name3 = user3?.profile?.name ?? "guest"
+    var name3 = user3?.profile?.name ?? "guest"
     println("name3=")
     println(name3)
 
     // 直接 null ?? 默认值
     string? x = null
-    string y = x ?? "default"
+    var y = x ?? "default"
     println("y=")
     println(y)
 

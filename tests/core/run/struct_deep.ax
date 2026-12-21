@@ -25,8 +25,8 @@ struct Circle {
 
 // 结构体作为参数（按值）
 int area_rect(Rect r) {
-    int w = r.br.x - r.tl.x
-    int h = r.br.y - r.tl.y
+    var w = r.br.x - r.tl.x
+    var h = r.br.y - r.tl.y
     return w * h
 }
 

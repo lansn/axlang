@@ -47,7 +47,7 @@ int main() {
     println("match Mode(7):")
     println(s2)
     // 往返：enum → int → enum
-    int raw = int(Reg.GPIOB)
+    var raw = int(Reg.GPIOB)
     Reg r = Reg(raw)
     string s3
     match r {

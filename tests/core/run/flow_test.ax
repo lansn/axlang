@@ -15,7 +15,7 @@ import std.strconv
 
 int main() {
     // ---------- 1. if/else 有花括号 ----------
-    int score = 85
+    var score = 85
     if score >= 60 {
         println("if_pass=")
         println("pass")
@@ -25,7 +25,7 @@ int main() {
     }
 
     // ---------- 2. if-else if-else 链 ----------
-    int grade = 0
+    var grade = 0
     if score >= 90 {
         grade = 1
     } else if score >= 80 {
@@ -39,7 +39,7 @@ int main() {
     println(grade)  // 2
 
     // ---------- 3. for range 0..5 (左闭右开: 0,1,2,3,4) ----------
-    int sum = 0
+    var sum = 0
     for i in 0..5.step(1) {
         sum = sum + i
     }
@@ -47,7 +47,7 @@ int main() {
     println(sum)  // 10
 
     // ---------- 4. for range inclusive 0..=3 (0,1,2,3) ----------
-    int sum2 = 0
+    var sum2 = 0
     for i in 0..=3.step(1) {
         sum2 = sum2 + i
     }
@@ -59,7 +59,7 @@ int main() {
     m["a"] = 10
     m["b"] = 20
     m["c"] = 30
-    int map_sum = 0
+    var map_sum = 0
     for k, v in m {
         map_sum = map_sum + v
         println("kv=")
@@ -70,14 +70,14 @@ int main() {
     println(map_sum)  // 60
 
     // ---------- 6. for 循环（条件形式） ----------
-    int j = 0
+    var j = 0
     for ; j < 3; j = j + 1 {
         println("for_j=")
         println(j)  // 0,1,2
     }
 
     // ---------- 7-11. switch 各种模式 ----------
-    int n = 3
+    var n = 3
     println("switch_lit=")
     string r1
     match n {

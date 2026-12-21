@@ -1,6 +1,6 @@
 // 验证三段式 for 循环步长支持 i++
 int main() {
-    int sum = 0;
+    var sum = 0;
     for var i = 0; i < 10; i++ {
         sum = sum + i;
     }

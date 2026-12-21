@@ -9,7 +9,7 @@ import std.db.sqlite
 int main() {
     int rc;
     // 1. 打开数据库（不存在则创建）
-    int db = sqlite.open("db_sqlite_test.db")
+    var db = sqlite.open("db_sqlite_test.db")
     if db < 0 {
         print("open failed\n")
         return 1
@@ -26,7 +26,7 @@ int main() {
     print("create table ok\n")
 
     // 3. 插入数据（参数化查询）
-    int stmt = sqlite.prepare(db, "INSERT INTO users (name, age) VALUES (?, ?)")
+    var stmt = sqlite.prepare(db, "INSERT INTO users (name, age) VALUES (?, ?)")
     if stmt < 0 {
         print("prepare insert failed\n")
         sqlite.close(db)
@@ -59,14 +59,14 @@ int main() {
     stmt = sqlite.prepare(db, "SELECT id, name, age FROM users ORDER BY id")
     if stmt < 0 { print("prepare select failed\n"); sqlite.close(db); return 1 }
 
-    int rowCount = 0
+    var rowCount = 0
     rc = int(sqlite.step(stmt))
     for rc == 100 {
-        int colCount = int(sqlite.columnCount(stmt))
+        var colCount = int(sqlite.columnCount(stmt))
         if colCount != 3 { print("unexpected column count=", colCount, "\n"); sqlite.finalize(stmt); sqlite.close(db); return 1 }
-        int id = int(sqlite.columnInt(stmt, 0))
-        string name = sqlite.columnText(stmt, 1)
-        int age = int(sqlite.columnInt(stmt, 2))
+        var id = int(sqlite.columnInt(stmt, 0))
+        var name = sqlite.columnText(stmt, 1)
+        var age = int(sqlite.columnInt(stmt, 2))
         print("row: id=", id, " name=", name, " age=", age, "\n")
         rowCount = rowCount + 1
         rc = int(sqlite.step(stmt))

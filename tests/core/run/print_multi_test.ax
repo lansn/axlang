@@ -2,9 +2,9 @@
 // 验证内建 println/print 支持 int/float/bool 直接传，无需 strconv.itoa()
 // 验证字符串插值 {x} 支持
 int main() {
-    int x = 42
-    float f = 3.14
-    bool b = true
+    var x = 42
+    var f = 3.14
+    var b = true
 
     // 多实参，空格分隔，int/float/bool 直接传
     println("int=", x, " float=", f, " bool=", b)

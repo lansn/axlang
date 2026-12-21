@@ -5,9 +5,9 @@
 import std.strconv
 
 // 短路求值用的副作用计数器与非常量条件（避免编译期常量折叠）
-int sideHits = 0
-bool condTrue = true
-bool condFalse = false
+var sideHits = 0
+var condTrue = true
+var condFalse = false
 
 bool touch() {
     sideHits = sideHits + 1
@@ -15,8 +15,8 @@ bool touch() {
 }
 
 int main() {
-    bool a = false
-    bool b = true
+    var a = false
+    var b = true
 
     // 1. 逻辑或 || 直接作为 if 条件
     if a || b {
@@ -31,17 +31,17 @@ int main() {
     }
 
     // 3. || 的结果是 bool，可直接赋值
-    bool r = a || b
+    var r = a || b
     if r {
         println("or-as-value: PASS")
     }
 
     // 4. 按位或 |（与逻辑或 || 区分）
-    int flags = 1 | 2
+    var flags = 1 | 2
     println("bit-or: " + strconv.itoa(flags))
 
     // 5. 三目条件运算符 c ? a : b（文档称「三目」，即条件运算符）
-    string label = a ? "T" : "F"
+    var label = a ? "T" : "F"
     println("ternary: " + label)
 
     // 6. 空合并 ??（左侧非 null 取左，否则取右）
@@ -49,17 +49,17 @@ int main() {
     println("coalesce: " + (opt ?? "fallback"))
 
     // 7. if 作表达式（必须有 else）
-    string ie = if b { "yes" } else { "no" }
+    var ie = if b { "yes" } else { "no" }
     println("if-expr: " + ie)
 
     // 8. 短路求值：condTrue || touch() —— 右侧不应执行
     sideHits = 0
-    bool sc = condTrue || touch()
+    var sc = condTrue || touch()
     println("short-circuit: hits=" + strconv.itoa(sideHits) + " val=" + strconv.formatBool(sc))
 
     // 9. 非短路：condFalse || touch() —— 右侧应执行
     sideHits = 0
-    bool sc2 = condFalse || touch()
+    var sc2 = condFalse || touch()
     println("no-short-circuit: hits=" + strconv.itoa(sideHits) + " val=" + strconv.formatBool(sc2))
 
     return 0

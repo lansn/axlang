@@ -3,10 +3,10 @@ import std.strconv
 
 int main() {
     unsafe {
-        int x = 42;
+        var x = 42;
         int* p = &x;
         int* addr = &p[0];
-        int v = ptr_cast<int>(addr);
+        var v = ptr_cast<int>(addr);
         println("v=")
         println(strconv.formatInt(v, 10))
         return 0;

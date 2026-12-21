@@ -22,7 +22,7 @@ int main() {
     println(d)
 
     // 单变量退化：int e=5
-    int e = 5
+    var e = 5
     println("int e=5 → e=")
     println(e)
 

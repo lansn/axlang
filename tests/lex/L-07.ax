@@ -1,6 +1,6 @@
 // EXPECT: E1004
 // 非法转义序列 \z
 int main() {
-    string s = "\z"
+    var s = "\z"
     return 0
 }

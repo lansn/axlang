@@ -2,10 +2,10 @@
 // 预期：int64 << 64 触发 R_SHIFT trap，退出码 2
 
 int main() {
-    int64 a = 1
-    int64 s = 64
+    var a = 1
+    var s = 64
     println("shl=")
-    int64 r = a << s
+    var r = a << s
     println(r)
     println("should_not_reach")
     return 0

@@ -13,9 +13,9 @@ void ext_gcd(int a, int b, int* g, int* x, int* y) {
         *y = 0
         return
     }
-    int g1 = 0
-    int x1 = 0
-    int y1 = 0
+    var g1 = 0
+    var x1 = 0
+    var y1 = 0
     ext_gcd(b, a % b, &mut g1, &mut x1, &mut y1)
     *g = g1
     *x = y1
@@ -26,14 +26,14 @@ void ext_gcd(int a, int b, int* g, int* x, int* y) {
 // 求 a 在模 m 下的逆元 x，使 (a*x) % m == 1
 // 要求 gcd(a, m) == 1；返回 -1 表示无逆元
 int mod_inverse(int a, int m) {
-    int g = 0
-    int x = 0
-    int y = 0
+    var g = 0
+    var x = 0
+    var y = 0
     ext_gcd(a, m, &mut g, &mut x, &mut y)
     if g != 1 {
         return -1
     }
-    int r = x % m
+    var r = x % m
     if r < 0 {
         r = r + m
     }

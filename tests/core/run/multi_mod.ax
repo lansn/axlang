@@ -7,53 +7,53 @@ import std.time
 
 int main() {
     // std.string + std.strconv：字符串比较与转换
-    int c = std.string.compare("abc", "abd")
+    var c = std.string.compare("abc", "abd")
     println("string.compare(abc,abd)=")
     println(c)
 
-    int c2 = std.string.compare("abc", "abc")
+    var c2 = std.string.compare("abc", "abc")
     println("string.compare(abc,abc)=")
     println(c2)
 
-    int has = std.string.contains("hello world", "world")
+    var has = std.string.contains("hello world", "world")
     println("string.contains=")
     println(has)
 
-    int idx = std.string.indexOf("hello world", "world")
+    var idx = std.string.indexOf("hello world", "world")
     println("string.indexOf=")
     println(idx)
 
-    int cnt = std.string.count("hello world", "l")
+    var cnt = std.string.count("hello world", "l")
     println("string.count=")
     println(cnt)
 
-    string upper = std.string.toUpper("hello")
+    var upper = std.string.toUpper("hello")
     println("string.toUpper=")
     println(upper)
 
-    string lower = std.string.toLower("HELLO")
+    var lower = std.string.toLower("HELLO")
     println("string.toLower=")
     println(lower)
 
-    string trimmed = std.string.trim("  hello  ")
+    var trimmed = std.string.trim("  hello  ")
     println("string.trim=")
     println(trimmed)
 
     // std.time + std.io：获取当前时间并输出（非确定性，仅验证调用可用）
-    int64 now = time.nowMs()
+    var now = time.nowMs()
     println("time.nowMs=")
     println(int(now))
 
     // std.strconv 解析与格式化
-    int parsed = strconv.parseInt("255", 10)
+    var parsed = strconv.parseInt("255", 10)
     println("parseInt(255)=")
     println(parsed)
 
-    string hex = strconv.formatInt(255, 16)
+    var hex = strconv.formatInt(255, 16)
     println("formatInt(255,16)=")
     println(hex)
 
-    string bin = strconv.formatInt(10, 2)
+    var bin = strconv.formatInt(10, 2)
     println("formatInt(10,2)=")
     println(bin)
 

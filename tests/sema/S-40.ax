@@ -4,9 +4,9 @@
 import std.io
 
 int main() {
-    int x = 10
+    var x = 10
     unsafe {
-        int y = *x  // E7012：x 不是指针类型，不能解引用
+        var y = *x  // E7012：x 不是指针类型，不能解引用
     }
     return 0
 }

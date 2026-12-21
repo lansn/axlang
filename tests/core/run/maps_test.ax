@@ -5,10 +5,10 @@ int main() {
     map<string, int> m = {}
     m["a"] = 1
     m["b"] = 2
-    int v = m["a"]
+    var v = m["a"]
     println("m[a]=")
     println(v)
-    bool has = m["b"] != 0
+    var has = m["b"] != 0
     println("has b=")
     println(strconv.formatBool(has))
     free(m)

@@ -6,38 +6,38 @@
 int main() {
     // ---------- 整数边界 ----------
     // 最小边界：0
-    int zero = 0
+    var zero = 0
     println("int_zero=")
     println(zero)
 
     // 正边界：1
-    int one = 1
+    var one = 1
     println("int_one=")
     println(one)
 
     // 负边界：-1
-    int neg_one = -1
+    var neg_one = -1
     println("int_neg_one=")
     println(neg_one)
 
     // int32 最大值边界
-    int32 max32 = 2147483647
+    var max32 = 2147483647
     println("int32_max=")
     println(int(max32))
 
     // int32 最小值边界
-    int32 min32 = -2147483648
+    var min32 = -2147483648
     println("int32_min=")
     println(int(min32))
 
     // uint8 最大值边界（255）
-    uint8 max_u8 = 255
+    var max_u8 = 255
     println("uint8_max=")
     println(int(max_u8))
 
     // ---------- 数组边界 ----------
     var arr = [10, 20, 30, 40, 50]
-    int arr_len = arr.len()
+    var arr_len = arr.len()
 
     // 数组长度边界
     println("arr_len=")

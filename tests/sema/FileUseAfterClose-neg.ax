@@ -5,7 +5,7 @@ import std.file
 int main() {
     File f = file.open("fh_neg_missing.txt")
     file.close(&f)
-    string s = file.readAll(f)
+    var s = file.readAll(f)
     io.writeLine(s)
     return 0
 }

@@ -8,7 +8,7 @@ void add_one(ref int x) {
 }
 
 int main() {
-    int a = 10;
+    var a = 10;
 
     // &mut 显式标记可变引用，传给 ref 形参（borrow = "mut"）
     add_one(&mut a);

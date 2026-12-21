@@ -6,6 +6,6 @@ struct Point {
 }
 
 int main() {
-    int d = offsetof(Point, z)
+    var d = offsetof(Point, z)
     return 0
 }

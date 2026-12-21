@@ -4,7 +4,7 @@
 import std.io
 
 int* bad_return_local() {
-    int x = 10
+    var x = 10
     unsafe {
         return &x  // E7011：x 随函数结束而释放
     }

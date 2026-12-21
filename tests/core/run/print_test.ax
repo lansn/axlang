@@ -5,14 +5,14 @@ int main() {
     println()
     println("line1")
     println("line2")
-    int n = 42
+    var n = 42
     print("value=")
     print(n)
     println()
-    string s = "axlang"
+    var s = "axlang"
     print(s)
     println()
-    bool b = true
+    var b = true
     println(b)
     return 0
 }

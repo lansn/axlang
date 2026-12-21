@@ -23,12 +23,12 @@ class Box<T> : I<T> {
 int main() {
     BoxInt b1 = BoxInt(42);
     b1.setValue(100);
-    int r1 = b1.getValue();
+    var r1 = b1.getValue();
     println(r1);
 
     Box<int> b2 = Box<int>(7);
     b2.setValue(21);
-    int r2 = b2.getValue();
+    var r2 = b2.getValue();
     println(r2);
 
     return 0

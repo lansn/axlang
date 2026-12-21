@@ -24,7 +24,7 @@ int main() {
     println(sizeof(bool))
     println(sizeof(decimal))
     println(sizeof(Point))
-    int v = 42
+    var v = 42
     println(sizeof(v))
     println(alignof(int))
     println(alignof(int32))

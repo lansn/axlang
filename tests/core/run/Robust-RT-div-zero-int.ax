@@ -2,10 +2,10 @@
 // 预期：int 除零触发 R_DIVZERO trap，退出码 2
 
 int main() {
-    int a = 10
-    int b = 0
+    var a = 10
+    var b = 0
     println("div_int=")
-    int r = a / b
+    var r = a / b
     println(r)
     println("should_not_reach")
     return 0

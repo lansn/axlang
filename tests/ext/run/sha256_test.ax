@@ -8,7 +8,7 @@ int main() {
     // SHA-256("") = e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
     println("sha256(\"\")=")
     int[] d1 = std.crypto.sha256.sum([])
-    int i1 = 0
+    var i1 = 0
     for i1 < 32 {
         println(d1[i1])
         i1 = i1 + 1
@@ -17,7 +17,7 @@ int main() {
     // SHA-256("a") = ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb
     println("sha256(\"a\")=")
     int[] d2 = std.crypto.sha256.sum([97])
-    int i2 = 0
+    var i2 = 0
     for i2 < 32 {
         println(d2[i2])
         i2 = i2 + 1
@@ -26,7 +26,7 @@ int main() {
     // SHA-256("abc") = ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
     println("sha256(\"abc\")=")
     int[] d3 = std.crypto.sha256.sum([97, 98, 99])
-    int i3 = 0
+    var i3 = 0
     for i3 < 32 {
         println(d3[i3])
         i3 = i3 + 1
@@ -35,7 +35,7 @@ int main() {
     // SHA-256("message digest") = f7846f55cf23e14eebeab5b4e1550cad5b509e3348fbc4efa3a1413d393cb650
     println("sha256(\"message digest\")=")
     int[] d4 = std.crypto.sha256.sum([109, 101, 115, 115, 97, 103, 101, 32, 100, 105, 103, 101, 115, 116])
-    int i4 = 0
+    var i4 = 0
     for i4 < 32 {
         println(d4[i4])
         i4 = i4 + 1

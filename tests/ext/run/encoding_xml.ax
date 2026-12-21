@@ -6,52 +6,52 @@ import std.encoding.xml
 
 int main() {
     // ---------- 1. scalar marshal ----------
-    string s = xml.marshal("hello")
+    var s = xml.marshal("hello")
     println(s)  // "hello"
 
-    string n = xml.marshal(42)
+    var n = xml.marshal(42)
     println(n)  // 42
 
-    string f = xml.marshal(3.14)
+    var f = xml.marshal(3.14)
     println(f)  // 3.14
 
-    string b = xml.marshal(true)
+    var b = xml.marshal(true)
     println(b)  // true
 
     // ---------- 2. array marshal ----------
     int[] arr = [1, 2, 3]
-    string sa = xml.marshal(arr)
+    var sa = xml.marshal(arr)
     println(sa)  // <item>1</item><item>2</item><item>3</item>
 
     string[] strs = ["a", "b"]
-    string ss = xml.marshal(strs)
+    var ss = xml.marshal(strs)
     println(ss)  // <item>"a"</item><item>"b"</item>
 
     bool[] bools = [true, false]
-    string sb_ = xml.marshal(bools)
+    var sb_ = xml.marshal(bools)
     println(sb_)  // <item>true</item><item>false</item>
 
     // ---------- 3. map marshal ----------
     map<string, int> m = {x: 10, y: 20}
-    string sm = xml.marshal(m)
+    var sm = xml.marshal(m)
     println(sm)  // <x>10</x><y>20</y> (顺序取决于 map 内部哈希)
 
     // ---------- 4. unmarshal 一层级对象，rc 应为 0（C 层已支持嵌套子元素） ----------
     object v = null
     unsafe {
-        int rc = xml.unmarshal("<root><name>hello</name><age>42</age></root>", &mut v)
+        var rc = xml.unmarshal("<root><name>hello</name><age>42</age></root>", &mut v)
         println(rc)
     }
 
     // ---------- 5. 嵌套复合类型 marshal ----------
     // int[][]：数组元素是 ax_arr（int[]）
     int[][] matrix = [[1, 2], [3, 4]]
-    string sm2 = xml.marshal(matrix)
+    var sm2 = xml.marshal(matrix)
     println(sm2)
 
     // map<string, int[]>：map 值是 ax_arr（int[]）
     map<string, int[]> m2 = {x: [1, 2], y: [3, 4]}
-    string sm3 = xml.marshal(m2)
+    var sm3 = xml.marshal(m2)
     println(sm3)
 
     free(v)

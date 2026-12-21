@@ -2,10 +2,10 @@
 import std.os
 
 int main() {
-    int pid = int(os.getpid())
+    var pid = int(os.getpid())
     println("pid=")
     println(pid)
-    string home = os.userHomeDir()
+    var home = os.userHomeDir()
     println("home=")
     println(home)
     return 0

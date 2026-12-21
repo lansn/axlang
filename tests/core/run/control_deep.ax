@@ -37,7 +37,7 @@ int main() {
     println(switch_color(Color.Blue))
 
     // for 循环（range）
-    int sum = 0
+    var sum = 0
     for i in 1..5.step(1) {
         sum = sum + i
     }
@@ -46,7 +46,7 @@ int main() {
 
     // for 循环（数组）
     int[] arr = [10, 20, 30];
-    int arrSum = 0
+    var arrSum = 0
     for v in arr {
         arrSum = arrSum + v
     }
@@ -55,7 +55,7 @@ int main() {
     defer free(arr)
 
     // for 循环（条件形式，等价于旧 while）
-    int w = 0
+    var w = 0
     for ; w < 3; w = w + 1 {
     }
     println("for end=")
@@ -70,7 +70,7 @@ int main() {
 
     // try/catch
     try {
-        int b = 0
+        var b = 0
         if b == 0 {
             throw error.Invalid("bad")
         }

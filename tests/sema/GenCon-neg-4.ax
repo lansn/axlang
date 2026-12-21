@@ -5,6 +5,6 @@ interface HasName {
 }
 T f<T: HasName>(T a) { return a }
 int main() {
-    int x = f<int>(3)
+    var x = f<int>(3)
     return 0
 }

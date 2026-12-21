@@ -3,19 +3,19 @@ import std.encoding.xml
 
 int main() {
     // 测试 marshal：标量（int）
-    string s = xml.marshal(42)
+    var s = xml.marshal(42)
     println("marshal_int=")
     println(s)
 
     // 测试 marshal：标量（string）
-    string s2 = xml.marshal("hello")
+    var s2 = xml.marshal("hello")
     println("marshal_str=")
     println(s2)
 
     unsafe {
         // 测试 unmarshal：简单 XML
         object v1 = null
-        int r = xml.unmarshal("<root>hello</root>", &mut v1)
+        var r = xml.unmarshal("<root>hello</root>", &mut v1)
         println("unmarshal_ok=")
         println(r)
 

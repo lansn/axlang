@@ -14,24 +14,24 @@ int main() {
     // 重新打开并逐行读取（使用 bufio.readLine / bufio.scan）
     File r = file.open("bufio_new_tmp.txt")
 
-    string line1 = bufio.readLine(r)
+    var line1 = bufio.readLine(r)
     println("line1=")
     println(line1)
 
-    string line2 = bufio.readLine(r)
+    var line2 = bufio.readLine(r)
     println("line2=")
     println(line2)
 
-    string line3 = bufio.scan(r)
+    var line3 = bufio.scan(r)
     println("line3=")
     println(line3)
 
-    string line4 = bufio.scan(r)
+    var line4 = bufio.scan(r)
     println("line4=")
     println(line4)
 
     // 再读应该是空串（EOF）
-    string line5 = bufio.readLine(r)
+    var line5 = bufio.readLine(r)
     println("line5=")
     println(line5)
 

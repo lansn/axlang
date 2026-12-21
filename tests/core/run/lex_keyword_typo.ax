@@ -1,5 +1,5 @@
 // EXPECT: E3003
 int main() {
-    int x = retur
+    var x = retur
     return 0
 }

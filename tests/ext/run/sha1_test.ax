@@ -8,7 +8,7 @@ int main() {
     // SHA-1("") = da39a3ee5e6b4b0d3255bfef95601890afd80709
     println("sha1(\"\")=")
     int[] d1 = std.crypto.sha1.sum([])
-    int i1 = 0
+    var i1 = 0
     for i1 < 20 {
         println(d1[i1])
         i1 = i1 + 1
@@ -17,7 +17,7 @@ int main() {
     // SHA-1("a") = 86f7e437faa5a7fce15d1ddcb9eaeaea377667b8
     println("sha1(\"a\")=")
     int[] d2 = std.crypto.sha1.sum([97])
-    int i2 = 0
+    var i2 = 0
     for i2 < 20 {
         println(d2[i2])
         i2 = i2 + 1
@@ -26,7 +26,7 @@ int main() {
     // SHA-1("abc") = a9993e364706816aba3e25717850c26c9cd0d89d
     println("sha1(\"abc\")=")
     int[] d3 = std.crypto.sha1.sum([97, 98, 99])
-    int i3 = 0
+    var i3 = 0
     for i3 < 20 {
         println(d3[i3])
         i3 = i3 + 1
@@ -35,7 +35,7 @@ int main() {
     // SHA-1("message digest") = c120a9a47c2484640ea1ee6f9cf7c6e5bf3a826e
     println("sha1(\"message digest\")=")
     int[] d4 = std.crypto.sha1.sum([109, 101, 115, 115, 97, 103, 101, 32, 100, 105, 103, 101, 115, 116])
-    int i4 = 0
+    var i4 = 0
     for i4 < 20 {
         println(d4[i4])
         i4 = i4 + 1

@@ -15,13 +15,13 @@ int main() {
 
     // const bool 数组
     const bool[4] flags = [true, false, true, false]
-    string f0 = if flags[0] { "true" } else { "false" }
+    var f0 = if flags[0] { "true" } else { "false" }
     println(f0)
-    string f1 = if flags[1] { "true" } else { "false" }
+    var f1 = if flags[1] { "true" } else { "false" }
     println(f1)
-    string f2 = if flags[2] { "true" } else { "false" }
+    var f2 = if flags[2] { "true" } else { "false" }
     println(f2)
-    string f3 = if flags[3] { "true" } else { "false" }
+    var f3 = if flags[3] { "true" } else { "false" }
     println(f3)
 
     // 使用 const 数组元素在表达式中

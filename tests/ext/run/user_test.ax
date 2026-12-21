@@ -3,12 +3,12 @@ import os.user
 
 int main() {
     println("user.current=")
-    string c = os.user.current()
+    var c = os.user.current()
     println(c)
     println("user.current end")
 
     println("user.lookup=")
-    string l = os.user.lookup("nobody")
+    var l = os.user.lookup("nobody")
     println(l)
     println("user.lookup end")
 

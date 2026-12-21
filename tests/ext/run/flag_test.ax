@@ -3,42 +3,42 @@ import std.flag
 
 int main() {
     // 注册标志
-    int r1 = flag.defineBool("verbose", 0, "启用详细输出")
+    var r1 = flag.defineBool("verbose", 0, "启用详细输出")
     println("defineBool(verbose)=")
     println(r1)
 
-    int r2 = flag.defineInt("count", 10, "重复次数")
+    var r2 = flag.defineInt("count", 10, "重复次数")
     println("defineInt(count)=")
     println(r2)
 
-    int r3 = flag.defineString("name", "world", "问候对象")
+    var r3 = flag.defineString("name", "world", "问候对象")
     println("defineString(name)=")
     println(r3)
 
     // 解析命令行
-    int pr = flag.parse()
+    var pr = flag.parse()
     println("parse()=")
     println(pr)
 
     // 获取标志值
-    int v = flag.getBool("verbose")
+    var v = flag.getBool("verbose")
     println("getBool(verbose)=")
     println(v)
 
-    int c = flag.getInt("count")
+    var c = flag.getInt("count")
     println("getInt(count)=")
     println(c)
 
-    string n = flag.getString("name")
+    var n = flag.getString("name")
     println("getString(name)=")
     println(n)
 
     // 位置参数
-    int nf = flag.nFlag()
+    var nf = flag.nFlag()
     println("nFlag()=")
     println(nf)
 
-    int na = flag.nArg()
+    var na = flag.nArg()
     println("nArg()=")
     println(na)
 

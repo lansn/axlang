@@ -3,8 +3,8 @@
 // 若无此约束，else 会被内层 if 抢走，产生与缩进不符的陷阱。
 import std.io
 int main() {
-    bool a = false
-    bool b = true
+    var a = false
+    var b = true
     if a
         if b
             io.writeLine("inner")

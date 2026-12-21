@@ -9,35 +9,35 @@ import std.string
 import std.strconv
 
 int main() {
-    string name = "axlang"
-    int ver = 1
+    var name = "axlang"
+    var ver = 1
 
     // 插值
     println("ver {ver} is {name}")
     println("hello {name}!")
 
     // 长度
-    int len = std.string.len(name)
+    var len = std.string.len(name)
     println("len=")
     println(len)
 
     // at(i) 安全访问（返回字节码点，越界返回 -1）
-    int ch = std.string.at(name, 0)
+    var ch = std.string.at(name, 0)
     println("at0=")
     println(ch)
 
     // 拼接
-    string joined = name + " " + "v" + strconv.itoa(ver)
+    var joined = name + " " + "v" + strconv.itoa(ver)
     println("joined=")
     println(joined)
 
     // 比较
-    int c = std.string.compare(name, "axlang")
+    var c = std.string.compare(name, "axlang")
     println("compare=")
     println(c)
 
     // contains
-    int has = std.string.contains("axlang is great", "lang")
+    var has = std.string.contains("axlang is great", "lang")
     println("contains=")
     println(has)
 

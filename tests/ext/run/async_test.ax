@@ -3,10 +3,10 @@ import std.async
 
 int main() {
     Future<int> fut = std.async.asyncCreate(64)
-    bool done = std.async.asyncIsDone(fut)
+    var done = std.async.asyncIsDone(fut)
     std.async.asyncDestroy(fut)
     Future<int> fut2 = std.async.asyncCreate(32)
-    bool polled = std.async.asyncPollUntil(fut2, 100)
+    var polled = std.async.asyncPollUntil(fut2, 100)
     std.async.asyncDestroy(fut2)
     print("async module loaded\n")
     return 0

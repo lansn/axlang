@@ -4,7 +4,7 @@ import std.io
 int main() {
     var x = 1
     match x {
-        string s => {
+        var s => {
             io.writeLine(s)
         }
         _ => {

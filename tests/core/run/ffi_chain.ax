@@ -6,7 +6,7 @@ extern "C" int atoi(string s)
 
 int main() {
     unsafe {
-        int rc = puts("hello from axlang FFI chain");
+        var rc = puts("hello from axlang FFI chain");
         if rc < 0 {
             return 1
         }

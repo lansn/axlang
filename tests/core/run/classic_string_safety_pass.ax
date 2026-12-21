@@ -6,42 +6,42 @@ import std.string
 
 int main() {
     // ---------- 边界：空字符串 ----------
-    string empty = ""
+    var empty = ""
     println("str_empty_len=")
     println(empty.len())
 
     // ---------- 边界：单字符 ----------
-    string single = "a"
+    var single = "a"
     println("str_single=")
     println(single)
 
     // ---------- 正常字符串 ----------
-    string normal = "axlang"
+    var normal = "axlang"
     println("str_normal=")
     println(normal)
     println("str_normal_len=")
     println(normal.len())
 
     // ---------- 字符串连接 ----------
-    string joined = normal + " " + "rocks"
+    var joined = normal + " " + "rocks"
     println("str_joined=")
     println(joined)
 
     // ---------- 子串查找 ----------
-    int idx = std.string.indexOf(joined, "rocks")
+    var idx = std.string.indexOf(joined, "rocks")
     println("str_index_rocks=")
     println(idx)
 
-    int not_found = std.string.indexOf(joined, "xyz")
+    var not_found = std.string.indexOf(joined, "xyz")
     println("str_index_xyz=")
     println(not_found)  // 预期 -1
 
     // ---------- 字符串比较 ----------
-    int cmp = std.string.compare("abc", "abd")
+    var cmp = std.string.compare("abc", "abd")
     println("str_compare_abc_abd=")
     println(cmp)  // 预期 -1
 
-    int cmp_eq = std.string.compare("abc", "abc")
+    var cmp_eq = std.string.compare("abc", "abc")
     println("str_compare_abc_abc=")
     println(cmp_eq)  // 预期 0
 

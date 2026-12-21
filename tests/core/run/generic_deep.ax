@@ -82,7 +82,7 @@ int main() {
     free(im)
 
     // 7. 泛型递归
-    int r = recId<int>(99, 3)
+    var r = recId<int>(99, 3)
     println("recId=")
     println(r)   // 99
 

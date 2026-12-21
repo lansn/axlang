@@ -1,7 +1,7 @@
 // 正面用例：ptr[i] 在 safe 模式下正常工作（E7013 已移除，指针索引由 borrow checker 检查）
 int main() {
-    int x = 42;
+    var x = 42;
     int* p = &x;
-    int v = p[0];
+    var v = p[0];
     return v;
 }

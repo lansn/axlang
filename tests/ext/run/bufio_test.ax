@@ -4,7 +4,7 @@ import std.file
 import std.bufio
 
 int main() {
-    string p = "bufio_test_data.txt"
+    var p = "bufio_test_data.txt"
 
     // newWriter：写入缓冲句柄
     File w = file.create(p)
@@ -16,14 +16,14 @@ int main() {
     // newReader：读回全部内容
     File r = file.open(p)
     File br = bufio.newReader(r)
-    string all = file.readAll(br)
+    var all = file.readAll(br)
     file.close(br)
     println("read_all=" + all)
 
     // scanner：包装后读回（走同一底层文件）
     File r2 = file.open(p)
     File bs = bufio.scanner(r2)
-    string s2 = file.readAll(bs)
+    var s2 = file.readAll(bs)
     file.close(bs)
     println("scanner=" + s2)
 

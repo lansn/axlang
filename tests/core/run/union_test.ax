@@ -9,12 +9,12 @@
 int main() {
     // ---------- 1. 单类型 -> Union 隐式转换 ----------
     int|string u = 42
-    int v = int(u)
+    var v = int(u)
     println("v=")
     println(v)  // 42
 
     u = "hello"
-    string s = string(u)
+    var s = string(u)
     println("s=")
     println(s)  // hello
 
@@ -22,16 +22,16 @@ int main() {
     int|string w = 100
     int sum
     match w {
-        int a => { sum = a }
-        string b => { sum = 1 }
+        var a => { sum = a }
+        var b => { sum = 1 }
     }
     println("switch_int=")
     println(sum)  // 100
 
     w = "x"
     match w {
-        int a => { sum = a }
-        string b => { sum = 1 }
+        var a => { sum = a }
+        var b => { sum = 1 }
     }
     println("switch_str=")
     println(sum)  // 1
@@ -39,7 +39,7 @@ int main() {
     // ---------- 3. is x as Type 运行时窄化 ----------
     int|string z = 200
     if is z as int {
-        int narrowed = z
+        var narrowed = z
         println("narrowed_int=")
         println(narrowed)  // 200
     } else {
@@ -54,7 +54,7 @@ int main() {
 
     z = "world"
     if is z as string {
-        string narrowed_str = z
+        var narrowed_str = z
         println("narrowed_str=")
         println(narrowed_str)  // world
     } else {

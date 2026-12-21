@@ -1,5 +1,5 @@
 // EXPECT: E2001
 int main() {
-    int x = return
+    var x = return
     return 0
 }

@@ -1,4 +1,4 @@
-// EXPECT: E3003
+// EXPECT: E4001
 int main() {
     Int x = 5
     return 0

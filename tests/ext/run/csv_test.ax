@@ -7,13 +7,13 @@ import std.file
 import std.csv
 
 int main() {
-    string p = "csv_test_data.csv"
+    var p = "csv_test_data.csv"
 
     // ---------- 写 ----------
     File w = file.create(p)
-    int r1 = csv.write(w, ["name", "qty", "price"])
-    int r2 = csv.write(w, ["apple", "3", "1.5"])
-    int r3 = csv.write(w, ["banana", "12", "0.8"])
+    var r1 = csv.write(w, ["name", "qty", "price"])
+    var r2 = csv.write(w, ["apple", "3", "1.5"])
+    var r3 = csv.write(w, ["banana", "12", "0.8"])
     file.close(w)
     println("write1=" + strconv.itoa(r1))
     println("write2=" + strconv.itoa(r2))

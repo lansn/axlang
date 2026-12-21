@@ -6,13 +6,13 @@ import std.compress.zlib
 int main() {
     // 测试 compressFile：源文件不存在，应返回 -1
     println("zlib.compressFile(noexist)=")
-    int r1 = zlib.compressFile("nonexistent_src.zlib", "nonexistent_dst.zlib")
+    var r1 = zlib.compressFile("nonexistent_src.zlib", "nonexistent_dst.zlib")
     println(r1)
     println("zlib.compressFile end")
 
     // 测试 decompressFile：源文件不存在，应返回 -1
     println("zlib.decompressFile(noexist)=")
-    int r2 = zlib.decompressFile("nonexistent_src.zlib", "nonexistent_dst.out")
+    var r2 = zlib.decompressFile("nonexistent_src.zlib", "nonexistent_dst.out")
     println(r2)
     println("zlib.decompressFile end")
 

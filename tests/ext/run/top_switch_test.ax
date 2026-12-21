@@ -1,5 +1,5 @@
 // 测试顶层 switch（入口文件语法，自动包成隐式 main）
-int c = 0
+var c = 0
 match (10 + 5) {
     15 => {
         c = 15

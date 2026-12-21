@@ -1,7 +1,7 @@
 // EXPECT: E3060
 @threadLocal
 @volatile
-int badCombo = 0
+var badCombo = 0
 
 int main() {
     return 0

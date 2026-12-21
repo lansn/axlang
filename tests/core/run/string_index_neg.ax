@@ -1,8 +1,8 @@
 // // EXPECT: E4005
 // 负数下标应在编译期被拒绝
 int main() {
-    string s = "hello"
-    string ch = s[-1] ?? "?"
+    var s = "hello"
+    var ch = s[-1] ?? "?"
     println(ch)
     return 0
 }

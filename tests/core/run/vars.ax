@@ -3,28 +3,28 @@ import std.strconv
 
 int main() {
     // 基本标量类型
-    int i = 42
-    string s = "axlang"
-    float f = 3.14
-    bool b = true
+    var i = 42
+    var s = "axlang"
+    var f = 3.14
+    var b = true
 
     // 不同宽度的整数类型
-    int8 i8 = 1
-    int16 i16 = 2
-    int32 i32 = 3
-    int64 i64 = 4
-    byte by = 5
-    uint8 u8 = 6
-    uint16 u16 = 7
-    uint32 u32 = 8
+    var i8 = 1
+    var i16 = 2
+    var i32 = 3
+    var i64 = 4
+    var by = 5
+    var u8 = 6
+    var u16 = 7
+    var u32 = 8
 
     // 浮点类型
-    float32 f32 = 2.5f32
+    var f32 = 2.5f32
 
     // decimal 类型（金额专用，避免浮点误差）
-    decimal price = 19.99d
-    decimal qty = 2d
-    decimal total = price * qty
+    var price = 19.99d
+    var qty = 2d
+    var total = price * qty
 
     // 可空类型（string?）
     string? opt_s = "hello"

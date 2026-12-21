@@ -26,12 +26,12 @@ int main() {
 
     // ---------- evalSymlinks ----------
     println("evalSymlinks .=")
-    string e1 = filepath.evalSymlinks(".")
+    var e1 = filepath.evalSymlinks(".")
     println(e1)
     println("evalSymlinks . end")
 
     println("evalSymlinks nonexistent=")
-    string e2 = filepath.evalSymlinks("nonexistent_path_xyz")
+    var e2 = filepath.evalSymlinks("nonexistent_path_xyz")
     println(e2)
     println("evalSymlinks nonexistent end")
 

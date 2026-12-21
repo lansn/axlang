@@ -6,8 +6,8 @@ macro set_var(name, val) {
 }
 
 int main() {
-    int foo = 0
-    int foo_v = 0
+    var foo = 0
+    var foo_v = 0
     set_var(foo, 42)
     println(foo_v)
     return 0

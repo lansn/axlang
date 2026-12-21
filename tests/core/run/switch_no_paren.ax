@@ -1,7 +1,7 @@
 // tests/run/switch_no_paren.ax —— switch 省略括号（Go 风格）
 
 int main() {
-    int x = 2
+    var x = 2
 
     // switch 省略括号：switch x { ... }
     match x {

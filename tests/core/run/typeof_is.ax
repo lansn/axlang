@@ -3,9 +3,9 @@
 import std.strconv
 
 int main() {
-    int x = 42
-    string s = "hello"
-    decimal d = 3.14d
+    var x = 42
+    var s = "hello"
+    var d = 3.14d
 
     // is x as int → true
     if is x as int {
@@ -50,8 +50,8 @@ int main() {
     }
 
     // 布尔变量表达式直接使用
-    bool b1 = is x as int
-    bool b2 = is s as int
+    var b1 = is x as int
+    var b2 = is s as int
     println("b1=")
     println(strconv.formatBool(b1))  // 期望 true
     println("b2=")

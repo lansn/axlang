@@ -16,7 +16,7 @@ class Box<T> : I<T> {
 int main() {
     I<int> b = Box<int>(7);
     b.setValue(21);
-    int r = b.getValue();
+    var r = b.getValue();
     println(r);
 
     I<string> s = Box<string>("hello");

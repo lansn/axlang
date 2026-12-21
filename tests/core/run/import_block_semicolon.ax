@@ -6,7 +6,7 @@ import {
 }
 
 int main() {
-    int c = std.string.compare("abc", "abd")
+    var c = std.string.compare("abc", "abd")
     println("import_block_semicolon_ok")
     return 0
 }

@@ -5,25 +5,25 @@
 
 int main() {
     // ---------- 十进制金额精度（避免浮点误差）----------
-    decimal price = 19.99d
-    decimal qty = 3d
-    decimal total = price * qty
+    var price = 19.99d
+    var qty = 3d
+    var total = price * qty
     println("decimal_total=", total)
 
     // ---------- 负数乘法 ----------
-    int neg_result = -5 * -3
+    var neg_result = -5 * -3
     println("neg_mul=")
     println(neg_result)
 
     // ---------- 零乘法 ----------
-    int zero_mul = 0 * 999999
+    var zero_mul = 0 * 999999
     println("zero_mul=")
     println(zero_mul)
 
     // ---------- 大数加法（预期触发 R_OVERFLOW 溢出 trap）----------
-    int64 big_a = 9000000000000000000
-    int64 big_b = 9000000000000000000
-    int64 big_sum = big_a + big_b  // 超过 INT64_MAX，触发溢出 trap
+    var big_a = 9000000000000000000
+    var big_b = 9000000000000000000
+    var big_sum = big_a + big_b  // 超过 INT64_MAX，触发溢出 trap
     println("big_sum=")
     println(big_sum)  // 不会到达
 

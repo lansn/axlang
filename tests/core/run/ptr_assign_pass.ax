@@ -1,8 +1,8 @@
 // tests/run/ptr_assign_pass.ax —— int* p = &x 赋值与指针读写（一等公民）
 
 int main() {
-    int a = 10
-    int b = 20
+    var a = 10
+    var b = 20
     int* p = &a   // 赋值：p 指向 a
     println(*p)   // 10
     *p = 100             // 通过 p 写入 a

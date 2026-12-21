@@ -12,7 +12,7 @@ struct Box {
     int val
 }
 
-int global_val = 999
+var global_val = 999
 
 // 通过指针参数修改原变量
 int add_via_ptr(int* p, int delta) {
@@ -32,19 +32,19 @@ int box_val(Box* b) {
 
 int main() {
     // ---------- 1. NULL 指针比较 ----------
-    int x = 10
+    var x = 10
     int* xp = &x
     println(strconv.formatBool(xp != null))
 
     // ---------- 2. 基本取地址与解引用 ----------
-    int a = 10
+    var a = 10
     int* p = &a
     println(*p)   // 10
     *p = 100
     println(a)    // 100
 
     // ---------- 3. 指针作为参数，原地修改 ----------
-    int c = 5
+    var c = 5
     add_via_ptr(&mut c, 3)
     println(c)    // 8
     add_via_ptr(&mut c, 10)
@@ -57,7 +57,7 @@ int main() {
     println(global_val)  // 777
 
     // ---------- 5. 多级指针 ----------
-    int n = 7
+    var n = 7
     int* p1 = &n
     int** p2 = &p1
     int*** p3 = &p2

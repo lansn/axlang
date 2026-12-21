@@ -4,9 +4,9 @@ import std.strconv
 
 int main() {
     unsafe {
-        int x = 42;
+        var x = 42;
         int* p = &x;
-        int same = (ptr_cast<int>(&p[0]) == ptr_cast<int>(p)) ? 1 : 0;
+        var same = (ptr_cast<int>(&p[0]) == ptr_cast<int>(p)) ? 1 : 0;
         println("same=")
         println(strconv.formatInt(same, 10))
     }

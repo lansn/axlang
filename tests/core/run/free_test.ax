@@ -35,7 +35,7 @@ int main() {
     free(n)
     println("class freed")
 
-    int total = 0
+    var total = 0
     for i in 0..100.step(1) {
         int[] tmp = [i, i + 1]
         total = total + tmp.len()
@@ -44,12 +44,12 @@ int main() {
     println(total)
     println("loop freed")
 
-    string t = "abc" + "def"
+    var t = "abc" + "def"
     println(t)
     free(t)
     println("string freed")
 
-    string lit = "hello"
+    var lit = "hello"
     free(lit)
     println("literal freed")
 
@@ -68,7 +68,7 @@ int main() {
     println("temp " + "test")
     println("interp done")
 
-    string acc = ""
+    var acc = ""
     for i in 0..100.step(1) {
         acc = acc + "x"
         free(acc)

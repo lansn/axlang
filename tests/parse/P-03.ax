@@ -1,6 +1,6 @@
 // switch 现在已实现，空 switch 体为合法语法（v0.0.28+）
 int main() {
-    int x = 1
+    var x = 1
     match x {
     }
     return 0

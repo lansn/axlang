@@ -26,37 +26,37 @@ int recId<T>(T x, int n) {
 
 int main() {
     // 显式类型实参
-    int r1 = id<int>(42)
+    var r1 = id<int>(42)
     println("id_int=" + strconv.itoa(r1))
 
     // 从实参推断
-    int r2 = id(43)
+    var r2 = id(43)
     println("id_inf=" + strconv.itoa(r2))
 
-    string r3 = id<string>("hello")
+    var r3 = id<string>("hello")
     println("id_str=" + r3)
 
-    string r4 = id("world")
+    var r4 = id("world")
     println("id_str_inf=" + r4)
 
     // first / second
-    int r5 = first<int>(10, 20)
+    var r5 = first<int>(10, 20)
     println("first=" + strconv.itoa(r5))
-    int r6 = second(30, 40)
+    var r6 = second(30, 40)
     println("second=" + strconv.itoa(r6))
 
     // 多类型参数
-    string r7 = const2<int, string>(1, "x")
+    var r7 = const2<int, string>(1, "x")
     println("const2=" + r7)
-    string r8 = const2(2, "y")
+    var r8 = const2(2, "y")
     println("const2_inf=" + r8)
 
     // 递归泛型函数
-    int r9 = recId<int>(5, 3)
+    var r9 = recId<int>(5, 3)
     println("recId=" + strconv.itoa(r9))
 
     // 同函数多实例并存（int / string）
-    string r10 = first<string>("a", "b")
+    var r10 = first<string>("a", "b")
     println("first_str=" + r10)
 
     return 0

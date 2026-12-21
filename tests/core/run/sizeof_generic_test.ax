@@ -27,7 +27,7 @@ int main() {
     Box<int> b = Box<int>(11)
     println(sizeof(b))
     println(sizeof(Pair<int>))
-    int x = 5
+    var x = 5
     println(sizeof(x))
     println(sizeof(x + 1))
     var arr = [0, 0, 0, 0]

@@ -2,17 +2,17 @@
 import std.string
 
 int main() {
-    string s = "hello"
-    int c = std.string.compare(s, "hello")
+    var s = "hello"
+    var c = std.string.compare(s, "hello")
     println("compare(hello,hello)=")
     println(c)
-    string upper = std.string.toUpper(s)
+    var upper = std.string.toUpper(s)
     println("upper=")
     println(upper)
-    string lower = std.string.toLower("HELLO")
+    var lower = std.string.toLower("HELLO")
     println("lower=")
     println(lower)
-    int has = std.string.contains("hello world", "world")
+    var has = std.string.contains("hello world", "world")
     println("contains=")
     println(has)
     return 0

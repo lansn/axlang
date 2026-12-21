@@ -14,68 +14,68 @@ import std.net.http
 import std.strconv
 
 int main() {
-    string jsonBody = "{\"test\":1,\"action\":\"all_methods\"}"
+    var jsonBody = "{\"test\":1,\"action\":\"all_methods\"}"
     string[] authHeaders = ["Authorization: Bearer test-token-123"]
 
-    int failures = 0
+    var failures = 0
 
     // ---------- GET ----------
-    int getStatus = http.getStatus("http://127.0.0.1:18765/api/test", 5000)
-    string getBody = http.get("http://127.0.0.1:18765/api/test")
+    var getStatus = http.getStatus("http://127.0.0.1:18765/api/test", 5000)
+    var getBody = http.get("http://127.0.0.1:18765/api/test")
     println("GET status=" + strconv.itoa(getStatus) + " body=" + getBody)
     if getStatus != http.StatusOK { failures = failures + 1 }
 
     // ---------- HEAD ----------
-    int headStatus = http.headStatus("http://127.0.0.1:18765/api/test", 5000)
-    string headBody = http.head("http://127.0.0.1:18765/api/test")
+    var headStatus = http.headStatus("http://127.0.0.1:18765/api/test", 5000)
+    var headBody = http.head("http://127.0.0.1:18765/api/test")
     println("HEAD status=" + strconv.itoa(headStatus) + " bodyLen=" + strconv.itoa(headBody.len()))
     if headStatus != http.StatusOK { failures = failures + 1 }
 
     // ---------- POST ----------
-    int postStatus = http.postStatus("http://127.0.0.1:18765/api/test", "application/json", jsonBody)
-    string postBody = http.post("http://127.0.0.1:18765/api/test", "application/json", jsonBody)
+    var postStatus = http.postStatus("http://127.0.0.1:18765/api/test", "application/json", jsonBody)
+    var postBody = http.post("http://127.0.0.1:18765/api/test", "application/json", jsonBody)
     println("POST status=" + strconv.itoa(postStatus) + " body=" + postBody)
     if postStatus != http.StatusOK { failures = failures + 1 }
 
     // ---------- PUT ----------
-    int putStatus = http.putStatus("http://127.0.0.1:18765/api/test", "application/json", jsonBody)
-    string putBody = http.put("http://127.0.0.1:18765/api/test", "application/json", jsonBody)
+    var putStatus = http.putStatus("http://127.0.0.1:18765/api/test", "application/json", jsonBody)
+    var putBody = http.put("http://127.0.0.1:18765/api/test", "application/json", jsonBody)
     println("PUT status=" + strconv.itoa(putStatus) + " body=" + putBody)
     if putStatus != http.StatusOK { failures = failures + 1 }
 
     // ---------- DELETE ----------
-    int delStatus = http.deleteStatus("http://127.0.0.1:18765/api/test")
-    string delBody = http.delete("http://127.0.0.1:18765/api/test")
+    var delStatus = http.deleteStatus("http://127.0.0.1:18765/api/test")
+    var delBody = http.delete("http://127.0.0.1:18765/api/test")
     println("DELETE status=" + strconv.itoa(delStatus) + " body=" + delBody)
     if delStatus != http.StatusOK { failures = failures + 1 }
 
     // ---------- PATCH ----------
-    int patchStatus = http.patchStatus("http://127.0.0.1:18765/api/test", "application/json", jsonBody)
-    string patchBody = http.patch("http://127.0.0.1:18765/api/test", "application/json", jsonBody)
+    var patchStatus = http.patchStatus("http://127.0.0.1:18765/api/test", "application/json", jsonBody)
+    var patchBody = http.patch("http://127.0.0.1:18765/api/test", "application/json", jsonBody)
     println("PATCH status=" + strconv.itoa(patchStatus) + " body=" + patchBody)
     if patchStatus != http.StatusOK { failures = failures + 1 }
 
     // ---------- OPTIONS ----------
-    int optStatus = http.optionsStatus("http://127.0.0.1:18765/api/test", 5000)
-    string optBody = http.options("http://127.0.0.1:18765/api/test")
+    var optStatus = http.optionsStatus("http://127.0.0.1:18765/api/test", 5000)
+    var optBody = http.options("http://127.0.0.1:18765/api/test")
     println("OPTIONS status=" + strconv.itoa(optStatus) + " body=" + optBody)
     if optStatus != http.StatusOK { failures = failures + 1 }
 
     // ---------- CONNECT ----------
-    int connStatus = http.connect("http://127.0.0.1:18765/api/test", 5000)
+    var connStatus = http.connect("http://127.0.0.1:18765/api/test", 5000)
     println("CONNECT status=" + strconv.itoa(connStatus))
     if connStatus != http.StatusOK { failures = failures + 1 }
 
     // ---------- TRACE ----------
-    int traceStatus = http.traceStatus("http://127.0.0.1:18765/api/test", 5000)
-    string traceBody = http.trace("http://127.0.0.1:18765/api/test")
+    var traceStatus = http.traceStatus("http://127.0.0.1:18765/api/test", 5000)
+    var traceBody = http.trace("http://127.0.0.1:18765/api/test")
     println("TRACE status=" + strconv.itoa(traceStatus) + " bodyLen=" + strconv.itoa(traceBody.len()))
     if traceStatus != http.StatusOK { failures = failures + 1 }
 
     // ---------- 自定义请求头（Authorization）----------
     string[] authResult = http.doRequest("GET", "http://127.0.0.1:18765/api/test", authHeaders, "", "", 5000)
-    int authCode = strconv.parseInt(authResult[0], 10)
-    string authBody = authResult[1]
+    var authCode = strconv.parseInt(authResult[0], 10)
+    var authBody = authResult[1]
     println("Auth GET status=" + strconv.itoa(authCode) + " body=" + authBody)
     if authCode != http.StatusOK { failures = failures + 1 }
     free(authResult)

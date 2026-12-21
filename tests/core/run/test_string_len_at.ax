@@ -3,26 +3,26 @@ import std.strconv
 import std.string
 
 int main() {
-    string s = "Axlang"
-    int n = std.string.len(s)
+    var s = "Axlang"
+    var n = std.string.len(s)
     println("len=")
     println(strconv.formatInt(n, 10))
 
     // 逐字节遍历并输出每个字节值
-    int i = 0
+    var i = 0
     for ; i < n; i = i + 1 {
-        int ch = std.string.at(s, i)
+        var ch = std.string.at(s, i)
         println(strconv.formatInt(ch, 10))
     }
 
     // 越界返回 -1
-    int oob = std.string.at(s, 100)
+    var oob = std.string.at(s, 100)
     println("oob=")
     println(strconv.formatInt(oob, 10))
 
     // 空字符串长度为 0
-    string empty = ""
-    int elen = std.string.len(empty)
+    var empty = ""
+    var elen = std.string.len(empty)
     println("empty=")
     println(strconv.formatInt(elen, 10))
 

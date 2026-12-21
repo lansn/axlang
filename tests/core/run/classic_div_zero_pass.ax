@@ -7,9 +7,9 @@ import std.math
 int main() {
     // ---------- 整数除零（预期触发 trap，程序在此退出）----------
     println("div_zero_int=")
-    int a = 10
-    int b = 0
-    int r = a / b  // 整数除零，预期触发运行期 trap
+    var a = 10
+    var b = 0
+    var r = a / b  // 整数除零，预期触发运行期 trap
     println(r)
 
     println("div_zero_int_ok")  // 不会到达

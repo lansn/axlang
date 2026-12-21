@@ -1,5 +1,5 @@
 // 测试顶层 switch 无括号 + 与其他顶层语句混合
-int x = 0
+var x = 0
 match 42 {
     42 => {
         x = 42
@@ -11,14 +11,14 @@ match 42 {
 print("top_switch_no_paren x=", x, "\n")
 
 // 顶层 for 和 switch 混合
-int y = 0
+var y = 0
 for y < 3 {
     y = y + 1
 }
 print("top_for y=", y, "\n")
 
 // 顶层 if
-int z = 0
+var z = 0
 if 1 & 2 == 0 || 3 > 2 {
     z = 99
 }

@@ -1,6 +1,6 @@
 // EXPECT: E1003
 // 多行字符串未闭合
 int main() {
-    string s = """hello
+    var s = """hello
     return 0
 }

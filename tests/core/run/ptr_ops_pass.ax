@@ -21,7 +21,7 @@ void mul_via_float_ptr(float* p, float factor) {
 }
 
 // ---------- int* 作为返回类型，返回全局指针 ----------
-int global_int = 100
+var global_int = 100
 int* get_global_int_ptr() {
     return &global_int
 }
@@ -30,7 +30,7 @@ int* get_global_int_ptr() {
 
 int main() {
     // ========== 1. int 指针：定义、赋值、读写 ==========
-    int a = 10
+    var a = 10
     int* pa = &a
     println("int_ptr_val=")
     println(*pa)   // 10
@@ -39,18 +39,18 @@ int main() {
     println(a)     // 200
 
     // 指针重新赋值到不同变量
-    int b = 300
+    var b = 300
     pa = &b
     println("int_ptr_reassign=")
     println(*pa)   // 300
 
     // 取地址后立即解引用
-    int c = 42
+    var c = 42
     println("int_ptr_addr_deref=")
     println(*(&mut c))  // 42
 
     // ========== 2. int 指针作为函数参数 ==========
-    int d = 5
+    var d = 5
     add_via_int_ptr(&mut d, 10)
     println("int_ptr_func_param=")
     println(d)     // 15
@@ -66,7 +66,7 @@ int main() {
     // ========== 4. int** 多级指针（见 main 内部三级指针测试）==========
 
     // ========== 5. string 指针：定义、赋值、读写 ==========
-    string s = "dhkkk"
+    var s = "dhkkk"
     string* ps = &s
     println("str_ptr_val=")
     println(*ps)                 // dhkkk
@@ -75,7 +75,7 @@ int main() {
     println(s)                   // world
 
     // ========== 6. string 指针访问字符串内容及单个字符 ==========
-    string s2 = "dhkkk"
+    var s2 = "dhkkk"
     string* ps2 = &s2
     println("str_ptr_char_at_0=")
     println((*ps2).at(0) ?? "?") // d
@@ -96,13 +96,13 @@ int main() {
     println((*ps2).at(1) ?? "?") // b
 
     // ========== 7. string 指针作为函数参数 ==========
-    string s3 = "origin"
+    var s3 = "origin"
     set_via_str_ptr(&mut s3, "changed")
     println("str_ptr_func_param=")
     println(s3)                  // changed
 
     // ========== 9. float 指针：定义、赋值、读写 ==========
-    float f = 3.14
+    var f = 3.14
     float* pf = &f
     println("float_ptr_val=")
     println(strconv.formatFloat(*pf))  // 3.14
@@ -111,13 +111,13 @@ int main() {
     println(strconv.formatFloat(f))    // 2.71
 
     // ========== 10. float 指针作为函数参数 ==========
-    float g = 1.5
+    var g = 1.5
     mul_via_float_ptr(&g, 2.0)
     println("float_ptr_func_param=")
     println(strconv.formatFloat(g))    // 3.0
 
     // ========== 11. bool 指针：定义、赋值、读写 ==========
-    bool bl = true
+    var bl = true
     bool* pbl = &bl
     println("bool_ptr_val=")
     println(strconv.formatBool(*pbl))  // true
@@ -126,7 +126,7 @@ int main() {
     println(strconv.formatBool(bl))    // false
 
     // ========== 12. 指针链：int -> int* -> int** -> value ==========
-    int e = 999
+    var e = 999
     int* pe = &e
     int** ppe = &pe
     int*** pppe = &ppe

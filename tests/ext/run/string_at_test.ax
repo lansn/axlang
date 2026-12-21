@@ -2,34 +2,34 @@
 import std.string
 
 int main() {
-    string s = "hello";
+    var s = "hello";
 
     // 正常索引
-    string ch0 = std.string.at(s, 0);
+    var ch0 = std.string.at(s, 0);
     print("at(s,0)=", ch0, "\n");
 
-    string ch4 = std.string.at(s, 4);
+    var ch4 = std.string.at(s, 4);
     print("at(s,4)=", ch4, "\n");
 
     // 越界：负索引
-    string neg = std.string.at(s, -1);
+    var neg = std.string.at(s, -1);
     print("at(s,-1)='", neg, "'\n");
 
     // 越界：超过长度
-    string over = std.string.at(s, 10);
+    var over = std.string.at(s, 10);
     print("at(s,10)='", over, "'\n");
 
     // 空字符串
-    string empty = "";
-    string e0 = std.string.at(empty, 0);
+    var empty = "";
+    var e0 = std.string.at(empty, 0);
     print("at(\"\",0)='", e0, "'\n");
 
     // 使用 at 替代 s.at(i) ?? ""，无需再写 ?? ""
-    int n = s.len();
-    string joined = "";
-    int i = 0;
+    var n = s.len();
+    var joined = "";
+    var i = 0;
     for i < n {
-        string ch = std.string.at(s, i);
+        var ch = std.string.at(s, i);
         joined = joined + ch;
         i = i + 1;
     }

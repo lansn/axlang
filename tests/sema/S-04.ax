@@ -1,5 +1,5 @@
 // 模块级变量声明现在已支持（v0.0.28+）
-int x = 5
+var x = 5
 
 int main() {
     return 0

@@ -3,7 +3,7 @@
 
 int main() {
     var arr = [10, 20, 30]
-    int n = arr.len()
+    var n = arr.len()
     println("arr[n]=")
     println(arr[n])
     println("should_not_reach")

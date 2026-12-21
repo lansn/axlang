@@ -4,7 +4,7 @@ import std.io
 int main() {
     object o = "x"
     match o {
-        string s => {
+        var s => {
             io.writeLine(s)
             fallthrough
         }

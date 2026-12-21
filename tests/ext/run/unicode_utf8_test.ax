@@ -62,12 +62,12 @@ int main() {
 
     // ---------- encodeRune ----------
     println("=== encodeRune ===");
-    string enc1 = std.unicode.utf8.encodeRune(104);
+    var enc1 = std.unicode.utf8.encodeRune(104);
     println("encodeRune(104)=");
     println(enc1);
     // 期望: 'h'
 
-    string enc2 = std.unicode.utf8.encodeRune(20013);
+    var enc2 = std.unicode.utf8.encodeRune(20013);
     println("encodeRune(20013)=");
     println(enc2);
     // 期望: '中'

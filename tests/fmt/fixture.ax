@@ -11,7 +11,7 @@ class T {
 int get() { return x }
 }
 int main() {
-int total=add(1,2)
+var total =add(1,2)
 if total>2 {
 io.writeLine("big")
 } else {

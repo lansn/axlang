@@ -90,14 +90,14 @@ int main() {
     Node<int> n1 = Node<int>(1)
     n1.next = n2
     Node<int>? t = n1.next
-    int nv = 0
+    var nv = 0
     if t != null { nv = t.v }
     println("chain=" + strconv.itoa(nv))
 
     // 7. 泛型类实现接口 + 约束比较
     Wrap<int> w1 = Wrap<int>(3)
     Wrap<int> w2 = Wrap<int>(8)
-    bool gt = w1 > w2
+    var gt = w1 > w2
     println("cmp=" + (gt ? "1" : "0"))
 
     // 8. 递归泛型函数（显式类型实参）

@@ -1,5 +1,5 @@
 int main() {
-    int c = 0
+    var c = 0
     match (10 + 5) {
         15 => {
             c = 15

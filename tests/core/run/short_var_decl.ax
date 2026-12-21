@@ -41,7 +41,7 @@ int main() {
 
     // 与既有 var / 显式类型声明并存
     var v = 100
-    int w = 200
+    var w = 200
     println(v)
     println(w)
     return 0

@@ -43,10 +43,10 @@ int main() {
 
     Point sum = a + b       // Point(4, 6)
     Point diff = b - a      // Point(2, 2)
-    bool eq1 = (a == c)     // true
-    bool eq2 = (a == b)     // false
-    bool ne1 = (a != b)     // true
-    bool ne2 = (a != c)     // false
+    var eq1 = (a == c)     // true
+    var eq2 = (a == b)     // false
+    var ne1 = (a != b)     // true
+    var ne2 = (a != c)     // false
 
     println(sum.x)
     println(sum.y)

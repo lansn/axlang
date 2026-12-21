@@ -4,7 +4,7 @@ import std.io
 // 无表达式的类型 switch，应报 E4028
 int main() {
     match {
-        string s => {
+        var s => {
             io.writeLine(s)
         }
         _ => {

@@ -5,9 +5,9 @@ import std.os.exec
 
 int main() {
     string[] args = ["-l"];
-    int cmd = exec.command("ls", args);
+    var cmd = exec.command("ls", args);
     
-    string out = exec.output(cmd);
+    var out = exec.output(cmd);
     println(out);
     
     exec.run(cmd);

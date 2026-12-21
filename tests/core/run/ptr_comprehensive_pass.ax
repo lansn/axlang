@@ -12,7 +12,7 @@
 // 预期输出：见 ptr_comprehensive_pass.out
 
 
-int global_val = 999
+var global_val = 999
 
 // 通过指针参数修改原变量的值
 int add_via_ptr(int* p, int delta) {
@@ -27,21 +27,21 @@ int* get_global_ptr() {
 
 int main() {
     // ---------- 1. 基本取地址与解引用 ----------
-    int a = 10
+    var a = 10
     int* p = &a
     println(*p)   // 10
     *p = 100
     println(a)    // 100
 
     // ---------- 2. 指针重新赋值 ----------
-    int b = 20
+    var b = 20
     p = &b
     println(*p)   // 20
     *p = 200
     println(b)    // 200
 
     // ---------- 3. 指针作为参数，原地修改 ----------
-    int c = 5
+    var c = 5
     add_via_ptr(&mut c, 3)
     println(c)    // 8
     add_via_ptr(&mut c, 10)
@@ -54,7 +54,7 @@ int main() {
     println(global_val)  // 777
 
     // ---------- 5. 取地址后立即解引用 ----------
-    int d = 42
+    var d = 42
     println(*(&d))  // 42
     *(&d) = 43
     println(d)      // 43
@@ -76,7 +76,7 @@ int main() {
     println(global_val)   // 555
 
     // ---------- 8. 多级指针与嵌套解引用 ----------
-    int e = 7
+    var e = 7
     int* pe = &e
     int** ppe = &pe
     println(**ppe)   // 7
@@ -84,7 +84,7 @@ int main() {
     println(e)       // 77
 
     // ---------- 9. 指针链 ----------
-    int f = 1
+    var f = 1
     int* pf = &f
     int** ppf = &pf
     int*** pppf = &ppf

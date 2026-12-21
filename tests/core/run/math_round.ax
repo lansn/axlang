@@ -5,8 +5,8 @@ import std.strconv
 
 int main() {
     // 基本整数算术运算
-    int a = 10
-    int b = 3
+    var a = 10
+    var b = 3
     println("add=")
     println(a + b)
     println("sub=")
@@ -21,8 +21,8 @@ int main() {
     println(-a)
 
     // 浮点算术运算
-    float x = 7.5
-    float y = 2.0
+    var x = 7.5
+    var y = 2.0
     println("float add=")
     println(strconv.formatFloat(x + y))
     println("float sub=")
@@ -33,14 +33,14 @@ int main() {
     println(strconv.formatFloat(x / y))
 
     // 浮点与整数混合运算（需要显式转换）
-    float f = float(a) / float(b)
+    var f = float(a) / float(b)
     println("int->float div=")
     println(strconv.formatFloat(f))
 
     // 不同宽度整数运算
-    int8 i8 = 10
-    int16 i16 = int16(i8)
-    int32 i32 = int32(i16)
+    var i8 = 10
+    var i16 = int16(i8)
+    var i32 = int32(i16)
     println("int8->int16->int32=")
     println(int(i32))
 

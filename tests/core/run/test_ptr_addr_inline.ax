@@ -3,9 +3,9 @@ import std.strconv
 
 int main() {
     unsafe {
-        int x = 42;
+        var x = 42;
         int* p = &x;
-        int v = ptr_cast<int>(&p[0]);
+        var v = ptr_cast<int>(&p[0]);
         println("v=")
         println(strconv.formatInt(v, 10))
     }

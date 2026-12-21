@@ -2,11 +2,11 @@
 import std.json
 
 int main() {
-    string s = "{\"name\":\"ax\",\"version\":1}"
-    int ok = json.valid(s)
+    var s = "{\"name\":\"ax\",\"version\":1}"
+    var ok = json.valid(s)
     println("valid=")
     println(ok)
-    string out = json.stringify(s)
+    var out = json.stringify(s)
     println("stringify=")
     println(out)
     // 测试 json.parse：解析合法 JSON 对象

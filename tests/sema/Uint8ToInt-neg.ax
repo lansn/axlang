@@ -4,6 +4,6 @@ import std.strconv
 
 int main() {
     bytes b = [65]
-    string s = strconv.itoa(b[0])
+    var s = strconv.itoa(b[0])
     return 0
 }

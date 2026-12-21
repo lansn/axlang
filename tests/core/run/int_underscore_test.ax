@@ -9,11 +9,11 @@
 import std.strconv
 
 int main() {
-    int a = 1_000_000
-    int b = 0xFF_FF
-    int c = 0b1010_1010
-    int d = 0o17_77
-    float f = 3_1415.926
+    var a = 1_000_000
+    var b = 0xFF_FF
+    var c = 0b1010_1010
+    var d = 0o17_77
+    var f = 3_1415.926
     println("dec=" + strconv.itoa(a))
     println("hex=" + strconv.itoa(b))
     println("bin=" + strconv.itoa(c))

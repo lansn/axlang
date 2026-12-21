@@ -9,12 +9,12 @@ import std.strconv
 import std.atomic
 import std.sync
 
-int shared_count = 0
+var shared_count = 0
 Mutex mu
 WaitGroup wg
-int atomic_val = 0
+var atomic_val = 0
 Once init_once
-int init_counter = 0
+var init_counter = 0
 
 void worker(object ctx) {
     // Mutex 保护共享计数
@@ -33,7 +33,7 @@ void worker(object ctx) {
 }
 
 int main() {
-    int n = 5
+    var n = 5
     std.sync.waitgroupAdd(&mut wg, n)
 
     // 启动 5 个 worker 线程
@@ -57,14 +57,14 @@ int main() {
     println(shared_count)
 
     // atomic_val = 5 (每个线程 add 1)
-    int v = atomic.loadInt(&mut atomic_val)
+    var v = atomic.loadInt(&mut atomic_val)
     println("atomic_val (期望 5):")
     println(strconv.formatInt(v, 10))
 
     // CAS：atomic_val 当前是 5，尝试换成 100
-    bool ok = atomic.compareAndSwapInt(&mut atomic_val, 5, 100)
+    var ok = atomic.compareAndSwapInt(&mut atomic_val, 5, 100)
     ok;
-    int v2 = atomic.loadInt(&mut atomic_val)
+    var v2 = atomic.loadInt(&mut atomic_val)
     println("atomic_after_cas (期望 100):")
     println(strconv.formatInt(v2, 10))
 

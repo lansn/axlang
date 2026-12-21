@@ -2,7 +2,7 @@ import std.strconv
 import std.atomic
 import std.sync
 
-int count = 0
+var count = 0
 Mutex mu
 
 void worker(object ctx) {
@@ -15,14 +15,14 @@ void worker(object ctx) {
 
 int main() {
     unsafe {
-        int x = 0
+        var x = 0
         atomic.addInt(&mut x, 42)
-        int v = atomic.loadInt(&mut x)
+        var v = atomic.loadInt(&mut x)
         println("atomic add/load:")
         println(strconv.formatInt(v, 10))
-        bool ok = atomic.compareAndSwapInt(&mut x, 42, 100)
+        var ok = atomic.compareAndSwapInt(&mut x, 42, 100)
         ok;                                            // 引用以避免 W1005
-        int y = atomic.loadInt(&mut x)
+        var y = atomic.loadInt(&mut x)
         println("cas new val (期望 100):")
         println(strconv.formatInt(y, 10))
     }

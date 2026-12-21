@@ -9,10 +9,10 @@ int mul(int a, int b) {
 }
 
 int main() {
-    int r = add(3, 4)
+    var r = add(3, 4)
     println("add(3,4)=")
     println(r)
-    int m = mul(r, 2)
+    var m = mul(r, 2)
     println("mul=")
     println(m)
     return 0
