@@ -1,13 +1,10 @@
-// tests/run/free_test.ax —— free(x) 显式释放堆内存
+// tests/run/free_test.ax —— free(x) 在 Route A 下仅触发 W2001 警告
 // 验证点：
-//   1. 数组释放后再赋值可继续使用（释放后指针清零）
-//   2. 嵌套数组按元素递归释放（外层 free 释放内层 data）
-//   3. map 释放 entries/idx 后仍可重新插入
-//   4. class 实例释放
-//   5. 循环内每轮新建 + 释放不累积
-//   6. string 释放：运行时产生的串真正释放，字面量退化为空操作
-//   7. string[] / map<string,_> 的字符串元素经登记表释放
-//   8. 打印拼接临时串不泄漏
+//   1. free(x) 仅发 W2001 警告，不生成释放代码，资源随作用域自动释放
+//   2. 数组、嵌套数组、map、class 实例、string 等可释放类型调用 free 只触发 W2001
+//   3. 循环内多次 free 仅触发 W2001，不累积错误
+//   4. 程序正常运行，资源由后端在作用域退出时自动 ax_drop/ax_str_free/ax_box_free
+// EXPECT: W2001
 class Node {
     int value
     Node(int v) {
