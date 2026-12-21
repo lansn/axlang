@@ -1,0 +1,4 @@
+caught explicit: bad input
+caught auto: auto wrap fail
+ok_value passed
+return_throw_ok

@@ -877,7 +877,19 @@ impl<'a> Sema<'a> {
         let t = self.check_expr(lhs, None);
         let op = match op {
             None => {
+                // try 块内的裸表达式语句：若表达式类型为 result<T>，自动检查 error tag，
+                // 失败时跳转到 catch，等价于显式 try
+                let t_clone = t.clone();
                 self.sl(s.id).ty = Some(t);
+                if self.try_depth > 0 {
+                    if let TyS::Result(inner) = &*t_clone {
+                        if !matches!(&**inner, TyS::Void | TyS::Never) {
+                            let expr_slot = self.sl(lhs.id);
+                            expr_slot.implicit_try = true;
+                            expr_slot.implicit_try_res = Some(t_clone);
+                        }
+                    }
+                }
                 return;
             }
             Some(o) => o.clone(),

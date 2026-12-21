@@ -1340,8 +1340,15 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 // Stage 3：result<T> 表达式级自动 drop。result 作为语句且未被
                 // `?` / match 消费时，tag==AX_OK 下释放内层值，tag==AX_FAIL 下
                 // 释放错误消息字符串（ax_str_free 对字面量/视图退化为空操作）。
+                // 若 implicit_try 已展开（try 块内裸语句），v 已是 .u.ok 内层值，
+                // 不再是 result 结构体，跳过 result drop 避免类型不匹配。
                 TyS::Result(inner) => {
-                    if !matches!(&**inner, TyS::Void | TyS::Never)
+                    let slot_has_implicit_try = self
+                        .cg
+                        .slot(&lhs.id)
+                        .map_or(false, |s| s.implicit_try);
+                    if !slot_has_implicit_try
+                        && !matches!(&**inner, TyS::Void | TyS::Never)
                         && !v.is_empty()
                         && v != "0"
                         && matches!(

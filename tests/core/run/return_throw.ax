@@ -1,0 +1,51 @@
+// tests/core/run/return_throw.ax
+// 验证 `return throw expr`：throw 作为 Never 表达式可用于 return 位置
+//
+// 验证点：
+//   1. `return throw error.Invalid("msg")` —— 显式错误变体，调用方 try/catch 捕获
+//   2. `return throw "auto fail"` —— 自动包装为 error.Invalid，调用方 try/catch 捕获
+//   3. 正常 `return ok(v)` 不受影响（无回归）
+
+result<int> risky_explicit() {
+    return throw error.Invalid("bad input")
+}
+
+result<string> risky_auto() {
+    return throw "auto wrap fail"
+}
+
+result<int> ok_value() {
+    return ok(42)
+}
+
+int main() {
+    // 1. 显式 throw：try/catch 应进入 catch 分支
+    try {
+        risky_explicit()
+        println("FAIL: risky_explicit 应抛错")
+        return 1
+    } catch error e {
+        println("caught explicit: " + e.msg)
+    }
+
+    // 2. 自动包装 throw：try/catch 应进入 catch 分支
+    try {
+        risky_auto()
+        println("FAIL: risky_auto 应抛错")
+        return 1
+    } catch error e {
+        println("caught auto: " + e.msg)
+    }
+
+    // 3. 正常 ok 返回不应抛错
+    try {
+        ok_value()
+        println("ok_value passed")
+    } catch error e {
+        println("FAIL: ok_value 不应抛错: " + e.msg)
+        return 1
+    }
+
+    println("return_throw_ok")
+    return 0
+}
