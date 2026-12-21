@@ -463,6 +463,8 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 format!("({}){{{}}}", tyc, vals.join(", "))
             }
             Expr::ArrayLit { .. } => self.array_lit(e, want),
+            /// 类型字面量 `int[]` 等：空数组，生成零初始化的 ax_arr
+            Expr::ArrayTypeLit { .. } => "((ax_arr){0, 0, NULL})".to_string(),
             Expr::BraceLit { .. } => self.brace_lit(e),
             Expr::Unary { .. } | Expr::AddrOf { .. } | Expr::Deref { .. } => self.unary(e),
             Expr::GlobalRef { name } => {
@@ -575,6 +577,21 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 self.if_stmt(n, e.id, Some(&ty), Some(&tv));
                 tv
             }
+            Expr::Switch(n) => {
+                if inline {
+                    return "0".to_string();
+                }
+                let ty: Ty = match want {
+                    Some(w) => w.clone(),
+                    None => self.ty_or_int(e.id),
+                };
+                let tv = self.tmpn();
+                let tyc = self.cg.ct(&ty);
+                self.emit(format!("{} {};", tyc, tv));
+                self.emit(format!("memset(&{}, 0, sizeof({}));", tv, tv));
+                self.switch_stmt(n, e.id, Some(&ty), Some(&tv));
+                tv
+            }
             Expr::AnonFunc { .. } => {
                 // 文稿 4.1：匿名函数值 = 合成顶层函数的地址（不捕获环境）
                 let fid = self
@@ -617,11 +634,15 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     "false".to_string()
                 }
             }
-            Expr::BlockLit { .. } => {
-                // 块字面量只用于语句宏实参（expand 消费）；sema 已报 E2023，
-                // 到不了这里——占位返回
-                "((void)0)".to_string()
-            }
+        Expr::BlockLit { .. } => {
+            // 块字面量只用于语句宏实参（expand 消费）；sema 已报 E2023，
+            // 到不了这里——占位返回
+            "((void)0)".to_string()
+        }
+        Expr::ArrayTypeLit { .. } => {
+            // 类型字面量表达式（如 int[]），表示空数组，作为表达式值无直接 C 对应
+            "((void)0)".to_string()
+        }
         }
     }
 
@@ -5544,13 +5565,15 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             Stmt::Switch(n) => n,
             _ => unreachable!(),
         };
-        self.switch_stmt(n, s.id);
+        self.switch_stmt(n, s.id, None, None);
     }
 
     pub fn switch_stmt(
         &mut self,
         n: &'a ast::SwitchNode,
         node_id: u32,
+        want: Option<&Ty>,
+        out_var: Option<&str>,
     ) {
         let st = self
             .cg
@@ -5616,8 +5639,13 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     }
                 }
                 self.ind += 1;
-                for sp in &arm.body.stmts {
-                    self.stmt(sp);
+                if let (Some(w), Some(ov)) = (want, out_var) {
+                    // 表达式上下文：臂体块的最后一条表达式会被 block 自动赋给 out_var
+                    self.block(Some(&arm.body), Some(w), Some(ov));
+                } else {
+                    for sp in &arm.body.stmts {
+                        self.stmt(sp);
+                    }
                 }
                 if !arm.fallthrough {
                     self.emit("break;".to_string());
@@ -5726,14 +5754,18 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 }
                 // 为 case 分支 push defer 帧，避免 hoist 生成的临时量 DropHelper
                 // 在函数层级被 emit 而变量已超出作用域（switch_type.ax t4/t8 undeclared 根因）。
-                self.defers.push(Vec::new());
-                for sp in &arm.body.stmts {
-                    self.stmt(sp);
-                }
-                // case 分支退出前先展开 defer（ax_str_free 等），再闭合块。
-                let frame: Vec<DeferAction<'a>> = self.defers.pop().unwrap_or_default();
-                for act in frame.iter().rev() {
-                    self.emit_defer_action(act);
+                if let (Some(w), Some(ov)) = (want, out_var) {
+                    self.block(Some(&arm.body), Some(w), Some(ov));
+                } else {
+                    self.defers.push(Vec::new());
+                    for sp in &arm.body.stmts {
+                        self.stmt(sp);
+                    }
+                    // case 分支退出前先展开 defer（ax_str_free 等），再闭合块。
+                    let frame: Vec<DeferAction<'a>> = self.defers.pop().unwrap_or_default();
+                    for act in frame.iter().rev() {
+                        self.emit_defer_action(act);
+                    }
                 }
                 self.ind -= 1;
                 self.emit("}".to_string());
@@ -5792,8 +5824,12 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             };
             self.emit(kw);
             self.ind += 1;
-            for sp in &arm.body.stmts {
-                self.stmt(sp);
+            if let (Some(w), Some(ov)) = (want, out_var) {
+                self.block(Some(&arm.body), Some(w), Some(ov));
+            } else {
+                for sp in &arm.body.stmts {
+                    self.stmt(sp);
+                }
             }
             self.ind -= 1;
             self.emit("}".to_string());

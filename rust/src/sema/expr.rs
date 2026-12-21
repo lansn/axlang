@@ -348,6 +348,12 @@ impl<'a> Sema<'a> {
                 elems.iter().map(|x| self.check_expr(x, None)).collect(),
             )),
             Expr::ArrayLit { .. } => self.check_array_lit(e, expected),
+            /// 类型字面量：`int[]`、`string[]` 等，表示该类型的空数组。
+            /// 元素类型由 `parse_type` 已解析为 `Ty::Named`，此处 resolve 后包装为 `Ty::Array { elem, len: None }`。
+            Expr::ArrayTypeLit { elem_ty } => {
+                let et = self.resolve_type(elem_ty);
+                t_array(et, None)
+            }
             Expr::BraceLit { .. } => self.check_brace_lit(e, expected),
             Expr::Unary { .. } => self.check_unary(e, expected),
             /// 取地址 `&x` / 可变引用 `&mut x`：结果类型为 `Ptr(T)`，操作数必须是 place（左值）
@@ -668,6 +674,14 @@ impl<'a> Sema<'a> {
             Expr::IsType { .. } => self.check_is_type(e),
             Expr::If(n) => {
                 self.check_if(e.id, &e.tok, n, expected);
+                return self.ty_of(e.id).unwrap_or_else(t_void);
+            }
+            Expr::ArrayTypeLit { .. } => {
+                // 类型字面量表达式（如 int[]），表示空数组，类型由期望类型推断
+                expected.cloned().unwrap_or_else(t_void)
+            }
+            Expr::Switch(n) => {
+                self.check_switch(e.id, &e.tok, n, true);
                 return self.ty_of(e.id).unwrap_or_else(t_void);
             }
             Expr::AnonFunc { params, body } => {

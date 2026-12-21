@@ -3273,6 +3273,25 @@ fn is_static_const_init(e: &Expr) -> bool {
                     e = self.ne(tok, Expr::SafeAccess { recv: e, name })?;
                 }
             } else if self.at("[") {
+                // 类型字面量：`int[]`、`string[]` 等空数组初始化（方案 A）
+                // 当 receiver 为单段 Path（类型名）且紧跟 `[]` 时，解析为 ArrayTypeLit。
+                // 否则进入下面的 Index 分支（数组/切片下标访问）。
+                if let Expr::Path { segs, .. } = &e.k {
+                    if segs.len() == 1 && self.tok(1).is("]") {
+                        self.advance(); // consume '['
+                        self.nl();
+                        self.expect("]", None)?;
+                        let elem_ty = self.ne(
+                            e.tok.clone(),
+                            Ty::Named {
+                                path: vec![segs[0].clone()],
+                                args: Vec::new(),
+                            },
+                        )?;
+                        let tok = e.tok.clone();
+                        return self.ne(tok, Expr::ArrayTypeLit { elem_ty });
+                    }
+                }
                 self.advance();
                 self.nl();
                 let idx = self.parse_expr()?;
@@ -3498,6 +3517,10 @@ fn is_static_const_init(e: &Expr) -> bool {
         if k == "if" {
             let n = self.parse_if()?;
             return self.ne(t, Expr::If(Box::new(n)));
+        }
+        if k == "switch" {
+            let n = self.parse_switch()?;
+            return self.ne(t, Expr::Switch(Box::new(n)));
         }
         if k == "this" {
             self.advance();

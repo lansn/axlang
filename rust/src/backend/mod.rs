@@ -71,6 +71,8 @@ pub fn kind_name(e: &ast::Expr) -> &'static str {
         /// P6 异步编程：`await expr`
         ast::Expr::Await { .. } => "Await",
         ast::Expr::StaticAssert { .. } => "StaticAssert",
+        ast::Expr::ArrayTypeLit { .. } => "ArrayTypeLit",
+        ast::Expr::Switch(_) => "Switch",
     }
 }
 

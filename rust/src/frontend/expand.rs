@@ -886,10 +886,14 @@ impl Hyg {
             self.pop();
             return;
         }
-        // if / match 表达式：分支体是新的绑定作用域
+        // if / match / switch 表达式：分支体是新的绑定作用域
         match &mut e.k {
             Expr::If(n) => {
                 self.if_node(n);
+                return;
+            }
+            Expr::Switch(n) => {
+                self.switch_node(n);
                 return;
             }
             _ => {}
@@ -1095,6 +1099,7 @@ fn walk_children(e: &mut Expr, f: &mut dyn FnMut(&mut EPtr)) {
                 f(x);
             }
         }
+        Expr::ArrayTypeLit { .. } => {} // 类型字面量无子表达式，无需遍历
         Expr::BraceLit { pairs } => {
             for (_, v) in pairs {
                 f(v);
@@ -1151,6 +1156,9 @@ fn walk_children(e: &mut Expr, f: &mut dyn FnMut(&mut EPtr)) {
         Expr::If(n) => {
             walk_if_node(n, f);
         }
+        Expr::Switch(n) => {
+            walk_switch_node(n, f);
+        }
         Expr::AnonFunc { body, .. } => walk_block_children(body, f),
         Expr::BlockLit { body } => walk_block_children(body, f),
         Expr::IsType { expr: Some(x), .. } => f(x),
@@ -1174,6 +1182,18 @@ fn walk_if_node(n: &mut IfNode, f: &mut dyn FnMut(&mut EPtr)) {
             IfTail::Block(b) => walk_block_children(b, f),
             IfTail::If(nn) => walk_if_node(&mut nn.k, f),
         }
+    }
+}
+
+fn walk_switch_node(n: &mut SwitchNode, f: &mut dyn FnMut(&mut EPtr)) {
+    if let Some(scr) = &mut n.scrutinee {
+        f(scr);
+    }
+    for arm in &mut n.arms {
+        for p in &mut arm.pats {
+            walk_pat(&mut p.k, f);
+        }
+        walk_block_children(&mut arm.body, f);
     }
 }
 

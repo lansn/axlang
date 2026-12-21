@@ -645,6 +645,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
     fn gen_value_stmt(&mut self, s: &'a ast::N<Stmt>, want: &Ty, out_var: &str) {
         match &s.k {
             Stmt::If(n) => self.if_stmt(n, s.id, Some(want), Some(out_var)),
+            Stmt::Switch(n) => self.switch_stmt(n, s.id, Some(want), Some(out_var)),
             Stmt::Unsafe { body } => {
                 self.block(Some(body), Some(want), Some(out_var));
             }
@@ -2922,6 +2923,18 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             ast::Expr::IsType { expr, .. } => expr.as_ref().map_or(false, |e| self.expr_has_call(e)),
             /// P6 异步编程：`await expr` 传播到其操作数
             ast::Expr::Await { operand } => self.expr_has_call(operand),
+            ast::Expr::ArrayTypeLit { .. } => false,
+            ast::Expr::Switch(n) => {
+                n.scrutinee.as_ref().map_or(false, |e| self.expr_has_call(e))
+                    || n.arms.iter().any(|arm| {
+                        arm.pats.iter().any(|pat| {
+                            match &pat.k {
+                                ast::Pat::Lit { expr } => self.expr_has_call(expr),
+                                _ => false,
+                            }
+                        })
+                    })
+            }
         }
     }
 

@@ -2345,6 +2345,7 @@ impl<'a> Sema<'a> {
         mid: u32,
         tok: &crate::frontend::lexer::Tok,
         n: &ast::SwitchNode,
+        is_expr: bool,
     ) {
         let st = match &n.scrutinee {
             Some(s) => self.check_expr(s, None),
@@ -2397,6 +2398,8 @@ impl<'a> Sema<'a> {
         let mut seen_case_vals: Vec<String> = Vec::new();
         let mut has_default = false;
         let is_c_switch = matches!(&*st, TyS::Int(..) | TyS::Enum(..));
+        // 表达式 switch：收集每个臂体的值类型，用于推断统一返回类型
+        let mut arm_tys: Vec<Ty> = Vec::new();
         for arm in &n.arms {
             self.push_scope();
             if arm.pats.is_empty() {
@@ -2523,12 +2526,85 @@ impl<'a> Sema<'a> {
                     &[],
                 );
             }
-            // switch 臂体是语句块，不产生表达式类型
-            self.check_block(&arm.body, true);
+            // 表达式 switch：检查臂体块的最后一条表达式作为分支值
+            if is_expr {
+                if let Some(arm_val_ty) = self.check_switch_arm_value(&arm.body, &arm.tok) {
+                    arm_tys.push(arm_val_ty);
+                }
+            } else {
+                // 语句 switch：臂体是语句块，不产生表达式类型
+                self.check_block(&arm.body, true);
+            }
             self.pop_scope();
         }
 
-        self.sl(mid).ty = Some(t_void());
+        if is_expr {
+            // 表达式 switch：推断统一返回类型
+            if arm_tys.is_empty() {
+                self.err(
+                    "E4041",
+                    tok,
+                    "文稿 5.4",
+                    "表达式 `switch` 至少需要一个 `case` 分支",
+                    &[],
+                );
+            } else {
+                let base_ty = &arm_tys[0];
+                for (i, ty) in arm_tys.iter().enumerate().skip(1) {
+                    if **ty != **base_ty {
+                        self.err(
+                            "E4042",
+                            tok,
+                            "文稿 5.4",
+                            "表达式 `switch` 第 {0} 个分支返回值类型不一致：{1} vs {2}",
+                            &[
+                                &format!("{}", i + 1),
+                                &self.ts(base_ty),
+                                &self.ts(ty),
+                            ],
+                        );
+                    }
+                }
+                self.sl(mid).ty = Some(base_ty.clone());
+            }
+        } else {
+            self.sl(mid).ty = Some(t_void());
+        }
+    }
+
+    /// 表达式 switch：检查臂体块的最后一条表达式，返回其类型（出错时已记录诊断，返回 None）
+    fn check_switch_arm_value(
+        &mut self,
+        body: &ast::Block,
+        tok: &crate::frontend::lexer::Tok,
+    ) -> Option<Ty> {
+        if body.stmts.is_empty() {
+            self.err(
+                "E4043",
+                tok,
+                "文稿 5.4",
+                "表达式 `switch` 的 `case` 臂体不能为空，需以表达式结尾",
+                &[],
+            );
+            return None;
+        }
+        let last = &body.stmts[body.stmts.len() - 1];
+        match &last.k {
+            ast::Stmt::Simple { op: None, incdec: None, rhs: None, lhs } => {
+                // 纯表达式语句：检查其类型作为分支值
+                Some(self.check_expr(lhs, None))
+            }
+            _ => {
+                self.err(
+                    "E4043",
+                    tok,
+                    "文稿 5.4",
+                    "表达式 `switch` 的 `case` 臂体须以单一表达式结尾（如 `=> { 10 }`）",
+                    &[],
+                );
+                None
+            }
+        }
     }
 
     fn check_pattern(

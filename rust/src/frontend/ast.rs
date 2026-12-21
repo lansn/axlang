@@ -482,6 +482,8 @@ pub enum Expr {
     ScopeRes { base: String, member: String },
     TupleLit { elems: Vec<EPtr> },
     ArrayLit { elems: Vec<EPtr> },
+    /// 类型字面量表达式：`int[]`、`string[]` 等，表示该类型的空数组（方案 A：var x = int[]）
+    ArrayTypeLit { elem_ty: TPtr },
     BraceLit { pairs: Vec<(String, EPtr)> },
     Call { callee: EPtr, args: Vec<N<Arg>> },
     MethodCall {
@@ -513,6 +515,10 @@ pub enum Expr {
     /// `new T(...)` / `new T<args>(...)`（P1 泛型特化：显式类型实参）
     New { path: Vec<String>, targs: Vec<TPtr>, args: Vec<N<Arg>> },
     If(Box<IfNode>),
+    /// `switch expr { case ... }` 作为表达式：每个臂体块的最后一条表达式作为分支值，
+    /// 整个 switch 产生一个值。与 Stmt::Switch 复用 SwitchNode，sema/codegen
+    /// 根据上下文区分语句形式（void）与表达式形式（有返回值）。
+    Switch(Box<SwitchNode>),
     AnonFunc { params: Vec<N<Param>>, body: Block },
     /// 块字面量 `{ 语句... }`（P2 宏片段）：只允许作为语句宏的实参
     /// （`m({ ... })`），展开时整块 splice 到宏体内片段形参的使用点。
@@ -1162,6 +1168,10 @@ pub fn ex(e: &EPtr) -> String {
             "[{}]",
             elems.iter().map(ex).collect::<Vec<_>>().join(",")
         ),
+        Expr::ArrayTypeLit { elem_ty } => format!(
+            "{}[]",
+            ex_ty(elem_ty)
+        ),
         Expr::BraceLit { pairs } => format!(
             "{{{}}}",
             pairs
@@ -1244,6 +1254,7 @@ pub fn ex(e: &EPtr) -> String {
             format!("STATIC_ASSERT({}, {})", ex(cond), m)
         }
         Expr::If(n) => format!("IF({}){{...}}", ex(&n.cond)),
+        Expr::Switch(n) => format!("SWITCH-EXPR cond={}", n.scrutinee.as_ref().map_or_else(|| "<none>".to_string(), |e| ex(e))),
         Expr::AnonFunc { params, .. } => format!("ANON{}", dump_params(params)),
         Expr::BlockLit { .. } => "BLOCK-LIT".to_string(),
         Expr::IsType { kind, .. } => format!("is({})", kind),

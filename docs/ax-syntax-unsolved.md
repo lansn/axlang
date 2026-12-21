@@ -7,7 +7,7 @@
 
 ---
 
-## T-3 match 臂体只能是单表达式（P1，建议先做）
+## T-3 match 臂体只能是单表达式（P1，建议先做） —— 第 1 步已完成
 
 ### 现状
 `match expr { pat => expr }` 的臂体由 `parser.rs` `parse_match` 用 `parse_expr()` 解析（约第 2945 行），只能是单表达式，无法直接写多语句块。需要多语句时必须另写函数或套一层立即执行，写起来啰嗦。
@@ -15,14 +15,41 @@
 ### 问题
 与 Rust / Swift / Kotlin 的 `match`/`switch` 臂体均为块 `{ ... }` 不一致，实际写代码时最常遇到的语法痛点之一。
 
-### 建议方案
-- 方案 A：`match` 臂体允许块 `{ stmt... }`，块内最后一条表达式作为臂体值（若 `match` 用作表达式）；若 `match` 作语句，块内语句任意。
-- 方案 B：保留单表达式臂体，新增 `=> { ... }` 块形式，两者并存。
+### 落地进度（按步骤）
 
-推荐方案 A，与 `switch` 臂体块风格统一。
+**第 1 步：`switch` 吸收 match 表达式形式 —— 已完成**
+- `switch` 现在可作为表达式使用：`var x = switch v { case 1: { 10 } case 2: { 20 } default: { 0 } }`
+- 每个臂体块的最后一条表达式作为该分支的值；整个 switch 产生一个值
+- 各分支返回值类型必须一致，否则报 E4042
+- 臂体块必须非空且以单一表达式结尾，否则报 E4043
+- 语句形式 `switch v { ... }` 保持不变（void 类型）
+- 涉及文件：
+  - `ast.rs`：新增 `Expr::Switch(Box<SwitchNode>)` 变体 + dump
+  - `parser.rs`：`parse_primary` 识别 `switch` 关键字作为表达式
+  - `sema/member.rs`：`check_switch` 新增 `is_expr` 参数，表达式上下文推断返回类型
+  - `sema/expr.rs`：`check_expr_inner` 处理 `Expr::Switch`
+  - `codegen_expr.rs`：`_gen` 处理 `Expr::Switch`（生成临时变量 + switch_stmt 写入值）
+  - `codegen_expr.rs`：`switch_stmt` 新增 `want`/`out_var` 参数，支持表达式上下文
+  - `codegen_fn.rs`：`gen_value_stmt` 处理 `Stmt::Switch`
+  - `expand.rs`：`expr`/`walk_children` 处理 `Expr::Switch`，新增 `walk_switch_node`
+  - `backend/mod.rs`：`kind_name` 新增 `Switch` 分支
+- 验收：`tests/core/run/switch_expr_test.ax` 通过，输出 `x=20, y=100, z=30`
+
+**第 2 步（待做）：`switch` 臂体允许块（多语句）**
+- 方案 A：`match` 臂体允许块 `{ stmt... }`，块内最后一条表达式作为臂体值
+- 与 `switch` 臂体块风格统一
+
+**第 3 步（待做）：基于 enum 的穷尽性检查**
+- 当 `scrutinee` 是 enum 类型时，sema 检查所有变体是否被 `case` 覆盖
+
+**第 4 步（待做）：结构体/元组解构模式**
+- 新增 `Pat::Struct` / `Pat::Tuple`，支持 `case Point{x,y}:` / `case (a,b):`
+
+### 建议方案
+推荐不引入独立的 `match` 关键字，而是将 match 的优点逐步吸收进 `switch`，避免 T-4 的"两者并存"问题。
 
 ### 涉及文件
-- `rust/src/frontend/parser.rs` `parse_match`
+- `rust/src/frontend/parser.rs` `parse_match`（若后续引入 match）
 - `rust/src/frontend/ast.rs` `MatchNode` / `Arm`（`body` 从 `EPtr` 改为 `Block` 或新增块字段）
 - `rust/src/sema/` `check_match`
 - `rust/src/backend/codegen_fn.rs` `match_stmt`

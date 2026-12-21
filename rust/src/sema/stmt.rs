@@ -444,7 +444,7 @@ impl<'a> Sema<'a> {
                 self.check_if(s.id, &s.tok, n, None);
             }
             Stmt::Switch(n) => {
-                self.check_switch(s.id, &s.tok, n);
+                self.check_switch(s.id, &s.tok, n, false);
             }
             Stmt::For { .. } => self.check_for(s),
             Stmt::Go { call } => self.check_go(s, call),
