@@ -59,7 +59,6 @@ pub fn kind_name(e: &ast::Expr) -> &'static str {
         ast::Expr::Try { .. } => "Try",
         ast::Expr::New { .. } => "New",
         ast::Expr::If(_) => "IfExpr",
-        ast::Expr::Match(_) => "MatchExpr",
         ast::Expr::AnonFunc { .. } => "AnonFunc",
         ast::Expr::IsType { .. } => "IsType",
         ast::Expr::GlobalRef { .. } => "GlobalRef",
@@ -2215,7 +2214,6 @@ void Reset_Handler(void) {
                         }
                     }
                 }
-                crate::frontend::ast::Stmt::Match(_) => {}
                 crate::frontend::ast::Stmt::For { body, .. } => {
                     self.collect_locals_from_stmts(&body.stmts, names);
                 }

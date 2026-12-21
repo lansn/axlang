@@ -575,22 +575,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 self.if_stmt(n, e.id, Some(&ty), Some(&tv));
                 tv
             }
-            Expr::Match(n) => {
-                let ty: Ty = match want {
-                    Some(w) => w.clone(),
-                    None => self.ty_or_int(e.id),
-                };
-                if discard && matches!(&*ty, TyS::Void | TyS::Never) {
-                    self.match_stmt(n, e.id, None, None);
-                    return String::new();
-                }
-                let tv = self.tmpn();
-                let tyc = self.cg.ct(&ty);
-                self.emit(format!("{} {};", tyc, tv));
-                self.emit(format!("memset(&{}, 0, sizeof({}));", tv, tv));
-                self.match_stmt(n, e.id, Some(&ty), Some(&tv));
-                tv
-            }
             Expr::AnonFunc { .. } => {
                 // 文稿 4.1：匿名函数值 = 合成顶层函数的地址（不捕获环境）
                 let fid = self
@@ -1877,26 +1861,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 san(&fname),
                 out.join(", ")
             );
-        }
-        if ck == "free" {
-            // free(x)：按静态类型调对应的释放函数，传变量地址（&v_x）。
-            // 释放后 helper 会把指针/长度清零，重复调用退化为空操作；
-            // 编译期则由 sema 把变量置为 Moved 拦截二次使用。
-            let arg = &args[0].k.expr;
-            let ty = self.ty_or_int(arg.id);
-            let lv = self.gen(arg, None, false, false);
-            // 运行期 borrow tracking：free 前检查是否有活跃借用 → R_BORROW_ACTIVE（113）
-            // 检查的是变量地址（与 &x 登记时的一致），而非变量值。
-            let check_addr = if lv.starts_with('&') { lv.clone() } else { format!("&({})", lv) };
-            self.emit(format!("ax_borrow_check({});", check_addr));
-            // 执行实际释放（drop_helper 或空操作）。
-            match self.cg.drop_helper(&ty) {
-                Some(h) => self.emit(format!("{}(&({}));", h, lv)),
-                None => {}
-            }
-            // 配对 ax_borrow_release：free 后移除该变量的借用记录，避免 borrow table 只增不减。
-            self.emit(format!("ax_borrow_release({});", check_addr));
-            return "((void)0)".to_string();
         }
         if ck == "unreachable" {
             // unreachable()：逻辑不可达分支，运行到达即 trap
@@ -5573,16 +5537,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         format!("{}({})", nm, out.join(", "))
     }
 
-    // ---------- match ----------
-
-    pub fn match_stmt_stmt(&mut self, s: &'a ast::N<Stmt>) {
-        let n = match &s.k {
-            Stmt::Match(n) => n,
-            _ => unreachable!(),
-        };
-        self.match_stmt(n, s.id, None, None);
-    }
-
     // ---------- switch ----------
 
     pub fn switch_stmt_stmt(&mut self, s: &'a ast::N<Stmt>) {
@@ -5675,7 +5629,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             return;
         }
 
-        // 类型 switch：按运行时 tag 比较，匹配后 ax_unbox_ref 解包绑定变量（C 层名 v_<bind>）
+        // 类型 switch：按运行时 tag 比较，匹配后解包绑定变量。
+        // 判断表达式可为 object/类（ax_box*，tag 字段、ax_unbox_ref 解包）或
+        // 联合类型（Union_<hash> 按值结构体：tag 为成员索引，用 .tag / .u.v{i} 取载荷）。
         let is_type_switch = n.arms.iter().any(|arm| {
             arm.pats
                 .iter()
@@ -5683,6 +5639,11 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         });
         if is_type_switch {
             let sv = sv_opt.expect("类型 switch 的判断表达式不应为空");
+            let is_union = matches!(&*st, TyS::Union(_));
+            let union_members = match &*st {
+                TyS::Union(members) => members.clone(),
+                _ => Vec::new(),
+            };
             let mut first = true;
             for arm in &n.arms {
                 if arm.pats.is_empty() {
@@ -5701,8 +5662,17 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                                     .slot(&pat.id)
                                     .and_then(|s| s.ty.clone())
                                     .unwrap_or_else(t_object);
-                                let tag = tag_of(&arm_ty);
-                                format!("({}->tag == {}u)", sv, tag)
+                                if is_union {
+                                    // 联合类型 tag 为成员索引（0,1,...），sv 是按值结构体：用 .tag
+                                    let idx = union_members
+                                        .iter()
+                                        .position(|m| **m == *arm_ty)
+                                        .unwrap_or(0) as u32;
+                                    format!("({}.tag == {}u)", sv, idx)
+                                } else {
+                                    let tag = tag_of(&arm_ty);
+                                    format!("({}->tag == {}u)", sv, tag)
+                                }
                             }
                             _ => unreachable!("类型 switch 的 case 由 sema 限定为 Pat::Type"),
                         })
@@ -5726,22 +5696,29 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                                 .slot(&arm.pats[0].id)
                                 .and_then(|s| s.ty.clone())
                                 .unwrap_or_else(t_object);
-                            let tag = tag_of(&arm_ty);
                             let ct = self.cg.ct(&arm_ty);
                             let lv = self.lv(bind);
-                            let pa = self.pos_args(&arm.tok);
-                            // 按运行时类型选用对应的拆箱原语：string/int/bool/float/dec 各自有专用函数，
-                            // object/类指针用 ax_unbox_ref 返回 void* 后再强转。
-                            let unbox = match &*arm_ty {
-                                TyS::Int(..) => format!("ax_unbox_int({}, {})", sv, pa),
-                                TyS::Float => format!("ax_unbox_f64({}, {})", sv, pa),
-                                TyS::Decimal => format!("ax_unbox_dec({}, {})", sv, pa),
-                                TyS::Str => format!("ax_unbox_str({}, {})", sv, pa),
-                                TyS::Bool => format!("ax_unbox_bool({}, {})", sv, pa),
-                                TyS::Object | TyS::Named(..) => {
-                                    format!("({})ax_unbox_ref({}, {}u, {})", ct, sv, tag, pa)
+                            // object/类用 ax_unbox_ref；联合类型直接按成员索引取载荷 u.v{i}。
+                            let unbox = if is_union {
+                                let idx = union_members
+                                    .iter()
+                                    .position(|m| **m == *arm_ty)
+                                    .unwrap_or(0);
+                                format!("({}){}.u.v{}", ct, sv, idx)
+                            } else {
+                                let tag = tag_of(&arm_ty);
+                                let pa = self.pos_args(&arm.tok);
+                                match &*arm_ty {
+                                    TyS::Int(..) => format!("ax_unbox_int({}, {})", sv, pa),
+                                    TyS::Float => format!("ax_unbox_f64({}, {})", sv, pa),
+                                    TyS::Decimal => format!("ax_unbox_dec({}, {})", sv, pa),
+                                    TyS::Str => format!("ax_unbox_str({}, {})", sv, pa),
+                                    TyS::Bool => format!("ax_unbox_bool({}, {})", sv, pa),
+                                    TyS::Object | TyS::Named(..) => {
+                                        format!("({})ax_unbox_ref({}, {}u, {})", ct, sv, tag, pa)
+                                    }
+                                    _ => format!("ax_unbox_ref({}, {}u, {})", sv, tag, pa),
                                 }
-                                _ => format!("ax_unbox_ref({}, {}u, {})", sv, tag, pa),
                             };
                             self.emit(format!("{} {} = {};", ct, lv, unbox));
                         }
@@ -5821,298 +5798,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             self.ind -= 1;
             self.emit("}".to_string());
             chain_open = true;
-        }
-    }
-
-    pub fn match_stmt(
-        &mut self,
-        n: &'a ast::MatchNode,
-        node_id: u32,
-        want: Option<&Ty>,
-        out_var: Option<&str>,
-    ) {
-        let st = self
-            .cg
-            .slot(&node_id)
-            .and_then(|s| s.scrut_ty.clone())
-            .unwrap_or_else(t_object);
-        if let TyS::Enum(d_id) = &*st {
-            let d_id = *d_id;
-            let scrutinee = &n.scrutinee;
-            let v = self.gen(scrutinee, None, false, false);
-            let sv = if self.is_simple(scrutinee) {
-                v
-            } else {
-                self.declare(&st, &v)
-            };
-            self.emit(format!("switch ({}) {{", sv));
-            let d = self.cg.s.typedefs.get(d_id as usize).cloned();
-            for arm in &n.arms {
-                let p = &arm.pat;
-                match &p.k {
-                    Pat::Enum { variant, .. } => {
-                        self.emit(format!(
-                            "case {}: {{",
-                            variant_val(d.as_ref(), variant)
-                        ));
-                    }
-                    Pat::Multi { pats } => {
-                        let enum_pats: Vec<&ast::N<ast::Pat>> = pats
-                            .iter()
-                            .filter(|sp| matches!(&sp.k, ast::Pat::Enum { .. }))
-                            .collect();
-                        if !enum_pats.is_empty() {
-                            for sp in &enum_pats {
-                                if let ast::Pat::Enum { variant, .. } = &sp.k {
-                                    self.emit(format!(
-                                        "case {}: ",
-                                        variant_val(d.as_ref(), variant)
-                                    ));
-                                }
-                            }
-                            self.emit("{".to_string());
-                        } else {
-                            self.emit("default: {".to_string());
-                        }
-                    }
-                    _ => {
-                        self.emit("default: {".to_string());
-                    }
-                }
-                self.ind += 1;
-                if let Some(ov) = out_var {
-                    let val = self.gen(&arm.body, Some(want.unwrap()), false, false);
-                    self.emit(format!("{} = {};", ov, val));
-                } else {
-                    // 臂体是表达式：纯表达式形态的调用（无 emit 副作用）必须
-                    // 落成语句，否则整个调用被静默丢弃（与 Stmt::Simple 同理）
-                    let v = self.gen(&arm.body, None, false, true);
-                    if !v.is_empty() && v != "0" {
-                        self.emit(format!("(void)({});", v));
-                    }
-                }
-                self.emit("break;".to_string());
-                self.ind -= 1;
-                self.emit("}".to_string());
-            }
-            self.emit("}".to_string());
-            return;
-        }
-        // 通用 if 链
-        let mut sv: Option<String> = None;
-        let mut chain_open = false;
-        if matches!(
-            &*st,
-            TyS::Result(_)
-                | TyS::Int(..)
-                | TyS::Str
-                | TyS::Bool
-                | TyS::Nullable(_)
-                | TyS::Object
-                | TyS::Named(..)
-                | TyS::Union(_)
-        ) {
-            let v = self.gen(&n.scrutinee, None, false, false);
-            sv = Some(self.declare(&st, &v));
-        }
-        let svm = sv.clone().unwrap_or_default();
-        for arm in &n.arms {
-            let cond = self.pat_cond(&arm.pat, &svm, &st);
-            let kw = match cond {
-                None => {
-                    if chain_open {
-                        "else {".to_string()
-                    } else {
-                        "{".to_string()
-                    }
-                }
-                Some(c) => {
-                    if chain_open {
-                        format!("else if ({}) {{", c)
-                    } else {
-                        format!("if ({}) {{", c)
-                    }
-                }
-            };
-            self.emit(kw);
-            self.ind += 1;
-            self.bind_pat(&arm.pat, &svm, &st);
-            if let Some(ov) = out_var {
-                let val = self.gen(&arm.body, Some(want.unwrap()), false, false);
-                self.emit(format!("{} = {};", ov, val));
-            } else {
-                // 同上：纯表达式臂体必须落成语句
-                let v = self.gen(&arm.body, None, false, true);
-                if !v.is_empty() && v != "0" {
-                    self.emit(format!("(void)({});", v));
-                }
-            }
-            self.ind -= 1;
-            self.emit("}".to_string());
-            chain_open = true;
-        }
-    }
-
-    fn pat_cond(&mut self, p: &'a ast::N<Pat>, sv: &str, st: &Ty) -> Option<String> {
-        match &p.k {
-            Pat::Wild | Pat::Bind { .. } => None,
-            // enum 分支走 switch，不进 if 链
-            Pat::Enum { .. } => None,
-            Pat::Multi { pats } => {
-                let conds: Vec<String> = pats
-                    .iter()
-                    .filter_map(|sp| self.pat_cond(sp, sv, st))
-                    .collect();
-                if conds.is_empty() {
-                    None
-                } else {
-                    Some(conds.join(" || "))
-                }
-            }
-            Pat::Lit { expr } => {
-                // `match opt { null => ... }`：对可空类型，null 即「无值」，检查 `.has`
-                if matches!(&**st, TyS::Nullable(_)) {
-                    return Some(format!("(!{}.has)", sv));
-                }
-                let lit = self.gen(expr, None, false, false);
-                if matches!(&**st, TyS::Str) {
-                    Some(format!("ax_str_eq({}, {})", sv, lit))
-                } else {
-                    Some(format!("{} == {}", sv, lit))
-                }
-            }
-            Pat::Range {
-                lo,
-                hi,
-                inclusive,
-            } => {
-                let lo_c = self.gen(lo, None, false, false);
-                let hi_c = self.gen(hi, None, false, false);
-                let op = if *inclusive { "<=" } else { "<" };
-                Some(format!("({} >= {} && {} {} {})", sv, lo_c, sv, op, hi_c))
-            }
-            Pat::Result { is_ok, .. } => Some(format!(
-                "{}.tag == {}",
-                sv,
-                if *is_ok { AX_OK } else { AX_FAIL }
-            )),
-            Pat::Type { .. } => {
-                let pty = self
-                    .cg
-                    .slot(&p.id)
-                    .and_then(|s| s.ty.clone())
-                    .unwrap_or_else(t_object);
-                // 联合类型：tag 存储在联合体结构体的 .tag 成员（uint8_t，0-based 成员索引）
-                if let TyS::Union(members) = &**st {
-                    let idx = members.iter().position(|m| **m == *pty);
-                    match idx {
-                        Some(i) => Some(format!("{}.tag == {}u", sv, i as u32)),
-                        None => Some("0".to_string()),
-                    }
-                } else {
-                    let tid = tag_of(&pty);
-                    // 两种来源的 tag 字段不同：`object` 是装箱句柄 `ax_box`（成员 `tag`），
-                    // 类引用是对象头 `T*`（成员 `__tag`，构造时写入真实类型标签）
-                    match &**st {
-                        TyS::Object => {
-                            Some(format!("({0} != NULL && {0}->tag == {1}u)", sv, tid))
-                        }
-                        _ => Some(format!("({0} != NULL && {0}->__tag == {1}u)", sv, tid)),
-                    }
-                }
-            }
-        }
-    }
-
-    fn bind_pat(&mut self, p: &'a ast::N<Pat>, sv: &str, st: &Ty) {
-        match &p.k {
-            Pat::Result { is_ok, bind } => {
-                if *is_ok {
-                    let inner: Ty = match &**st {
-                        TyS::Result(i) => i.clone(),
-                        _ => t_object(),
-                    };
-                    let innerc = self.cg.ct(&inner);
-                    self.emit(format!("{} {} = {}.u.ok;", innerc, self.lv(bind), sv));
-                } else {
-                    self.emit(format!("ax_err {} = {}.u.err;", self.lv(bind), sv));
-                }
-                // `fail(e) => print("...")` 这类不用载荷的分支，变量仍要声明；
-                // 加 (void) 让 -Werror 下也能过
-                self.emit(format!("(void){};", self.lv(bind)));
-            }
-            Pat::Type { bind, .. } => {
-                let pty = self
-                    .cg
-                    .slot(&p.id)
-                    .and_then(|s| s.ty.clone())
-                    .unwrap_or_else(t_object);
-                let tc = self.cg.ct(&pty);
-                // 联合类型：按成员索引从 .u.v{i} 提取并强转为目标类型
-                if let TyS::Union(members) = &**st {
-                    let idx = members.iter().position(|m| **m == *pty);
-                    match idx {
-                        Some(i) => self.emit(format!(
-                            "{} {} = ({}){}.u.v{};",
-                            tc,
-                            self.lv(bind),
-                            tc,
-                            sv,
-                            i as u32
-                        )),
-                        None => self.emit(format!(
-                            "{} {} = ({})0;",
-                            tc,
-                            self.lv(bind),
-                            tc
-                        )),
-                    }
-                } else {
-                    // `object` 的箱内 payload 分两种：class 装箱按 sizeof(T*) 存指针本身，
-                    // 标量装箱直接存值（按 ax_box_new 的 tag 校验解箱）
-                    match &**st {
-                        TyS::Object => {
-                            let pa = self.pos_args(&p.tok);
-                            let init = match &*pty {
-                                TyS::Bool => format!("ax_unbox_bool({}, {})", sv, pa),
-                                TyS::Int(bits, signed) => {
-                                    let raw = format!("ax_unbox_int({}, {})", sv, pa);
-                                    if *bits == 64 {
-                                        raw
-                                    } else {
-                                        format!(
-                                            "ax_narrow({}, {}, {}, {})",
-                                            raw,
-                                            bits,
-                                            if *signed { 1 } else { 0 },
-                                            pa
-                                        )
-                                    }
-                                }
-                                TyS::Float => format!("ax_unbox_f64({}, {})", sv, pa),
-                                TyS::Decimal => format!("ax_unbox_dec({}, {})", sv, pa),
-                                TyS::Str => format!("ax_unbox_str({}, {})", sv, pa),
-                                // 句柄/结构体类型（如 Mutex、WaitGroup）：从 box payload 中按类型大小拷贝还原
-                                TyS::Named(_, _) => {
-                                    format!("(*({}*)({}->payload))", tc, sv)
-                                }
-                                _ => format!("({})(*(void**)({}->payload))", tc, sv),
-                            };
-                            let b = self.lv(bind);
-                            self.emit(format!("{} {} = {};", tc, b, init));
-                        }
-                        _ => self.emit(format!("{} {} = ({}){};", tc, self.lv(bind), tc, sv)),
-                    }
-                }
-            }
-            Pat::Bind { name } => {
-                let stc = self.cg.ct(st);
-                self.emit(format!("{} {} = {};", stc, self.lv(name), sv));
-            }
-            Pat::Multi { .. } => {
-                // 多值模式不绑定变量（子模式仅限非绑定模式）
-            }
-            _ => {}
         }
     }
 

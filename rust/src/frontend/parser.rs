@@ -182,7 +182,7 @@ impl<'a> Parser<'a> {
             return Ok(self.advance());
         }
         const KEYWORDS: &[&str] = &[
-            "var", "const", "class", "type", "if", "for", "while", "match", "return", "try",
+            "var", "const", "class", "type", "if", "for", "while", "return", "try",
             "throw", "defer", "import", "static", "as",
             "in", "else", "this",
             "struct", "union", "enum", "override",
@@ -614,7 +614,7 @@ impl<'a> Parser<'a> {
     /// 与 `int f(...)`、`map<string, int> m = {}` 区分开——先跳类型前缀，再看后面是什么。
     fn top_is_stmt(&self) -> bool {
         const KW: &[&str] = &[
-            "if", "for", "while", "go", "select", "unsafe", "with", "match", "switch", "return", "break", "continue", "defer", "throw", "try", "var", "static",
+            "if", "for", "while", "go", "select", "unsafe", "with", "switch", "return", "break", "continue", "defer", "throw", "try", "var", "static",
         ];
         if KW.iter().any(|k| self.at(k)) {
             return true;
@@ -2071,10 +2071,6 @@ fn is_static_const_init(e: &Expr) -> bool {
             let n = self.parse_if()?;
             return Ok(Some(self.nn(t, Stmt::If(Box::new(n)))));
         }
-        if k == "match" {
-            let n = self.parse_match()?;
-            return Ok(Some(self.nn(t, Stmt::Match(Box::new(n)))));
-        }
         if k == "switch" {
             let n = self.parse_switch()?;
             return Ok(Some(self.nn(t, Stmt::Switch(Box::new(n)))));
@@ -2301,7 +2297,7 @@ fn is_static_const_init(e: &Expr) -> bool {
                 // `:=` 后必须有初值；允许续行（`i :=\n  42`），但若续行后已是
                 // 下一条语句/块结尾，则给 E3002 而不是让 parse_expr 报 E2001。
                 const STMT_START: &[&str] = &[
-                    "return", "if", "for", "while", "match", "var", "const", "defer",
+                    "return", "if", "for", "while", "var", "const", "defer",
                     "throw", "break", "continue", "}", ";", "EOF",
                 ];
                 if STMT_START.contains(&self.tok(0).kind.as_str()) {
@@ -2921,38 +2917,6 @@ fn is_static_const_init(e: &Expr) -> bool {
         // 普通表达式
         let expr = self.parse_expr()?;
         Ok(ForStep::Expr { expr })
-    }
-
-    fn parse_match(&mut self) -> PResult<MatchNode> {
-        let t = self.expect("match", None)?;
-        self.nl();
-        // match 条件支持子表达式括号（如 `match (a+b) { ... }`），
-        // 括号由表达式解析器（parse_paren_or_anon）正常处理。
-        let scrut = self.parse_expr()?;
-        self.nl();
-        self.expect("{", None)?;
-        let mut arms = Vec::new();
-        loop {
-            self.nl();
-            if self.at("}") {
-                break;
-            }
-            let pat = self.parse_pattern()?;
-            let ptok = pat.tok.clone();
-            self.nl();
-            self.expect("=>", None)?;
-            self.nl();
-            let body = self.parse_expr()?;
-            arms.push(Arm { tok: ptok.clone(), pat, body });
-            self.nl();
-            if self.accept(",").is_none() {
-                break;
-            }
-        }
-        self.nl();
-        self.expect("}", None)?;
-        let _ = t;
-        Ok(MatchNode { scrutinee: scrut, arms })
     }
 
     fn parse_switch(&mut self) -> PResult<SwitchNode> {
@@ -3880,10 +3844,6 @@ fn is_static_const_init(e: &Expr) -> bool {
         if k == "if" {
             let n = self.parse_if()?;
             return self.ne(t, Expr::If(Box::new(n)));
-        }
-        if k == "match" {
-            let n = self.parse_match()?;
-            return self.ne(t, Expr::Match(Box::new(n)));
         }
         if k == "this" {
             self.advance();

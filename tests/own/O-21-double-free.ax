@@ -1,5 +1,5 @@
-// EXPECT: E7001
-// free 之后变量被置为 Moved：二次 free 必须被拦截（编译期消除二次释放）
+// EXPECT: W2001
+// Route A：free 已废除，资源随作用域自动释放；重复 free 只触发 W2001 警告，不再编译报错
 int main() {
     int[] a = [1, 2, 3]
     free(a)

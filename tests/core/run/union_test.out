@@ -2,9 +2,9 @@ v=
 42
 s=
 hello
-match_int=
+switch_int=
 100
-match_str=
+switch_str=
 1
 narrowed_int=
 200

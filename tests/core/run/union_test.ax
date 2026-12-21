@@ -18,21 +18,22 @@ int main() {
     println("s=")
     println(s)  // hello
 
-    // ---------- 2. match 对联合类型（穷举 Pat::Type） ----------
+    // ---------- 2. switch 对联合类型（穷举 Pat::Type） ----------
     int|string w = 100
-    int sum = match w {
-        int a => a,
-        string b => 1,
+    int sum
+    switch w {
+        case int a: { sum = a }
+        case string b: { sum = 1 }
     }
-    println("match_int=")
+    println("switch_int=")
     println(sum)  // 100
 
     w = "x"
-    sum = match w {
-        int a => a,
-        string b => 1,
+    switch w {
+        case int a: { sum = a }
+        case string b: { sum = 1 }
     }
-    println("match_str=")
+    println("switch_str=")
     println(sum)  // 1
 
     // ---------- 3. is x as Type 运行时窄化 ----------

@@ -26,31 +26,34 @@ int main() {
     println(show(int(Level.Low)))
     println(show(int(Level.Mid)))
     println(show(int(Level.High)))
-    // match 表达式按判别值分派
+    // switch 表达式按判别值分派
     Mode m = Mode.On
-    string s = match m {
-        Mode.Off => "Off",
-        Mode.On => "On",
-        Mode.Fast => "Fast",
+    string s
+    switch m {
+        case Mode.Off: { s = "Off" }
+        case Mode.On: { s = "On" }
+        case Mode.Fast: { s = "Fast" }
     }
-    println("match Mode.On:")
+    println("switch Mode.On:")
     println(s)
     // int → enum（Mode(7) 应命中 Fast=7）
     Mode m2 = Mode(7)
-    string s2 = match m2 {
-        Mode.Off => "Off",
-        Mode.On => "On",
-        Mode.Fast => "Fast",
+    string s2
+    switch m2 {
+        case Mode.Off: { s2 = "Off" }
+        case Mode.On: { s2 = "On" }
+        case Mode.Fast: { s2 = "Fast" }
     }
-    println("match Mode(7):")
+    println("switch Mode(7):")
     println(s2)
     // 往返：enum → int → enum
     int raw = int(Reg.GPIOB)
     Reg r = Reg(raw)
-    string s3 = match r {
-        Reg.GPIOA => "A",
-        Reg.GPIOB => "B",
-        Reg.GPIOC => "C",
+    string s3
+    switch r {
+        case Reg.GPIOA: { s3 = "A" }
+        case Reg.GPIOB: { s3 = "B" }
+        case Reg.GPIOC: { s3 = "C" }
     }
     println("Reg roundtrip GPIOB:")
     println(s3)

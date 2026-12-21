@@ -3714,47 +3714,57 @@ impl<'a> Sema<'a> {
                 }
             }
         }
-        // E7013：函数体作用域退出前，检查仍持有可释放资源的局部变量。
-        // `free(x)` / 移值 / 已被 defer 接管的变量 state 为 Moved，仅剩 Live 的才会触发。
-        // 注意：`defer free(x)` 目前由 backend 在作用域末尾插入 ax_drop 调用，
-        // sema 尚未标记其 state 为 Moved，会伴随一次 E7013 误报（已知限制，见 P6-P2-T3 后续）。
+        // E7018：函数体作用域退出前，检查仍被活跃借用且会被后端自动释放的局部变量。
+        // 可释放资源若仍有借用，作用域退出释放会导致悬垂引用。
+        // 仅检查 backend 会自动释放的类型（ty_auto_drop_backend 为 true），且 state 仍为 Live。
+        // 注意：先将违规项收集到独立 Vec，再统一报错，避免 s.borrow() 与 self.err() 的可变/不可变借用冲突（E0502）。
         if !self.probe {
-            let mut undropped: Vec<(String, u32, Ty)> = Vec::new();
+            let mut violations: Vec<(String, u32)> = Vec::new();
             if let Some(s) = &self.scope {
                 let names: Vec<String> = s.borrow().names.keys().cloned().collect();
-                for name in names {
-                    if let Some(v) = s.borrow().names.get(&name) {
+                // 在持有 scope 不可变借用期间，把需要的字段复制出来；
+                // 之后立即释放借用，避免与 self.err() 的可变借用冲突（E0502）。
+                let mut candidates: Vec<(String, Ty, VarState, u32, bool)> = Vec::new();
+                for name in &names {
+                    if let Some(v) = s.borrow().names.get(name) {
                         let vi = v.borrow();
-                        if vi.is_param || vi.is_const || vi.name.starts_with('_') {
-                            continue;
-                        }
-                        // drop 指针由后端在作用域退出时自动 ax_free，不触发 E7013。
-                        // 此外，backend var_decl 已为 Str/Nullable/变长数组/Map/Result/
-                        // Object/Error/Slice/class/interface/内建句柄等注册 defer DropHelper/StrFree，
-                        // 作用域退出时自动释放，无需用户手写 free/defer free，故也不触发 E7013。
-                        // 唯一不需要且不应触发的是定长数组 [N]T（数据内嵌，无独立 heap 缓冲）。
-                        let ty_no_auto_drop = matches!(&*vi.ty, TyS::Array(_, Some(_)));
-                        if self.moves(&vi.ty) && vi.state == VarState::Live
-                            && !self.ty_auto_drop_backend(&vi.ty)
-                            && !ty_no_auto_drop
-                        {
-                            undropped.push((vi.name.clone(), vi.decl_line, vi.ty.clone()));
+                        candidates.push((
+                            name.clone(),
+                            vi.ty.clone(),
+                            vi.state.clone(),
+                            vi.decl_line,
+                            vi.is_param || vi.is_const || vi.name.starts_with('_'),
+                        ));
+                    }
+                }
+                // 作用域借用在此处结束（s 离开作用域）
+                for (name, ty, state, decl_line, skip) in candidates {
+                    if skip {
+                        continue;
+                    }
+                    if state == VarState::Live
+                        && self.ty_auto_drop_backend(&ty)
+                        && !matches!(&*ty, TyS::Array(_, Some(_)))
+                    {
+                        let root = name.split('.').next().unwrap_or(name.as_str()).split('[').next().unwrap_or(name.as_str());
+                        if self.active_borrows.contains_key(root) {
+                            violations.push((name, decl_line));
                         }
                     }
                 }
             }
-            for (name, line, ty) in undropped {
+            for (name, line) in violations {
                 let mut tok = dummy_tok();
                 tok.line = line;
                 tok.col = 1;
                 tok.eline = line;
                 tok.ecol = 2;
                 self.err(
-                    "E7013",
+                    "E7018",
                     &tok,
                     "O-22",
-                    "变量 `{0}` 的类型 {1} 是可释放资源，离开作用域时仍未释放，请在离开前调用 `free({0})`、`defer free({0})`，或将其移交给他人",
-                    &[&name, &self.ts(&ty)],
+                    "变量 `{0}` 自动释放时仍有活跃借用，会导致悬垂引用；请先结束所有借用",
+                    &[&name],
                 );
             }
         }

@@ -479,7 +479,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 matches!(&sp.k,
                     Stmt::Simple { op: None, incdec: None, .. }
                         | Stmt::If(_)
-                        | Stmt::Match(_)
                         | Stmt::Unsafe { .. }
                 )
             })
@@ -628,7 +627,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     }
                     continue;
                 }
-                if matches!(&sp.k, Stmt::If(_) | Stmt::Match(_) | Stmt::Unsafe { .. }) {
+                if matches!(&sp.k, Stmt::If(_) | Stmt::Unsafe { .. }) {
                     self.gen_value_stmt(sp, want_value.unwrap(), out_var.unwrap());
                     continue;
                 }
@@ -646,7 +645,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
     fn gen_value_stmt(&mut self, s: &'a ast::N<Stmt>, want: &Ty, out_var: &str) {
         match &s.k {
             Stmt::If(n) => self.if_stmt(n, s.id, Some(want), Some(out_var)),
-            Stmt::Match(n) => self.match_stmt(n, s.id, Some(want), Some(out_var)),
             Stmt::Unsafe { body } => {
                 self.block(Some(body), Some(want), Some(out_var));
             }
@@ -668,7 +666,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             Stmt::Simple { .. } => self.simple(s),
             Stmt::TupleAssign { .. } => self.tuple_assign(s),
             Stmt::If(_) => self.if_stmt_stmt(s),
-            Stmt::Match(_) => self.match_stmt_stmt(s),
             Stmt::Switch(_) => self.switch_stmt_stmt(s),
             Stmt::For { .. } => self.for_stmt(s),
             Stmt::While { .. } => self.while_stmt(s),
@@ -2783,10 +2780,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     || self.block_has_call(&n.then_)
                     || self.if_tail_has_call(&n.els)
             }
-            ast::Stmt::Match(n) => {
-                self.expr_has_call(&n.scrutinee)
-                    || n.arms.iter().any(|arm| self.expr_has_call(&arm.body))
-            }
             ast::Stmt::Switch(n) => {
                 n.scrutinee
                     .as_ref()
@@ -2930,10 +2923,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 self.expr_has_call(&n.cond)
                     || self.block_has_call(&n.then_)
                     || self.if_tail_has_call(&n.els)
-            }
-            ast::Expr::Match(n) => {
-                self.expr_has_call(&n.scrutinee)
-                    || n.arms.iter().any(|arm| self.expr_has_call(&arm.body))
             }
             ast::Expr::AnonFunc { body, .. } => self.block_has_call(body),
             ast::Expr::BlockLit { body } => self.block_has_call(body),

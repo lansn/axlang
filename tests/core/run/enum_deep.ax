@@ -41,12 +41,13 @@ int priority_value(Priority p) {
 }
 
 string status_name(Status s) {
-    return match s {
-        Status.Pending => "pending",
-        Status.Running => "running",
-        Status.Done => "done",
-        Status.Failed => "failed",
+    switch s {
+        case Status.Pending: { return "pending" }
+        case Status.Running: { return "running" }
+        case Status.Done: { return "done" }
+        case Status.Failed: { return "failed" }
     }
+    return "pending"
 }
 
 int main() {

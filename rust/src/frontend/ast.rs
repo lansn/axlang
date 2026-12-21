@@ -298,7 +298,6 @@ pub enum Stmt {
         rhs: Vec<EPtr>,
     },
     If(Box<IfNode>),
-    Match(Box<MatchNode>),
     Switch(Box<SwitchNode>),
     For {
         label: Option<String>,
@@ -388,12 +387,6 @@ pub enum IfTail {
     If(Box<N<IfNode>>),
 }
 
-#[derive(Clone, Debug)]
-pub struct MatchNode {
-    pub scrutinee: EPtr,
-    pub arms: Vec<Arm>,
-}
-
 /// `try` 块的语法节点。`catches` 为空表示只写了 `finally`。
 #[derive(Clone, Debug)]
 pub struct TryCatchNode {
@@ -412,13 +405,6 @@ pub struct CatchArm {
     pub name: String,
     pub name_tok: Tok,
     pub body: Block,
-}
-
-#[derive(Clone, Debug)]
-pub struct Arm {
-    pub tok: Tok,
-    pub pat: N<Pat>,
-    pub body: EPtr,
 }
 
 /// `switch (expr) { case v: ...; default: ...; }` 语句节点。
@@ -541,7 +527,6 @@ pub enum Expr {
     /// `new T(...)` / `new T<args>(...)`（P1 泛型特化：显式类型实参）
     New { path: Vec<String>, targs: Vec<TPtr>, args: Vec<N<Arg>> },
     If(Box<IfNode>),
-    Match(Box<MatchNode>),
     AnonFunc { params: Vec<N<Param>>, body: Block },
     /// 块字面量 `{ 语句... }`（P2 宏片段）：只允许作为语句宏的实参
     /// （`m({ ... })`），展开时整块 splice 到宏体内片段形参的使用点。
@@ -900,7 +885,6 @@ fn dump_stmt(s: &Stmt, tok: &Tok, ind: usize, out: &mut Vec<String>) {
             );
         }
         Stmt::If(n) => dump_if(n, ind, out),
-        Stmt::Match(n) => dump_match(n, ind, out),
         Stmt::Switch(n) => {
             w(out, ind, format!("SWITCH cond={}", n.scrutinee.as_ref().map_or_else(|| "<none>".to_string(), |e| ex(e))));
             for arm in &n.arms {
@@ -1025,13 +1009,6 @@ fn dump_if(n: &IfNode, ind: usize, out: &mut Vec<String>) {
             IfTail::Block(b) => dump_block(b, ind + 1, out),
             IfTail::If(inner) => dump_if(&inner.k, ind + 1, out),
         }
-    }
-}
-
-fn dump_match(n: &MatchNode, ind: usize, out: &mut Vec<String>) {
-    w(out, ind, format!("MATCH {}", ex(&n.scrutinee)));
-    for a in &n.arms {
-        w(out, ind + 1, format!("ARM {} => {}", dump_pat(&a.pat), ex(&a.body)));
     }
 }
 
@@ -1295,7 +1272,6 @@ pub fn ex(e: &EPtr) -> String {
             format!("STATIC_ASSERT({}, {})", ex(cond), m)
         }
         Expr::If(n) => format!("IF({}){{...}}", ex(&n.cond)),
-        Expr::Match(n) => format!("MATCH({}){{...}}", ex(&n.scrutinee)),
         Expr::AnonFunc { params, .. } => format!("ANON{}", dump_params(params)),
         Expr::BlockLit { .. } => "BLOCK-LIT".to_string(),
         Expr::IsType { kind, .. } => format!("is({})", kind),

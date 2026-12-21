@@ -670,10 +670,6 @@ impl<'a> Sema<'a> {
                 self.check_if(e.id, &e.tok, n, expected);
                 return self.ty_of(e.id).unwrap_or_else(t_void);
             }
-            Expr::Match(n) => {
-                self.check_match(e.id, &e.tok, n, expected);
-                return self.ty_of(e.id).unwrap_or_else(t_void);
-            }
             Expr::AnonFunc { params, body } => {
                 // 文稿 4.1：匿名函数是 func(...) 类型的值。需要上下文类型
                 // （赋值目标 / 实参）来确定参数与返回类型，然后按普通函数
@@ -2427,46 +2423,17 @@ impl<'a> Sema<'a> {
                 return t_void();
             }
         };
-        let errs_before = self.d.error_count;
-        let ty = self.check_expr(arg, None);
-        if self.d.error_count > errs_before {
-            return t_void();
-        }
-        if !self.freeable_ty(&ty) {
-            self.err(
-                "E7031",
-                &arg.tok,
-                "O-21",
-                "`{0}` 不含可释放的堆内存（可释放：string、数组、map、object、class 实例）",
-                &[&name],
-            );
-            return t_void();
-        }
-        self.sl(arg.id).ty = Some(ty);
-        // O-21：free 之前检查是否有活跃借用，防止释放被借用的对象
-        if let Some(kind) = self.active_borrows.get(&name) {
-            let k = match kind {
-                BorrowKind::Const => "只读",
-                BorrowKind::Mut => "可变",
-            };
-            self.err(
-                "E7014",
-                &arg.tok,
-                "O-21",
-                "变量 `{0}` 正在被{1}借用，不能释放；先结束借用或移交所有权",
-                &[&name as &dyn std::fmt::Display, &k],
-            );
-            return t_void();
-        }
-        // 释放后从活跃借用表移除（若之前有借用记录）
-        self.active_borrows.remove(&name);
-        // 所有权独占转移：释放后变量失效，二次使用由 E7001 拦截。
-        if let Some(v) = self.lookup_var(&name) {
-            v.borrow_mut().state = VarState::Moved;
-        } else if let Some(g) = self.globals.get(&name) {
-            g.borrow_mut().state = VarState::Moved;
-        }
-        self.sl(e.id).ckind = Some("free");
+        let _ = self.check_expr(arg, None);
+        // W2001：free 已废除，资源随作用域自动释放，无需手动调用。
+        // 不再标记 Moved，不再从 active_borrows 移除，也不生成释放代码；
+        // 作用域退出时由后端统一 ax_drop/ax_str_free/ax_box_free。
+        self.warn(
+            "W2001",
+            &arg.tok,
+            "O-21",
+            "`free({0})` 已废除，资源随作用域自动释放，无需手动调用",
+            &[&name],
+        );
         t_void()
     }
 

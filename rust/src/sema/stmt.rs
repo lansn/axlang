@@ -59,46 +59,56 @@ impl<'a> Sema<'a> {
             }
         }
 
-        // E7013：可释放资源的局部变量离开作用域时仍未显式释放或移交。
-        // `free(x)` / 移值 / 返回等已把 state 置为 Moved，仅剩 Live 的才会触发。
-        // 探测模式（循环首遍）不产出诊断；参数、const、`_` 前缀变量不作要求。
-        // arena 块内由 arena 统一管理内存，变量无需单独 free，故跳过 E7013。
-        // 先采集再上报，避免在持有 VarInfo 借用时可变借用 self（E0502）。
+        // E7018：自动释放前无活跃借用（可释放资源若仍被借用，作用域退出释放会导致悬垂引用）。
+        // 仅检查 backend 会自动释放的类型（ty_auto_drop_backend 为 true），且 state 仍为 Live。
+        // 注意：先将违规项收集到独立 Vec，再统一报错，避免 s.borrow() 与 self.err() 的可变/不可变借用冲突（E0502）。
         if !self.probe {
-            let mut undropped: Vec<(String, u32, Ty)> = Vec::new();
+            let mut violations: Vec<(String, u32)> = Vec::new();
             if let Some(s) = &self.scope {
                 let names: Vec<String> = s.borrow().names.keys().cloned().collect();
-                for name in names {
-                    if let Some(v) = s.borrow().names.get(&name) {
+                // 在持有 scope 不可变借用期间，把需要的字段复制出来；
+                // 之后立即释放借用，避免与 self.err() 的可变借用冲突（E0502）。
+                let mut candidates: Vec<(String, Ty, VarState, u32, bool)> = Vec::new();
+                for name in &names {
+                    if let Some(v) = s.borrow().names.get(name) {
                         let vi = v.borrow();
-                        if vi.is_param || vi.is_const || vi.name.starts_with('_') {
-                            continue;
-                        }
-                        // drop 指针由后端在作用域退出时自动 ax_free，不触发 E7013。
-                        // Object/Map/Str/Array/class 等 backend 已在 var_decl
-                        // 注册 DropHelper/StrFree，作用域退出自动释放，也不触发 E7013。
-                        // 固定长度数组 [N]T 数据内嵌、无独立堆缓冲，无需释放，亦豁免。
-                        if self.moves(&vi.ty) && vi.state == VarState::Live
-                            && !self.ty_auto_drop_backend(&vi.ty)
-                            && !matches!(&*vi.ty, TyS::Array(_, Some(_)))
-                        {
-                            undropped.push((vi.name.clone(), vi.decl_line, vi.ty.clone()));
+                        candidates.push((
+                            name.clone(),
+                            vi.ty.clone(),
+                            vi.state.clone(),
+                            vi.decl_line,
+                            vi.is_param || vi.is_const || vi.name.starts_with('_'),
+                        ));
+                    }
+                }
+                // 作用域借用在此处结束（s 离开作用域）
+                for (name, ty, state, decl_line, skip) in candidates {
+                    if skip {
+                        continue;
+                    }
+                    if state == VarState::Live
+                        && self.ty_auto_drop_backend(&ty)
+                        && !matches!(&*ty, TyS::Array(_, Some(_)))
+                    {
+                        let root = name.split('.').next().unwrap_or(name.as_str()).split('[').next().unwrap_or(name.as_str());
+                        if self.active_borrows.contains_key(root) {
+                            violations.push((name, decl_line));
                         }
                     }
                 }
             }
-            for (name, line, ty) in undropped {
+            for (name, line) in violations {
                 let mut tok = super::dummy_tok();
                 tok.line = line;
                 tok.col = 1;
                 tok.eline = line;
                 tok.ecol = 2;
                 self.err(
-                    "E7013",
+                    "E7018",
                     &tok,
                     "O-22",
-                    "变量 `{0}` 的类型 {1} 是可释放资源，离开作用域时仍未释放，请在离开前调用 `free({0})`、`defer free({0})`，或将其移交给他人",
-                    &[&name, &self.ts(&ty)],
+                    "变量 `{0}` 自动释放时仍有活跃借用，会导致悬垂引用；请先结束所有借用",
+                    &[&name],
                 );
             }
         }
@@ -432,9 +442,6 @@ impl<'a> Sema<'a> {
             Stmt::TupleAssign { lhs, rhs } => self.check_tuple_assign(s, lhs, rhs),
             Stmt::If(n) => {
                 self.check_if(s.id, &s.tok, n, None);
-            }
-            Stmt::Match(n) => {
-                self.check_match(s.id, &s.tok, n, None);
             }
             Stmt::Switch(n) => {
                 self.check_switch(s.id, &s.tok, n);
@@ -1380,72 +1387,11 @@ impl<'a> Sema<'a> {
         }
     }
 
-    /// `match` 是否穷尽：一定会选中一条臂并产出一个值，因此作为块的最后一语句时
-    /// 能保证块“返回”（用于 E2006 路径检查）。判据与 `check_match` 保持一致：
-    /// 有 `_`/绑定臂即穷尽；`result<T>` 同时有 ok 与 fail 臂即穷尽；`bool` 同时有
-    /// true 与 false 臂即穷尽。
-    fn match_is_exhaustive(&self, n: &ast::MatchNode) -> bool {
-        if n.arms.is_empty() {
-            return false;
-        }
-        let mut has_wild = false;
-        let mut result_ok = false;
-        let mut result_fail = false;
-        let mut bool_true = false;
-        let mut bool_false = false;
-        for arm in &n.arms {
-            match &arm.pat.k {
-                ast::Pat::Wild | ast::Pat::Bind { .. } => has_wild = true,
-                ast::Pat::Multi { pats } => {
-                    if pats
-                        .iter()
-                        .any(|p| matches!(&p.k, ast::Pat::Wild | ast::Pat::Bind { .. }))
-                    {
-                        has_wild = true;
-                    }
-                }
-                ast::Pat::Result { is_ok, .. } => {
-                    if *is_ok {
-                        result_ok = true;
-                    } else {
-                        result_fail = true;
-                    }
-                }
-                ast::Pat::Lit { expr } => match &expr.k {
-                    Expr::BoolLit { value } => {
-                        if *value {
-                            bool_true = true;
-                        } else {
-                            bool_false = true;
-                        }
-                    }
-                    _ => {}
-                },
-                _ => {}
-            }
-        }
-        if has_wild {
-            return true;
-        }
-        let st = self.ty_of(n.scrutinee.id);
-        match st.as_deref() {
-            Some(TyS::Result(_)) => result_ok && result_fail,
-            Some(TyS::Bool) => bool_true && bool_false,
-            _ => false,
-        }
-    }
-
     pub fn stmt_must_exit(&self, s: &ast::SPtr) -> bool {
         match &s.k {
             Stmt::Return { .. } | Stmt::Throw { .. } | Stmt::Break { .. } | Stmt::Continue { .. } => true,
             Stmt::Block(b) => self.block_must_exit_block(b),
             Stmt::If(n) => self.ifnode_must_exit(n),
-            Stmt::Match(n) => {
-                if self.match_is_exhaustive(n) {
-                    return true;
-                }
-                !n.arms.is_empty() && n.arms.iter().all(|a| self.expr_must_exit(&a.body))
-            }
             Stmt::Switch(n) => {
                 // switch 有 default 且所有分支都必须退出时，整体才算退出；
                 // 无 default 时存在“无命中”落空路径，保守返回 false。
@@ -1488,12 +1434,6 @@ impl<'a> Sema<'a> {
         match &e.k {
             Expr::Call { .. } => true,
             Expr::If(n) => self.ifnode_must_exit(n),
-            Expr::Match(n) => {
-                if self.match_is_exhaustive(n) {
-                    return true;
-                }
-                !n.arms.is_empty() && n.arms.iter().all(|a| self.expr_must_exit(&a.body))
-            }
             _ => false,
         }
     }
@@ -1514,7 +1454,7 @@ impl<'a> Sema<'a> {
                 rhs: None,
                 incdec: None,
             } => self.ty_of(lhs.id),
-            Stmt::If(..) | Stmt::Match(..) | Stmt::Switch(..) => self.ty_of(last.id),
+            Stmt::If(..) | Stmt::Switch(..) => self.ty_of(last.id),
             _ => Some(t_void()),
         }
     }
@@ -1838,12 +1778,6 @@ impl<'a> Sema<'a> {
                         ast::IfTail::Block(b) => self.block_assigns_var(b, var),
                         ast::IfTail::If(inner) => self.ifnode_assigns_var(inner, var),
                     })
-            }
-            ast::Stmt::Match(m) => {
-                m.arms.iter().any(|a| match &a.body.k {
-                    ast::Expr::BlockLit { body: b } => self.block_assigns_var(b, var),
-                    _ => false,
-                })
             }
             ast::Stmt::For { kind, body, .. } => {
                 match kind {

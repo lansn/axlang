@@ -2338,131 +2338,6 @@ impl<'a> Sema<'a> {
 
     // ---------------------------------------------------------------- match
 
-    pub fn check_match(
-        &mut self,
-        mid: u32,
-        tok: &crate::frontend::lexer::Tok,
-        n: &ast::MatchNode,
-        expected: Option<&Ty>,
-    ) {
-        let st = self.check_expr(&n.scrutinee, None);
-        self.sl(mid).scrut_ty = Some(st.clone());
-        let mut seen_variants: HashSet<String> = HashSet::new();
-        let mut seen_lits: HashSet<String> = HashSet::new();
-        let mut has_wild = false;
-        let mut arm_tys: Vec<Ty> = Vec::new();
-        for arm in &n.arms {
-            self.push_scope();
-            self.check_pattern(&arm.pat, &st, &mut seen_variants, &mut seen_lits, has_wild);
-            if matches!(arm.pat.k, ast::Pat::Wild | ast::Pat::Bind { .. }) {
-                has_wild = true;
-            } else if let ast::Pat::Multi { pats } = &arm.pat.k {
-                if pats.iter().any(|p| matches!(&p.k, ast::Pat::Wild | ast::Pat::Bind { .. })) {
-                    has_wild = true;
-                }
-            }
-            let t = self.check_expr(&arm.body, expected);
-            // 注意：不能把臂值类型写回 `arm.pat.id`——类型模式（`Dog d`）已在
-            // check_pattern 里把该节点的 ty 存成被匹配的目标类型，臂值类型是
-            // 另一件事。写回会把它覆盖成 void/臂类型，codegen 判 tag 时全错。
-            arm_tys.push(t);
-            self.pop_scope();
-        }
-        // 穷尽
-        if let TyS::Enum(did) = &*st {
-            let d = match self.typedefs.get(*did as usize) {
-                Some(d) => d.clone(),
-                None => return,
-            };
-            if !has_wild {
-                let missing: Vec<String> = d
-                    .variants
-                    .iter()
-                    .filter(|v| !seen_variants.contains(&format!("{}#{}", d.id, v)))
-                    .cloned()
-                    .collect();
-                if !missing.is_empty() {
-                    self.err("E6001", tok, "文稿 5.3", "`match` 非穷尽：缺少 {0}", &[&missing.join(", ")]);
-                }
-            }
-        } else if let TyS::Result(_) = &*st {
-            if !has_wild {
-                let has_ok = seen_variants.contains("ok");
-                let has_fail = seen_variants.contains("fail");
-                if !has_ok && !has_fail {
-                    self.err("E6001", tok, "文稿 5.3", "`match` 非穷尽：缺少 ok 与 fail", &[]);
-                } else if !has_ok {
-                    self.err("E6001", tok, "文稿 5.3", "`match` 非穷尽：缺少 ok(...)", &[]);
-                } else if !has_fail {
-                    self.err("E6001", tok, "文稿 5.3", "`match` 非穷尽：缺少 fail(...)", &[]);
-                }
-            }
-        } else if matches!(&*st, TyS::Object) {
-            if !has_wild {
-                self.err("E6002", tok, "文稿 5.3", "对 `object` 的 `match` 必须有 `_` 分支", &[]);
-            }
-        } else if let TyS::Union(members) = &*st {
-            // P7：联合类型 match 穷举——每个成员都必须有对应的 Pat::Type 分支，或有 _ 分支
-            if !has_wild {
-                let mut seen_indices: HashSet<usize> = HashSet::new();
-                for arm in &n.arms {
-                    if let ast::Pat::Type { ty, .. } = &arm.pat.k {
-                        let member_ty = self.resolve_type(ty);
-                        for (i, m) in members.iter().enumerate() {
-                            if **m == *member_ty {
-                                seen_indices.insert(i);
-                                break;
-                            }
-                        }
-                    }
-                }
-                let missing: Vec<String> = members
-                    .iter()
-                    .enumerate()
-                    .filter(|(i, _)| !seen_indices.contains(i))
-                    .map(|(_, m)| self.ts(m))
-                    .collect();
-                if !missing.is_empty() {
-                    self.err(
-                        "E6001",
-                        tok,
-                        "文稿 5.3",
-                        "`match` 对联合类型非穷尽：缺少 {0}",
-                        &[&missing.join(", ")],
-                    );
-                }
-            }
-        } else if !has_wild {
-            self.err("E6002", tok, "文稿 5.3", "对 {0} 的 `match` 必须有 `_` 分支", &[&self.ts(&st)]);
-        }
-        if let Some(exp) = expected {
-            if !matches!(&**exp, TyS::Void) {
-                let mut base: Option<Ty> = None;
-                for t in &arm_tys {
-                    if matches!(&**t, TyS::Never | TyS::Void) {
-                        continue;
-                    }
-                    match &base {
-                        None => base = Some(t.clone()),
-                        Some(b) => {
-                            if t != b {
-                                self.err("E4014", tok, "文稿 5.3", "`match` 分支类型不一致：{0} vs {1}", &[&self.ts(b), &self.ts(t)]);
-                                break;
-                            }
-                        }
-                    }
-                }
-                if base.is_some() && arm_tys.iter().any(|t| matches!(&**t, TyS::Void)) {
-                    self.err("E6007", tok, "文稿 5.3", "`match` 作表达式时分支不能是 void", &[]);
-                }
-                let ty = base.unwrap_or_else(|| exp.clone());
-                self.sl(mid).ty = Some(ty);
-                return;
-            }
-        }
-        self.sl(mid).ty = Some(t_void());
-    }
-
     // ---------------------------------------------------------------- switch
 
     pub fn check_switch(
@@ -2493,12 +2368,12 @@ impl<'a> Sema<'a> {
                     "类型 `switch` 需要一个 object/类 类型的判断表达式",
                     &[],
                 );
-            } else if !matches!(&*st, TyS::Object | TyS::Named(..)) {
+            } else if !matches!(&*st, TyS::Object | TyS::Named(..) | TyS::Union(_)) {
                 self.err(
                     "E4028",
                     tok,
                     "文稿 5.4",
-                    "类型 `switch` 的判断表达式必须是 object 或类类型，得到 {0}",
+                    "类型 `switch` 的判断表达式必须是 object、类或联合类型，得到 {0}",
                     &[&self.ts(&st)],
                 );
             }

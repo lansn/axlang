@@ -90,12 +90,13 @@ int main() {
     }
     print("while_C6 w6=", w6, "\n")
 
-    // ============ match：C1(true) ============
-    // match arm body 是表达式，用三元表达式体现复合条件
-    int m1 = match 42 {
-        _ => (1 & 2 == 0 || 3 > 2) ? 71 : 0
+    // ============ switch：C1(true) ============
+    // switch arm body 是语句块，用三元表达式体现复合条件
+    int m1
+    switch 42 {
+        default: { m1 = (1 & 2 == 0 || 3 > 2) ? 71 : 0 }
     }
-    print("match_C1 m1=", m1, "\n")
+    print("switch_C1 m1=", m1, "\n")
 
     // ============ switch：C1(true) ============
     int s1 = 0

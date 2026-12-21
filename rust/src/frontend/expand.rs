@@ -39,7 +39,7 @@ use std::collections::HashMap;
 use crate::diag::Diags;
 use crate::frontend::ast::{
     Block, CatchArm, EPtr, Expr, ForInit, ForKind, ForStep, IfNode, IfTail,
-    Item, MacroBody, MatchNode, Member, Module, Pat, SPart, SPtr, Stmt,
+    Item, MacroBody, Member, Module, Pat, SPart, SPtr, Stmt,
     SwitchNode, TryCatchNode, Ty,
 };
 use crate::frontend::lexer::{Lexer, StrPart, Tok, TokVal};
@@ -228,13 +228,6 @@ impl<'a> Expander<'a> {
                 }
             }
             Stmt::If(n) => self.expand_if_node(n, d, depth),
-            Stmt::Match(m) => {
-                self.expand_expr(&mut m.scrutinee, d, depth);
-                for arm in &mut m.arms {
-                    walk_pat(&mut arm.pat.k, &mut |x| self.expand_expr(x, d, depth));
-                    self.expand_expr(&mut arm.body, d, depth);
-                }
-            }
             Stmt::Switch(sw) => {
                 if let Some(scr) = &mut sw.scrutinee {
                     self.expand_expr(scr, d, depth);
@@ -405,13 +398,6 @@ impl<'a> Expander<'a> {
                         walk_pat(&mut p.k, &mut g);
                     }
                     self.splice_frags(&mut arm.body, frags, d);
-                }
-            }
-            Stmt::Match(m) => {
-                self.splice_tree(&mut m.scrutinee, frags, d);
-                for arm in &mut m.arms {
-                    walk_pat(&mut arm.pat.k, &mut |x| self.splice_tree(x, frags, d));
-                    self.splice_tree(&mut arm.body, frags, d);
                 }
             }
             Stmt::TryCatch(n) => {
@@ -729,7 +715,6 @@ impl Hyg {
                 }
             }
             Stmt::If(n) => self.if_node(n),
-            Stmt::Match(m) => self.match_node(m),
             Stmt::Switch(sw) => self.switch_node(sw),
             Stmt::For { label: _, kind, body } => {
                 match kind {
@@ -837,16 +822,6 @@ impl Hyg {
         }
     }
 
-    fn match_node(&mut self, m: &mut MatchNode) {
-        self.expr(&mut m.scrutinee);
-        for arm in m.arms.iter_mut() {
-            self.push();
-            self.pat(&mut arm.pat.k);
-            self.expr(&mut arm.body);
-            self.pop();
-        }
-    }
-
     fn switch_node(&mut self, sw: &mut SwitchNode) {
         if let Some(scr) = &mut sw.scrutinee {
             self.expr(scr);
@@ -943,10 +918,6 @@ impl Hyg {
         match &mut e.k {
             Expr::If(n) => {
                 self.if_node(n);
-                return;
-            }
-            Expr::Match(m) => {
-                self.match_node(m);
                 return;
             }
             _ => {}
@@ -1209,13 +1180,6 @@ fn walk_children(e: &mut Expr, f: &mut dyn FnMut(&mut EPtr)) {
         Expr::If(n) => {
             walk_if_node(n, f);
         }
-        Expr::Match(m) => {
-            f(&mut m.scrutinee);
-            for arm in &mut m.arms {
-                walk_pat(&mut arm.pat.k, f);
-                f(&mut arm.body);
-            }
-        }
         Expr::AnonFunc { body, .. } => walk_block_children(body, f),
         Expr::BlockLit { body } => walk_block_children(body, f),
         Expr::IsType { expr: Some(x), .. } => f(x),
@@ -1288,13 +1252,6 @@ fn walk_stmt_children(s: &mut Stmt, f: &mut dyn FnMut(&mut EPtr)) {
                     IfTail::Block(b) => walk_block_children(b, f),
                     IfTail::If(nn) => walk_if_node(&mut nn.k, f),
                 }
-            }
-        }
-        Stmt::Match(m) => {
-            f(&mut m.scrutinee);
-            for arm in &mut m.arms {
-                walk_pat(&mut arm.pat.k, f);
-                f(&mut arm.body);
             }
         }
         Stmt::Switch(sw) => {
