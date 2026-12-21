@@ -1,0 +1,12 @@
+// 测试 ref mut / ref const 参数声明（main 中不使用局部变量声明）
+void add_one(ref mut int x) {
+    x = x + 1;
+}
+
+int get_value(ref const int x) {
+    return x;
+}
+
+int main() {
+    return 0;
+}

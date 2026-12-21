@@ -737,7 +737,7 @@ no-short-circuit: hits=1 val=true
 | switch | `switch e { case ... }` | 分支选择（向 Go 靠齐，见 3.4.5） |
 | unsafe | `unsafe { }` | 不安全块 |
 | go | `go f();` | Go 风格并发：在新线程中启动 `f()`，不等待结果（fire-and-forget） |
-| chan op | `ch <- v` / `v <- ch` | 通道收发：向通道发送值 / 从通道接收并赋值 |
+| chan op | `ch <- v` / `v = <-ch` | 通道收发：向通道发送值 / 从通道接收并赋值 |
 
 #### 3.4.1 for 循环变体
 
@@ -894,12 +894,12 @@ go bar(1, 2);      // 带参数的并发调用
 
 ```ax
 ch <- v;           // 发送（语句）：将 v 发送到通道 ch（ch 为 Channel 类型）
-v <- ch;           // 接收（语句）：从通道 ch 接收一个值，赋给 v（ch 为 Channel 类型）
+v = <-ch;           // 接收（语句）：从通道 ch 接收一个值，赋给 v（ch 为 Channel 类型）
 int x = <-ch;      // 表达式形式（接收）：从通道 ch 接收一个值作为表达式结果
 ch <- v            // 表达式形式（发送）：向通道 ch 发送 v，作为更大表达式的一部分或单独成句
 ```
 
-- 左操作数为 Channel → 发送（`ch <- v`）；右操作数为 Channel → 接收（`v <- ch`）。
+- 左操作数为 Channel → 发送（`ch <- v`）；右操作数为 Channel → 接收（`v = <-ch` 的 `ch` 为 Channel）。
 - 通道元素类型为 `int`。
 - 表达式形式 `<-ch` 可用于任意表达式位置，返回 `int`。
 - 表达式形式 `ch <- v` 可用于任意表达式位置，返回 `int`（发送结果码，0 表示成功）。

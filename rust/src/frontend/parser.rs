@@ -522,17 +522,9 @@ impl<'a> Parser<'a> {
         if self.at("macro") {
             return Ok(vec![self.parse_macro_decl()?]);
         }
-        // 模块级全局变量声明：var name = init / var ty name = init / ty name = init / ty name
+        // 模块级全局变量声明：var name = init
         if self.at("var") {
             return self.parse_module_var_or_top_stmt(vis, attrs);
-        }
-        // 显式类型但无 var 关键字：int count = 0 / Mutex mu / public int count = 0
-        // int buf[5] / int buf[sizeof(int)]：数组长度表达式也属于变量声明，非函数
-        if self.tok(0).is("IDENT") && self.tok(1).is("IDENT") {
-            let third = self.tok(2).kind.clone();
-            if third == "=" || third == "NL" || third == ";" || third == "}" || third == "EOF" || third == "[" {
-                return self.parse_module_var_or_top_stmt(vis, attrs);
-            }
         }
         // 顶层语句：入口文件里合法（包成隐式 `main`），被 import 的模块里由 sema 报 E3024。
         // 放在 parse_func 之前，避免先把 `Println("x")` 当函数声明去解析再报一条莫名其妙的错。
@@ -545,21 +537,12 @@ impl<'a> Parser<'a> {
                 self.sync();
                 return Ok(vec![]);
             }
-            // 模块级显式类型变量声明：int count = 0 / string[] flagNames = []
-            // 避免进入 parse_stmt 生成 Stmt::VarDecl 后被 E3024 拦截
-            if self.is_module_var_decl() {
-                return self.parse_module_var_or_top_stmt(vis, attrs);
-            }
             let st = match self.parse_stmt() {
                 Ok(Some(st)) => st,
                 Ok(None) => return Ok(vec![]),
                 Err(e) => return Err(e),
             };
-            // 模块级变量声明：
-            // - `:=` 短变量声明（is_var: true）在模块级合法，因为顶层语句会被包成隐式 main，
-            //   等价于在 main 内部写 `sum := 0`。
-            // - 显式类型的模块级变量声明（is_var: false，如 `int sum = 0`）→ E3024。
-            if let Stmt::VarDecl { names, is_var, .. } = &st.k {
+            if let Stmt::VarDecl { names, .. } = &st.k {
                 let first = names.first().and_then(|n| n.chars().next());
                 if first.map_or(false, |c| c.is_ascii_uppercase()) {
                     let first_name = names.first().map(|s| s.as_str()).unwrap_or("");
@@ -569,16 +552,9 @@ impl<'a> Parser<'a> {
                     self.sync();
                     return Ok(vec![]);
                 }
-                if *is_var {
-                    // `:=` 短变量声明：加入顶层语句，由后续包成 main 的逻辑处理
-                    self.top_stmts.push(st);
-                    self.expect_term();
-                    return Ok(vec![]);
-                }
-                self.err("E3024", Some(&st.tok), "文稿 9.4",
-                    "模块级不能声明变量（只能 const）；入口文件的顶层语句会被包成 main，不能带可见性修饰词",
-                    &[]);
-                self.sync();
+                // 顶层 `var name = init`：加入顶层语句，由隐式 main 包成局部变量处理
+                self.top_stmts.push(st);
+                self.expect_term();
                 return Ok(vec![]);
             }
             self.top_stmts.push(st);
@@ -611,54 +587,51 @@ impl<'a> Parser<'a> {
 
     /// 顶层这一行是「语句」而不是「声明」吗？
     /// 入口文件允许顶层语句（文稿 9.4），所以要能把 `int x = 1`、`f(...)`、`a.b = 1`、`x++`
-    /// 与 `int f(...)`、`map<string, int> m = {}` 区分开——先跳类型前缀，再看后面是什么。
+    /// 顶层这一行是「语句」而不是「声明」吗？
+    /// 入口文件允许顶层语句（文稿 9.4），如 `Println("x")`、`x = 1`、`f()` 等。
+    /// `var name = init` 和 `const NAME = ...` 已在 parse_top_item 中单独处理，
+    /// 不需在此识别。
     fn top_is_stmt(&self) -> bool {
         const KW: &[&str] = &[
-            "if", "for", "go", "select", "unsafe", "with", "switch", "return", "break", "continue", "defer", "throw", "try", "var", "static",
+            "if", "for", "go", "select", "unsafe", "with", "switch", "return", "break", "continue", "defer", "throw", "try", "var",
         ];
         if KW.iter().any(|k| self.at(k)) {
             return true;
         }
-        if !self.tok(0).is("IDENT") {
-            return false;
-        }
-        // 跳类型前缀：`int`、`int[]`、`T?`、`map<K, V>`、`a.b.C`
-        let mut k = 1usize;
-        loop {
-            if self.tok(k).is("[") && self.tok(k + 1).is("]") {
-                k += 2;
-            } else if self.tok(k).is("?") {
-                k += 1;
-            } else if self.tok(k).is("*") {
-                k += 1;
-            } else if self.tok(k).is("<") {
-                let mut depth = 0usize;
-                loop {
-                    if self.tok(k).is("EOF") {
-                        return false;
-                    }
-                    if self.tok(k).is("<") {
-                        depth += 1;
-                    } else if self.tok(k).is(">") {
-                        depth -= 1;
-                        if depth == 0 {
-                            k += 1;
-                            break;
-                        }
-                    }
-                    k += 1;
-                }
-            } else if self.tok(k).is(".") && self.tok(k + 1).is("IDENT") {
-                k += 2;
-            } else {
-                break;
+        // IDENT 开头：表达式语句（Println("x")、x = 1、f() 等）或标签（label: for）
+        if self.tok(0).is("IDENT") {
+            // 标签语法：label: for
+            if self.tok(1).is(":") && self.tok(2).is("for") {
+                return true;
             }
+            // 试探：是否为函数声明 `TypeName funcName(...)`？
+            // 返回类型可为任意形式（int / int* / int[] / string[][] / Future<int> / map<K,V>? 等）。
+            // 模式：IDENT [*|[]|?|<...>]* IDENT ( —— 用 token 形状直接判断。
+            let mut idx = 1usize;
+            loop {
+                if self.tok(idx).is("*") || self.tok(idx).is("?") {
+                    idx += 1;
+                } else if self.tok(idx).is("[") && self.tok(idx + 1).is("]") {
+                    idx += 2;
+                } else if self.tok(idx).is("<") {
+                    // 泛型参数 `<...>`，支持嵌套
+                    let mut depth = 1i32;
+                    idx += 1;
+                    while depth > 0 {
+                        if self.tok(idx).is("<") { depth += 1; }
+                        else if self.tok(idx).is(">") { depth -= 1; }
+                        idx += 1;
+                    }
+                } else {
+                    break;
+                }
+            }
+            if self.tok(idx).is("IDENT") && self.tok(idx + 1).is("(") {
+                return false;
+            }
+            return true;
         }
-        // `类型 名 =` → 局部变量声明（语句）；`类型 名 (` → 函数声明
-        if self.tok(k).is("IDENT") {
-            return self.tok(k + 1).is("=");
-        }
-        true
+        false
     }
 
     fn parse_func(&mut self, attrs: Vec<Attr>, vis: Option<String>, is_export: bool, is_async: bool) -> PResult<N<Item>> {
@@ -864,39 +837,16 @@ impl<'a> Parser<'a> {
                 Item::VarDecl { vis, ty: None, names: vec![nm], inits: init, attrs },
             ))
         } else {
-            // 无 var 关键字：必须是类型名 ty name [= init]
-            ty = Some(self.parse_type()?);
-            let name = self.expect_ident("变量名")?;
-            // 数组后缀：`int buf[5]` / `int buf[sizeof(int)]` —— [len] 属于类型，不是表达式
-            if self.at("[") {
-                let tok = self.tok(0).clone();
-                self.advance();
-                self.nl();
-                let len = if self.at("]") {
-                    self.advance();
-                    None
-                } else {
-                    let e = self.parse_expr()?;
-                    self.nl();
-                    self.expect("]", None)?;
-                    Some(e)
-                };
-                if let Some(t) = ty.take() {
-                    ty = Some(self.ne(tok, Ty::Array { elem: t, len })?);
-                }
-            }
-            let init = if self.accept("=").is_some() {
-                self.nl();
-                vec![self.parse_expr()?]
-            } else {
-                vec![]
-            };
-            let nm = name.text().to_string();
-            self.expect_term();
-            Ok(self.nn(
-                t,
-                Item::VarDecl { vis, ty, names: vec![nm], inits: init, attrs },
-            ))
+            // 调用方（parse_module_var_or_top_stmt）已保证当前 token 是 `var`，
+            // 此分支不可达，仅作类型检查器闭环。
+            let tk = self.tok(0).clone();
+            self.err("E2001", Some(&tk), "G-1", "期望 `var` 关键字", &[]);
+            Err(ParseError {
+                code: "E2001",
+                msg: "期望 `var` 关键字".to_string(),
+                tok: tk,
+                rule: "G-1",
+            })
         }
     }
 
@@ -905,13 +855,11 @@ impl<'a> Parser<'a> {
 /// 隐式 main 内的局部变量，避免全局变量零初始化后未被赋值的问题。
 fn parse_module_var_or_top_stmt(&mut self, vis: Option<String>, attrs: Vec<Attr>) -> PResult<Vec<N<Item>>> {
     let item = self.parse_module_var(vis, attrs)?;
-    if let Item::VarDecl { names, inits, attrs, ty, .. } = &item.k {
+            if let Item::VarDecl { names, inits, attrs, .. } = &item.k {
         let needs_runtime_init = inits.iter().any(|init| !Self::is_static_const_init(&init.k));
         if needs_runtime_init {
             for (name, init) in names.iter().zip(inits.iter()) {
                 let st = Stmt::VarDecl {
-                    explicit_ty: ty.clone(),
-                    is_var: false,
                     names: vec![name.clone()],
                     inits: vec![init.clone()],
                     attrs: attrs.clone(),
@@ -938,53 +886,6 @@ fn is_static_const_init(e: &Expr) -> bool {
         _ => false,
     }
 }
-
-/// 判断当前位置是否为模块级显式类型变量声明：`int count = 0` / `string[] flagNames = []`
-    /// 用于区分“模块级变量声明（应生成 Item::VarDecl）”与“语句表达式（应生成 Stmt + E3024）”。
-    fn is_module_var_decl(&self) -> bool {
-        if !self.tok(0).is("IDENT") {
-            return false;
-        }
-        let mut k = 1usize;
-        // 跳过类型前缀（同 top_is_stmt）：int / int[] / T? / *T / map<K, V> / a.b.C
-        loop {
-            if self.tok(k).is("[") && self.tok(k + 1).is("]") {
-                k += 2;
-            } else if self.tok(k).is("?") {
-                k += 1;
-            } else if self.tok(k).is("*") {
-                k += 1;
-            } else if self.tok(k).is("<") {
-                let mut depth = 0usize;
-                loop {
-                    if self.tok(k).is("EOF") {
-                        return false;
-                    }
-                    if self.tok(k).is("<") {
-                        depth += 1;
-                    } else if self.tok(k).is(">") {
-                        depth -= 1;
-                        if depth == 0 {
-                            k += 1;
-                            break;
-                        }
-                    }
-                    k += 1;
-                }
-            } else if self.tok(k).is(".") && self.tok(k + 1).is("IDENT") {
-                k += 2;
-            } else {
-                break;
-            }
-        }
-        // 类型后面必须是 IDENT（变量名）
-        if !self.tok(k).is("IDENT") {
-            return false;
-        }
-        // 变量名后面必须是 = 或语句终止符
-        let third = self.tok(k + 1).kind.clone();
-        third == "=" || third == "NL" || third == ";" || third == "}" || third == "EOF"
-    }
 
     fn parse_generics(&mut self) -> PResult<Vec<TypeParam>> {
         let mut gs = Vec::new();
@@ -1095,19 +996,9 @@ fn is_static_const_init(e: &Expr) -> bool {
                 let b = if self.at("const") {
                     self.advance();
                     Some("const".to_string())
-                } else {
-                    Some("mut".to_string())
-                };
-                self.nl();
-                let t = self.parse_type()?;
-                let n = self.expect_ident("参数名")?;
-                (b, t, n)
-            } else if self.at("&") {
-                // 旧写法：带 borrow 修饰符 & 或 &const
-                self.advance();
-                let b = if self.at("const") {
+                } else if self.tok(0).is("IDENT") && self.tok(0).text() == "mut" {
                     self.advance();
-                    Some("const".to_string())
+                    Some("mut".to_string())
                 } else {
                     Some("mut".to_string())
                 };
@@ -1955,28 +1846,6 @@ fn is_static_const_init(e: &Expr) -> bool {
             match self.parse_stmt() {
                 // 历史行为（测试钉死）：expect_term 在 try 块内，出错恢复后不执行
                 Ok(Some(s)) => {
-                    // 支持 `Type v <- ch` 声明+接收合并语法（Go 风格糖）：
-                    //   `int v <- ch` 等价于 `int v` + `v <- ch`
-                    // 仅对“无初值、单变量”的显式类型声明生效，避免与 `int v = ...` 歧义。
-                    if let Stmt::VarDecl { explicit_ty: Some(_), inits, names, .. } = &s.k {
-                        if inits.is_empty() && names.len() == 1 && self.at("<-") {
-                            let var_name = names[0].clone();
-                            let op_tok = self.tok(0).clone(); // 保存 <- 的位置
-                            self.advance(); // 吃掉 <-
-                            self.nl();
-                            let rhs = self.parse_expr()?;
-                            let lhs = self.ne(op_tok.clone(), Expr::Path { segs: vec![var_name.clone()], args: Vec::new() })?;
-                            let chan_op = Stmt::ChanOp {
-                                op: "<-".to_string(),
-                                lhs,
-                                rhs,
-                            };
-                            stmts.push(Box::new(s));
-                            stmts.push(Box::new(self.nn(op_tok, chan_op)));
-                            self.expect_term();
-                            continue;
-                        }
-                    }
                     stmts.push(Box::new(s));
                     self.expect_term();
                 }
@@ -2261,8 +2130,6 @@ fn is_static_const_init(e: &Expr) -> bool {
             return Ok(Some(self.nn(
                 t,
                 Stmt::VarDecl {
-                    explicit_ty: None,
-                    is_var: true,
                     names,
                     inits,
                     attrs: stmt_attrs,
@@ -2270,66 +2137,8 @@ fn is_static_const_init(e: &Expr) -> bool {
                 },
             )));
         }
-        // `:=` 短变量声明（Go 风格）：`name := init` / `a, b := 1, 2`。
-        // 复用 VarDecl 的类型推断路径（explicit_ty: None, is_var: true），
-        // sema/codegen 零改动；仅语句级（模块级仍用 var 或显式类型）。
-        // 用 mark/reset 投机：`IDENT` 开头但后面不是 `:=` 时必须完整回滚，
-        // 否则会吃掉表达式语句的 token 或误吞标签语法 `label: for`。
-        if k == "IDENT" {
-            let m = self.mark();
-            let mut short_names = vec![t.text().to_string()];
-            self.advance(); // 吃掉第一个名字
-            while self.accept(",").is_some() {
-                self.nl();
-                if !self.at("IDENT") {
-                    break;
-                }
-                short_names.push(self.tok(0).text().to_string());
-                self.advance();
-            }
-            if self.at(":=") {
-                self.advance();
-                self.nl();
-                // `:=` 后必须有初值；允许续行（`i :=\n  42`），但若续行后已是
-                // 下一条语句/块结尾，则给 E3002 而不是让 parse_expr 报 E2001。
-                const STMT_START: &[&str] = &[
-                    "return", "if", "for", "var", "const", "defer",
-                    "throw", "break", "continue", "}", ";", "EOF",
-                ];
-                if STMT_START.contains(&self.tok(0).kind.as_str()) {
-                    let tk = self.tok(0).clone();
-                    self.err("E3002", Some(&tk), "文稿 3.3", "变量声明必须有初值", &[]);
-                    return Ok(None);
-                }
-                let mut inits = vec![self.parse_expr()?];
-                while self.accept(",").is_some() {
-                    self.nl();
-                    inits.push(self.parse_expr()?);
-                }
-                if short_names.len() != inits.len() {
-                    let tk = self.tok(0).clone();
-                    self.err(
-                        "E4027",
-                        Some(&tk),
-                        "T-38",
-                        "变量个数与初值个数不符：{0} 个变量，{1} 个初值",
-                        &[&short_names.len(), &inits.len()],
-                    );
-                }
-                return Ok(Some(self.nn(
-                    t,
-                    Stmt::VarDecl {
-                        explicit_ty: None,
-                        is_var: true,
-                        names: short_names,
-                        inits,
-                        attrs: stmt_attrs,
-                        auto_drop: false,
-                    },
-                )));
-            }
-            self.reset(m);
-        }
+        // IDENT 开头的语句仅走表达式路径（赋值、函数调用等）。
+        // `:=` 短变量声明已废除，统一用 `var name = init`。
         if k == "const" {
             return Ok(Some(self.parse_const_stmt()?));
         }
@@ -2340,86 +2149,8 @@ fn is_static_const_init(e: &Expr) -> bool {
             let f = self.parse_for(Some(label))?;
             return Ok(Some(self.nn(t, f.k)));
         }
-        // 显式类型声明（投机）。一旦吃到 `=`，就已是声明而非"以类型名开头的表达式"，
-        // 此后的语法错误必须保留（否则 `int n = g() try.len()` 会丢掉 E2009）
-        let m = self.mark();
-        match self.parse_type() {
-            Ok(ty) => {
-                if self.at("IDENT") {
-                    // 支持 `int a,b=1,2`：多个变量名（逗号分隔）+ 多个初值（逗号分隔）
-                    let mut names: Vec<String> = Vec::new();
-                    loop {
-                        names.push(self.expect_ident("变量名")?.text().to_string());
-                        if !self.accept(",").is_some() {
-                            break;
-                        }
-                        self.nl();
-                        if !self.at("IDENT") {
-                            // `int a, ` 后面不是变量名：回滚，走表达式路径
-                            self.reset(m);
-                            break;
-                        }
-                    }
-                    if names.is_empty() {
-                        self.reset(m);
-                    } else if self.at("=") {
-                        // 已提交为多变量声明：此后任何解析错误都必须向上传播
-                        self.advance(); // 吃掉 '='
-                        self.nl();
-                        let mut inits: Vec<EPtr> = Vec::new();
-                        loop {
-                            inits.push(self.parse_expr()?);
-                            if !self.accept(",").is_some() {
-                                break;
-                            }
-                            self.nl();
-                        }
-                        if names.len() != inits.len() {
-                            let tk = self.tok(0).clone();
-                            self.err(
-                                "E4027",
-                                Some(&tk),
-                                "T-38",
-                                "变量个数与初值个数不符：{0} 个变量，{1} 个初值",
-                                &[&names.len(), &inits.len()],
-                            );
-                        }
-                        return Ok(Some(self.nn(
-                            t,
-                            Stmt::VarDecl {
-                                explicit_ty: Some(ty),
-                                is_var: false,
-                                names,
-                                inits,
-                                attrs: stmt_attrs,
-                                auto_drop: false,
-                            },
-                        )));
-                    } else {
-                        // 没有 `=`：方案 B 允许无初值，inits 为空，零初始化
-                        // 仅当后继是语句终止符时才作为变量声明，否则回滚走表达式路径
-                        // `int v <- ch`：后继是 `<-` 表示声明+接收合并，也生成 VarDecl（由 parse_block_inner 补齐 ChanOp）
-                        if self.at("NL") || self.at(";") || self.at("}") || self.at("EOF") || self.at("<-") {
-                            return Ok(Some(self.nn(
-                                t.clone(),
-                                Stmt::VarDecl {
-                                    explicit_ty: Some(ty),
-                                    is_var: false,
-                                    names,
-                                    inits: vec![],
-                                    attrs: stmt_attrs,
-                                    auto_drop: false,
-                                },
-                            )));
-                        }
-                        // 有后续 token 但不是 `=`：回滚，走表达式路径
-                        self.reset(m);
-                    }
-                }
-                self.reset(m);
-            }
-            Err(_) => self.reset(m),
-        }
+        // 显式类型局部变量声明（int x = 1 等）已废除，统一用 `var x = 1`。
+        // IDENT 开头的非关键字语句一律走表达式路径。
         // 兜底：属性未被声明消费（走到表达式路径）→ @volatile/@threadLocal 误用
         if !stmt_attrs.is_empty() {
             let at = &stmt_attrs[0].tok;
@@ -2430,21 +2161,6 @@ fn is_static_const_init(e: &Expr) -> bool {
         let lhs = self.parse_expr();
         self.allow_incdec = false;
         let lhs = lhs?;
-        // `lhs <- rhs`：通道收发语句（Go 风格）。方向由 sema 按类型判断：
-        //   lhs 为 Channel → 发送（`ch <- v`）；rhs 为 Channel → 接收赋值（`v <- ch`）。
-        if self.at("<-") {
-            self.advance();
-            self.nl();
-            let rhs = self.parse_expr()?;
-            return Ok(Some(self.nn(
-                t,
-                Stmt::ChanOp {
-                    op: "<-".to_string(),
-                    lhs,
-                    rhs,
-                },
-            )));
-        }
         // 检测多目标赋值：`a, b = rhs1, rhs2`（借鉴 Python 元组解构赋值）
         // 当 lhs 表达式后紧跟 `,` 且后面不是 `=` 时，进入多目标解析
         if self.at(",") {
@@ -2804,8 +2520,6 @@ fn is_static_const_init(e: &Expr) -> bool {
     /// 支持：
     ///   - 空（下一个是 `;`）→ 返回 None
     ///   - `var name = expr`
-    ///   - `type name = expr`（如 `int i = 0`）
-    ///   - `name := expr`（Go 风格）
     ///   - 普通表达式（如 `j`、`i = 0`）
     fn parse_for_init(&mut self) -> PResult<Option<ForInit>> {
         // 空 init：下一个是 `;`
@@ -2822,48 +2536,8 @@ fn is_static_const_init(e: &Expr) -> bool {
             self.nl();
             let init = self.parse_expr()?;
             return Ok(Some(ForInit::VarDecl {
-                explicit_ty: None,
-                is_var: true,
                 names: vec![name],
                 inits: vec![init],
-                auto_drop: false,
-            }));
-        }
-        // `type name = expr`（如 `int i = 0`）：试探性解析类型，确认后面跟 `IDENT =`
-        let m = self.mark();
-        if let Ok(ty) = self.parse_type() {
-            self.nl();
-            if self.at("IDENT") {
-                let name_tok = self.tok(0).clone();
-                let name = name_tok.text().to_string();
-                self.advance(); // 变量名
-                self.nl();
-                if self.accept("=").is_some() {
-                    self.nl();
-                    let init = self.parse_expr()?;
-                    return Ok(Some(ForInit::VarDecl {
-                        explicit_ty: Some(ty),
-                        is_var: false,
-                        names: vec![name],
-                        inits: vec![init],
-                        auto_drop: false,
-                    }));
-                }
-            }
-        }
-        self.reset(m);
-
-        // `name := expr`（Go 风格短变量声明）
-        if self.at("IDENT") && self.tok(1).is(":=") {
-            let name = self.expect_ident("循环变量")?.text().to_string();
-            self.advance(); // :=
-            self.nl();
-            let init_expr = self.parse_expr()?;
-            return Ok(Some(ForInit::VarDecl {
-                explicit_ty: None,
-                is_var: false,
-                names: vec![name],
-                inits: vec![init_expr],
                 auto_drop: false,
             }));
         }

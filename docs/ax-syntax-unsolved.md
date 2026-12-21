@@ -59,26 +59,25 @@ Go 仅 `var`/`:=`；Rust 仅 `let`/`let mut`/`const`；Swift 仅 `var`/`let`。a
 ---
 
 
-## T-5 通道收发三种写法（P2）
+## T-5 通道收发三种写法（P2） —— 已完成
 
-### 现状
-语句 `ch <- v` / `v <- ch`（`Stmt::ChanOp`，`parser.rs` 约 2443-2454 行）；表达式 `<-ch`（`Expr::ChanRecv`，`ast.rs` 约 584 行）；表达式 `ch <- v`（`Expr::ChanSend`，`ast.rs` 约 585-588 行）。三种写法并存，语句与表达式形式分离。
+### 现状（已统一）
+已移除 `Stmt::ChanOp`。通道收发仅保留“表达式即语句”两种形式（与 Go 对齐）：
+- `<-ch`：`Expr::ChanRecv`，可独立成句（`<-ch;`）或作为表达式（`x = <-ch;`）
+- `ch <- v`：`Expr::ChanSend`，可独立成句（`ch <- v;`）或作为表达式
 
-### 问题
-Go 中 `<-ch` 接收、`ch <- v` 发送，既可作语句也可作表达式，形式统一。ax 语句形式与表达式形式分离，写起来重复。
+`select` 的 `case lhs <- rhs:` 保持不变，`SelectCase.lhs/rhs` 仍为独立表达式，方向由 sema 按操作数类型判断。
 
-### 建议方案
-统一为“表达式即语句”两种形式（与 Go 对齐）：表达式形式 `<-ch` / `ch <- v` 可直接当语句用，去掉 `Stmt::ChanOp` 的单独分支，或让 `Stmt::ChanOp` 复用表达式节点。
+### 变更文件
+- `rust/src/frontend/ast.rs`：移除 `Stmt::ChanOp` 变体及其 dump 分支
+- `rust/src/frontend/parser.rs`：`parse_stmt` 移除 `lhs <- rhs` → `Stmt::ChanOp` 分支；`parse_block_inner` 移除 `Type v <- ch` 声明+接收合并语法（现写为 `int v; v = <-ch;`）
+- `rust/src/sema/stmt.rs`：移除 `check_chanop` 函数及 `check_stmt` 中的 `Stmt::ChanOp` 分发
+- `rust/src/backend/codegen_fn.rs`：移除 `chanop_stmt` 函数、`gen_stmt` 中的 `Stmt::ChanOp` 分支、`expr_has_call` 中的 ChanOp match
+- `rust/src/frontend/expand.rs`：移除 3 处 `Stmt::ChanOp` 分支
+- `tests/core/run/go_chan_test.ax`、`go_ctx_test.ax`、`go_ctx_bare_test.ax`：`int v <- ch` 迁移为 `int v; v = <-ch;`
 
-### 涉及文件
-- `rust/src/frontend/parser.rs` `parse_stmt` 中 `ChanOp` 分支、`parse_chan_send`
-- `rust/src/frontend/ast.rs` `Stmt::ChanOp` / `Expr::ChanRecv` / `Expr::ChanSend`
-- `rust/src/sema/stmt.rs` `check_chanop`
-- `rust/src/sema/expr.rs` `ChanRecv` / `ChanSend`
-- `rust/src/backend/codegen_fn.rs` / `codegen_expr.rs` 通道代码生成
-
-### 验收标准
-`ch <- v` 和 `<-ch` 作为语句和表达式均可编译；语义与现行一致；回归测试无新失败。
+### 验收
+`select_test.ax` 通过，验证 `ch <- v` 发送、`v = <-ch` 接收、`case ... <- ...` select 分支均正确工作。
 
 ---
 
@@ -102,31 +101,6 @@ Go 中 `<-ch` 接收、`ch <- v` 发送，既可作语句也可作表达式，�
 
 ### 验收标准
 两者语义边界清晰，文档说明明确；回归测试无新失败。
-
----
-
-## T-6 sizeof / alignof 双形式消歧复杂（P3）
-
-### 现状
-`sizeof(T)` 类型形式 vs `sizeof(x)` 表达式形式，采用类型优先 + 变量降级，parser+sema 双层消歧（`ast.rs` 约 571-577 行，`parser.rs` `parse_sizeof`/`parse_alignof`，`sema/expr.rs` 消歧逻辑）。
-
-### 问题
-C 也是双形式，但 C 类型语法与表达式语法天然可区分；ax 中类型可作表达式前缀，容易歧义，消歧逻辑复杂且易错。
-
-### 建议方案
-- 方案 A：保留双形式，规格书明确消歧优先级（类型优先 + 变量降级），现行逻辑已够用，仅文档固化。
-- 方案 B：增加 `sizeof(typeof(x))` 显式表达式形式，减少歧义场景。
-
-推荐方案 A（改动小，现行已落地消歧，只需文档固化）。
-
-### 涉及文件
-- `rust/src/frontend/parser.rs` `parse_sizeof` / `parse_alignof`
-- `rust/src/frontend/ast.rs` `SizeOf` / `AlignOf`
-- `rust/src/sema/expr.rs` 双形式消歧
-- `docs/axlang-language-spec-zh.md` §5.3.1
-
-### 验收标准
-`sizeof(int*)` 与 `sizeof(variable)`（变量非类型名）行为与 C 一致；文档中消歧规则明确；回归测试无新失败。
 
 ---
 
@@ -250,8 +224,8 @@ Go 仅 `defer`；Zig `defer` / `errdefer` 两种。ax 三种作用域语义各�
 1. **T-3** `match` 臂体允许块 —— P1，实际写代码痛点最大，改动相对集中。
 2. **T-1** 变量声明合并 —— P2，认知负担高。
 3. **T-2** 条件循环关键字统一 —— P2，关键字冗余。
-4. **T-5** 通道收发统一 —— P2，语句与表达式分离重复。
-5. **T-4 / T-6 / T-7 / T-8 / T-9 / T-10 / T-11** —— P3，可按需逐个落地。
+4. **T-5** 通道收发统一 —— P2，已完成（语句与表达式统一，移除 `Stmt::ChanOp`）。
+5. **T-4 / T-7 / T-8 / T-9 / T-10 / T-11** —— P3，可按需逐个落地。
 
 ---
 

@@ -13,30 +13,30 @@ import std.string
 import std.strconv
 
 // ---------- 标志类型常量 ----------
-int AX_FLAG_BOOL = 1
-int AX_FLAG_INT = 2
-int AX_FLAG_STRING = 3
-int AX_FLAG_MAX = 64
+var AX_FLAG_BOOL= 1
+var AX_FLAG_INT= 2
+var AX_FLAG_STRING= 3
+var AX_FLAG_MAX= 64
 
 // ---------- 标志注册表（平行数组） ----------
-string[] flagNames = []
-int[] flagKinds = []
-int[] flagDefInts = []
-string[] flagDefStrings = []
-int[] flagDefBools = []
-int[] flagValsInts = []
-string[] flagValsStrings = []
-int[] flagValsBools = []
-int[] flagIsSets = []
+var flagNames= []
+var flagKinds= []
+var flagDefInts= []
+var flagDefStrings= []
+var flagDefBools= []
+var flagValsInts= []
+var flagValsStrings= []
+var flagValsBools= []
+var flagIsSets= []
 
 // ---------- 位置参数 ----------
-string[] positionalArgs = []
+var positionalArgs= []
 
 // ---------- 内部辅助函数 ----------
 
 // 查找标志索引，未找到返回 -1
 int findFlag(string name) {
-    int n = flagNames.len()
+    var n= flagNames.len()
     for i in 0..n {
         if flagNames[i] == name {
             return i
@@ -47,7 +47,7 @@ int findFlag(string name) {
 
 // 设置标志值（按类型），并标记为已命令行设置
 void setFlagValue(int idx, string value) {
-    int kind = flagKinds[idx]
+    var kind= flagKinds[idx]
     if kind == AX_FLAG_BOOL {
         if value == "true" || value == "1" {
             flagValsBools[idx] = 1
@@ -147,25 +147,25 @@ int defineString(string name, string def_val, string usage) {
  * 输出参数：int - 0 表示解析成功，非 0 表示解析失败（如未知标志或缺少值）
  */
 int parse() {
-    string[] args = std.os.args()
-    for int i = 0; i < args.len(); i++ {
-        string arg = args[i]
+    var args= std.os.args()
+    for var i= 0; i < args.len(); i++ {
+        var arg= args[i]
 
         if std.string.startsWith(arg, "-") && arg != "-" {
-            int found = 0
-            int n = flagNames.len()
+            var found= 0
+            var n= flagNames.len()
             for j in 0..n {
-                string flagName = flagNames[j]
-                string dashName = "-" + flagName
+                var flagName= flagNames[j]
+                var dashName= "-" + flagName
 
                 if arg == dashName {
                     found = 1
-                    int kind = flagKinds[j]
+                    var kind= flagKinds[j]
                     if kind == AX_FLAG_BOOL {
                         flagValsBools[j] = 1
                         flagIsSets[j] = 1
                     } else if i + 1 < args.len() {
-                        string value = args[i + 1]
+                        var value= args[i + 1]
                         setFlagValue(j, value)
                         i = i + 1
                     } else {
@@ -174,11 +174,11 @@ int parse() {
                     break
                 }
 
-                string dashEqName = "-" + flagName + "="
+                var dashEqName= "-" + flagName + "="
                 if std.string.startsWith(arg, dashEqName) {
                     found = 1
-                    string[] eqParts = arg.split("=")
-                    string value = eqParts[1]
+                    var eqParts= arg.split("=")
+                    var value= eqParts[1]
                     free(eqParts)
                     setFlagValue(j, value)
                     break
@@ -203,7 +203,7 @@ int parse() {
  * 输出参数：int - 标志的当前 bool 值（1=true, 0=false）
  */
 int getBool(string name) {
-    int idx = findFlag(name)
+    var idx= findFlag(name)
     if idx < 0 {
         return 0
     }
@@ -217,7 +217,7 @@ int getBool(string name) {
  * 输出参数：int - 标志的当前 int 值
  */
 int getInt(string name) {
-    int idx = findFlag(name)
+    var idx= findFlag(name)
     if idx < 0 {
         return 0
     }
@@ -231,7 +231,7 @@ int getInt(string name) {
  * 输出参数：string - 标志的当前 string 值
  */
 string getString(string name) {
-    int idx = findFlag(name)
+    var idx= findFlag(name)
     if idx < 0 {
         return ""
     }
@@ -245,8 +245,8 @@ string getString(string name) {
  * 输出参数：int - 已设置的标志数量
  */
 int nFlag() {
-    int count = 0
-    int n = flagIsSets.len()
+    var count= 0
+    var n= flagIsSets.len()
     for i in 0..n {
         if flagIsSets[i] == 1 {
             count = count + 1
@@ -285,8 +285,8 @@ int nArg() {
  * 输出参数：string[] - 所有位置参数
  */
 string[] args() {
-    string[] result = []
-    int n = positionalArgs.len()
+    var result= []
+    var n= positionalArgs.len()
     for i in 0..n {
         result.push(positionalArgs[i])
     }

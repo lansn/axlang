@@ -12,7 +12,8 @@ int main() {
     unsafe {
         chan.channelInit(&mut unbuf, 0)
         go worker()        // 带括号，不传 ctx
-        int v <- unbuf
+        int v
+        v = <-unbuf
         println("v=")
         println(v)
         chan.channelDestroy(&mut unbuf)

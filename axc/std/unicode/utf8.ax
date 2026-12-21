@@ -20,7 +20,7 @@
  */
 bool valid(string s) {
     for i in 0..s.len() {
-        int cp = s.codepointAt(i) ?? 0
+        var cp= s.codepointAt(i) ?? 0
         if cp == 0xFFFD {
             return false
         }
@@ -70,7 +70,7 @@ bool runeStart(string s, int i) {
  */
 string encodeRune(int rune) {
     try {
-        string s = string.fromCodepoint(rune)
+        var s= string.fromCodepoint(rune)
         return s
     } catch error e {
         return ""

@@ -448,7 +448,6 @@ impl<'a> Sema<'a> {
             }
             Stmt::For { .. } => self.check_for(s),
             Stmt::Go { call } => self.check_go(s, call),
-            Stmt::ChanOp { op, lhs, rhs } => self.check_chanop(s, op, lhs, rhs),
             Stmt::Select { cases, default } => self.check_select(s, cases, default),
             Stmt::Unsafe { body } => {
                 self.unsafe_depth += 1;
@@ -586,8 +585,8 @@ impl<'a> Sema<'a> {
     }
 
     fn check_var_decl(&mut self, s: &ast::SPtr) {
-        let (explicit_ty, is_var, names, inits, attrs) = match &s.k {
-            Stmt::VarDecl { explicit_ty, is_var, names, inits, attrs, .. } => (explicit_ty, is_var, names, inits, attrs),
+        let (names, inits, attrs) = match &s.k {
+            Stmt::VarDecl { names, inits, attrs, .. } => (names, inits, attrs),
             _ => return,
         };
         if names.is_empty() {
@@ -602,10 +601,9 @@ impl<'a> Sema<'a> {
                 "变量个数与初值个数不符：{0} 个变量，{1} 个初值",
                 &[&names.len(), &inits.len()],
             );
-            // 尽量声明已有名字，避免级联错误
-            let fallback_ty = explicit_ty.as_ref().map(|t| self.resolve_type(t)).unwrap_or_else(t_object);
+            // 尽量声明已有名字，避免级联错误（无初值时按 object 兜底）
             for nm in names {
-                let v = self.declare(nm, fallback_ty.clone(), false, &s.tok);
+                let v = self.declare(nm, t_object(), false, &s.tok);
                 self.sl(s.id).varinfo = Some(v.clone());
             }
             return;
@@ -627,87 +625,39 @@ impl<'a> Sema<'a> {
                 self.err("E3060", &s.tok, "文稿 14", "`@threadLocal` 不能与 `@volatile` 叠加", &[]);
             }
         }
-        // 所有变量共享同一显式类型（或都从初值推断）
-        let mut shared_ty: Option<Ty> = None;
-        if let Some(t) = explicit_ty {
-            shared_ty = Some(self.resolve_type(t));
-        }
-        // 禁止声明 void / never 类型的变量
-        let mut void_bad = false;
-        if let Some(t) = &shared_ty {
-            if matches!(&**t, TyS::Never) {
-                self.err("E4007", &s.tok, "T-11", "变量不能声明为 {0} 类型", &[&self.ts(t)]);
-                shared_ty = Some(t_object());
-            } else if self.reject_void_value(t, &s.tok, "变量") {
-                void_bad = true;
-            }
-        }
-        // 指针类型变量声明在 safe 模式下允许，由 borrow checker 检查借用生命周期。
-        if *is_var && self.current_func.is_none() {
+        // `var` 只能用于局部变量（模块级 var 已在 parser 阶段转为 Item::VarDecl）
+        if self.current_func.is_none() {
             self.err("E3006", &s.tok, "T-13", "`var` 只能用于局部变量", &[]);
         }
 
-        // 逐个处理每个 name（方案 B：允许无初值，按零初始化处理）
+        // 逐个处理每个 name（parser 已保证每个 var 都有初值，类型始终从初值推断）
         let mut declared: Vec<(String, Rc<RefCell<VarInfo>>)> = Vec::with_capacity(names.len());
         for (i, nm) in names.iter().enumerate() {
-            let init = inits.get(i);
-            let init_ty_opt = shared_ty.as_ref();
-            // 无初值：要求有显式类型（var 无法推断），零初始化
-            let init = match init {
-                Some(e) => e,
-                None => {
-                    let dst = match shared_ty.clone() {
-                        Some(t) => t,
-                        None => {
-                            self.err("E4007", &s.tok, "T-11", "`var` 无初值时必须指定类型（如 `var int x`）", &[]);
-                            t_object()
-                        }
-                    };
-                    let v = self.declare(nm, dst.clone(), false, &s.tok);
-                    self.sl(s.id).varinfo = Some(v.clone());
-                    continue;
-                }
-            };
+            let init = inits.get(i).unwrap_or_else(|| {
+                self.err("E3002", &s.tok, "文稿 3.3", "变量声明至少需要一个变量名", &[]);
+                // 不会到达：parser 已保证每个 var 都有 init，此处仅为类型检查器闭环
+                panic!("internal: var decl without init");
+            });
+            let init_ty_opt: Option<&Ty> = None;
             let t = self.check_expr(init, init_ty_opt);
 
-            // 变量声明初值为 `&x`：登记活跃借用
-            if let Expr::AddrOf { operand, .. } = &init.k {
-                if let Expr::Path { segs, .. } = &operand.k {
-                    if let Some(dst) = init_ty_opt {
-                        if matches!(&**dst, TyS::Ptr(_)) {
-                            if let Some(v) = self.lookup_var(&segs[0]) {
-                                let vi = v.borrow();
-                                if self.moves(&vi.ty) {
-                                    self.register_decl_borrow(&segs[0], false, &init.tok);
-                                }
-                            }
-                        }
-                    }
+            // 推断类型（始终从初值推断，无显式类型）
+            let dst = match &*t {
+                TyS::Null => {
+                    self.err("E4007", &init.tok, "T-11", "`var` 不能从 null 推断类型", &[]);
+                    t_object()
                 }
-            }
-
-            // 推断类型（若无显式类型）
-            let inferred = if shared_ty.is_none() {
-                Some(match &*t {
-                    TyS::Null => {
-                        self.err("E4007", &init.tok, "T-11", "`var` 不能从 null 推断类型", &[]);
-                        t_object()
-                    }
-                    TyS::Void => {
-                        self.err("E4007", &init.tok, "T-11", "`var` 不能从 void 表达式推断类型", &[]);
-                        t_object()
-                    }
-                    TyS::Range => {
-                        self.err("E4007", &init.tok, "T-11", "`var` 不能持有 range（range 只能用于 for 头）", &[]);
-                        t_int()
-                    }
-                    TyS::Never => t_object(),
-                    _ => t,
-                })
-            } else {
-                None
+                TyS::Void => {
+                    self.err("E4007", &init.tok, "T-11", "`var` 不能从 void 表达式推断类型", &[]);
+                    t_object()
+                }
+                TyS::Range => {
+                    self.err("E4007", &init.tok, "T-11", "`var` 不能持有 range（range 只能用于 for 头）", &[]);
+                    t_int()
+                }
+                TyS::Never => t_object(),
+                _ => t,
             };
-            let dst = shared_ty.clone().or(inferred).unwrap();
             let init_ty = self.ty_of(init.id).unwrap_or_else(|| t_object());
 
             // null / void / coerce 检查
@@ -734,11 +684,11 @@ impl<'a> Sema<'a> {
                     "初始化表达式没有值（void 表达式不能作为变量初值），`{0}` 是 {1}",
                     &[nm, &self.ts(&dst)],
                 );
-            } else if !void_bad && !matches!(&*init_ty, TyS::Range | TyS::Never) {
+            } else if !matches!(&*init_ty, TyS::Range | TyS::Never) {
                 self.coerce(init, &dst, "变量初始化");
             }
 
-            let final_ty = if void_bad { t_object() } else { dst.clone() };
+            let final_ty = dst;
 
             // 阶段 2：由 sema 层控制 auto_drop。Object / Error / Slice / Handle 等兜底类型
             // 设置 Slot.auto_drop = true，由 codegen 在 var_decl() 中读取该标记，仅在 true 时
@@ -808,60 +758,7 @@ impl<'a> Sema<'a> {
         self.check_expr(call, None);
     }
 
-    // ---------------------------------------------------------------- <- (通道收发)
-
-    /// `lhs <- rhs`：通道收发。Channel 当前为 int 元素。
-    ///   lhs 为 Channel → 发送 rhs 进通道（`ch <- v`）；
-    ///   rhs 为 Channel → 从通道接收 int 并赋给 lhs（`v <- ch`）。
-    fn check_chanop(
-        &mut self,
-        s: &ast::SPtr,
-        op: &str,
-        lhs: &ast::EPtr,
-        rhs: &ast::EPtr,
-    ) {
-        let is_chan = |t: &Ty| matches!(&**t, TyS::Named(DefId::Name("Channel"), _));
-        let lt = self.check_expr(lhs, None);
-        let rt = self.check_expr(rhs, None);
-        if is_chan(&lt) {
-            // 发送：rhs 必须是 int（或可强制转为 int）
-            self.coerce(rhs, &t_int(), "通道发送");
-            if self.is_place(rhs) {
-                if let Some(place) = self.place_key(rhs) {
-                    self.stmt_uses.push(StmtUse {
-                        place,
-                        kind: UseKind::Move,
-                        tok: rhs.tok.clone(),
-                    });
-                }
-            }
-        } else if is_chan(&rt) {
-            // 接收：lhs 必须是可写位置，结果为 int
-            if !self.is_place(lhs) {
-                self.err("E4001", &lhs.tok, "文稿 11.1", "通道接收左侧必须是可写位置", &[]);
-            } else {
-                self.coerce(lhs, &t_int(), "通道接收");
-                if let Some(place) = self.place_key(lhs) {
-                    self.stmt_uses.push(StmtUse {
-                        place,
-                        kind: UseKind::Write,
-                        tok: lhs.tok.clone(),
-                    });
-                }
-            }
-        } else {
-            self.err(
-                "E4001",
-                &s.tok,
-                "文稿 14.1",
-                "`<-` 的一侧必须是 Channel（如 `ch <- v` 发送、`v <- ch` 接收）",
-                &[],
-            );
-        }
-        self.sl(s.id).ty = Some(t_void());
-    }
-
-    /// 校验 `select` 单个 case 的通道收发操作（与 check_chanop 同向判定），
+    /// 校验 `select` 单个 case 的通道收发操作（与 check_select_chanop 同向判定），
     /// 返回 true 表示发送（lhs 为 Channel），false 表示接收（rhs 为 Channel）。
     fn check_select_chanop(
         &mut self,
@@ -1567,7 +1464,7 @@ impl<'a> Sema<'a> {
                             // 表达式形式的 init（如 `j`、`i = 0`），仅做类型检查
                             self.check_expr(expr, None);
                         }
-                        ast::ForInit::VarDecl { explicit_ty, is_var, names, inits, .. } => {
+                        ast::ForInit::VarDecl { names, inits, .. } => {
                             if names.is_empty() {
                                 self.err("E3002", &s.tok, "文稿 3.3", "变量声明至少需要一个变量名", &[]);
                             } else if !inits.is_empty() && inits.len() != names.len() {
@@ -1580,29 +1477,16 @@ impl<'a> Sema<'a> {
                                 );
                             } else {
                                 for (i, name) in names.iter().enumerate() {
-                                    // 先检查初值表达式并推断类型
-                                    let inferred_ty = if i < inits.len() {
-                                        self.check_expr(&inits[i], None)
+                                    // 先检查初值表达式并推断类型（for 循环变量始终推断，无显式类型）
+                                    let var_ty = if i < inits.len() {
+                                        let inferred_ty = self.check_expr(&inits[i], None);
+                                        if matches!(&*inferred_ty, TyS::Null | TyS::Void | TyS::Range | TyS::Never) {
+                                            t_object()
+                                        } else {
+                                            inferred_ty
+                                        }
                                     } else {
                                         t_object()
-                                    };
-                                    let var_ty = match explicit_ty {
-                                        Some(ty) => {
-                                            // 用户显式指定了类型，以显式类型为准
-                                            let resolved = self.resolve_type(&ty);
-                                            if matches!(&*resolved, TyS::Null | TyS::Void | TyS::Range | TyS::Never) {
-                                                t_object()
-                                            } else {
-                                                resolved
-                                            }
-                                        }
-                                        None => {
-                                            if matches!(&*inferred_ty, TyS::Null | TyS::Void | TyS::Range | TyS::Never) {
-                                                t_object()
-                                            } else {
-                                                inferred_ty
-                                            }
-                                        }
                                     };
                                     let vi = self.declare(name, var_ty.clone(), false, &s.tok);
                                     vi.borrow_mut().is_used = true; // for 循环控制变量，不报 W1005

@@ -669,7 +669,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             Stmt::Switch(_) => self.switch_stmt_stmt(s),
             Stmt::For { .. } => self.for_stmt(s),
             Stmt::Go { call } => self.go_stmt(s, call),
-            Stmt::ChanOp { op, lhs, rhs } => self.chanop_stmt(s, op, lhs, rhs),
             Stmt::Select { cases, default } => self.select_stmt(s, cases, default),
             Stmt::Unsafe { .. } => self.unsafe_stmt(s),
             Stmt::Return { .. } => self.return_stmt(s),
@@ -2802,9 +2801,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             }
             ast::Stmt::StaticAssert { cond, .. } => self.expr_has_call(cond),
             ast::Stmt::Go { call } => self.expr_has_call(call),
-            ast::Stmt::ChanOp { lhs, rhs, .. } => {
-                self.expr_has_call(lhs) || self.expr_has_call(rhs)
-            }
             ast::Stmt::Select { cases, default } => {
                 cases.iter().any(|c| {
                     self.expr_has_call(&c.lhs)
@@ -3289,7 +3285,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                             let init_c = self.gen(expr, None, false, false);
                             self.emit(format!("{};", init_c));
                         }
-                        ast::ForInit::VarDecl { explicit_ty: _, is_var: _, names, inits, .. } => {
+                        ast::ForInit::VarDecl { names, inits, .. } => {
                             for (i, name) in names.iter().enumerate() {
                                 // 从符号表查找已解析的类型（sema 已在检查阶段完成类型解析）
                                 let var_ty = self.cg.s.lookup_var(name)
@@ -3560,32 +3556,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         };
 
         self.emit(format!("ax_thread_create((ax_thread_fn){}, {});", callee, av));
-    }
-
-    /// `lhs <- rhs`：通道收发语句。
-    ///   lhs 为 Channel → 发送 rhs 进通道（`ch <- v`）；
-    ///   rhs 为 Channel → 从通道接收 int 并赋给 lhs（`v <- ch`）。
-    fn chanop_stmt(&mut self, s: &'a ast::N<Stmt>, op: &str, lhs: &'a ast::EPtr, rhs: &'a ast::EPtr) {
-        let lt = self.ty_or_int(lhs.id);
-        let rt = self.ty_or_int(rhs.id);
-        match (&*lt, &*rt) {
-            (TyS::Named(DefId::Name("Channel"), _), _) => {
-                // 发送：ch <- v，rhs 必须是 int（sema 已 coerce）
-                let ch = self.gen(lhs, None, false, false);
-                let v = self.gen(rhs, Some(&t_int()), false, false);
-                self.emit(format!("ax_channel_send(&{}, {});", ch, v));
-            }
-            (_, TyS::Named(DefId::Name("Channel"), _)) => {
-                // 接收：v <- ch，结果为 int，赋给 lhs 左值
-                let ch = self.gen(rhs, None, false, false);
-                let (lv, _) = self.lvalue_expr(lhs);
-                self.emit(format!("{} = ax_channel_receive(&{});", lv, ch));
-            }
-            _ => {
-                // sema 已在 check_chanop 中报错，这里生成占位
-                self.emit("/* chanop: 一侧必须是 Channel（已由 sema 报错） */".to_string());
-            }
-        }
     }
 
     /// `select { case ...; default: ... }`：Go 风格通道多路复用。

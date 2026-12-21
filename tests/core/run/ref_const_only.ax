@@ -1,0 +1,8 @@
+// 测试 ref const 参数声明（不使用变量声明）
+int get_value(ref const int x) {
+    return x;
+}
+
+int main() {
+    return 0;
+}

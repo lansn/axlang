@@ -109,31 +109,31 @@ const int StatusNetworkAuthenticationRequired = 511
 // port 为字符串形式的数字；若未指定则使用默认端口（http=80, https=443）
 // 支持 IPv6 地址：http://[::1]:8080/path
 string[] parseUrl(string url) {
-    string[] result = ["http", "", "80", "/", ""]
+    var result= ["http", "", "80", "/", ""]
 
     // 分离 scheme：url = "scheme://rest" 或 "rest"
-    string[] schemeParts = url.split("://")
-    string scheme = "http"
-    string rest = url
+    var schemeParts= url.split("://")
+    var scheme= "http"
+    var rest= url
     if schemeParts.len() > 1 {
         scheme = schemeParts[0]
         rest = schemeParts[1]
     }
     free(schemeParts)
 
-    int defaultPort = 80
+    var defaultPort= 80
     if scheme == "https" {
         defaultPort = 443
     }
     result[0] = scheme
 
     // 分离 host:port 和 path：rest.split("/") -> ["host:port", "path1", ...]
-    string[] restParts = rest.split("/")
-    string hostPort = restParts[0]
+    var restParts= rest.split("/")
+    var hostPort= restParts[0]
 
     // 重建 path（确保以 "/" 开头，无路径时默认 "/")
-    string path = ""
-    int n = restParts.len()
+    var path= ""
+    var n= restParts.len()
     for i in 1..n {
         path = path + "/"
         path = path + restParts[i]
@@ -144,8 +144,8 @@ string[] parseUrl(string url) {
     free(restParts)
 
     // 分离查询字符串：path.split("?") -> ["path", "query"]
-    string query = ""
-    string[] pathQuery = path.split("?")
+    var query= ""
+    var pathQuery= path.split("?")
     if pathQuery.len() > 1 {
         query = pathQuery[1]
         path = pathQuery[0]
@@ -153,11 +153,11 @@ string[] parseUrl(string url) {
     free(pathQuery)
 
     // 分离 host 和 port：支持 IPv6 [::1]:port 或 host:port
-    string host = ""
-    string portStr = strconv.itoa(defaultPort)
+    var host= ""
+    var portStr= strconv.itoa(defaultPort)
     if hostPort.len() > 0 && hostPort.at(0) == "[" {
         // IPv6 地址：[::1]:8080 或 [::1]
-        string[] bracketParts = hostPort.split("]:")
+        var bracketParts= hostPort.split("]:")
         if bracketParts.len() > 1 {
             host = bracketParts[0] + "]"
             portStr = bracketParts[1]
@@ -166,7 +166,7 @@ string[] parseUrl(string url) {
         }
         free(bracketParts)
     } else {
-        string[] hostParts = hostPort.split(":")
+        var hostParts= hostPort.split(":")
         host = hostParts[0]
         if hostParts.len() > 1 {
             portStr = hostParts[1]
@@ -185,15 +185,15 @@ string[] parseUrl(string url) {
 // 在响应头部文本中查找指定名称的头部值（大小写敏感匹配）
 // 返回头部值，未找到返回 ""
 string findHeader(string headerText, string name) {
-    string[] lines = headerText.split("\r\n")
+    var lines= headerText.split("\r\n")
     for i in 0..lines.len() {
-        string line = lines[i]
-        string[] kv = line.split(": ")
+        var line= lines[i]
+        var kv= line.split(": ")
         if kv.len() > 1 {
-            string hname = kv[0]
+            var hname= kv[0]
             if hname == name {
                 // 重建值（值中可能包含 ": "）
-                string val = ""
+                var val= ""
                 for j in 1..kv.len() {
                     if j > 1 {
                         val = val + ": "
@@ -215,13 +215,13 @@ string findHeader(string headerText, string name) {
 // 进程内池，按 "host:port[:s]" 为键缓存已打开的 socket/TLS 句柄。
 // 条目使用 fd=-1 做空位/失效标记，poolAcquire 取出后置 -1，poolRelease 归还。
 
-string[] poolKeys = []
-int[] poolFds = []
-int[] poolTls = []
+var poolKeys= []
+var poolFds= []
+var poolTls= []
 
 // 在池中查找匹配 key 且 fd>=0 的条目索引，未找到返回 -1
 int poolFind(string key) {
-    int n = poolKeys.len()
+    var n= poolKeys.len()
     for i in 0..n {
         if poolKeys[i] == key && poolFds[i] >= 0 {
             return i
@@ -233,15 +233,15 @@ int poolFind(string key) {
 // 从池中取出一条可复用连接；池中无匹配时新建连接并返回句柄；失败返回 -1。
 // 取出的条目将被标记为 -1（不再在池中），使用完毕后由调用方决定 poolRelease 归还或 poolDiscard 关闭。
 int poolAcquire(string key, string host, int port, int useTls, int timeout_ms) {
-    int idx = poolFind(key)
+    var idx= poolFind(key)
     if idx >= 0 {
-        int fd = poolFds[idx]
+        var fd= poolFds[idx]
         poolFds[idx] = -1
         return fd
     }
-    int fd = -1
+    var fd= -1
     if useTls != 0 {
-        int ctx = tls.ctxNew(1)
+        var ctx= tls.ctxNew(1)
         if ctx < 0 {
             ctx = tls.ctxNew(0)
         }
@@ -255,7 +255,7 @@ int poolAcquire(string key, string host, int port, int useTls, int timeout_ms) {
 
 // 将已空闲的连接归还到池中，供下次同 host:port 请求复用
 void poolRelease(string key, int fd, int useTls) {
-    int n = poolKeys.len()
+    var n= poolKeys.len()
     // 优先复用一个已失效的空位
     for i in 0..n {
         if poolFds[i] < 0 {
@@ -277,7 +277,7 @@ void poolDiscard(int fd, int useTls) {
     } else {
         socket.close(fd)
     }
-    int n = poolKeys.len()
+    var n= poolKeys.len()
     for i in 0..n {
         if poolFds[i] == fd {
             poolFds[i] = -1
@@ -287,7 +287,7 @@ void poolDiscard(int fd, int useTls) {
 
 // 关闭池中全部当前空闲连接（进程退出前可选调用，操作系统也会回收）
 void closeIdleConnections() {
-    int n = poolKeys.len()
+    var n= poolKeys.len()
     for i in 0..n {
         if poolFds[i] >= 0 {
             if poolTls[i] != 0 {
@@ -305,15 +305,15 @@ void closeIdleConnections() {
 // 将原始响应头部文本解析为扁平数组 [name1, value1, name2, value2, ...]，
 // 头部名已统一小写（HTTP 头部名大小写不敏感）。状态行和非 "Name: Value" 形式的行会被跳过。
 string[] parseHeaders(string headerText) {
-    string[] result = []
-    string[] lines = headerText.split("\r\n")
+    var result= []
+    var lines= headerText.split("\r\n")
     for i in 0..lines.len() {
-        string line = lines[i]
-        string[] kv = line.split(": ")
+        var line= lines[i]
+        var kv= line.split(": ")
         if kv.len() > 1 {
-            string hname = std.string.toLower(kv[0])
+            var hname= std.string.toLower(kv[0])
             // 重建值（值中可能包含 ": "）
-            string val = ""
+            var val= ""
             for j in 1..kv.len() {
                 if j > 1 {
                     val = val + ": "
@@ -333,8 +333,8 @@ string[] parseHeaders(string headerText) {
 
 // 在 parseHeaders 返回的扁平头部数组中按名查找值（大小写不敏感），未找到返回 ""
 string headerGet(string[] headers, string name) {
-    string lname = std.string.toLower(name)
-    int n = headers.len()
+    var lname= std.string.toLower(name)
+    var n= headers.len()
     for i in 0..n.step(2) {
         if headers[i] == lname {
             if i + 1 < n {
@@ -351,13 +351,13 @@ string headerGet(string[] headers, string name) {
 // 解析单条 Set-Cookie 头部值，返回 [name, value]（Path/Domain/Expires 等属性本版本不保留）
 // 例如 "session=abc123; Path=/; HttpOnly" -> ["session", "abc123"]
 string[] parseSetCookie(string setCookieHeader) {
-    string[] result = ["", ""]
-    string[] parts = setCookieHeader.split(";")
-    string first = parts[0]
-    string[] kv = first.split("=")
+    var result= ["", ""]
+    var parts= setCookieHeader.split(";")
+    var first= parts[0]
+    var kv= first.split("=")
     if kv.len() > 1 {
         result[0] = std.string.trim(kv[0])
-        string val = ""
+        var val= ""
         for j in 1..kv.len() {
             if j > 1 {
                 val = val + "="
@@ -376,8 +376,8 @@ string[] parseSetCookie(string setCookieHeader) {
 // 将扁平 cookie 数组 [name1, value1, name2, value2, ...] 构造为 Cookie 头部值：
 // "name1=value1; name2=value2"
 string buildCookieHeader(string[] cookies) {
-    string cookie = ""
-    int n = cookies.len()
+    var cookie= ""
+    var n= cookies.len()
     for i in 0..n.step(2) {
         if i > 0 {
             cookie = cookie + "; "
@@ -398,36 +398,36 @@ string buildCookieHeader(string[] cookies) {
 // keepAlive=1 时使用连接池并按 Content-Length 精确读取 body，成功后归还连接；
 // keepAlive=0 时使用 Connection: close，读取直到连接关闭，不复用。
 string[] doRequestOnce(string method, string url, string[] headers, string contentType, string body, int timeout_ms, int keepAlive) {
-    string scheme = ""
-    string host = ""
-    int port = 0
-    string path = "/"
-    string query = ""
-    int useTls = 0
-    string poolKey = ""
-    int fd = -1
-    string request = ""
-    int sendOk = 0
-    int attempt = 0
-    string headBuf = ""
-    string chunk = ""
-    string headerPart = ""
-    string bodyStart = ""
-    string statusLine = ""
-    string statusCodeStr = "0"
-    int statusCode = 0
-    string respHeaders = ""
-    string clStr = ""
-    int contentLength = 0
-    string te = ""
-    int isChunked = 0
-    string respBody = ""
-    int want = 0
-    int chunkSize = 0
+    var scheme= ""
+    var host= ""
+    var port= 0
+    var path= "/"
+    var query= ""
+    var useTls= 0
+    var poolKey= ""
+    var fd= -1
+    var request= ""
+    var sendOk= 0
+    var attempt= 0
+    var headBuf= ""
+    var chunk= ""
+    var headerPart= ""
+    var bodyStart= ""
+    var statusLine= ""
+    var statusCodeStr= "0"
+    var statusCode= 0
+    var respHeaders= ""
+    var clStr= ""
+    var contentLength= 0
+    var te= ""
+    var isChunked= 0
+    var respBody= ""
+    var want= 0
+    var chunkSize= 0
 
     // 使用安全的 parseUrl 解析 URL
     // 数组必须直接用调用结果初始化，下标越界检查按声明时长度进行。
-    string[] urlInfo = parseUrl(url)
+    var urlInfo= parseUrl(url)
     scheme = urlInfo[0]
     host = urlInfo[1]
     port = strconv.parseInt(urlInfo[2], 10)
@@ -451,7 +451,7 @@ string[] doRequestOnce(string method, string url, string[] headers, string conte
     }
     fd = poolAcquire(poolKey, host, port, useTls, timeout_ms)
     if fd < 0 {
-        string[] err = ["-1", "", ""]
+        var err= ["-1", "", ""]
         return err
     }
 
@@ -493,14 +493,14 @@ string[] doRequestOnce(string method, string url, string[] headers, string conte
         attempt = attempt + 1
         if attempt >= 2 {
             poolDiscard(fd, useTls)
-            string[] err = ["-1", "", ""]
+            var err= ["-1", "", ""]
             return err
         }
         // 发送失败，连接已失效，关闭后重新建连
         poolDiscard(fd, useTls)
         fd = poolAcquire(poolKey, host, port, useTls, timeout_ms)
         if fd < 0 {
-            string[] err = ["-1", "", ""]
+            var err= ["-1", "", ""]
             return err
         }
     }
@@ -523,7 +523,7 @@ string[] doRequestOnce(string method, string url, string[] headers, string conte
     }
 
     // ---------- 分离头部与可能随首包到达的 body 片段 ----------
-    string[] headParts = headBuf.split("\r\n\r\n")
+    var headParts= headBuf.split("\r\n\r\n")
     headerPart = ""
     bodyStart = ""
     if headParts.len() > 0 {
@@ -536,21 +536,21 @@ string[] doRequestOnce(string method, string url, string[] headers, string conte
 
     // 状态行是头部的第一行
     statusLine = ""
-    string[] headerLines = headerPart.split("\r\n")
+    var headerLines= headerPart.split("\r\n")
     if headerLines.len() > 0 {
         statusLine = headerLines[0]
     }
     free(headerLines)
 
     // 结构化头部（名已小写；headerGet 会移走数组，故每次查找前重新解析）
-    string[] hdrs1 = parseHeaders(headerPart)
+    var hdrs1= parseHeaders(headerPart)
     clStr = headerGet(hdrs1, "content-length")
 
     // 响应头部原始文本（含状态行，不含终止的 \r\n\r\n）
     respHeaders = headerPart
 
     // 解析状态码：状态行形如 "HTTP/1.1 200 OK"
-    string[] statusParts = statusLine.split(" ")
+    var statusParts= statusLine.split(" ")
     statusCodeStr = "0"
     if statusParts.len() > 1 {
         statusCodeStr = statusParts[1]
@@ -563,7 +563,7 @@ string[] doRequestOnce(string method, string url, string[] headers, string conte
     if clStr != "" {
         contentLength = strconv.parseInt(clStr, 10)
     }
-    string[] hdrs2 = parseHeaders(headerPart)
+    var hdrs2= parseHeaders(headerPart)
     te = headerGet(hdrs2, "transfer-encoding")
     isChunked = 0
     if te == "chunked" {
@@ -620,7 +620,7 @@ string[] doRequestOnce(string method, string url, string[] headers, string conte
         fd = -1
     }
 
-    string[] result = [strconv.itoa(statusCode), respBody, respHeaders]
+    var result= [strconv.itoa(statusCode), respBody, respHeaders]
     return result
 }
 
@@ -630,21 +630,21 @@ string[] doRequestOnce(string method, string url, string[] headers, string conte
 // keepAlive: 0=不复用，1=使用连接池（doRequestEx 默认开启）
 // 返回 [statusCode, body, responseHeaders]
 string[] doRequestRaw(string method, string url, string[] headers, string contentType, string body, int timeout_ms, int followRedirect, int keepAlive) {
-    int redirectCount = 0
-    string curMethod = method
-    string curUrl = url
-    string[] curHeaders = headers
-    string curContentType = contentType
-    string curBody = body
+    var redirectCount= 0
+    var curMethod= method
+    var curUrl= url
+    var curHeaders= headers
+    var curContentType= contentType
+    var curBody= body
 
     for true {
-        string[] result = doRequestOnce(curMethod, curUrl, curHeaders, curContentType, curBody, timeout_ms, keepAlive)
-        string statusCodeStr = result[0]
-        string respBody = result[1]
-        string respHeaders = result[2]
+        var result= doRequestOnce(curMethod, curUrl, curHeaders, curContentType, curBody, timeout_ms, keepAlive)
+        var statusCodeStr= result[0]
+        var respBody= result[1]
+        var respHeaders= result[2]
         free(result)
 
-        int statusCode = strconv.parseInt(statusCodeStr, 10)
+        var statusCode= strconv.parseInt(statusCodeStr, 10)
 
         // 需要重定向且未超过最大次数
         if followRedirect != 0 && redirectCount < 10 &&
@@ -652,7 +652,7 @@ string[] doRequestRaw(string method, string url, string[] headers, string conten
              statusCode == StatusSeeOther || statusCode == StatusTemporaryRedirect ||
              statusCode == StatusPermanentRedirect) {
 
-            string location = findHeader(respHeaders, "Location")
+            var location= findHeader(respHeaders, "Location")
             if location != "" {
                 // 301/302/303 改用 GET，清空 body 和 contentType
                 if statusCode == StatusMovedPermanently || statusCode == StatusFound || statusCode == StatusSeeOther {
@@ -668,12 +668,12 @@ string[] doRequestRaw(string method, string url, string[] headers, string conten
             }
         }
 
-        string[] finalResult = [statusCodeStr, respBody, respHeaders]
+        var finalResult= [statusCodeStr, respBody, respHeaders]
         return finalResult
     }
 
     // 不应到达此处
-    string[] err = ["-1", "", ""]
+    var err= ["-1", "", ""]
     return err
 }
 
@@ -703,9 +703,9 @@ string[] doRequestEx(string method, string url, string[] headers, string content
  * 输出参数：string - HTTP 响应体；请求失败时返回空字符串
  */
 string get(string url) {
-    string[] headers = []
-    string[] result = doRequest("GET", url, headers, "", "", 10000)
-    string body = result[1]
+    var headers= []
+    var result= doRequest("GET", url, headers, "", "", 10000)
+    var body= result[1]
     free(result)
     return body
 }
@@ -718,9 +718,9 @@ string get(string url) {
  * 输出参数：int - HTTP 状态码（如 200、404、500）；请求失败时返回 -1
  */
 int getStatus(string url, int timeout_ms) {
-    string[] headers = []
-    string[] result = doRequest("GET", url, headers, "", "", timeout_ms)
-    int code = strconv.parseInt(result[0], 10)
+    var headers= []
+    var result= doRequest("GET", url, headers, "", "", timeout_ms)
+    var code= strconv.parseInt(result[0], 10)
     free(result)
     return code
 }
@@ -735,8 +735,8 @@ int getStatus(string url, int timeout_ms) {
  * 输出参数：string - HTTP 响应体；请求失败时返回空字符串
  */
 string getEx(string url, string[] headers, int timeout_ms, int followRedirect) {
-    string[] result = doRequestEx("GET", url, headers, "", "", timeout_ms, followRedirect)
-    string body = result[1]
+    var result= doRequestEx("GET", url, headers, "", "", timeout_ms, followRedirect)
+    var body= result[1]
     free(result)
     return body
 }
@@ -751,8 +751,8 @@ string getEx(string url, string[] headers, int timeout_ms, int followRedirect) {
  * 输出参数：int - HTTP 状态码；请求失败时返回 -1
  */
 int getExStatus(string url, string[] headers, int timeout_ms, int followRedirect) {
-    string[] result = doRequestEx("GET", url, headers, "", "", timeout_ms, followRedirect)
-    int code = strconv.parseInt(result[0], 10)
+    var result= doRequestEx("GET", url, headers, "", "", timeout_ms, followRedirect)
+    var code= strconv.parseInt(result[0], 10)
     free(result)
     return code
 }
@@ -780,9 +780,9 @@ string[] getExHeaders(string url, string[] headers, int timeout_ms, int followRe
  * 输出参数：string - HTTP 响应体；请求失败时返回空字符串
  */
 string post(string url, string contentType, string body) {
-    string[] headers = []
-    string[] result = doRequest("POST", url, headers, contentType, body, 10000)
-    string respBody = result[1]
+    var headers= []
+    var result= doRequest("POST", url, headers, contentType, body, 10000)
+    var respBody= result[1]
     free(result)
     return respBody
 }
@@ -796,9 +796,9 @@ string post(string url, string contentType, string body) {
  * 输出参数：int - HTTP 状态码；请求失败时返回 -1
  */
 int postStatus(string url, string contentType, string body) {
-    string[] headers = []
-    string[] result = doRequest("POST", url, headers, contentType, body, 10000)
-    int code = strconv.parseInt(result[0], 10)
+    var headers= []
+    var result= doRequest("POST", url, headers, contentType, body, 10000)
+    var code= strconv.parseInt(result[0], 10)
     free(result)
     return code
 }
@@ -815,8 +815,8 @@ int postStatus(string url, string contentType, string body) {
  * 输出参数：string - HTTP 响应体；请求失败时返回空字符串
  */
 string postEx(string url, string contentType, string body, string[] headers, int timeout_ms, int followRedirect) {
-    string[] result = doRequestEx("POST", url, headers, contentType, body, timeout_ms, followRedirect)
-    string respBody = result[1]
+    var result= doRequestEx("POST", url, headers, contentType, body, timeout_ms, followRedirect)
+    var respBody= result[1]
     free(result)
     return respBody
 }
@@ -833,8 +833,8 @@ string postEx(string url, string contentType, string body, string[] headers, int
  * 输出参数：int - HTTP 状态码；请求失败时返回 -1
  */
 int postExStatus(string url, string contentType, string body, string[] headers, int timeout_ms, int followRedirect) {
-    string[] result = doRequestEx("POST", url, headers, contentType, body, timeout_ms, followRedirect)
-    int code = strconv.parseInt(result[0], 10)
+    var result= doRequestEx("POST", url, headers, contentType, body, timeout_ms, followRedirect)
+    var code= strconv.parseInt(result[0], 10)
     free(result)
     return code
 }
@@ -863,9 +863,9 @@ string[] postExHeaders(string url, string contentType, string body, string[] hea
  * 输出参数：string - HTTP 响应体；请求失败时返回空字符串
  */
 string put(string url, string contentType, string body) {
-    string[] headers = []
-    string[] result = doRequest("PUT", url, headers, contentType, body, 10000)
-    string respBody = result[1]
+    var headers= []
+    var result= doRequest("PUT", url, headers, contentType, body, 10000)
+    var respBody= result[1]
     free(result)
     return respBody
 }
@@ -879,9 +879,9 @@ string put(string url, string contentType, string body) {
  * 输出参数：int - HTTP 状态码；请求失败时返回 -1
  */
 int putStatus(string url, string contentType, string body) {
-    string[] headers = []
-    string[] result = doRequest("PUT", url, headers, contentType, body, 10000)
-    int code = strconv.parseInt(result[0], 10)
+    var headers= []
+    var result= doRequest("PUT", url, headers, contentType, body, 10000)
+    var code= strconv.parseInt(result[0], 10)
     free(result)
     return code
 }
@@ -898,8 +898,8 @@ int putStatus(string url, string contentType, string body) {
  * 输出参数：string - HTTP 响应体；请求失败时返回空字符串
  */
 string putEx(string url, string contentType, string body, string[] headers, int timeout_ms, int followRedirect) {
-    string[] result = doRequestEx("PUT", url, headers, contentType, body, timeout_ms, followRedirect)
-    string respBody = result[1]
+    var result= doRequestEx("PUT", url, headers, contentType, body, timeout_ms, followRedirect)
+    var respBody= result[1]
     free(result)
     return respBody
 }
@@ -916,8 +916,8 @@ string putEx(string url, string contentType, string body, string[] headers, int 
  * 输出参数：int - HTTP 状态码；请求失败时返回 -1
  */
 int putExStatus(string url, string contentType, string body, string[] headers, int timeout_ms, int followRedirect) {
-    string[] result = doRequestEx("PUT", url, headers, contentType, body, timeout_ms, followRedirect)
-    int code = strconv.parseInt(result[0], 10)
+    var result= doRequestEx("PUT", url, headers, contentType, body, timeout_ms, followRedirect)
+    var code= strconv.parseInt(result[0], 10)
     free(result)
     return code
 }
@@ -944,9 +944,9 @@ string[] putExHeaders(string url, string contentType, string body, string[] head
  * 输出参数：string - HTTP 响应体；请求失败时返回空字符串
  */
 string delete(string url) {
-    string[] headers = []
-    string[] result = doRequest("DELETE", url, headers, "", "", 10000)
-    string respBody = result[1]
+    var headers= []
+    var result= doRequest("DELETE", url, headers, "", "", 10000)
+    var respBody= result[1]
     free(result)
     return respBody
 }
@@ -958,9 +958,9 @@ string delete(string url) {
  * 输出参数：int - HTTP 状态码；请求失败时返回 -1
  */
 int deleteStatus(string url) {
-    string[] headers = []
-    string[] result = doRequest("DELETE", url, headers, "", "", 10000)
-    int code = strconv.parseInt(result[0], 10)
+    var headers= []
+    var result= doRequest("DELETE", url, headers, "", "", 10000)
+    var code= strconv.parseInt(result[0], 10)
     free(result)
     return code
 }
@@ -975,8 +975,8 @@ int deleteStatus(string url) {
  * 输出参数：string - HTTP 响应体；请求失败时返回空字符串
  */
 string deleteEx(string url, string[] headers, int timeout_ms, int followRedirect) {
-    string[] result = doRequestEx("DELETE", url, headers, "", "", timeout_ms, followRedirect)
-    string respBody = result[1]
+    var result= doRequestEx("DELETE", url, headers, "", "", timeout_ms, followRedirect)
+    var respBody= result[1]
     free(result)
     return respBody
 }
@@ -991,8 +991,8 @@ string deleteEx(string url, string[] headers, int timeout_ms, int followRedirect
  * 输出参数：int - HTTP 状态码；请求失败时返回 -1
  */
 int deleteExStatus(string url, string[] headers, int timeout_ms, int followRedirect) {
-    string[] result = doRequestEx("DELETE", url, headers, "", "", timeout_ms, followRedirect)
-    int code = strconv.parseInt(result[0], 10)
+    var result= doRequestEx("DELETE", url, headers, "", "", timeout_ms, followRedirect)
+    var code= strconv.parseInt(result[0], 10)
     free(result)
     return code
 }
@@ -1017,9 +1017,9 @@ string[] deleteExHeaders(string url, string[] headers, int timeout_ms, int follo
  * 输出参数：string - 响应头原始文本；请求失败时返回空字符串
  */
 string head(string url) {
-    string[] headers = []
-    string[] result = doRequest("HEAD", url, headers, "", "", 10000)
-    string body = result[1]
+    var headers= []
+    var result= doRequest("HEAD", url, headers, "", "", 10000)
+    var body= result[1]
     free(result)
     return body
 }
@@ -1032,9 +1032,9 @@ string head(string url) {
  * 输出参数：int - HTTP 状态码；请求失败时返回 -1
  */
 int headStatus(string url, int timeout_ms) {
-    string[] headers = []
-    string[] result = doRequest("HEAD", url, headers, "", "", timeout_ms)
-    int code = strconv.parseInt(result[0], 10)
+    var headers= []
+    var result= doRequest("HEAD", url, headers, "", "", timeout_ms)
+    var code= strconv.parseInt(result[0], 10)
     free(result)
     return code
 }
@@ -1049,8 +1049,8 @@ int headStatus(string url, int timeout_ms) {
  * 输出参数：string - 响应头原始文本；请求失败时返回空字符串
  */
 string headEx(string url, string[] headers, int timeout_ms, int followRedirect) {
-    string[] result = doRequestEx("HEAD", url, headers, "", "", timeout_ms, followRedirect)
-    string body = result[1]
+    var result= doRequestEx("HEAD", url, headers, "", "", timeout_ms, followRedirect)
+    var body= result[1]
     free(result)
     return body
 }
@@ -1065,8 +1065,8 @@ string headEx(string url, string[] headers, int timeout_ms, int followRedirect) 
  * 输出参数：int - HTTP 状态码；请求失败时返回 -1
  */
 int headExStatus(string url, string[] headers, int timeout_ms, int followRedirect) {
-    string[] result = doRequestEx("HEAD", url, headers, "", "", timeout_ms, followRedirect)
-    int code = strconv.parseInt(result[0], 10)
+    var result= doRequestEx("HEAD", url, headers, "", "", timeout_ms, followRedirect)
+    var code= strconv.parseInt(result[0], 10)
     free(result)
     return code
 }
@@ -1093,9 +1093,9 @@ string[] headExHeaders(string url, string[] headers, int timeout_ms, int followR
  * 输出参数：string - HTTP 响应体；请求失败时返回空字符串
  */
 string patch(string url, string contentType, string body) {
-    string[] headers = []
-    string[] result = doRequest("PATCH", url, headers, contentType, body, 10000)
-    string respBody = result[1]
+    var headers= []
+    var result= doRequest("PATCH", url, headers, contentType, body, 10000)
+    var respBody= result[1]
     free(result)
     return respBody
 }
@@ -1109,9 +1109,9 @@ string patch(string url, string contentType, string body) {
  * 输出参数：int - HTTP 状态码；请求失败时返回 -1
  */
 int patchStatus(string url, string contentType, string body) {
-    string[] headers = []
-    string[] result = doRequest("PATCH", url, headers, contentType, body, 10000)
-    int code = strconv.parseInt(result[0], 10)
+    var headers= []
+    var result= doRequest("PATCH", url, headers, contentType, body, 10000)
+    var code= strconv.parseInt(result[0], 10)
     free(result)
     return code
 }
@@ -1128,8 +1128,8 @@ int patchStatus(string url, string contentType, string body) {
  * 输出参数：string - HTTP 响应体；请求失败时返回空字符串
  */
 string patchEx(string url, string contentType, string body, string[] headers, int timeout_ms, int followRedirect) {
-    string[] result = doRequestEx("PATCH", url, headers, contentType, body, timeout_ms, followRedirect)
-    string respBody = result[1]
+    var result= doRequestEx("PATCH", url, headers, contentType, body, timeout_ms, followRedirect)
+    var respBody= result[1]
     free(result)
     return respBody
 }
@@ -1146,8 +1146,8 @@ string patchEx(string url, string contentType, string body, string[] headers, in
  * 输出参数：int - HTTP 状态码；请求失败时返回 -1
  */
 int patchExStatus(string url, string contentType, string body, string[] headers, int timeout_ms, int followRedirect) {
-    string[] result = doRequestEx("PATCH", url, headers, contentType, body, timeout_ms, followRedirect)
-    int code = strconv.parseInt(result[0], 10)
+    var result= doRequestEx("PATCH", url, headers, contentType, body, timeout_ms, followRedirect)
+    var code= strconv.parseInt(result[0], 10)
     free(result)
     return code
 }
@@ -1174,9 +1174,9 @@ string[] patchExHeaders(string url, string contentType, string body, string[] he
  * 输出参数：string - 响应头原始文本；请求失败时返回空字符串
  */
 string options(string url) {
-    string[] headers = []
-    string[] result = doRequest("OPTIONS", url, headers, "", "", 10000)
-    string body = result[1]
+    var headers= []
+    var result= doRequest("OPTIONS", url, headers, "", "", 10000)
+    var body= result[1]
     free(result)
     return body
 }
@@ -1189,9 +1189,9 @@ string options(string url) {
  * 输出参数：int - HTTP 状态码；请求失败时返回 -1
  */
 int optionsStatus(string url, int timeout_ms) {
-    string[] headers = []
-    string[] result = doRequest("OPTIONS", url, headers, "", "", timeout_ms)
-    int code = strconv.parseInt(result[0], 10)
+    var headers= []
+    var result= doRequest("OPTIONS", url, headers, "", "", timeout_ms)
+    var code= strconv.parseInt(result[0], 10)
     free(result)
     return code
 }
@@ -1206,8 +1206,8 @@ int optionsStatus(string url, int timeout_ms) {
  * 输出参数：string - 响应头原始文本；请求失败时返回空字符串
  */
 string optionsEx(string url, string[] headers, int timeout_ms, int followRedirect) {
-    string[] result = doRequestEx("OPTIONS", url, headers, "", "", timeout_ms, followRedirect)
-    string body = result[1]
+    var result= doRequestEx("OPTIONS", url, headers, "", "", timeout_ms, followRedirect)
+    var body= result[1]
     free(result)
     return body
 }
@@ -1222,8 +1222,8 @@ string optionsEx(string url, string[] headers, int timeout_ms, int followRedirec
  * 输出参数：int - HTTP 状态码；请求失败时返回 -1
  */
 int optionsExStatus(string url, string[] headers, int timeout_ms, int followRedirect) {
-    string[] result = doRequestEx("OPTIONS", url, headers, "", "", timeout_ms, followRedirect)
-    int code = strconv.parseInt(result[0], 10)
+    var result= doRequestEx("OPTIONS", url, headers, "", "", timeout_ms, followRedirect)
+    var code= strconv.parseInt(result[0], 10)
     free(result)
     return code
 }
@@ -1249,9 +1249,9 @@ string[] optionsExHeaders(string url, string[] headers, int timeout_ms, int foll
  * 输出参数：int - HTTP 状态码；请求失败时返回 -1
  */
 int connect(string url, int timeout_ms) {
-    string[] headers = []
-    string[] result = doRequest("CONNECT", url, headers, "", "", timeout_ms)
-    int code = strconv.parseInt(result[0], 10)
+    var headers= []
+    var result= doRequest("CONNECT", url, headers, "", "", timeout_ms)
+    var code= strconv.parseInt(result[0], 10)
     free(result)
     return code
 }
@@ -1263,9 +1263,9 @@ int connect(string url, int timeout_ms) {
  * 输出参数：string - 服务器回显的请求原文；请求失败时返回空字符串
  */
 string trace(string url) {
-    string[] headers = []
-    string[] result = doRequest("TRACE", url, headers, "", "", 10000)
-    string body = result[1]
+    var headers= []
+    var result= doRequest("TRACE", url, headers, "", "", 10000)
+    var body= result[1]
     free(result)
     return body
 }
@@ -1278,9 +1278,9 @@ string trace(string url) {
  * 输出参数：int - HTTP 状态码；请求失败时返回 -1
  */
 int traceStatus(string url, int timeout_ms) {
-    string[] headers = []
-    string[] result = doRequest("TRACE", url, headers, "", "", timeout_ms)
-    int code = strconv.parseInt(result[0], 10)
+    var headers= []
+    var result= doRequest("TRACE", url, headers, "", "", timeout_ms)
+    var code= strconv.parseInt(result[0], 10)
     free(result)
     return code
 }
@@ -1295,8 +1295,8 @@ int traceStatus(string url, int timeout_ms) {
  * 输出参数：string - 服务器回显的请求原文；请求失败时返回空字符串
  */
 string traceEx(string url, string[] headers, int timeout_ms, int followRedirect) {
-    string[] result = doRequestEx("TRACE", url, headers, "", "", timeout_ms, followRedirect)
-    string body = result[1]
+    var result= doRequestEx("TRACE", url, headers, "", "", timeout_ms, followRedirect)
+    var body= result[1]
     free(result)
     return body
 }
@@ -1311,8 +1311,8 @@ string traceEx(string url, string[] headers, int timeout_ms, int followRedirect)
  * 输出参数：int - HTTP 状态码；请求失败时返回 -1
  */
 int traceExStatus(string url, string[] headers, int timeout_ms, int followRedirect) {
-    string[] result = doRequestEx("TRACE", url, headers, "", "", timeout_ms, followRedirect)
-    int code = strconv.parseInt(result[0], 10)
+    var result= doRequestEx("TRACE", url, headers, "", "", timeout_ms, followRedirect)
+    var code= strconv.parseInt(result[0], 10)
     free(result)
     return code
 }

@@ -59,8 +59,8 @@ int send(int ssl, string data) {
 
 /* 从 TLS 会话接收数据。返回接收到的字符串；连接关闭返回 ""；失败返回 "". */
 string recv(int ssl, int maxLen, int timeoutMs) {
-    string tmp = ""
-    int n = 0
+    var tmp= ""
+    var n= 0
     unsafe {
         n = ax_tls_recv(ssl, &tmp, maxLen, timeoutMs)
     }

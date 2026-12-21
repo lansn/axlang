@@ -22,25 +22,25 @@ const string base32Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
  * 输出参数：string - Base32 编码后的字符串（长度为 8 的倍数，不足补 '='）
  */
 string encode(int[] input) {
-    string result = ""
-    int buffer = 0
-    int bitsInBuffer = 0
+    var result= ""
+    var buffer= 0
+    var bitsInBuffer= 0
     for i in 0..input.len() {
         buffer = (buffer << 8) | (input[i] & 0xFF)
         bitsInBuffer = bitsInBuffer + 8
         for bitsInBuffer >= 5 {
             bitsInBuffer = bitsInBuffer - 5
-            int index = (buffer >> bitsInBuffer) & 31
+            var index= (buffer >> bitsInBuffer) & 31
             buffer = buffer & ((1 << bitsInBuffer) - 1)
             result = result + (base32Alphabet.at(index) ?? "")
         }
     }
     if bitsInBuffer > 0 {
-        int index = (buffer << (5 - bitsInBuffer)) & 31
+        var index= (buffer << (5 - bitsInBuffer)) & 31
         result = result + (base32Alphabet.at(index) ?? "")
     }
     // 补齐填充字符，使总长度为 8 的倍数
-    int padding = (8 - (result.len() % 8)) % 8
+    var padding= (8 - (result.len() % 8)) % 8
     for p in 0..padding {
         result = result + "="
     }
@@ -54,17 +54,17 @@ string encode(int[] input) {
  * 输出参数：int[] - 解码后的字节数组，解码失败返回空数组
  */
 int[] decode(string input) {
-    int[] result = []
-    int buffer = 0
-    int bitsInBuffer = 0
+    var result= []
+    var buffer= 0
+    var bitsInBuffer= 0
     // 去掉尾部填充字符 '='
-    int paddedLen = input.len()
+    var paddedLen= input.len()
     for paddedLen > 0 && (input.at(paddedLen - 1) ?? "") == "=" {
         paddedLen = paddedLen - 1
     }
     for i in 0..paddedLen {
-        string ch = input.at(i) ?? ""
-        int index = base32Alphabet.indexOf(ch)
+        var ch= input.at(i) ?? ""
+        var index= base32Alphabet.indexOf(ch)
         if index < 0 {
             index = 0
         }
@@ -72,7 +72,7 @@ int[] decode(string input) {
         bitsInBuffer = bitsInBuffer + 5
         for bitsInBuffer >= 8 {
             bitsInBuffer = bitsInBuffer - 8
-            int byteVal = (buffer >> bitsInBuffer) & 0xFF
+            var byteVal= (buffer >> bitsInBuffer) & 0xFF
             buffer = buffer & ((1 << bitsInBuffer) - 1)
             result.push(byteVal)
         }

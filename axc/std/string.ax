@@ -411,8 +411,8 @@ string at(string s, int i) {
  */
 string[] split(string s, string sep) {
     if sep.len() == 0 {
-        string[] result = []
-        int n = s.len()
+        var result= []
+        var n= s.len()
         for i in 0..n {
             result.push(charAt(s, i))
         }
@@ -429,16 +429,16 @@ string[] split(string s, string sep) {
  * 修订日期：2026-12-20
  */
 string[] fields(string s) {
-    string[] result = []
-    int n = s.len()
-    int i = 0
+    var result= []
+    var n= s.len()
+    var i= 0
     for i < n {
         if isSpaceRune(codepointAt(s, i)) {
             i++
             continue
         }
         // 收集一个非空白字段
-        string field = ""
+        var field= ""
         for i < n {
             if isSpaceRune(codepointAt(s, i)) {
                 break
@@ -460,11 +460,11 @@ string[] fields(string s) {
  */
 string trimPrefix(string s, string prefix) {
     if startsWith(s, prefix) {
-        string result = ""
-        int n = s.len()
-        int pLen = prefix.len()
+        var result= ""
+        var n= s.len()
+        var pLen= prefix.len()
         for i in pLen..n {
-            string ch = s.at(i) ?? ""
+            var ch= s.at(i) ?? ""
             result = result + ch
         }
         return result
@@ -481,11 +481,11 @@ string trimPrefix(string s, string prefix) {
  */
 string trimSuffix(string s, string suffix) {
     if endsWith(s, suffix) {
-        string result = ""
-        int n = s.len()
-        int sufLen = suffix.len()
+        var result= ""
+        var n= s.len()
+        var sufLen= suffix.len()
         for i in 0..(n - sufLen) {
-            string ch = s.at(i) ?? ""
+            var ch= s.at(i) ?? ""
             result = result + ch
         }
         return result
@@ -501,15 +501,15 @@ string trimSuffix(string s, string suffix) {
  * 修订日期：2026-12-20
  */
 string trimLeft(string s, string cutset) {
-    int n = s.len()
-    int i = 0
+    var n= s.len()
+    var i= 0
     for i < n {
         if !containsRune(cutset, codepointAt(s, i)) {
             break
         }
         i++
     }
-    string result = ""
+    var result= ""
     for i < n {
         result = result + charAt(s, i)
         i++
@@ -525,16 +525,16 @@ string trimLeft(string s, string cutset) {
  * 修订日期：2026-12-20
  */
 string trimRight(string s, string cutset) {
-    int n = s.len()
-    int i = n - 1
+    var n= s.len()
+    var i= n - 1
     for i >= 0 {
         if !containsRune(cutset, codepointAt(s, i)) {
             break
         }
         i--
     }
-    string result = ""
-    int k = 0
+    var result= ""
+    var k= 0
     for k <= i {
         result = result + charAt(s, k)
         k++
@@ -550,9 +550,9 @@ string trimRight(string s, string cutset) {
  * 修订日期：2026-12-20
  */
 string join(string[] parts, string sep) {
-    string result = ""
-    int n = parts.len()
-    int i = 0
+    var result= ""
+    var n= parts.len()
+    var i= 0
     for i < n {
         if i > 0 {
             result = result + sep
@@ -571,11 +571,11 @@ string join(string[] parts, string sep) {
  * 修订日期：2026-12-20
  */
 int indexRune(string s, int cp) {
-    int n = s.len()
-    int i = 0
+    var n= s.len()
+    var i= 0
     for i < n {
-        string ch = s.at(i) ?? ""
-        int c = int(ch.codepointAt(0) ?? 0)
+        var ch= s.at(i) ?? ""
+        var c= int(ch.codepointAt(0) ?? 0)
         if c == cp {
             return i
         }
@@ -592,11 +592,11 @@ int indexRune(string s, int cp) {
  * 修订日期：2026-12-20
  */
 int lastIndexRune(string s, int cp) {
-    int n = s.len()
-    int i = n - 1
+    var n= s.len()
+    var i= n - 1
     for i >= 0 {
-        string ch = s.at(i) ?? ""
-        int c = int(ch.codepointAt(0) ?? 0)
+        var ch= s.at(i) ?? ""
+        var c= int(ch.codepointAt(0) ?? 0)
         if c == cp {
             return i
         }
@@ -628,7 +628,7 @@ string charAt(string s, int i) {
  * 修订日期：2026-12-20
  */
 int codepointAt(string s, int i) {
-    string ch = s.at(i) ?? ""
+    var ch= s.at(i) ?? ""
     return int(ch.codepointAt(0) ?? 0)
 }
 

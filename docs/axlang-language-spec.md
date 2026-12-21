@@ -297,7 +297,7 @@ func map Self range Rounding Arena ArenaRef
 | `++` `--` | Increment / decrement (statement-level only) |
 | `+` `-` `*` `/` `%` `&` `\|` `^` `~` `!` `<` `>` | Arithmetic / bitwise / unary |
 | `=` `?` `:` `.` `,` `;` `(` `)` `[` `]` `{` `}` `@` | Separators and markers |
-| `<-` | Channel send/receive (`ch <- v` send, `v <- ch` receive, expression `<-ch` receive) |
+| `<-` | Channel send/receive (`ch <- v` send, `v = <-ch` receive, expression `<-ch` receive) |
 | `:=` | Short variable declaration (`name := init`: declare + infer type + assign, see §3.2.1); longest match takes precedence over `:` + `=` |
 
 ### 2.7 Literals
@@ -735,7 +735,7 @@ no-short-circuit: hits=1 val=true
 | switch | `switch e { case ... }` | Branch selection (aligned with Go, see 3.4.5) |
 | unsafe | `unsafe { }` | Unsafe block |
 | go | `go f();` | Go-style concurrency: launch `f()` in a new thread, fire-and-forget |
-| chan op | `ch <- v` / `v <- ch` | Channel send/receive: send value to channel / receive from channel and assign |
+| chan op | `ch <- v` / `v = <-ch` | Channel send/receive: send value to channel / receive from channel and assign |
 
 #### 3.4.1 for Loop Variants
 
@@ -881,13 +881,15 @@ go bar(1, 2);      // concurrent call with arguments
 
 ```ax
 ch <- v;           // send: send v to channel ch (ch is Channel type)
-v <- ch;           // receive: receive a value from channel ch and assign to v (ch is Channel type)
+v = <-ch;           // receive: receive a value from channel ch and assign to v (ch is Channel type)
 int x = <-ch;      // expression form: receive a value from channel ch as an expression result
+ch <- v            // expression form: send v to channel ch, as part of a larger expression or standalone statement
 ```
 
-- Left operand is Channel → send (`ch <- v`); right operand is Channel → receive (`v <- ch`).
+- Left operand is Channel → send (`ch <- v`); right operand is Channel → receive (`ch` in `v = <-ch`).
 - Channel element type is `int`.
 - Expression form `<-ch` can be used in any expression position, returns `int`.
+- Expression form `ch <- v` can be used in any expression position, returns `int` (send result code, 0 means success).
 - Sending to a full buffered channel blocks; receiving from an empty channel blocks; receiving from a closed channel returns 0.
 
 #### 3.5 Patterns
@@ -1074,7 +1076,7 @@ int main() {
 
 Boundary: `sizeof` and `offsetof(Type, field)` values depend on target platform layout (decided by C compiler), currently not participating in `eval_const` folding, therefore **cannot be used as `static_assert` conditions**; but usable in compile-time constant length contexts, e.g. `int buf[sizeof(int)]` (evaluated by C compiler at code generation stage). `alignof(T)` is folded directly by the Rust frontend. Full `comptime` function execution not yet implemented.
 
-**Built-in function family**: `sizeof(Type|expr)`, `alignof(Type|expr)` and `offsetof(Type, field)` are built-in functions; they do not take part in ordinary function lookup or overload resolution. Semantic analysis dispatches by name inside `check_call`, stores the argument type in a slot, and code generation emits `sizeof(CType)` / `_Alignof(CType)` / `offsetof(CType, f_field)` based on `ckind`; the argument expression itself is never evaluated at runtime, so there is zero call overhead. `offsetof` has been moved out of keywords. `sizeof` / `alignof` accept type syntax as an argument (e.g. `sizeof(int*)`, `sizeof(Box<int>)`), which the ordinary expression parser cannot carry, so both remain reserved words lexically with dedicated parsing, and are treated as built-in functions semantically only. Both type and expression forms are supported; a single-segment identifier follows the C "variable first" rule (`sizeof(v)` uses the variable's type when `v` is a variable).
+**Built-in function family**: `sizeof(Type|expr)`, `alignof(Type|expr)` and `offsetof(Type, field)` are built-in functions; they do not take part in ordinary function lookup or overload resolution. Semantic analysis dispatches by name inside `check_call`, stores the argument type in a slot, and code generation emits `sizeof(CType)` / `_Alignof(CType)` / `offsetof(CType, f_field)` based on `ckind`; the argument expression itself is never evaluated at runtime, so there is zero call overhead. `offsetof` has been moved out of keywords. `sizeof` / `alignof` accept type syntax as an argument (e.g. `sizeof(int*)`, `sizeof(Box<int>)`), which the ordinary expression parser cannot carry, so both remain reserved words lexically with dedicated parsing, and are treated as built-in functions semantically only. Both type and expression forms are supported; disambiguation follows C semantics "type-first + variable fallback": a parenthesized `sizeof(X)` / `alignof(X)` is first tried as a type — if `X` is a defined type (builtin scalar or user type), its size/alignment is used; if `X` is not a defined type but is a variable/global/const name, it falls back to the expression form using `X`'s type; if neither, `X` is resolved as a type (reporting `E3003` if undefined). When a variable and type share the same name, the parenthesized form is treated as a type.
 
 ### 5.4 Implicit Conversion Positions P1..P8
 

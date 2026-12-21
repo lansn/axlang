@@ -1,0 +1,8 @@
+// 测试 ref 默认参数声明（ref 默认为 mut）
+void add_one(ref int x) {
+    x = x + 1;
+}
+
+int main() {
+    return 0;
+}

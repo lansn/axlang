@@ -263,8 +263,6 @@ pub struct SelectCase {
 pub enum Stmt {
     Block(Block),
     VarDecl {
-        explicit_ty: Option<TPtr>,
-        is_var: bool,
         names: Vec<String>,
         inits: Vec<EPtr>,
         /// A4 语句级变量属性（如 @volatile）；顶层/局部共用。
@@ -308,14 +306,6 @@ pub enum Stmt {
     /// 与 `thread(f, ctx)` + `handle.join()` 的多步调用对等，用户层面只需一行。
     Go {
         call: EPtr,
-    },
-    /// `lhs <- rhs`：通道收发语句。方向由 sema 按操作数类型判断：
-    ///   lhs 为 Channel → 发送 rhs 进通道（`ch <- v`）；
-    ///   rhs 为 Channel → 从通道接收并赋给 lhs（`v <- ch`）。
-    ChanOp {
-        op: String,
-        lhs: EPtr,
-        rhs: EPtr,
     },
     /// `select { case ch <- v: { ... }; case v <- ch: { ... }; default: { ... } }`：
     /// Go 风格通道多路复用。就绪分支随机选一个执行，无就绪时执行 default（有则），
@@ -459,7 +449,7 @@ pub enum ForKind {
 #[derive(Clone, Debug)]
 pub enum ForInit {
     Expr { expr: EPtr },
-    VarDecl { explicit_ty: Option<TPtr>, is_var: bool, names: Vec<String>, inits: Vec<EPtr>, auto_drop: bool },
+    VarDecl { names: Vec<String>, inits: Vec<EPtr>, auto_drop: bool },
 }
 
 /// for 的 step 部分：支持 `i++` / `i--` 以及普通表达式（如 `i = i + 1`）。
@@ -818,7 +808,6 @@ fn dump_stmt(s: &Stmt, tok: &Tok, ind: usize, out: &mut Vec<String>) {
             dump_block(b, ind + 1, out);
         }
         Stmt::VarDecl {
-            explicit_ty,
             names,
             inits,
             ..
@@ -826,11 +815,8 @@ fn dump_stmt(s: &Stmt, tok: &Tok, ind: usize, out: &mut Vec<String>) {
             out,
             ind,
             format!(
-                "VAR {} ty={} inits=[{}]",
+                "VAR {} inits=[{}]",
                 names.join(","),
-                explicit_ty
-                    .as_ref()
-                    .map_or("<infer>".to_string(), |t| ex_ty(t)),
                 inits.iter().map(|e| ex(e)).collect::<Vec<_>>().join(",")
             ),
         ),
@@ -963,9 +949,6 @@ fn dump_stmt(s: &Stmt, tok: &Tok, ind: usize, out: &mut Vec<String>) {
             w(out, ind, "}".to_string());
         }
         Stmt::Go { call } => w(out, ind, format!("GO {}", ex(call))),
-        Stmt::ChanOp { op, lhs, rhs } => {
-            w(out, ind, format!("CHANOP {} {} {}", op, ex(lhs), ex(rhs)))
-        }
         Stmt::Select { cases, default } => {
             w(out, ind, "SELECT".to_string());
             for c in cases {
@@ -1029,12 +1012,10 @@ fn dump_for_kind(s: &ForKind) -> String {
         ForKind::CStyle { init, cond, step } => {
             let init_s = init.as_ref().map_or_else(|| "".to_string(), |i| match i {
                 ForInit::Expr { expr } => ex(expr),
-                ForInit::VarDecl { explicit_ty, is_var, names, inits, .. } => {
-                    let ty_s = explicit_ty.as_ref().map_or_else(|| "".to_string(), |t| format!("{} ", ex_ty(t)));
-                    let var_kw = if *is_var { "var " } else { "" };
+                ForInit::VarDecl { names, inits, .. } => {
                     let ns = names.join(", ");
                     let is: Vec<String> = inits.iter().map(|e| ex(e)).collect();
-                    format!("{}{}{} := {}", ty_s, var_kw, ns, is.join(", "))
+                    format!("var {} = {}", ns, is.join(", "))
                 }
             });
             let cond_s = cond.as_ref().map_or_else(|| "".to_string(), |e| ex(e));
@@ -1091,8 +1072,8 @@ fn dump_params(ps: &[N<Param>]) -> String {
         .iter()
         .map(|p| {
             let pre = match p.k.borrow.as_deref() {
-                Some("const") => "&const ",
-                Some("mut") => "&",
+                Some("const") => "ref const ",
+                Some("mut") => "ref mut ",
                 _ => "",
             };
             let var = if p.k.varargs { "..." } else { "" };

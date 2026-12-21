@@ -20,26 +20,26 @@ const string base64Chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz
  * 输出参数：string - Base64 编码后的字符串
  */
 string encode(int[] input) {
-    string result = ""
-    int buffer = 0
-    int bitsInBuffer = 0
+    var result= ""
+    var buffer= 0
+    var bitsInBuffer= 0
     for i in 0..input.len() {
         buffer = (buffer << 8) | (input[i] & 0xFF)
         bitsInBuffer = bitsInBuffer + 8
         for bitsInBuffer >= 6 {
             bitsInBuffer = bitsInBuffer - 6
-            int index = (buffer >> bitsInBuffer) & 63
-            string ch = base64Chars.at(index) ?? ""
+            var index= (buffer >> bitsInBuffer) & 63
+            var ch= base64Chars.at(index) ?? ""
             result = result + ch
         }
     }
     if bitsInBuffer > 0 {
-        int index = (buffer << (6 - bitsInBuffer)) & 63
-        string ch = base64Chars.at(index) ?? ""
+        var index= (buffer << (6 - bitsInBuffer)) & 63
+        var ch= base64Chars.at(index) ?? ""
         result = result + ch
     }
     // 补齐填充字符，使总长度为 4 的倍数
-    int padding = (4 - (result.len() % 4)) % 4
+    var padding= (4 - (result.len() % 4)) % 4
     for p in 0..padding {
         result = result + "="
     }
@@ -53,13 +53,13 @@ string encode(int[] input) {
  * 输出参数：int[] - 解码后的字节数组，解码失败返回空数组
  */
 int[] decode(string input) {
-    int[] result = []
-    int buffer = 0
-    int bitsInBuffer = 0
+    var result= []
+    var buffer= 0
+    var bitsInBuffer= 0
     // 去掉尾部填充字符 '='（码点 61）
-    int paddedLen = input.len()
+    var paddedLen= input.len()
     for paddedLen > 0 {
-        int cp = input.codepointAt(paddedLen - 1) ?? 0
+        var cp= input.codepointAt(paddedLen - 1) ?? 0
         if cp == 61 {
             paddedLen = paddedLen - 1
         } else {
@@ -67,8 +67,8 @@ int[] decode(string input) {
         }
     }
     for i in 0..paddedLen {
-        int cp = input.codepointAt(i) ?? 0
-        int index = base64IndexOfByCp(cp)
+        var cp= input.codepointAt(i) ?? 0
+        var index= base64IndexOfByCp(cp)
         if index < 0 {
             // 解码失败，停止解码
             break
@@ -77,7 +77,7 @@ int[] decode(string input) {
         bitsInBuffer = bitsInBuffer + 6
         for bitsInBuffer >= 8 {
             bitsInBuffer = bitsInBuffer - 8
-            int byteVal = (buffer >> bitsInBuffer) & 0xFF
+            var byteVal= (buffer >> bitsInBuffer) & 0xFF
             buffer = buffer & ((1 << bitsInBuffer) - 1)
             result.push(byteVal)
         }

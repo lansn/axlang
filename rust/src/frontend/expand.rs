@@ -198,10 +198,7 @@ impl<'a> Expander<'a> {
     fn expand_stmt(&mut self, s: &mut SPtr, d: &mut Diags, depth: u32) {
         match &mut s.k {
             Stmt::Block(b) => self.expand_block(b, d, depth),
-            Stmt::VarDecl { explicit_ty, inits, .. } => {
-                if let Some(t) = explicit_ty {
-                    walk_ty(t, &mut |x| self.expand_expr(x, d, depth));
-                }
+            Stmt::VarDecl { inits, .. } => {
                 for e in inits.iter_mut() {
                     self.expand_expr(e, d, depth);
                 }
@@ -291,10 +288,6 @@ impl<'a> Expander<'a> {
             Stmt::StaticAssert { cond, .. } => self.expand_expr(cond, d, depth),
             Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Return { value: None } => {}
             Stmt::Go { call } => self.expand_expr(call, d, depth),
-            Stmt::ChanOp { lhs, rhs, .. } => {
-                self.expand_expr(lhs, d, depth);
-                self.expand_expr(rhs, d, depth);
-            }
             Stmt::Select { cases, default: _ } => {
                 for c in cases.iter_mut() {
                     self.expand_expr(&mut c.lhs, d, depth);
@@ -668,10 +661,7 @@ impl Hyg {
                 self.block(b);
                 self.pop();
             }
-            Stmt::VarDecl { explicit_ty, names, inits, .. } => {
-                if let Some(t) = explicit_ty {
-                    self.ty(t);
-                }
+            Stmt::VarDecl { names, inits, .. } => {
                 for e in inits.iter_mut() {
                     self.expr(e); // 初始化表达式先于声明生效
                 }
@@ -778,10 +768,6 @@ impl Hyg {
             Stmt::StaticAssert { cond, .. } => self.expr(cond),
             Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Return { value: None } => {}
             Stmt::Go { call } => self.expr(call),
-            Stmt::ChanOp { lhs, rhs, .. } => {
-                self.expr(lhs);
-                self.expr(rhs);
-            }
             Stmt::Select { cases, default: _ } => {
                 for c in cases.iter_mut() {
                     self.expr(&mut c.lhs);
@@ -1200,10 +1186,7 @@ fn walk_block_children(b: &mut Block, f: &mut dyn FnMut(&mut EPtr)) {
 fn walk_stmt_children(s: &mut Stmt, f: &mut dyn FnMut(&mut EPtr)) {
     match s {
         Stmt::Block(b) => walk_block_children(b, f),
-        Stmt::VarDecl { explicit_ty, inits, .. } => {
-            if let Some(t) = explicit_ty {
-                walk_ty(t, f);
-            }
+        Stmt::VarDecl { inits, .. } => {
             for e in inits.iter_mut() {
                 f(e);
             }
@@ -1300,10 +1283,6 @@ fn walk_stmt_children(s: &mut Stmt, f: &mut dyn FnMut(&mut EPtr)) {
         }
         Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Return { value: None } => {}
         Stmt::Go { call } => f(call),
-        Stmt::ChanOp { lhs, rhs, .. } => {
-            f(lhs);
-            f(rhs);
-        }
         Stmt::Select { cases, default: _ } => {
             for c in cases.iter_mut() {
                 f(&mut c.lhs);
