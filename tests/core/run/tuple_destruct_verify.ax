@@ -1,9 +1,9 @@
 // tests/core/run/tuple_destruct_verify.ax —— 元组解构赋值全面验证
 // 验证点：
-//   1. var (a, b) = (1, 2) —— 直接从元组字面量解构
-//   2. var (a, b) = p —— 从元组类型变量解构
-//   3. var (a, b) = get_pair() —— 从函数返回值解构
-//   4. _ 占位符：var (a, _) = (1, 2)
+//   1. var a, b = (1, 2) —— 直接从元组字面量解构
+//   2. var a, b = p —— 从元组类型变量解构
+//   3. var a, b = get_pair() —— 从函数返回值解构
+//   4. _ 占位符：var a, _ = (1, 2)
 //   5. 变量数 < 元素数：多余元素被忽略
 //   6. 嵌套元组分步解构
 //   7. t.0 / t.1 直接元素访问
@@ -24,27 +24,27 @@ import std.strconv
 
 int main() {
     // 1. 直接从元组字面量解构
-    var (a, b) = (10, 20)
+    var a, b = (10, 20)
     println(a)
     println(b)
 
     // 2. 从元组类型变量解构
     var p = (100, 200)
-    var (c, d) = p
+    var c, d = p
     println(c)
     println(d)
 
     // 3. 从函数返回值解构
-    var (n, s) = get_pair()
+    var n, s = get_pair()
     println(n)
     println(s)
 
     // 4. _ 占位符
-    var (x, _) = (7, 8)
+    var x, _ = (7, 8)
     println(x)
 
     // 5. 变量数 < 元素数，多余被忽略
-    var (u, v) = (100, 200, 300)
+    var u, v = (100, 200, 300)
     println(u)
     println(v)
 
@@ -62,16 +62,16 @@ int main() {
 
     // 8. 嵌套元组分步解构
     var nn = ((1, 2), (3, 4))
-    var (p1_, p2_) = nn
-    var (a1, b1) = p1_
-    var (c1, d1) = p2_
+    var p1_, p2_ = nn
+    var a1, b1 = p1_
+    var c1, d1 = p2_
     println(a1)
     println(b1)
     println(c1)
     println(d1)
 
     // 9. 三元素解构（来自函数返回值）
-    var (_, s2, f) = get_triple_and_str()
+    var _, s2, f = get_triple_and_str()
     println(s2)
     println(strconv.formatFloat(f))
 

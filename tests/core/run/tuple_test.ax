@@ -1,7 +1,7 @@
 // tests/run/tuple_test.ax —— 元组全面测试（仅使用受支持语法）
 // 验证点：
 //   1. 元组字面量与类型：(int, string), (float, bool, int)
-//   2. 元组解构声明：var (a, b) = (1, 2) —— 唯一可访问元组元素的方式
+//   2. 元组解构声明：var a, b = (1, 2) —— 唯一可访问元组元素的方式
 //   3. 元组作为函数返回值
 //   4. 元组作为函数参数
 //   5. 嵌套元组（解构层层展开）
@@ -12,7 +12,7 @@ import std.strconv
 // 基本元组字面量 + 解构
 void tuple_pair_test() {
     var p = (10, 20)
-    var (a, b) = p
+    var a, b = p
     println("pair=")
     println(a)
     println(b)
@@ -20,7 +20,7 @@ void tuple_pair_test() {
 
 // 元组解构（直接从字面量）
 void tuple_destruct_test() {
-    var (x, y) = (100, 200)
+    var x, y = (100, 200)
     println("destruct=")
     println(x)
     println(y)
@@ -28,7 +28,7 @@ void tuple_destruct_test() {
 
 // 三元素元组
 void tuple_triple_test() {
-    var (i, s, f) = (7, "hello", float32(3.14))
+    var i, s, f = (7, "hello", float32(3.14))
     println("triple=")
     println(i)
     println(s)
@@ -37,7 +37,7 @@ void tuple_triple_test() {
 
 // 元组作为返回值
 void tuple_return_test() {
-    var (a, b) = get_pair()
+    var a, b = get_pair()
     println("return=")
     println(a)
     println(b)
@@ -45,7 +45,7 @@ void tuple_return_test() {
 
 // 元组作为参数（元组类型作参数类型）
 void tuple_param_test((int, string) pair) {
-    var (n, s) = pair
+    var n, s = pair
     println("param=")
     println(n)
     println(s)
@@ -54,9 +54,9 @@ void tuple_param_test((int, string) pair) {
 // 嵌套元组（分步解构，单行嵌套解构语法不支持）
 void tuple_nested_test() {
     var n = ((1, 2), (3, 4))
-    var (p1, p2) = n
-    var (a, b) = p1
-    var (c, d) = p2
+    var p1, p2 = n
+    var a, b = p1
+    var c, d = p2
     println("nested=")
     println(a)
     println(b)
@@ -82,7 +82,7 @@ int main() {
     tuple_param_test((7, "seven"))
     tuple_nested_test()
 
-    var (f, ok) = get_flag()
+    var f, ok = get_flag()
     println("flag=")
     println(strconv.formatFloat(f))
     println(strconv.formatBool(ok))
@@ -111,7 +111,7 @@ int main() {
     println(strconv.formatBool(n1 != n3))
 
     // 解构多余元素被忽略：变量数 < 元素数
-    var (u, v) = (100, 200, 300)
+    var u, v = (100, 200, 300)
     println("extra=")
     println(u)
     println(v)

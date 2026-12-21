@@ -1,9 +1,9 @@
 // tests/core/run/tuple_underscore.ax —— 元组解构 _ 占位忽略测试
 // 验证点：
-//   1. var (a, _) = get_pair() —— 忽略第二个元素
-//   2. var (_, b) = get_pair() —— 忽略第一个元素
-//   3. var (_, _) = get_pair() —— 忽略全部元素
-//   4. 混合：var (a, _, c) = get_triple() —— 忽略中间元素
+//   1. var a, _ = get_pair() —— 忽略第二个元素
+//   2. var _, b = get_pair() —— 忽略第一个元素
+//   3. var _, _ = get_pair() —— 忽略全部元素
+//   4. 混合：var a, _, c = get_triple() —— 忽略中间元素
 //   5. _ 占位符不应报 "未使用变量" 错误
 // 预期输出：见 tuple_underscore.out
 
@@ -17,22 +17,22 @@
 
 int main() {
     // ---------- 1. 忽略第二个元素 ----------
-    var (a, _) = get_pair()
+    var a, _ = get_pair()
     println("underscore_second=")
     println(a)   // 期望 42
 
     // ---------- 2. 忽略第一个元素 ----------
-    var (_, b) = get_pair()
+    var _, b = get_pair()
     println("underscore_first=")
     println(b)                 // 期望 answer
 
     // ---------- 3. 忽略全部元素 ----------
-    var (_, _) = get_pair()
+    var _, _ = get_pair()
     println("underscore_both=")
     println("ok")              // 期望 ok
 
     // ---------- 4. 忽略中间元素 ----------
-    var (x, _, z) = get_triple()
+    var x, _, z = get_triple()
     println("underscore_middle=")
     println(x)   // 期望 10
     println(z)                 // 期望 thirty

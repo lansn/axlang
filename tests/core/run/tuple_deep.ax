@@ -13,7 +13,7 @@ struct Pair {
 
 // 元组作为参数
 int sum_triple((int, int, int) t) {
-    var (a, b, c) = t
+    var a, b, c = t
     return a + b + c
 }
 
@@ -25,9 +25,9 @@ int sum_triple((int, int, int) t) {
 int main() {
     // ---------- 1. 嵌套元组 ----------
     var n = ((1, 2), (3, 4))
-    var (p1, p2) = n
-    var (a, b) = p1
-    var (c, d) = p2
+    var p1, p2 = n
+    var a, b = p1
+    var c, d = p2
     println("nested=")
     println(a)   // 1
     println(b)   // 2
@@ -62,7 +62,7 @@ int main() {
     println("sum_triple=")
     println(sum_triple((10, 20, 30)))   // 60
 
-    var (id, doubled, name) = make_record(7, "ax")
+    var id, doubled, name = make_record(7, "ax")
     println("record=")
     println(id)      // 7
     println(doubled) // 14
