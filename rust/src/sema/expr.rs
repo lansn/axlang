@@ -2090,6 +2090,7 @@ impl<'a> Sema<'a> {
             Expr::Path { segs, .. } => {
                 let place = segs[0].clone();
                 self.register_borrow(&place, mutable, &e.tok);
+                self.record_borrow_use(e, mutable);
                 if let Some(v) = self.lookup_var(&segs[0]) {
                     let (is_const, name, ty) = {
                         let b = v.borrow();
@@ -2109,6 +2110,7 @@ impl<'a> Sema<'a> {
             Expr::FieldAccess { .. } | Expr::Index { .. } => {
                 if let Some(place) = self.place_key(e) {
                     self.register_borrow(&place, mutable, &e.tok);
+                    self.record_borrow_use(e, mutable);
                 }
             }
             _ => {
@@ -2216,7 +2218,16 @@ impl<'a> Sema<'a> {
     /// 扫描完语句即失效，这是语言设计（借用不可存储）的直接结果。
     pub fn scan_stmt_uses(&mut self) {
         let uses = std::mem::take(&mut self.stmt_uses);
+        // 收集本语句的所有借用 place，语句结束后从 active_borrows 中移除，
+        // 避免借用表只增不减导致 E7002/E7018 误报（见 P4 内存安全检视）。
+        let borrow_places: Vec<String> = uses.iter()
+            .filter(|u| matches!(u.kind, UseKind::BorrowConst | UseKind::BorrowMut))
+            .map(|u| u.place.clone())
+            .collect();
         if uses.len() < 2 {
+            for place in &borrow_places {
+                self.active_borrows.remove(place);
+            }
             return;
         }
         for i in 0..uses.len() {
@@ -2255,6 +2266,10 @@ impl<'a> Sema<'a> {
                 }
                 // Move+Move：状态机已对第二个使用报 E7001，不在此重复
             }
+        }
+        // 语句结束，从 active_borrows 中移除本语句的借用，避免只增不减
+        for place in &borrow_places {
+            self.active_borrows.remove(place);
         }
     }
 
