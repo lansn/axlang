@@ -23,7 +23,7 @@ pub use crate::frontend::ast::BorrowKind;
 pub use expr::{module_sig, camel_member};
 
 use crate::frontend::ast;
-use crate::frontend::ast::{AssignOp, ClassKind, EPtr, Expr, Item, MethodKind, N, Stmt};
+use crate::frontend::ast::{AssignOp, ClassKind, EPtr, Expr, ImportKind, Item, MethodKind, N, Stmt};
 use crate::diag::Diags;
 use crate::frontend::lexer::Tok;
 use crate::frontend::lexer::TokVal;
@@ -1446,9 +1446,12 @@ impl<'a> Sema<'a> {
                         "`@threadLocal` 只能修饰变量声明，不能用于函数或类型声明", &[]);
                 }
                 match &item.k {
-                    Item::Import { path, alias, names } => {
+                    Item::Import { path, kind } => {
                         let joined = path.join(".");
-                        let view = alias.clone().unwrap_or_else(|| joined.clone());
+                        let view = match &kind {
+                            ImportKind::As(alias) => alias.clone(),
+                            _ => joined.clone(),
+                        };
                         // 标准库模块使用多段名（如 "std.string"），完整匹配 STDLIB_MODULES；
                         // 内建模块使用单段名（如 "sort", "log"），匹配 INTERNAL_BUILTINS。
                         let builtin = INTERNAL_BUILTINS.contains(&path[0].as_str());
@@ -1472,14 +1475,17 @@ impl<'a> Sema<'a> {
                                 }
                             }
                         };
+                        let names_opt = match &kind {
+                            ImportKind::Names(ns) => Some(ns),
+                            _ => None,
+                        };
                         // 全路径（或 `as` 别名）永远可用
-                        let ok = self.insert_view(&canon, &view, &target, names.as_ref(), &item.tok, &joined);
+                        let ok = self.insert_view(&canon, &view, &target, names_opt, &item.tok, &joined);
                         // 末段短名：`import std.string` 之后 `string.compare()` 也能写（文稿 9.2）。
-                        // `as` 给了就只留别名——别名是"我要的名字"，不再自动生成第二个。
-                        // 对于标准库多段名（path.len() > 1），生成末段短名视图，与用户库一致。
-                        if ok && !builtin && alias.is_none() && path.len() > 1 {
+                        // 仅 `All` 形式生成短名；`As` 已有自定义别名，`Names` 不生成第二个视图。
+                        if ok && !builtin && matches!(kind, ImportKind::All) && path.len() > 1 {
                             let short = path.last().unwrap().clone();
-                            self.insert_view(&canon, &short, &target, names.as_ref(), &item.tok, &joined);
+                            self.insert_view(&canon, &short, &target, names_opt, &item.tok, &joined);
                         }
                     }
                     Item::FuncDecl { .. } => {

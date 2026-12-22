@@ -52,12 +52,23 @@ impl ClassKind {
     }
 }
 
+/// `import` 语句的导入形式，三者互斥，用枚举替代 `alias`+`names` 两个 Option。
+#[derive(Clone, Debug)]
+pub enum ImportKind {
+    /// `import a.b`：整体导入模块，可用路径全名或末段短名。
+    All,
+    /// `import a.b as x`：别名导入，绑定名为 x。
+    As(String),
+    /// `import a.b { x, y }`：选择性导入，仅绑定列出的名字。
+    Names(Vec<String>),
+}
+
 #[derive(Clone, Debug)]
 pub enum Item {
     Import {
         path: Vec<String>,
-        alias: Option<String>,
-        names: Option<Vec<String>>,
+        /// 互斥导入形式：整体 / as 别名 / 选择性名列表，取代原 `alias`+`names` 两个 Option。
+        kind: ImportKind,
     },
     ConstDecl {
         vis: Option<String>,
@@ -393,7 +404,9 @@ pub enum Stmt {
         auto_drop: bool,
     },
     VarTuple {
-        names: Vec<String>,
+        /// 元组解构绑定：`Pat::Tuple { pats: [Bind(a), Bind(b)] }`，`_` 为 `Pat::Wild`。
+        /// 取代旧的 `names: Vec<String>`，与 `Pat::Tuple` 统一，支持通用模式绑定。
+        pat: Pat,
         init: EPtr,
     },
     /// 语句级 const（与模块级 ConstDecl 同构；sema 走 check_local_const）
@@ -1162,11 +1175,13 @@ fn dump_stmt(s: &Stmt, tok: &Tok, ind: usize, out: &mut Vec<String>) {
                 inits.iter().map(|e| ex(e)).collect::<Vec<_>>().join(",")
             ),
         ),
-        Stmt::VarTuple { names, init } => w(
-            out,
-            ind,
-            format!("VAR_TUPLE ({}) = {}", names.join(","), ex(init)),
-        ),
+        Stmt::VarTuple { pat, init } => {
+            let pat_s = match &pat {
+                Pat::Tuple { pats } => format!("({})", pats.iter().map(dump_pat).collect::<Vec<_>>().join(", ")),
+                _ => format!("{:?}", pat),
+            };
+            w(out, ind, format!("VAR_TUPLE {} = {}", pat_s, ex(init)))
+        }
         Stmt::Const { name, ty, init, .. } => w(
             out,
             ind,

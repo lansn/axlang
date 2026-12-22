@@ -5,7 +5,7 @@
 //! 每个入口把结果写进 `Sema::slots`（键 = 节点 id），backend 只读不查。
 
 use crate::frontend::ast;
-use crate::frontend::ast::{AssignOp, Expr, IfTail, IncDecOp, IsTypeKind, Stmt};
+use crate::frontend::ast::{AssignOp, Expr, IfTail, IncDecOp, IsTypeKind, MethodKind, Pat, Stmt};
 use crate::frontend::lexer::Tok;
 use crate::sema::{BorrowKind, ConstVal, Res, ScopeNode, Sema, StmtUse, UseKind, VarInfo, VarState};
 use crate::types::*;
@@ -408,34 +408,41 @@ impl<'a> Sema<'a> {
         match &s.k {
             Stmt::Block(b) => self.check_block(b, true),
             Stmt::VarDecl { .. } => self.check_var_decl(s),
-            Stmt::VarTuple { names, init } => {
+            Stmt::VarTuple { pat, init } => {
                 let t = self.check_expr(init, None);
+                let pats = match &pat {
+                    Pat::Tuple { pats } => pats,
+                    _ => {
+                        self.err("E4027", &init.tok, "T-38", "解构右侧必须是元组", &[]);
+                        return;
+                    }
+                };
                 match &*t {
                     TyS::Tuple(elems) => {
-                        if names.len() > elems.len() {
+                        if pats.len() > elems.len() {
                             // 变量多于元素：axlang 变量必须有初值、无零值概念，
                             // 无法为缺失元素提供默认值，保持 E4027 报错。
-                            self.err("E4027", &s.tok, "T-38", "元组元素个数不符：{0} 个变量，{1} 个元素", &[&names.len(), &elems.len()]);
-                            for n in names {
-                                if n != "_" {
-                                    self.declare(n, t_object(), false, &s.tok);
+                            self.err("E4027", &s.tok, "T-38", "元组元素个数不符：{0} 个变量，{1} 个元素", &[&pats.len(), &elems.len()]);
+                            for p in pats {
+                                if let Pat::Bind { name } = &p.k {
+                                    self.declare(name, t_object(), false, &s.tok);
                                 }
                             }
                         } else {
                             // 变量数 <= 元素数：逐个绑定，多余元素忽略；
-                            // `_` 占位符不绑定变量。
-                            for (n, et) in names.iter().zip(elems.iter()) {
-                                if n != "_" {
-                                    self.declare(n, et.clone(), false, &s.tok);
+                            // `_` (Pat::Wild) 占位符不绑定变量。
+                            for (p, et) in pats.iter().zip(elems.iter()) {
+                                if let Pat::Bind { name } = &p.k {
+                                    self.declare(name, et.clone(), false, &s.tok);
                                 }
                             }
                         }
                     }
                     _ => {
                         self.err("E4027", &init.tok, "T-38", "解构右侧必须是元组", &[]);
-                        for n in names {
-                            if n != "_" {
-                                self.declare(n, t_object(), false, &s.tok);
+                        for p in pats {
+                            if let Pat::Bind { name } = &p.k {
+                                self.declare(name, t_object(), false, &s.tok);
                             }
                         }
                     }
@@ -1971,8 +1978,8 @@ impl<'a> Sema<'a> {
                             fi.params.clone(),
                             fi.ret.clone(),
                             fi.vis.clone(),
-                            fi.is_static,
-                            fi.is_override,
+                            fi.method_kind.is_static(),
+                            fi.method_kind.is_override(),
                             fi.is_nogc,
                             fi.is_deprecated,
                             fi.attrs.clone(),
@@ -2056,9 +2063,7 @@ impl<'a> Sema<'a> {
                                     ret: ret2,
                                     generics: Vec::new(),
                                     vis,
-                                    is_static,
-                                    is_override,
-                                    is_abstract: false,
+                                    method_kind: if is_override { MethodKind::Override } else if is_static { MethodKind::Static } else { MethodKind::Plain },
                                 is_nogc: is_nogc,
                                 is_deprecated: is_deprecated,
                                 attrs: self.funcs[f].attrs.clone(),

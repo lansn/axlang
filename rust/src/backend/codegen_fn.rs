@@ -3,7 +3,7 @@
 //! return 前先按内→外跑 finally 链；只写 finally 也生成 rethrow 段，不吞错误）。
 //! 语义槽统一读 `Sema::slots`（键 = 节点 id）。
 
-use crate::frontend::ast::{self, AssignOp, Attr, BorrowKind, Expr, IncDecOp, MethodKind, Stmt};
+use crate::frontend::ast::{self, AssignOp, Attr, BorrowKind, Expr, IncDecOp, MethodKind, Pat, Stmt};
 use crate::backend::{cstr, san, AX_FAIL};
 use crate::frontend::lexer::Tok;
 use crate::sema::{Res, VarInfo};
@@ -1262,8 +1262,8 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
     }
 
     fn var_tuple(&mut self, s: &'a ast::N<Stmt>) {
-        let (names, init) = match &s.k {
-            Stmt::VarTuple { names, init } => (names, init),
+        let (pat, init) = match &s.k {
+            Stmt::VarTuple { pat, init } => (pat, init),
             _ => unreachable!(),
         };
         let t = self.gen(init, None, false, false);
@@ -1271,18 +1271,19 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         let ty = self.ty_or_int(init.id);
         let ct = self.cg.ct(&ty);
         self.emit(format!("{} {} = {};", ct, n, t));
-        for (i, name) in names.iter().enumerate() {
-            // `_` 占位符不绑定变量，不生成 C 代码
-            if name == "_" {
-                continue;
+        if let Pat::Tuple { pats } = &pat {
+            for (i, p) in pats.iter().enumerate() {
+                // `_` (Pat::Wild) 占位符不绑定变量，不生成 C 代码
+                if let Pat::Bind { name } = &p.k {
+                    let et: Ty = match &*ty {
+                        TyS::Tuple(elems) => elems[i].clone(),
+                        _ => t_int(),
+                    };
+                    let etc = self.cg.ct(&et);
+                    let lv = self.lv(name);
+                    self.emit(format!("{} {} = {}.f{};", etc, lv, n, i));
+                }
             }
-            let et: Ty = match &*ty {
-                TyS::Tuple(elems) => elems[i].clone(),
-                _ => t_int(),
-            };
-            let etc = self.cg.ct(&et);
-            let lv = self.lv(name);
-            self.emit(format!("{} {} = {}.f{};", etc, lv, n, i));
         }
     }
 

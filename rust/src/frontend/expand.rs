@@ -668,10 +668,14 @@ impl Hyg {
                     *n = self.declare(n);
                 }
             }
-            Stmt::VarTuple { names, init } => {
+            Stmt::VarTuple { pat, init } => {
                 self.expr(init);
-                for n in names.iter_mut() {
-                    *n = self.declare(n);
+                if let Pat::Tuple { pats } = pat {
+                    for p in pats.iter_mut() {
+                        if let Pat::Bind { name } = &mut p.k {
+                            *name = self.declare(name);
+                        }
+                    }
                 }
             }
             Stmt::Const { ty, name, init, .. } => {

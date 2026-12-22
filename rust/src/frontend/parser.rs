@@ -663,11 +663,10 @@ impl<'a> Parser<'a> {
             path.push(name.to_string());
             self.advance();
         }
-        let mut alias = None;
-        let mut names = None;
+        let mut kind = ImportKind::All;
         if self.at("as") {
             self.advance();
-            alias = Some(self.expect_ident("别名")?.text().to_string());
+            kind = ImportKind::As(self.expect_ident("别名")?.text().to_string());
         } else if self.at(".") && self.tok(1).is("{") {
             self.advance();
             self.advance();
@@ -680,7 +679,7 @@ impl<'a> Parser<'a> {
                 ns.push(self.expect_ident("导出名")?.text().to_string());
             }
             self.expect("}", None)?;
-            names = Some(ns);
+            kind = ImportKind::Names(ns);
         }
         // 消耗可选的语句终止符（`;` 或换行），使 `import std.string;` 能正常结束
         if self.at(";") {
@@ -688,7 +687,7 @@ impl<'a> Parser<'a> {
         } else {
             self.nl();
         }
-        Ok(self.nn(t, Item::Import { path, alias, names }))
+        Ok(self.nn(t, Item::Import { path, kind }))
     }
 
     /// `import { std.io; std.string; std.file }`：块形式多包导入（借鉴 Go 多包导入）。
@@ -722,8 +721,7 @@ impl<'a> Parser<'a> {
             }
             items.push(self.nn(t.clone(), Item::Import {
                 path,
-                alias: None,
-                names: None,
+                kind: ImportKind::All,
             }));
             self.nl();
         }
@@ -1406,9 +1404,7 @@ fn is_static_const_init(e: &Expr) -> bool {
                 nm.clone(),
                 Member::Method {
                     vis: None,
-                    is_static: false,
-                    is_override: false,
-                    is_abstract: false,
+                    method_kind: MethodKind::Plain,
                     ret: ty,
                     name: nm.text().to_string(),
                     targs: method_targs,
@@ -2145,7 +2141,15 @@ fn is_static_const_init(e: &Expr) -> bool {
             // 元组解构：var a, b = f()（多个名字，单个表达式初值）
             if names.len() > 1 && inits.len() == 1 {
                 let init = inits.into_iter().next().unwrap();
-                return Ok(Some(self.nn(t, Stmt::VarTuple { names, init })));
+                let pats: Vec<N<Pat>> = names
+                    .into_iter()
+                    .map(|name| {
+                        let k = if name == "_" { Pat::Wild } else { Pat::Bind { name } };
+                        self.nn(t.clone(), k)
+                    })
+                    .collect();
+                let pat = Pat::Tuple { pats };
+                return Ok(Some(self.nn(t, Stmt::VarTuple { pat, init })));
             }
             if names.len() != inits.len() {
                 let tk = self.tok(0).clone();
