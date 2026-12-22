@@ -200,14 +200,14 @@ fn num_cmp(x: &Num, y: &Num) -> Option<std::cmp::Ordering> {
 }
 
 /// 常量二元折叠；任何类型不匹配返回 None（调用方放弃折叠，运行期再算）。
-pub fn const_binop(op: &str, a: &ConstVal, b: &ConstVal) -> Option<ConstVal> {
-    if op == "+" {
+pub fn const_binop(op: &ast::BinaryOp, a: &ConstVal, b: &ConstVal) -> Option<ConstVal> {
+    if *op == ast::BinaryOp::Add {
         if let (ConstVal::Str(x), ConstVal::Str(y)) = (a, b) {
             return Some(ConstVal::Str(x.clone() + y));
         }
     }
-    match op {
-        "==" => {
+    match *op {
+        ast::BinaryOp::Eq => {
             if let (Some(x), Some(y)) = (as_num(a), as_num(b)) {
                 return Some(ConstVal::Bool(num_eq(&x, &y)));
             }
@@ -220,11 +220,11 @@ pub fn const_binop(op: &str, a: &ConstVal, b: &ConstVal) -> Option<ConstVal> {
                 _ => false,
             }))
         }
-        "!=" => match const_binop("==", a, b) {
+        ast::BinaryOp::Ne => match const_binop(&ast::BinaryOp::Eq, a, b) {
             Some(ConstVal::Bool(x)) => Some(ConstVal::Bool(!x)),
             _ => None,
         },
-        "<" | "<=" | ">" | ">=" => {
+        ast::BinaryOp::Lt | ast::BinaryOp::Le | ast::BinaryOp::Gt | ast::BinaryOp::Ge => {
             let ord = match (as_num(a), as_num(b)) {
                 (Some(x), Some(y)) => num_cmp(&x, &y)?,
                 (None, None) => match (a, b) {
@@ -235,25 +235,25 @@ pub fn const_binop(op: &str, a: &ConstVal, b: &ConstVal) -> Option<ConstVal> {
                 _ => return None,
             };
             use std::cmp::Ordering::*;
-            let r = match op {
-                "<" => ord == Less,
-                "<=" => ord != Greater,
-                ">" => ord == Greater,
+            let r = match *op {
+                ast::BinaryOp::Lt => ord == Less,
+                ast::BinaryOp::Le => ord != Greater,
+                ast::BinaryOp::Gt => ord == Greater,
                 _ => ord != Less,
             };
             Some(ConstVal::Bool(r))
         }
-        "&&" => Some(ConstVal::Bool(truthy(a) && truthy(b))),
-        "||" => Some(ConstVal::Bool(truthy(a) || truthy(b))),
+        ast::BinaryOp::And => Some(ConstVal::Bool(truthy(a) && truthy(b))),
+        ast::BinaryOp::Or => Some(ConstVal::Bool(truthy(a) || truthy(b))),
         _ => {
             let (x, y) = (as_num(a)?, as_num(b)?);
             match (x, y) {
                 (Num::I(x), Num::I(y)) => {
-                    let r = match op {
-                        "+" => x.wrapping_add(y),
-                        "-" => x.wrapping_sub(y),
-                        "*" => x.wrapping_mul(y),
-                        "/" => {
+                    let r = match *op {
+                        ast::BinaryOp::Add => x.wrapping_add(y),
+                        ast::BinaryOp::Sub => x.wrapping_sub(y),
+                        ast::BinaryOp::Mul => x.wrapping_mul(y),
+                        ast::BinaryOp::Div => {
                             if y == 0 {
                                 return None;
                             }
@@ -264,7 +264,7 @@ pub fn const_binop(op: &str, a: &ConstVal, b: &ConstVal) -> Option<ConstVal> {
                                 -q
                             }
                         }
-                        "%" => {
+                        ast::BinaryOp::Mod => {
                             if y == 0 {
                                 return None;
                             }
@@ -274,16 +274,16 @@ pub fn const_binop(op: &str, a: &ConstVal, b: &ConstVal) -> Option<ConstVal> {
                             }
                             x - q * y
                         }
-                        "&" => x & y,
-                        "|" => x | y,
-                        "^" => x ^ y,
-                        "<<" => {
+                        ast::BinaryOp::BitAnd => x & y,
+                        ast::BinaryOp::BitOr => x | y,
+                        ast::BinaryOp::BitXor => x ^ y,
+                        ast::BinaryOp::Shl => {
                             if !(0..=120).contains(&y) {
                                 return None;
                             }
                             x.wrapping_shl(y as u32)
                         }
-                        ">>" => {
+                        ast::BinaryOp::Shr => {
                             if !(0..=120).contains(&y) {
                                 return None;
                             }
@@ -302,17 +302,17 @@ pub fn const_binop(op: &str, a: &ConstVal, b: &ConstVal) -> Option<ConstVal> {
                         Num::F(f) => f,
                         Num::I(i) => i as f64,
                     };
-                    let r = match op {
-                        "+" => xf + yf,
-                        "-" => xf - yf,
-                        "*" => xf * yf,
-                        "/" => {
+                    let r = match *op {
+                        ast::BinaryOp::Add => xf + yf,
+                        ast::BinaryOp::Sub => xf - yf,
+                        ast::BinaryOp::Mul => xf * yf,
+                        ast::BinaryOp::Div => {
                             if yf == 0.0 {
                                 return None;
                             }
                             xf / yf
                         }
-                        "%" => {
+                        ast::BinaryOp::Mod => {
                             if yf == 0.0 {
                                 return None;
                             }
@@ -461,7 +461,7 @@ pub struct AccTransform {
     /// 累加器更新表达式中非递归一侧的节点 id（如 `n` 在 `n * fact(n-1)` 中）
     pub other_side_id: u32,
     /// 二元运算符（如 `*`）
-    pub binop_op: String,
+    pub binop_op: ast::BinaryOp,
     /// 递归调用是否在二元表达式的左侧（true 表示 `rec_call(op) other_side`，false 表示 `other_side op rec_call`）
     pub rec_is_left: bool,
 }

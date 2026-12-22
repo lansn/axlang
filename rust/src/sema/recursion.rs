@@ -56,7 +56,7 @@ impl<'a> Sema<'a> {
         let mut base_expr_id: Option<u32> = None;
         let mut rec_arg_ids: Option<Vec<u32>> = None;
         let mut other_side_id: Option<u32> = None;
-        let mut binop_op: Option<String> = None;
+        let mut binop_op: Option<ast::BinaryOp> = None;
         let mut rec_is_left: Option<bool> = None;
 
         for sp in &body.stmts {
@@ -135,7 +135,7 @@ impl<'a> Sema<'a> {
         &self,
         expr: &'a ast::N<ast::Expr>,
         f: &FuncInfo<'a>,
-    ) -> Option<(u32, String, bool, Vec<u32>)> {
+    ) -> Option<(u32, ast::BinaryOp, bool, Vec<u32>)> {
         match &expr.k {
             Expr::Binary { op, lhs, rhs } => {
                 // 检查左侧是否为自递归调用
@@ -507,7 +507,7 @@ pub struct RecSite {
     /// tmp 字段索引（save_to_tmp 为 true 时有效）
     pub tmp_idx: Option<usize>,
     /// 合并运算符（仅最后一个调用有效，如 "+"），用于生成 `tmp_left op result`
-    pub combine_op: Option<String>,
+    pub combine_op: Option<ast::BinaryOp>,
     /// 合并时左操作数来自哪个 tmp 字段（仅最后一个调用有效）
     pub combine_left_tmp: Option<usize>,
 }
@@ -553,7 +553,7 @@ pub struct MutRecSite {
     /// tmp 字段索引（save_to_tmp 为 true 时有效）
     pub tmp_idx: Option<usize>,
     /// 合并运算符（仅最后一个调用有效，如 "+"），用于生成 `tmp_left op result`
-    pub combine_op: Option<String>,
+    pub combine_op: Option<ast::BinaryOp>,
     /// 合并时左操作数来自哪个 tmp 字段（仅最后一个调用有效）
     pub combine_left_tmp: Option<usize>,
 }

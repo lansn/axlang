@@ -485,8 +485,8 @@ pub enum Expr {
     GlobalRef { name: String },
     /// `++x` / `--x`（前置，postfix=false）或 `x++` / `x--`（后置，postfix=true）。
     /// 前置返回递增/递减后的新值；后置返回递增/递减前的旧值。
-    Unary { op: String, operand: EPtr, postfix: bool },
-    Binary { op: String, lhs: EPtr, rhs: EPtr },
+    Unary { op: UnaryOp, operand: EPtr, postfix: bool },
+    Binary { op: BinaryOp, lhs: EPtr, rhs: EPtr },
     Ternary { cond: EPtr, then_: EPtr, els: EPtr },
     Coalesce { lhs: EPtr, rhs: EPtr },
     Range { lo: EPtr, hi: EPtr, inclusive: bool },
@@ -600,6 +600,150 @@ impl std::fmt::Display for IsTypeKind {
             IsTypeKind::Impl => write!(f, "impl"),
             IsTypeKind::TypeofEq => write!(f, "typeof_eq"),
             IsTypeKind::IsAs => write!(f, "is_as"),
+        }
+    }
+}
+
+/// 一元运算符，替代原先的魔法字符串，保证类型安全并便于静态检查。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum UnaryOp {
+    /// `!` 逻辑非
+    Not,
+    /// `-` 算术取负
+    Neg,
+    /// `~` 按位取反
+    BitNot,
+    /// `++x` 前置自增
+    PreInc,
+    /// `--x` 前置自减
+    PreDec,
+    /// `x++` 后置自增
+    PostInc,
+    /// `x--` 后置自减
+    PostDec,
+}
+
+impl std::fmt::Display for UnaryOp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            UnaryOp::Not => write!(f, "!"),
+            UnaryOp::Neg => write!(f, "-"),
+            UnaryOp::BitNot => write!(f, "~"),
+            UnaryOp::PreInc => write!(f, "++"),
+            UnaryOp::PreDec => write!(f, "--"),
+            UnaryOp::PostInc => write!(f, "++"),
+            UnaryOp::PostDec => write!(f, "--"),
+        }
+    }
+}
+
+impl UnaryOp {
+    /// 从 token kind 字符串解析一元运算符。
+    pub fn from_str(s: &str) -> Option<Self> {
+        match s {
+            "!" => Some(UnaryOp::Not),
+            "-" => Some(UnaryOp::Neg),
+            "~" => Some(UnaryOp::BitNot),
+            "++" => Some(UnaryOp::PreInc),
+            "--" => Some(UnaryOp::PreDec),
+            _ => None,
+        }
+    }
+}
+
+/// 二元运算符，替代原先的魔法字符串，保证类型安全并便于静态检查。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BinaryOp {
+    /// `=` 赋值
+    Assign,
+    /// `||` 逻辑或
+    Or,
+    /// `&&` 逻辑与
+    And,
+    /// `==` 相等
+    Eq,
+    /// `!=` 不等
+    Ne,
+    /// `<` 小于
+    Lt,
+    /// `<=` 小于等于
+    Le,
+    /// `>` 大于
+    Gt,
+    /// `>=` 大于等于
+    Ge,
+    /// `|` 按位或
+    BitOr,
+    /// `^` 按位异或
+    BitXor,
+    /// `&` 按位与
+    BitAnd,
+    /// `<<` 左移
+    Shl,
+    /// `>>` 右移
+    Shr,
+    /// `+` 加
+    Add,
+    /// `-` 减
+    Sub,
+    /// `*` 乘
+    Mul,
+    /// `/` 除
+    Div,
+    /// `%` 取模
+    Mod,
+}
+
+impl std::fmt::Display for BinaryOp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            BinaryOp::Assign => write!(f, "="),
+            BinaryOp::Or => write!(f, "||"),
+            BinaryOp::And => write!(f, "&&"),
+            BinaryOp::Eq => write!(f, "=="),
+            BinaryOp::Ne => write!(f, "!="),
+            BinaryOp::Lt => write!(f, "<"),
+            BinaryOp::Le => write!(f, "<="),
+            BinaryOp::Gt => write!(f, ">"),
+            BinaryOp::Ge => write!(f, ">="),
+            BinaryOp::BitOr => write!(f, "|"),
+            BinaryOp::BitXor => write!(f, "^"),
+            BinaryOp::BitAnd => write!(f, "&"),
+            BinaryOp::Shl => write!(f, "<<"),
+            BinaryOp::Shr => write!(f, ">>"),
+            BinaryOp::Add => write!(f, "+"),
+            BinaryOp::Sub => write!(f, "-"),
+            BinaryOp::Mul => write!(f, "*"),
+            BinaryOp::Div => write!(f, "/"),
+            BinaryOp::Mod => write!(f, "%"),
+        }
+    }
+}
+
+impl BinaryOp {
+    /// 从 token kind 字符串解析二元运算符。
+    pub fn from_str(s: &str) -> Option<Self> {
+        match s {
+            "=" => Some(BinaryOp::Assign),
+            "||" => Some(BinaryOp::Or),
+            "&&" => Some(BinaryOp::And),
+            "==" => Some(BinaryOp::Eq),
+            "!=" => Some(BinaryOp::Ne),
+            "<" => Some(BinaryOp::Lt),
+            "<=" => Some(BinaryOp::Le),
+            ">" => Some(BinaryOp::Gt),
+            ">=" => Some(BinaryOp::Ge),
+            "|" => Some(BinaryOp::BitOr),
+            "^" => Some(BinaryOp::BitXor),
+            "&" => Some(BinaryOp::BitAnd),
+            "<<" => Some(BinaryOp::Shl),
+            ">>" => Some(BinaryOp::Shr),
+            "+" => Some(BinaryOp::Add),
+            "-" => Some(BinaryOp::Sub),
+            "*" => Some(BinaryOp::Mul),
+            "/" => Some(BinaryOp::Div),
+            "%" => Some(BinaryOp::Mod),
+            _ => None,
         }
     }
 }

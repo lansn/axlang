@@ -955,18 +955,18 @@ impl<'a> Sema<'a> {
             Expr::Unary { op, operand, .. } => (op.clone(), operand),
             _ => unreachable!(),
         };
-        if op == "++" || op == "--" {
+        if matches!(op, ast::UnaryOp::PreInc | ast::UnaryOp::PreDec | ast::UnaryOp::PostInc | ast::UnaryOp::PostDec) {
             // ++/--：操作数必须是可写的数值位置（place），返回操作数原类型。
             let t = self.check_expr(operand, None);
             if !self.is_place(operand) {
-                self.err("E7007", &e.tok, "O-8", "`{0}` 只能作用于可写位置（变量、字段、元素），得到 {1}", &[&op, &self.ts(&t)]);
+                self.err("E7007", &e.tok, "O-8", "`{0}` 只能作用于可写位置（变量、字段、元素），得到 {1}", &[&op.to_string(), &self.ts(&t)]);
             }
             if !matches!(&*t, TyS::Int(..) | TyS::Float | TyS::Float32 | TyS::Decimal) {
-                self.err("E4009", &e.tok, "文稿 11.1", "`{0}` 只能用于数值类型，得到 {1}", &[&op, &self.ts(&t)]);
+                self.err("E4009", &e.tok, "文稿 11.1", "`{0}` 只能用于数值类型，得到 {1}", &[&op.to_string(), &self.ts(&t)]);
             }
             return t;
         }
-        if op == "-" {
+        if op == ast::UnaryOp::Neg {
             if let Expr::IntLit { value, .. } = &operand.k {
                 if let Some(exp) = expected {
                     if is_int(exp) {
@@ -1001,14 +1001,14 @@ impl<'a> Sema<'a> {
             self.err("E4009", &e.tok, "文稿 11.1", "`-` 只能用于数值，得到 {0}", &[&self.ts(&t)]);
             return t_int();
         }
-        if op == "!" {
+        if op == ast::UnaryOp::Not {
             let t = self.check_expr(operand, Some(&t_bool()));
             if t != t_bool() {
                 self.err("E4009", &e.tok, "文稿 11.1", "`!` 只能用于 bool，得到 {0}", &[&self.ts(&t)]);
             }
             return t_bool();
         }
-        if op == "~" {
+        if op == ast::UnaryOp::BitNot {
             let t = self.check_expr(operand, None);
             if !is_int(&t) {
                 self.err("E4009", &e.tok, "文稿 11.1", "`~` 只能用于整数，得到 {0}", &[&self.ts(&t)]);
@@ -1016,49 +1016,30 @@ impl<'a> Sema<'a> {
             }
             return t;
         }
-        if op == "&" {
-            // &x：x 必须是 place（变量、字段、元素），否则 E7007
-            let t = self.check_expr(operand, None);
-            // E7009 前置于 E7007：const 不能可变借用
-            if let Some(res) = self.res_of(operand.id) {
-                if matches!(res, Res::Const(_)) {
-                    self.err("E7009", &e.tok, "O-16", "`const` 不能可变借用，应写 `&const`", &[]);
-                    return t;
-                }
-            }
-            if !self.is_place(operand) {
-                self.err("E7007", &e.tok, "O-8", "`&` 只能作用于可写位置（变量、字段、元素）", &[]);
-            } else {
-                // 仅在操作数为 place 时标记为借用表达式；非-place 已报 E7007，不再重复报 E7003
-                self.sl(e.id).is_borrow = true;
-            }
-            self.sl(e.id).ty = Some(t.clone());
-            return t;
-        }
         t_int()
     }
 
-    pub fn check_binary(&mut self, eid: u32, op: &str, lhs: &ast::EPtr, rhs: &ast::EPtr, expected: Option<&Ty>) -> Ty {
-        if op == "&&" || op == "||" {
+    pub fn check_binary(&mut self, eid: u32, op: &ast::BinaryOp, lhs: &ast::EPtr, rhs: &ast::EPtr, expected: Option<&Ty>) -> Ty {
+        if *op == ast::BinaryOp::And || *op == ast::BinaryOp::Or {
             let lt = self.check_expr(lhs, Some(&t_bool()));
             if matches!(&*lt, TyS::Object) {
                 self.err("E5002", &lhs.tok, "T-10", "`object` 不能直接参与逻辑运算；先落到 bool", &[]);
             } else if lt != t_bool() {
-                self.err("E4002", &lhs.tok, "文稿 11.1", "`{0}` 的操作数必须是 bool，得到 {1}", &[&op, &self.ts(&lt)]);
+                self.err("E4002", &lhs.tok, "文稿 11.1", "`{0}` 的操作数必须是 bool，得到 {1}", &[&op.to_string(), &self.ts(&lt)]);
             }
-            let saved = self.cond_narrow(lhs, op == "&&");
+            let saved = self.cond_narrow(lhs, *op == ast::BinaryOp::And);
             self.narrow.push(saved);
             let rt = self.check_expr(rhs, Some(&t_bool()));
             self.narrow.pop();
             if matches!(&*rt, TyS::Object) {
                 self.err("E5002", &rhs.tok, "T-10", "`object` 不能直接参与逻辑运算", &[]);
             } else if rt != t_bool() {
-                self.err("E4002", &rhs.tok, "文稿 11.1", "`{0}` 的操作数必须是 bool，得到 {1}", &[&op, &self.ts(&rt)]);
+                self.err("E4002", &rhs.tok, "文稿 11.1", "`{0}` 的操作数必须是 bool，得到 {1}", &[&op.to_string(), &self.ts(&rt)]);
             }
             return t_bool();
         }
         // 赋值表达式：`a = b`（用于 for step 部分的 `k = k + 2` 等）
-        if op == "=" {
+        if *op == ast::BinaryOp::Assign {
             let lt = self.check_expr(lhs, None);
             let rt = self.check_expr(rhs, Some(&lt));
             // 左值检查：只允许 Path / FieldAccess / Index 作为赋值左值
@@ -1075,7 +1056,7 @@ impl<'a> Sema<'a> {
         // 算术运算时，若期望类型为 float/float32，向下传播给操作数，使裸浮点字面量
         // 按目标类型推断（如 `return 3.14 * this.r` 中 3.14 为 float32，避免 float64 向 float32
         // 无隐式转换）。比较/逻辑运算不传播。
-        let arith_exp = if matches!(op, "+" | "-" | "*" | "/" | "%")
+        let arith_exp = if matches!(*op, ast::BinaryOp::Add | ast::BinaryOp::Sub | ast::BinaryOp::Mul | ast::BinaryOp::Div | ast::BinaryOp::Mod)
             && matches!(expected, Some(e) if matches!(&**e, TyS::Float | TyS::Float32))
         {
             expected
@@ -1085,7 +1066,7 @@ impl<'a> Sema<'a> {
         let lt = self.check_expr(lhs, arith_exp);
         let rt = self.check_expr(
             rhs,
-            if op == "==" || op == "!=" {
+            if *op == ast::BinaryOp::Eq || *op == ast::BinaryOp::Ne {
                 Some(&lt)
             } else {
                 arith_exp
@@ -1100,11 +1081,11 @@ impl<'a> Sema<'a> {
             return t_object();
         }
         // P1-1：指针算术——p + n / n + p / p - n → 指针；p - q（同类型）→ int
-        if matches!(op, "+" | "-") {
+        if matches!(*op, ast::BinaryOp::Add | ast::BinaryOp::Sub) {
             let lp = matches!(&*lt, TyS::Ptr(..));
             let rp = matches!(&*rt, TyS::Ptr(..));
             if lp || rp {
-                if op == "+" {
+                if *op == ast::BinaryOp::Add {
                     if lp && rp {
                         self.err("E4001", &lhs.tok, "T-5", "指针不能与指针相加", &[]);
                         return lt;
@@ -1147,7 +1128,7 @@ impl<'a> Sema<'a> {
                 return lt;
             }
         }
-        if op == "==" || op == "!=" {
+        if *op == ast::BinaryOp::Eq || *op == ast::BinaryOp::Ne {
             if matches!(&*lt, TyS::Null) || matches!(&*rt, TyS::Null) {
                 let other = if matches!(&*lt, TyS::Null) { rt.clone() } else { lt.clone() };
                 let ok = matches!(&*other, TyS::Nullable(_) | TyS::Object | TyS::Ptr(_) | TyS::Null) || self.is_ref(&other);
@@ -1157,22 +1138,22 @@ impl<'a> Sema<'a> {
                 return t_bool();
             }
             if matches!(&*lt, TyS::Float | TyS::Float32) || matches!(&*rt, TyS::Float | TyS::Float32) {
-                self.err("E4011", &lhs.tok, "文稿 3.7", "`float` 不能用 `{0}`（浮点比较请用 math.Equals）", &[&op]);
+                self.err("E4011", &lhs.tok, "文稿 3.7", "`float` 不能用 `{0}`（浮点比较请用 math.Equals）", &[&op.to_string()]);
                 return t_bool();
             }
             if lt != rt {
                 let r = assignable(&rt, &lt, self, false);
                 if matches!(r, AssignResult::No(_)) {
-                    self.err("E4001", &lhs.tok, "T-5", "`{0}` 两边类型不一致：{1} vs {2}", &[&op, &self.ts(&lt), &self.ts(&rt)]);
+                    self.err("E4001", &lhs.tok, "T-5", "`{0}` 两边类型不一致：{1} vs {2}", &[&op.to_string(), &self.ts(&lt), &self.ts(&rt)]);
                 }
                 return t_bool();
             }
             if matches!(&*lt, TyS::Func(..)) {
-                self.err("E4024", &lhs.tok, "文稿 4.1", "函数值不能用 `{0}`", &[&op]);
+                self.err("E4024", &lhs.tok, "文稿 4.1", "函数值不能用 `{0}`", &[&op.to_string()]);
             }
             return t_bool();
         }
-        if matches!(op, "<" | "<=" | ">" | ">=") {
+        if matches!(*op, ast::BinaryOp::Lt | ast::BinaryOp::Le | ast::BinaryOp::Gt | ast::BinaryOp::Ge) {
             if lt != rt {
                 self.err("E4001", &lhs.tok, "T-5", "比较两边类型不一致：{0} vs {1}", &[&self.ts(&lt), &self.ts(&rt)]);
                 return t_bool();
@@ -1188,7 +1169,7 @@ impl<'a> Sema<'a> {
             }
             return t_bool();
         }
-        if op == "+" {
+        if *op == ast::BinaryOp::Add {
             if matches!(&*lt, TyS::Str) || matches!(&*rt, TyS::Str) {
                 if matches!(&*lt, TyS::Param(_)) || matches!(&*rt, TyS::Param(_)) {
                     return t_string();
@@ -1199,12 +1180,12 @@ impl<'a> Sema<'a> {
                 return t_string();
             }
         }
-        if matches!(op, "+" | "-" | "*" | "/" | "%") {
+        if matches!(*op, ast::BinaryOp::Add | ast::BinaryOp::Sub | ast::BinaryOp::Mul | ast::BinaryOp::Div | ast::BinaryOp::Mod) {
             if is_int(&lt) && is_int(&rt) {
                 if lt != rt {
                     self.err("E4003", &lhs.tok, "T-8", "整数类型不一致：{0} 与 {1}（无隐式转换，请写 `{2}(x)`）", &[&self.ts(&lt), &self.ts(&rt), &self.ts(&lt)]);
                 }
-                if (op == "/" || op == "%")
+                if (*op == ast::BinaryOp::Div || *op == ast::BinaryOp::Mod)
                     && matches!(&rhs.k, Expr::IntLit { value: 0, .. })
                 {
                     self.err("E4009", &lhs.tok, "S-3", "常量除零", &[]);
@@ -1212,14 +1193,14 @@ impl<'a> Sema<'a> {
                 return lt;
             }
             if matches!(&*lt, TyS::Float) && matches!(&*rt, TyS::Float) {
-                if op == "%" {
+                if *op == ast::BinaryOp::Mod {
                     self.err("E4009", &lhs.tok, "文稿 11.1", "`%` 只能用于整数", &[]);
                 }
                 return t_float();
             }
             // float32 + float32 → float32
             if matches!(&*lt, TyS::Float32) && matches!(&*rt, TyS::Float32) {
-                if op == "%" {
+                if *op == ast::BinaryOp::Mod {
                     self.err("E4009", &lhs.tok, "文稿 11.1", "`%` 只能用于整数", &[]);
                 }
                 return t_float32();
@@ -1228,7 +1209,7 @@ impl<'a> Sema<'a> {
             if (matches!(&*lt, TyS::Float32) && matches!(&*rt, TyS::Float))
                 || (matches!(&*lt, TyS::Float) && matches!(&*rt, TyS::Float32))
             {
-                if op == "%" {
+                if *op == ast::BinaryOp::Mod {
                     self.err("E4009", &lhs.tok, "文稿 11.1", "`%` 只能用于整数", &[]);
                 }
                 return t_float();
@@ -1237,16 +1218,16 @@ impl<'a> Sema<'a> {
             if (matches!(&*lt, TyS::Float32) && is_int(&rt))
                 || (is_int(&lt) && matches!(&*rt, TyS::Float32))
             {
-                if op == "%" {
+                if *op == ast::BinaryOp::Mod {
                     self.err("E4009", &lhs.tok, "文稿 11.1", "`%` 只能用于整数", &[]);
                 }
                 return t_float32();
             }
             if matches!(&*lt, TyS::Decimal) && matches!(&*rt, TyS::Decimal) {
-                if op == "%" {
+                if *op == ast::BinaryOp::Mod {
                     self.err("E4009", &lhs.tok, "文稿 3.2", "`decimal` 不支持 `%`（除不尽会崩），请用 `a - trunc(a/b)*b`", &[]);
                 }
-                if op == "/" {
+                if *op == ast::BinaryOp::Div {
                     if let Expr::DecLit { coeff, .. } = &rhs.k {
                         if *coeff == 0 {
                             self.err("E4009", &lhs.tok, "S-3", "常量除零", &[]);
@@ -1259,7 +1240,7 @@ impl<'a> Sema<'a> {
             let dec_int = (matches!(&*lt, TyS::Decimal) && is_int(&rt))
                 || (is_int(&lt) && matches!(&*rt, TyS::Decimal));
             if dec_int {
-                if op == "%" {
+                if *op == ast::BinaryOp::Mod {
                     self.err("E4009", &lhs.tok, "文稿 3.2", "`decimal` 不支持 `%`（除不尽会崩），请用 `a - trunc(a/b)*b`", &[]);
                     return t_decimal();
                 }
@@ -1273,12 +1254,12 @@ impl<'a> Sema<'a> {
             if matches!(&*lt, TyS::Param(_)) || matches!(&*rt, TyS::Param(_)) {
                 return if matches!(&*lt, TyS::Param(_)) { lt } else { rt };
             }
-            self.err("E4009", &lhs.tok, "文稿 11.1", "`{0}` 的操作数类型不允许：{1} 与 {2}", &[&op, &self.ts(&lt), &self.ts(&rt)]);
+            self.err("E4009", &lhs.tok, "文稿 11.1", "`{0}` 的操作数类型不允许：{1} 与 {2}", &[&op.to_string(), &self.ts(&lt), &self.ts(&rt)]);
             return lt;
         }
-        if matches!(op, "&" | "|" | "^") {
+        if matches!(*op, ast::BinaryOp::BitAnd | ast::BinaryOp::BitOr | ast::BinaryOp::BitXor) {
             if !(is_int(&lt) && is_int(&rt)) {
-                self.err("E4009", &lhs.tok, "文稿 11.1", "`{0}` 只能用于整数，得到 {1} 与 {2}", &[&op, &self.ts(&lt), &self.ts(&rt)]);
+                self.err("E4009", &lhs.tok, "文稿 11.1", "`{0}` 只能用于整数，得到 {1} 与 {2}", &[&op.to_string(), &self.ts(&lt), &self.ts(&rt)]);
                 return t_int();
             }
             if lt != rt {
@@ -1286,7 +1267,7 @@ impl<'a> Sema<'a> {
             }
             return lt;
         }
-        if matches!(op, "<<" | ">>") {
+        if matches!(*op, ast::BinaryOp::Shl | ast::BinaryOp::Shr) {
             if !is_int(&lt) || !is_int(&rt) {
                 self.err("E4009", &lhs.tok, "文稿 11.1", "移位只能用于整数", &[]);
                 return t_int();
@@ -1302,7 +1283,7 @@ impl<'a> Sema<'a> {
             }
             return lt;
         }
-        self.err("E4009", &lhs.tok, "文稿 11.1", "未知运算符 `{0}`", &[&op]);
+        self.err("E4009", &lhs.tok, "文稿 11.1", "未知运算符 `{0}`", &[&op.to_string()]);
         t_int()
     }
 

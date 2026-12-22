@@ -889,7 +889,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
     pub(crate) fn str_temp_owned(&self, e: &ast::EPtr) -> bool {
         match &e.k {
             Expr::Path { .. } | Expr::Index { .. } | Expr::FieldAccess { .. } => false,
-            Expr::Binary { op, .. } => op == "+",
+            Expr::Binary { op, .. } => *op == ast::BinaryOp::Add,
             Expr::Coalesce { lhs, .. } => self.str_temp_owned(lhs),
             Expr::StrLit { parts } => parts.iter().any(|p| matches!(p, crate::frontend::ast::SPart::Interp { .. })),
             Expr::Call { .. } | Expr::MethodCall { .. } | Expr::Try { .. } => true,
@@ -1278,7 +1278,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     return format!("INT64_C({})", v);
                 }
                 let v = self.gen(operand, None, false, false);
-                if op == "-" {
+                if *op == ast::UnaryOp::Neg {
                     let t = self.ty_or_int(e.id);
                     match &*t {
                         TyS::Int(64, false) => {
@@ -1292,27 +1292,27 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         _ => return format!("ax_dec_sub(ax_dec_from_i64(0), {})", v),
                     }
                 }
-                if op == "!" {
+                if *op == ast::UnaryOp::Not {
                     return format!("(!{})", v);
                 }
-                if op == "~" {
+                if *op == ast::UnaryOp::BitNot {
                     return format!("(~{})", v);
                 }
-                if op == "++" || op == "--" {
+                if matches!(*op, ast::UnaryOp::PreInc | ast::UnaryOp::PreDec | ast::UnaryOp::PostInc | ast::UnaryOp::PostDec) {
                     let t = self.ty_or_int(e.id);
                     let is_float = matches!(&*t, TyS::Float | TyS::Float32);
                     let step = if is_float { "1.0" } else { "1" };
                     if *postfix {
                         // 后置 x++ / x--：返回旧值，副作用为操作数递增/递减
                         // 使用 GCC 语句表达式保证操作数只求值一次
-                        let inc_op = if op == "++" { "+" } else { "-" };
+                        let inc_op = if *op == ast::UnaryOp::PreInc || *op == ast::UnaryOp::PostInc { "+" } else { "-" };
                         return format!(
                             "({{ __auto_type __t = {}; {} = {} {} {}; __t; }})",
                             v, v, v, inc_op, step
                         );
                     } else {
                         // 前置 ++x / --x：先递增/递减，返回新值
-                        let pre_op = if op == "++" { "++" } else { "--" };
+                        let pre_op = if *op == ast::UnaryOp::PreInc || *op == ast::UnaryOp::PostInc { "++" } else { "--" };
                         return format!("{}{}", pre_op, v);
                     }
                 }
@@ -1333,7 +1333,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         };
         let lt = self.ty_or_int(lhs.id);
         let rt = self.ty_or_int(rhs.id);
-        if op == "&&" || op == "||" {
+        if *op == ast::BinaryOp::And || *op == ast::BinaryOp::Or {
             let a = self.gen(lhs, None, false, false);
             let b = self.gen(rhs, None, true, false);
             return format!("({} {} {})", a, op, b);
@@ -1343,7 +1343,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         // 内存泄漏治理 Phase 1：string 拼接的操作数若是堆临时（itoa/调用返回/
         // 嵌套拼接/插值），先物化、拼接后立即释放——否则每次拼接漏一份缓冲。
         // 视图与字面量原样传入（concat 只读拷贝字节，不持有实参）。
-        if op == "+" && matches!(&*lt, TyS::Str) {
+        if *op == ast::BinaryOp::Add && matches!(&*lt, TyS::Str) {
             let ta = if self.str_temp_owned(lhs) {
                 Some(self.declare(&t_string(), &a))
             } else {
@@ -1381,12 +1381,11 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             null_lhs: matches!(&lhs.k, Expr::NullLit),
             null_rhs: matches!(&rhs.k, Expr::NullLit),
         };
-        self.binop_c(op, a, b, &lt, &info, Some(&rt))
-    }
+        self.binop_c(op, a, b, &lt, &info, Some(&rt))    }
 
     pub fn binop_c(
         &mut self,
-        op: &str,
+        op: &ast::BinaryOp,
         a: String,
         b: String,
         ty: &Ty,
@@ -1405,21 +1404,23 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         }
         let k: &TyS = ty;
         match k {
-            TyS::Str => match op {
-                "+" => format!("ax_str_concat({}, {})", a, b),
-                "==" => format!("ax_str_eq({}, {})", a, b),
-                "!=" => format!("(!ax_str_eq({}, {}))", a, b),
-                "<" | "<=" | ">" | ">=" => format!("(ax_str_cmp({}, {}) {} 0)", a, b, op),
+            TyS::Str => match *op {
+                ast::BinaryOp::Add => format!("ax_str_concat({}, {})", a, b),
+                ast::BinaryOp::Eq => format!("ax_str_eq({}, {})", a, b),
+                ast::BinaryOp::Ne => format!("(!ax_str_eq({}, {}))", a, b),
+                ast::BinaryOp::Lt | ast::BinaryOp::Le | ast::BinaryOp::Gt | ast::BinaryOp::Ge => {
+                    format!("(ax_str_cmp({}, {}) {} 0)", a, b, op)
+                }
                 _ => format!("({} {} {})", a, op, b),
             },
-            TyS::Array(et, _) => match op {
-                "==" => format!(
+            TyS::Array(et, _) => match *op {
+                ast::BinaryOp::Eq => format!(
                     "ax_arr_eq(&{}, &{}, (int64_t)sizeof({}))",
                     a,
                     b,
                     self.cg.ct(&et.clone())
                 ),
-                "!=" => format!(
+                ast::BinaryOp::Ne => format!(
                     "(!ax_arr_eq(&{}, &{}, (int64_t)sizeof({})))",
                     a,
                     b,
@@ -1427,8 +1428,8 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 ),
                 _ => format!("({} {} {})", a, op, b),
             },
-            TyS::Tuple(elems) => match op {
-                "==" => {
+            TyS::Tuple(elems) => match *op {
+                ast::BinaryOp::Eq => {
                     let mut conds = Vec::new();
                     for (i, et) in elems.iter().enumerate() {
                         let fa = format!("{}.f{}", a, i);
@@ -1437,7 +1438,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     }
                     format!("({})", conds.join(" && "))
                 }
-                "!=" => {
+                ast::BinaryOp::Ne => {
                     let mut conds = Vec::new();
                     for (i, et) in elems.iter().enumerate() {
                         let fa = format!("{}.f{}", a, i);
@@ -1449,7 +1450,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 _ => format!("({} {} {})", a, op, b),
             },
             // 实现 Comparable 的类（文稿 7.1）：`a > b` 按 `a.compare(b) > 0`
-            TyS::Named(DefId::Id(d), _) if matches!(op, "<" | "<=" | ">" | ">=") => {
+            TyS::Named(DefId::Id(d), _) if matches!(*op, ast::BinaryOp::Lt | ast::BinaryOp::Le | ast::BinaryOp::Gt | ast::BinaryOp::Ge) => {
                 let mut cur = Some(*d);
                 let mut cfid = None;
                 while let Some(c) = cur {
@@ -1471,26 +1472,28 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     None => format!("({} {} {})", a, op, b),
                 }
             }
-            TyS::Decimal => match op {
-                "+" => format!("ax_dec_add({}, {})", a, b),
-                "-" => format!("ax_dec_sub({}, {})", a, b),
-                "*" => format!("ax_dec_mul({}, {})", a, b),
-                "/" => {
+            TyS::Decimal => match *op {
+                ast::BinaryOp::Add => format!("ax_dec_add({}, {})", a, b),
+                ast::BinaryOp::Sub => format!("ax_dec_sub({}, {})", a, b),
+                ast::BinaryOp::Mul => format!("ax_dec_mul({}, {})", a, b),
+                ast::BinaryOp::Div => {
                     let pa = self.pos_args(node.tok);
                     format!("ax_dec_div_exact({}, {}, {})", a, b, pa)
                 }
-                "==" => format!("(ax_dec_cmp({}, {}) == 0)", a, b),
-                "!=" => format!("(ax_dec_cmp({}, {}) != 0)", a, b),
-                "<" | "<=" | ">" | ">=" => format!("(ax_dec_cmp({}, {}) {} 0)", a, b, op),
-                "%" => format!("ax_dec_rem({}, {})", a, b),
+                ast::BinaryOp::Eq => format!("(ax_dec_cmp({}, {}) == 0)", a, b),
+                ast::BinaryOp::Ne => format!("(ax_dec_cmp({}, {}) != 0)", a, b),
+                ast::BinaryOp::Lt | ast::BinaryOp::Le | ast::BinaryOp::Gt | ast::BinaryOp::Ge => {
+                    format!("(ax_dec_cmp({}, {}) {} 0)", a, b, op)
+                }
+                ast::BinaryOp::Mod => format!("ax_dec_rem({}, {})", a, b),
                 _ => format!("({} {} {})", a, op, b),
             },
             TyS::Float => {
-                match op {
-                    "+" => format!("ax_fadd({}, {})", a, b),
-                    "-" => format!("ax_fsub({}, {})", a, b),
-                    "*" => format!("ax_fmul({}, {})", a, b),
-                    "/" => {
+                match *op {
+                    ast::BinaryOp::Add => format!("ax_fadd({}, {})", a, b),
+                    ast::BinaryOp::Sub => format!("ax_fsub({}, {})", a, b),
+                    ast::BinaryOp::Mul => format!("ax_fmul({}, {})", a, b),
+                    ast::BinaryOp::Div => {
                         let pa = self.pos_args(node.tok);
                         format!("ax_fdiv({}, {}, {})", a, b, pa)
                     }
@@ -1498,11 +1501,11 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 }
             }
             TyS::Float32 => {
-                match op {
-                    "+" => format!("ax_fadd({}, {})", a, b),
-                    "-" => format!("ax_fsub({}, {})", a, b),
-                    "*" => format!("ax_fmul({}, {})", a, b),
-                    "/" => {
+                match *op {
+                    ast::BinaryOp::Add => format!("ax_fadd({}, {})", a, b),
+                    ast::BinaryOp::Sub => format!("ax_fsub({}, {})", a, b),
+                    ast::BinaryOp::Mul => format!("ax_fmul({}, {})", a, b),
+                    ast::BinaryOp::Div => {
                         let pa = self.pos_args(node.tok);
                         format!("ax_fdiv({}, {}, {})", a, b, pa)
                     }
@@ -1510,10 +1513,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 }
             }
             TyS::Bool => {
-                if op == "==" {
+                if *op == ast::BinaryOp::Eq {
                     return format!("({} == {})", a, b);
                 }
-                if op == "!=" {
+                if *op == ast::BinaryOp::Ne {
                     return format!("({} != {})", a, b);
                 }
                 format!("({} {} {})", a, op, b)
@@ -1522,24 +1525,26 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 let is64 = *bits == 64;
                 if is64 && !*signed {
                     // uint64：无溢出陷阱，使用 ax_add_u64 / ax_sub_u64 等包装语义原语
-                    match op {
-                        "+" => format!("ax_add_u64({}, {})", a, b),
-                        "-" => format!("ax_sub_u64({}, {})", a, b),
-                        "*" => format!("ax_mul_u64({}, {})", a, b),
-                        "/" => format!("ax_div_u64({}, {})", a, b),
-                        "%" => format!("ax_mod_u64({}, {})", a, b),
-                        "&" | "|" | "^" => format!("({} {} {})", a, op, b),
-                        "<<" => format!("ax_shl_u64({}, {})", a, b),
-                        ">>" => format!("ax_shr_u64({}, {})", a, b),
+                    match *op {
+                        ast::BinaryOp::Add => format!("ax_add_u64({}, {})", a, b),
+                        ast::BinaryOp::Sub => format!("ax_sub_u64({}, {})", a, b),
+                        ast::BinaryOp::Mul => format!("ax_mul_u64({}, {})", a, b),
+                        ast::BinaryOp::Div => format!("ax_div_u64({}, {})", a, b),
+                        ast::BinaryOp::Mod => format!("ax_mod_u64({}, {})", a, b),
+                        ast::BinaryOp::BitAnd | ast::BinaryOp::BitOr | ast::BinaryOp::BitXor => {
+                            format!("({} {} {})", a, op, b)
+                        }
+                        ast::BinaryOp::Shl => format!("ax_shl_u64({}, {})", a, b),
+                        ast::BinaryOp::Shr => format!("ax_shr_u64({}, {})", a, b),
                         _ => format!("({} {} {})", a, op, b),
                     }
                 } else {
                     // int64（有符号）及非 64 位整数：原有逻辑
-                    match op {
-                        "+" | "-" | "*" => {
-                            let f = match op {
-                                "+" => "ax_add_i64",
-                                "-" => "ax_sub_i64",
+                    match *op {
+                        ast::BinaryOp::Add | ast::BinaryOp::Sub | ast::BinaryOp::Mul => {
+                            let f = match *op {
+                                ast::BinaryOp::Add => "ax_add_i64",
+                                ast::BinaryOp::Sub => "ax_sub_i64",
                                 _ => "ax_mul_i64",
                             };
                             if is64 {
@@ -1549,7 +1554,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                                 format!("({} {} {})", a, op, b)
                             }
                         }
-                        "/" => {
+                        ast::BinaryOp::Div => {
                             if is64 {
                                 let pa = self.pos_args(node.tok);
                                 format!("ax_div_i64({}, {}, {})", a, b, pa)
@@ -1557,7 +1562,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                                 format!("({} / {})", a, b)
                             }
                         }
-                        "%" => {
+                        ast::BinaryOp::Mod => {
                             if is64 {
                                 let pa = self.pos_args(node.tok);
                                 format!("ax_mod_i64({}, {}, {})", a, b, pa)
@@ -1565,8 +1570,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                                 format!("({} % {})", a, b)
                             }
                         }
-                        "&" | "|" | "^" => format!("({} {} {})", a, op, b),
-                        "<<" => {
+                        ast::BinaryOp::BitAnd | ast::BinaryOp::BitOr | ast::BinaryOp::BitXor => {
+                            format!("({} {} {})", a, op, b)
+                        }
+                        ast::BinaryOp::Shl => {
                             if is64 {
                                 let pa = self.pos_args(node.tok);
                                 format!("ax_shl_i64({}, {}, {})", a, b, pa)
@@ -1574,7 +1581,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                                 format!("({} << {})", a, b)
                             }
                         }
-                        ">>" => {
+                        ast::BinaryOp::Shr => {
                             if is64 {
                                 let pa = self.pos_args(node.tok);
                                 format!("ax_shr_i64({}, {}, {})", a, b, pa)
@@ -1588,9 +1595,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             }
             TyS::Enum(_) => format!("({} {} {})", a, op, b),
             TyS::Nullable(_) => {
-                if op == "==" {
+                if *op == ast::BinaryOp::Eq {
                     format!("(!{}.has)", a)
-                } else if op == "!=" {
+                } else if *op == ast::BinaryOp::Ne {
                     format!("({}.has)", a)
                 } else {
                     format!("({} {} {})", a, op, b)
@@ -1602,26 +1609,26 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     // 只有左操作数是 Nullable 时才生成 .has 检查；
                     // 指针/Object 与 null 比较直接用 == NULL / != NULL
                     if matches!(k, TyS::Nullable(_)) {
-                        if op == "==" {
+                        if *op == ast::BinaryOp::Eq {
                             return format!("(!{}.has)", a);
                         }
-                        if op == "!=" {
+                        if *op == ast::BinaryOp::Ne {
                             return format!("({}.has)", a);
                         }
                     } else {
-                        if op == "==" {
+                        if *op == ast::BinaryOp::Eq {
                             return format!("({} == {})", a, b);
                         }
-                        if op == "!=" {
+                        if *op == ast::BinaryOp::Ne {
                             return format!("({} != {})", a, b);
                         }
                     }
                 }
                 if matches!(k, TyS::Object | TyS::Named(..)) {
-                    if op == "==" {
+                    if *op == ast::BinaryOp::Eq {
                         return format!("({} == {})", a, b);
                     }
-                    if op == "!=" {
+                    if *op == ast::BinaryOp::Ne {
                         return format!("({} != {})", a, b);
                     }
                 }

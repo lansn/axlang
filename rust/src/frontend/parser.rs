@@ -2633,7 +2633,7 @@ fn is_static_const_init(e: &Expr) -> bool {
             self.nl();
             let rhs = self.parse_expr()?;
             let lhs = self.ne(lhs_tok.clone(), Expr::Path { segs: vec![lhs_name], args: Vec::new() })?;
-            let assign = self.ne(lhs_tok, Expr::Binary { op: "=".to_string(), lhs, rhs })?;
+            let assign = self.ne(lhs_tok, Expr::Binary { op: BinaryOp::Assign, lhs, rhs })?;
             return Ok(ForStep::Expr { expr: assign });
         }
         // 普通表达式
@@ -3045,7 +3045,7 @@ fn is_static_const_init(e: &Expr) -> bool {
             self.nl();
             let rhs = self.parse_and()?;
             let tok = lhs.tok.clone();
-            lhs = self.ne(tok, Expr::Binary { op: "||".to_string(), lhs, rhs })?;
+            lhs = self.ne(tok, Expr::Binary { op: BinaryOp::Or, lhs, rhs })?;
         }
         Ok(lhs)
     }
@@ -3057,7 +3057,7 @@ fn is_static_const_init(e: &Expr) -> bool {
             self.nl();
             let rhs = self.parse_equality()?;
             let tok = lhs.tok.clone();
-            lhs = self.ne(tok, Expr::Binary { op: "&&".to_string(), lhs, rhs })?;
+            lhs = self.ne(tok, Expr::Binary { op: BinaryOp::And, lhs, rhs })?;
         }
         Ok(lhs)
     }
@@ -3065,7 +3065,11 @@ fn is_static_const_init(e: &Expr) -> bool {
     fn parse_equality(&mut self) -> PResult<EPtr> {
         let mut lhs = self.parse_relational()?;
         while self.at("==") || self.at("!=") {
-            let op = self.advance().kind.clone();
+            let op = match self.advance().kind.as_str() {
+                "==" => BinaryOp::Eq,
+                "!=" => BinaryOp::Ne,
+                _ => unreachable!(),
+            };
             self.nl();
             let rhs = self.parse_relational()?;
             let tok = lhs.tok.clone();
@@ -3077,7 +3081,13 @@ fn is_static_const_init(e: &Expr) -> bool {
     fn parse_relational(&mut self) -> PResult<EPtr> {
         let lhs = self.parse_chan_send()?;
         if self.at("<") || self.at("<=") || self.at(">") || self.at(">=") {
-            let op = self.advance().kind.clone();
+            let op = match self.advance().kind.as_str() {
+                "<" => BinaryOp::Lt,
+                "<=" => BinaryOp::Le,
+                ">" => BinaryOp::Gt,
+                ">=" => BinaryOp::Ge,
+                _ => unreachable!(),
+            };
             self.nl();
             let rhs = self.parse_chan_send()?;
             let tok = lhs.tok.clone();
@@ -3112,7 +3122,7 @@ fn is_static_const_init(e: &Expr) -> bool {
             self.nl();
             let rhs = self.parse_bitxor()?;
             let tok = lhs.tok.clone();
-            lhs = self.ne(tok, Expr::Binary { op: "|".to_string(), lhs, rhs })?;
+            lhs = self.ne(tok, Expr::Binary { op: BinaryOp::BitOr, lhs, rhs })?;
         }
         Ok(lhs)
     }
@@ -3124,7 +3134,7 @@ fn is_static_const_init(e: &Expr) -> bool {
             self.nl();
             let rhs = self.parse_bitand()?;
             let tok = lhs.tok.clone();
-            lhs = self.ne(tok, Expr::Binary { op: "^".to_string(), lhs, rhs })?;
+            lhs = self.ne(tok, Expr::Binary { op: BinaryOp::BitXor, lhs, rhs })?;
         }
         Ok(lhs)
     }
@@ -3136,7 +3146,7 @@ fn is_static_const_init(e: &Expr) -> bool {
             self.nl();
             let rhs = self.parse_shift()?;
             let tok = lhs.tok.clone();
-            lhs = self.ne(tok, Expr::Binary { op: "&".to_string(), lhs, rhs })?;
+            lhs = self.ne(tok, Expr::Binary { op: BinaryOp::BitAnd, lhs, rhs })?;
         }
         Ok(lhs)
     }
@@ -3144,7 +3154,11 @@ fn is_static_const_init(e: &Expr) -> bool {
     fn parse_shift(&mut self) -> PResult<EPtr> {
         let mut lhs = self.parse_additive()?;
         while self.at("<<") || self.at(">>") {
-            let op = self.advance().kind.clone();
+            let op = match self.advance().kind.as_str() {
+                "<<" => BinaryOp::Shl,
+                ">>" => BinaryOp::Shr,
+                _ => unreachable!(),
+            };
             self.nl();
             let rhs = self.parse_additive()?;
             let tok = lhs.tok.clone();
@@ -3156,7 +3170,11 @@ fn is_static_const_init(e: &Expr) -> bool {
     fn parse_additive(&mut self) -> PResult<EPtr> {
         let mut lhs = self.parse_mul()?;
         while self.at("+") || self.at("-") {
-            let op = self.advance().kind.clone();
+            let op = match self.advance().kind.as_str() {
+                "+" => BinaryOp::Add,
+                "-" => BinaryOp::Sub,
+                _ => unreachable!(),
+            };
             self.nl();
             let rhs = self.parse_mul()?;
             let tok = lhs.tok.clone();
@@ -3168,7 +3186,12 @@ fn is_static_const_init(e: &Expr) -> bool {
     fn parse_mul(&mut self) -> PResult<EPtr> {
         let mut lhs = self.parse_unary()?;
         while self.at("*") || self.at("/") || self.at("%") {
-            let op = self.advance().kind.clone();
+            let op = match self.advance().kind.as_str() {
+                "*" => BinaryOp::Mul,
+                "/" => BinaryOp::Div,
+                "%" => BinaryOp::Mod,
+                _ => unreachable!(),
+            };
             self.nl();
             let rhs = self.parse_unary()?;
             let tok = lhs.tok.clone();
@@ -3182,7 +3205,12 @@ fn is_static_const_init(e: &Expr) -> bool {
         if t.is("!") || t.is("-") || t.is("~") {
             self.advance();
             let operand = self.parse_unary()?;
-            return self.ne(t.clone(), Expr::Unary { op: t.kind.clone(), operand, postfix: false });
+            return self.ne(t.clone(), Expr::Unary { op: match t.kind.as_str() {
+                "!" => UnaryOp::Not,
+                "-" => UnaryOp::Neg,
+                "~" => UnaryOp::BitNot,
+                _ => unreachable!(),
+            }, operand, postfix: false });
         }
         if t.is("&") {
             // 取地址 `&x` 或可变引用 `&mut x`
@@ -3226,7 +3254,11 @@ fn is_static_const_init(e: &Expr) -> bool {
             // 前置 ++/--：++x / --x，返回递增/递减后的新值
             self.advance();
             let operand = self.parse_unary()?;
-            return self.ne(t.clone(), Expr::Unary { op: t.kind.clone(), operand, postfix: false });
+            return self.ne(t.clone(), Expr::Unary { op: match t.kind.as_str() {
+                "++" => UnaryOp::PreInc,
+                "--" => UnaryOp::PreDec,
+                _ => unreachable!(),
+            }, operand, postfix: false });
         }
         // `<-ch`：从通道接收一个值（表达式形式），用于 `x = <-ch`。
         if t.is("<-") {
@@ -3462,7 +3494,11 @@ fn is_static_const_init(e: &Expr) -> bool {
                 // 后置 ++/--：x++ / x--，返回递增/递减前的旧值。
                 // 不再区分语句层还是表达式层：x++; 可作为独立语句，
                 // print(x++) 等也可作为表达式嵌套使用。
-                let op = self.tok(0).kind.clone();
+                let op = match self.tok(0).kind.as_str() {
+                    "++" => UnaryOp::PostInc,
+                    "--" => UnaryOp::PostDec,
+                    _ => unreachable!(),
+                };
                 self.advance();
                 e = self.ne(e.tok.clone(), Expr::Unary { op, operand: e, postfix: true })?;
                 continue;

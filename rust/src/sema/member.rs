@@ -537,7 +537,7 @@ impl<'a> Sema<'a> {
             let lit_value = match &index.k {
                 Expr::IntLit { value, .. } => Some(*value),
                 // `-1` 解析为 Unary("-", IntLit(1))，需统一处理
-                Expr::Unary { op, operand, .. } if op == "-" => {
+                Expr::Unary { op, operand, .. } if *op == ast::UnaryOp::Neg => {
                     if let Expr::IntLit { value, .. } = &operand.k {
                         Some(-(*value))
                     } else {
@@ -3010,11 +3010,11 @@ impl<'a> Sema<'a> {
                     }
                 }
                 let v = self.eval_const(operand)?;
-                match (op.as_str(), &v) {
-                    ("-", ConstVal::Int(i)) => Some(ConstVal::Int(i.wrapping_neg())),
-                    ("-", ConstVal::Float(f)) => Some(ConstVal::Float(-f)),
-                    ("!", ConstVal::Bool(b)) => Some(ConstVal::Bool(!b)),
-                    ("~", ConstVal::Int(i)) => Some(ConstVal::Int(!i)),
+                match (op, &v) {
+                    (ast::UnaryOp::Neg, ConstVal::Int(i)) => Some(ConstVal::Int(i.wrapping_neg())),
+                    (ast::UnaryOp::Neg, ConstVal::Float(f)) => Some(ConstVal::Float(-f)),
+                    (ast::UnaryOp::Not, ConstVal::Bool(b)) => Some(ConstVal::Bool(!b)),
+                    (ast::UnaryOp::BitNot, ConstVal::Int(i)) => Some(ConstVal::Int(!i)),
                     _ => None,
                 }
             }

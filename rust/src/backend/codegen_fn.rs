@@ -1609,7 +1609,21 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         let r = rhs.as_ref().unwrap();
         let rv = self.gen(r, Some(&lty), false, false);
         let info = self.bin_info(s.id, &s.tok, Some(lhs), Some(r));
-        let val = self.binop_c(&opc.to_string(), cur, rv, &lty, &info, None);
+        // 复合赋值运算符的首字符（+= -= 等）映射为等价的 BinaryOp，复用 binop_c 生成 C 代码。
+        let binop = match opc {
+            '+' => ast::BinaryOp::Add,
+            '-' => ast::BinaryOp::Sub,
+            '*' => ast::BinaryOp::Mul,
+            '/' => ast::BinaryOp::Div,
+            '%' => ast::BinaryOp::Mod,
+            '|' => ast::BinaryOp::BitOr,
+            '^' => ast::BinaryOp::BitXor,
+            '&' => ast::BinaryOp::BitAnd,
+            '<' => ast::BinaryOp::Shl,
+            '>' => ast::BinaryOp::Shr,
+            _ => ast::BinaryOp::Add, // 复合赋值运算符不可能落到这里
+        };
+        let val = self.binop_c(&binop, cur, rv, &lty, &info, None);
         self.assign_ast(lhs, val, &lty, Some(r));
     }
 
@@ -1681,8 +1695,13 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         let lty = self.ty_or_int(lhs.id);
         let cur = self.gen(lhs, None, false, false);
         let info = self.bin_info(s.id, &s.tok, Some(lhs), None);
+        let binop = if dir == "++" {
+            ast::BinaryOp::Add
+        } else {
+            ast::BinaryOp::Sub
+        };
         let val = self.binop_c(
-            if dir == "++" { "+" } else { "-" },
+            &binop,
             cur,
             "1".to_string(),
             &lty,

@@ -1690,13 +1690,13 @@ void Reset_Handler(void) {
                     ast::Expr::Binary { op, lhs, rhs } => {
                         let l = match &lhs.k { ast::Expr::IntLit { value, .. } => Some(*value as i64), _ => None };
                         let r = match &rhs.k { ast::Expr::IntLit { value, .. } => Some(*value as i64), _ => None };
-                        match (l, r, op.as_str()) {
-                            (Some(a), Some(b), ">") => Some(a > b),
-                            (Some(a), Some(b), "<") => Some(a < b),
-                            (Some(a), Some(b), ">=") => Some(a >= b),
-                            (Some(a), Some(b), "<=") => Some(a <= b),
-                            (Some(a), Some(b), "==") => Some(a == b),
-                            (Some(a), Some(b), "!=") => Some(a != b),
+                        match (l, r, op) {
+                            (Some(a), Some(b), &ast::BinaryOp::Gt) => Some(a > b),
+                            (Some(a), Some(b), &ast::BinaryOp::Lt) => Some(a < b),
+                            (Some(a), Some(b), &ast::BinaryOp::Ge) => Some(a >= b),
+                            (Some(a), Some(b), &ast::BinaryOp::Le) => Some(a <= b),
+                            (Some(a), Some(b), &ast::BinaryOp::Eq) => Some(a == b),
+                            (Some(a), Some(b), &ast::BinaryOp::Ne) => Some(a != b),
                             _ => None,
                         }
                     }

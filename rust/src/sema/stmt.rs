@@ -982,7 +982,9 @@ impl<'a> Sema<'a> {
         }
         // 组合赋值：按等价的二元运算检查，转换信息随之丢弃（历史行为，测试钉死）
         let op0 = &op[0..1];
-        let _ = self.check_binary(s.id, op0, lhs, rhs, None);
+        if let Some(binop) = ast::BinaryOp::from_str(op0) {
+            let _ = self.check_binary(s.id, &binop, lhs, rhs, None);
+        }
         self.coerce(rhs, &t, "组合赋值");
         self.sl(s.id).ty = Some(t);
         if let Expr::Path { segs, .. } = &lhs.k {
@@ -1367,9 +1369,9 @@ impl<'a> Sema<'a> {
     pub fn cond_narrow(&mut self, cond: &ast::EPtr, truth: bool) -> HashMap<String, Ty> {
         let mut out = HashMap::new();
         match &cond.k {
-            Expr::Binary { op, lhs, rhs } if op == "==" || op == "!=" => {
+            Expr::Binary { op, lhs, rhs } if *op == ast::BinaryOp::Eq || *op == ast::BinaryOp::Ne => {
                 if let (Expr::Path { segs, .. }, Expr::NullLit) = (&lhs.k, &rhs.k) {
-                    if (op == "==" && !truth) || (op == "!=" && truth) {
+                    if (*op == ast::BinaryOp::Eq && !truth) || (*op == ast::BinaryOp::Ne && truth) {
                         // x == null 为假 / x != null 为真：x 不为 null，若是可空则窄化为内层类型
                         let name = segs[0].clone();
                         if let Some(ty) = self.slot(&lhs.id).and_then(|s| s.ty.as_ref()) {
@@ -1380,7 +1382,7 @@ impl<'a> Sema<'a> {
                     }
                 }
                 if let (Expr::Path { segs, .. }, Expr::NullLit) = (&rhs.k, &lhs.k) {
-                    if (op == "==" && !truth) || (op == "!=" && truth) {
+                    if (*op == ast::BinaryOp::Eq && !truth) || (*op == ast::BinaryOp::Ne && truth) {
                         let name = segs[0].clone();
                         if let Some(ty) = self.slot(&rhs.id).and_then(|s| s.ty.as_ref()) {
                             if let TyS::Nullable(inner) = &**ty {
@@ -1410,7 +1412,7 @@ impl<'a> Sema<'a> {
                     }
                 }
             }
-            Expr::Unary { op, operand, .. } if op == "!" => {
+            Expr::Unary { op, operand, .. } if *op == ast::UnaryOp::Not => {
                 return self.cond_narrow(operand, !truth);
             }
             _ => {}
