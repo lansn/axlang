@@ -5,7 +5,7 @@
 //! 每个入口把结果写进 `Sema::slots`（键 = 节点 id），backend 只读不查。
 
 use crate::frontend::ast;
-use crate::frontend::ast::{Expr, IfTail, Stmt};
+use crate::frontend::ast::{Expr, IfTail, IsTypeKind, Stmt};
 use crate::frontend::lexer::Tok;
 use crate::sema::{BorrowKind, ConstVal, Res, ScopeNode, Sema, StmtUse, UseKind, VarInfo, VarState};
 use crate::types::*;
@@ -1381,7 +1381,7 @@ impl<'a> Sema<'a> {
                     }
                 }
             }
-            Expr::IsType { kind, expr, target, .. } if kind == "is_as" && truth => {
+            Expr::IsType { kind: IsTypeKind::IsAs, expr, target, .. } if truth => {
                 // `is x as Type` 为真：若 x 是联合且包含目标类型，窄化 x 为目标类型
                 if let Some(inner) = expr {
                     if let Expr::Path { segs, .. } = &inner.k {

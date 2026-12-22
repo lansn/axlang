@@ -1320,7 +1320,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             .collect();
         for fid in free_ids {
             let cname = self.fn_name_idx(fid);
-            if self.s.funcs[fid].is_export {
+            if self.s.funcs[fid].attrs.iter().any(|a| a.name == "export") {
                 self.export_names.push(cname.clone());
             }
             let func_c = self.gen_func(fid, cname, None);
@@ -1640,7 +1640,7 @@ void Reset_Handler(void) {
             }
         };
         // 导出函数加 ax_export_ 前缀，便于 cc_compile 扫描并生成链接器导出列表
-        if f.is_export {
+        if f.attrs.iter().any(|a| a.name == "export") {
             let result = format!("ax_export_{}", base);
             self.fn_name_cache.borrow_mut().insert(fid, result.clone());
             return result;

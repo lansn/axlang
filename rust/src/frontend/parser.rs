@@ -3727,7 +3727,7 @@ fn is_static_const_init(e: &Expr) -> bool {
             self.nl();
             let target = self.parse_type()?;
             return self.ne(t, Expr::IsType {
-                kind: "is_as".to_string(),
+                kind: IsTypeKind::IsAs,
                 ty: None,
                 target: Some(target),
                 expr: Some(expr),
@@ -3746,7 +3746,7 @@ fn is_static_const_init(e: &Expr) -> bool {
             self.nl();
             self.expect(")", None)?;
             return self.ne(t, Expr::IsType {
-                kind: "eq".to_string(),
+                kind: IsTypeKind::Eq,
                 ty: Some(left_ty),
                 target: Some(right_ty),
                 expr: None,
@@ -3764,7 +3764,7 @@ fn is_static_const_init(e: &Expr) -> bool {
             self.nl();
             self.expect(")", None)?;
             return self.ne(t, Expr::IsType {
-                kind: "impl".to_string(),
+                kind: IsTypeKind::Impl,
                 ty: Some(left_ty),
                 target: None,
                 expr: None,

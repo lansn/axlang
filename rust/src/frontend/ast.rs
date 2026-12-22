@@ -514,13 +514,13 @@ pub enum Expr {
     BlockLit { body: Block },
     /// `is(T == Type)` / `is(T : Interface)` / `is(typeof(Expr) == Type)`：编译期类型查询，返回 bool
     IsType {
-        /// 检查方式："eq" (==), "impl" (:), "typeof_eq" (typeof(Expr) == Type)
-        kind: String,
+        /// 检查方式：Eq (==), Impl (:), TypeofEq (typeof(Expr) == Type), IsAs (x as Type)
+        kind: IsTypeKind,
         /// 类型（或左侧类型）
         ty: Option<TPtr>,
         /// 右侧类型（用于 eq/impl）
         target: Option<TPtr>,
-        /// 表达式（用于 typeof_eq）
+        /// 表达式（用于 typeof_eq / IsAs）
         expr: Option<EPtr>,
         /// 接口名（用于 impl）
         interface: Option<Vec<String>>,
@@ -583,6 +583,30 @@ pub enum Ty {
     Tuple { elems: Vec<TPtr> },
     /// P7 联合类型 `A | B | C`：成员类型列表，去重后顺序保留
     Union { members: Vec<TPtr> },
+}
+
+/// `is` 表达式的检查方式，替代原先的魔法字符串，保证类型安全并便于静态检查。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum IsTypeKind {
+    /// `is(T == Type)`：两个类型相等
+    Eq,
+    /// `is(T : Interface)`：类型实现接口
+    Impl,
+    /// `is(typeof(Expr) == Type)`：表达式的 typeof 与类型相等
+    TypeofEq,
+    /// `is x as Type`：表达式 x 窄化为目标类型
+    IsAs,
+}
+
+impl std::fmt::Display for IsTypeKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            IsTypeKind::Eq => write!(f, "eq"),
+            IsTypeKind::Impl => write!(f, "impl"),
+            IsTypeKind::TypeofEq => write!(f, "typeof_eq"),
+            IsTypeKind::IsAs => write!(f, "is_as"),
+        }
+    }
 }
 
 // ---------------------------------------------------------------- 模式

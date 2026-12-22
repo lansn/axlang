@@ -234,8 +234,8 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         } else {
             self.cg.ct(&ret)
         };
-        // ref 返回值：C 层为指针返回类型（T* 或 const T*）
-        if self.f.is_ref_return {
+        // ref 返回值：C 层为指针返回类型（T* 或 const T*）。从 attrs 查询 @ref。
+        if self.f.attrs.iter().any(|a| a.name == "ref") {
             ret = format!("{}*", ret);
         }
         let mut ps: Vec<String> = Vec::new();
@@ -282,7 +282,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             .fn_attrs
             .as_ref()
             .map_or(false, |a| a.weak);
-        let static_kw = if self.f.is_export || self.cg.compile_stdlib_mod.is_some() || needs_external { "" } else { "static" };
+        let static_kw = if self.f.attrs.iter().any(|a| a.name == "export") || self.cg.compile_stdlib_mod.is_some() || needs_external { "" } else { "static" };
         let decl = if static_kw.is_empty() {
             format!("{}{} {}({});", attr, ret, self.cname, ps.join(", "))
         } else {
@@ -306,8 +306,8 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         let ret = self.f.ret.clone();
         let erase = self.owner.map_or(false, |o| self.cg.is_erased_class(o));
         let mut ret = self.ct_conv(&ret, erase);
-        // ref 返回值：C 层为指针返回类型（T* 或 const T*）
-        if self.f.is_ref_return {
+        // ref 返回值：C 层为指针返回类型（T* 或 const T*）。从 attrs 查询 @ref。
+        if self.f.attrs.iter().any(|a| a.name == "ref") {
             ret = format!("{}*", ret);
         }
         let mut ps: Vec<String> = Vec::new();
@@ -350,7 +350,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             .fn_attrs
             .as_ref()
             .map_or(false, |a| a.weak);
-        let static_kw = if self.f.is_export || self.cg.compile_stdlib_mod.is_some() || is_isr || needs_external { "" } else { "static" };
+        let static_kw = if self.f.attrs.iter().any(|a| a.name == "export") || self.cg.compile_stdlib_mod.is_some() || is_isr || needs_external { "" } else { "static" };
         let sig = if static_kw.is_empty() {
             format!("{}{} {}({}) {{", attr, ret, self.cname, ps.join(", "))
         } else {
@@ -2490,7 +2490,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         //   defers 容空。原先 defers 在求值前展开，返回值读到的是已释放/
         //   已置零的局部。
         let saved: Option<String> = match value {
-            Some(v) if !self.f.is_ref_return => {
+            Some(v) if !self.f.attrs.iter().any(|a| a.name == "ref") => {
                 let vt = if matches!(&*ret, TyS::Void) {
                     t_int()
                 } else {
@@ -2528,7 +2528,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         self.emit_finally_chain();
         self.emit_defers(None);
             if let Some(tmp) = saved {
-            if self.f.is_ref_return {
+            if self.f.attrs.iter().any(|a| a.name == "ref") {
                 self.emit(format!("return {};", tmp));
             } else if self.is_main && ret != t_int() {
                 self.emit(format!("return (int64_t)({});", tmp));
@@ -2548,7 +2548,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             }
             return;
         }
-        let v = if self.f.is_ref_return {
+        let v = if self.f.attrs.iter().any(|a| a.name == "ref") {
             // ref 返回值：返回变量的地址（&value），不做类型强制转换
             format!("&{}", self.gen(value.as_ref().unwrap(), None, false, false))
         } else if !matches!(&*ret, TyS::Void) {
@@ -2556,7 +2556,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         } else {
             self.gen(value.as_ref().unwrap(), None, false, false)
         };
-        if self.f.is_ref_return {
+        if self.f.attrs.iter().any(|a| a.name == "ref") {
             self.emit(format!("return {};", v));
             return;
         }

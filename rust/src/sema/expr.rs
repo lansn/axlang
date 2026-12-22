@@ -3,7 +3,7 @@
 //! 成员访问 / 方法调用 / match / eval_const 的实现在 `member.rs`。
 
 use crate::frontend::ast;
-use crate::frontend::ast::Expr;
+use crate::frontend::ast::{Expr, IsTypeKind};
 use crate::sema::{BorrowKind, INTERNAL_BUILTINS, is_builtin_type_name, is_reserved, ConstVal, ExportSym, Res, Sema, StmtUse, UseKind, VarState};
 use crate::types::*;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -2990,18 +2990,18 @@ impl<'a> Sema<'a> {
             _ => return t_bool(),
         };
 
-        let result = match kind.as_str() {
-            "eq" => {
+        let result = match kind {
+            IsTypeKind::Eq => {
                 let lt = self.resolve_type(ty_node.as_ref().unwrap());
                 let rt = self.resolve_type(target_node.as_ref().unwrap());
                 // Ty = Rc<TyS>，必须解引用后比较 TyS 的值，否则指针永远不相等
                 ConstVal::Bool(*lt == *rt)
             }
-            "impl" => {
+            IsTypeKind::Impl => {
                 // interface 已移除，is(impl I) 始终为 false
                 ConstVal::Bool(false)
             }
-            "typeof_eq" => {
+            IsTypeKind::TypeofEq => {
                 // `is(typeof(x) == Type)`：先求值确保槽被填充，再读取 typeof 的 const_value（类型名字符串）
                 // 注意：parse_is_expr 已把 typeof(...) 包裹剥掉，expr_node 是内层表达式 x；
                 // const_value 通常为空，回退到直接用 x 的静态类型名。
@@ -3017,7 +3017,7 @@ impl<'a> Sema<'a> {
                 let rt_name = self.ts(&rt);
                 ConstVal::Bool(type_name == rt_name)
             }
-            "is_as" => {
+            IsTypeKind::IsAs => {
                 // `is x as Type`：若 x 的静态类型是联合且包含目标类型，则是运行时窄化：
     // 记录目标类型及其在联合成员中的索引，供 codegen 生成 tag 检查，供 cond_narrow 记录分支窄化。
     // 否则回退到编译期值比较（相同类型为 true，不同为 false）。
@@ -3034,7 +3034,6 @@ impl<'a> Sema<'a> {
     }
     ConstVal::Bool(*et == *rt)
 }
-            _ => ConstVal::Bool(false),
         };
 
         self.sl(e.id).ty = Some(t_bool());
@@ -3280,13 +3279,15 @@ impl<'a> Sema<'a> {
         args: &[ast::N<ast::Arg>],
         callee_targs: &[ast::TPtr],
     ) -> Ty {
-        let (fname, generics, is_pure, _is_nothrow) = {
-            let fi = &self.funcs[f];
-            (fi.name.clone(), fi.generics.clone(), fi.is_pure, fi.is_nothrow)
-        };
+        let fi = &self.funcs[f];
+        let fname = fi.name.clone();
+        let generics = fi.generics.clone();
+        // pure / notthrow：从 attrs 查询，不再读取独立 bool 字段。
+        let is_pure = fi.attrs.iter().any(|a| a.name == "pure");
+        let _is_nothrow = fi.attrs.iter().any(|a| a.name == "nothrow");
         // pure 函数内不能调用非纯函数
         if let Some(cur_f) = self.current_func {
-            if self.funcs[cur_f].is_pure && !is_pure {
+            if self.funcs[cur_f].attrs.iter().any(|a| a.name == "pure") && !is_pure {
                 let cur_name = self.funcs[cur_f].name.clone();
                 self.err("E6015", &e.tok, "文稿 10.1", "`pure` 函数 `{0}` 不能调用非纯函数 `{1}`", &[&cur_name, &fname]);
             }
@@ -3419,6 +3420,8 @@ impl<'a> Sema<'a> {
                         is_pure: fi.is_pure,
                         is_nothrow: fi.is_nothrow,
                         is_ref_return: fi.is_ref_return,
+                        is_export: fi.is_export,
+                        is_async: fi.is_async,
                         is_nogc: fi.is_nogc,
                         is_deprecated: fi.is_deprecated,
                         body: fi.body,
@@ -3427,9 +3430,7 @@ impl<'a> Sema<'a> {
                         mangle: Some(mangle.clone()),
                         is_extension: fi.is_extension,
                         is_extern: fi.is_extern,
-                        is_export: fi.is_export,
-                        is_async: fi.is_async,
-                        attrs: Vec::new(),
+                        attrs: fi.attrs.clone(),
                         parent: None,
                         nested: BTreeMap::new(),
                         varargs: fi.varargs,
@@ -3629,7 +3630,7 @@ impl<'a> Sema<'a> {
             );
             self.depth_err_reported = true;
         }
-        let (f_tok, f_mod, f_params, f_ret, f_vis, f_static, f_override, f_abstract, f_pure, f_nothrow, f_refret, f_nogc, f_deprecated, f_body, f_parent, f_varargs) = {
+        let (f_tok, f_mod, f_params, f_ret, f_vis, f_static, f_override, f_abstract, f_nogc, f_deprecated, f_attrs, f_body, f_parent, f_varargs) = {
             let fi = &self.funcs[m];
             (
                 fi.tok.clone(),
@@ -3640,16 +3641,18 @@ impl<'a> Sema<'a> {
                 fi.is_static,
                 fi.is_override,
                 fi.is_abstract,
-                fi.is_pure,
-                fi.is_nothrow,
-                fi.is_ref_return,
                 fi.is_nogc,
                 fi.is_deprecated,
+                fi.attrs.clone(),
                 fi.body,
                 fi.parent,
                 fi.varargs,
             )
         };
+        // pure / notthrow / ref 返回：从 attrs 查询，不再读取独立 bool 字段。
+        let f_pure = f_attrs.iter().any(|a| a.name == "pure");
+        let f_nothrow = f_attrs.iter().any(|a| a.name == "nothrow");
+        let f_refret = f_attrs.iter().any(|a| a.name == "ref");
         let mut params = f_params;
         for p in params.iter_mut() {
             let t2 = self.subst_ty(&p.1, &subst);
@@ -3672,20 +3675,20 @@ impl<'a> Sema<'a> {
             is_static: f_static,
             is_override: f_override,
             is_abstract: f_abstract,
+            is_nogc: f_nogc,
+            is_deprecated: f_deprecated,
             is_pure: f_pure,
             is_nothrow: f_nothrow,
             is_ref_return: f_refret,
-            is_nogc: f_nogc,
-            is_deprecated: f_deprecated,
+            is_export: false,
+            is_async: false,
+            attrs: f_attrs,
             body: f_body,
             implicit: false,
             gdepth: depth,
             mangle: Some(fn_mangle.clone()),
             is_extension: self.funcs[m].is_extension,
             is_extern: false,
-            is_export: false,
-            is_async: false,
-            attrs: Vec::new(),
             parent: f_parent,
             nested: BTreeMap::new(),
             varargs: f_varargs,
@@ -4053,7 +4056,7 @@ impl<'a> Sema<'a> {
         // 方法级类型形参（P2 泛型方法）保留：实例方法在调用点继续物化
         let mut methods = tmpl.methods.clone();
         for (mn, fid) in tmpl.methods.iter() {
-            let (fname, ftok, fmod, fparams, fret, fvis, fstatic, foverride, fbody, fpure, fnothrow, frefret, fnogc, fdeprecated, fgens) = {
+            let (fname, ftok, fmod, fparams, fret, fvis, fstatic, foverride, fbody, fpure, fnothrow, frefret, fnogc, fdeprecated, f_attrs, fgens) = {
                 let fi = &self.funcs[*fid];
                 (
                     fi.name.clone(),
@@ -4065,11 +4068,12 @@ impl<'a> Sema<'a> {
                     fi.is_static,
                     fi.is_override,
                     fi.body,
-                    fi.is_pure,
-                    fi.is_nothrow,
-                    fi.is_ref_return,
+                    fi.attrs.iter().any(|a| a.name == "pure"),
+                    fi.attrs.iter().any(|a| a.name == "nothrow"),
+                    fi.attrs.iter().any(|a| a.name == "ref"),
                     fi.is_nogc,
                     fi.is_deprecated,
+                    fi.attrs.clone(),
                     fi.generics.clone(),
                 )
             };
@@ -4100,16 +4104,16 @@ impl<'a> Sema<'a> {
                 is_pure: fpure,
                 is_nothrow: fnothrow,
                 is_ref_return: frefret,
+                is_export: false,
+                is_async: false,
                 is_nogc: fnogc,
                 is_deprecated: fdeprecated,
+                attrs: f_attrs,
                 body: fbody,
                 implicit: false,
                 gdepth: depth,
                 mangle: None,
                 is_extern: false,
-                is_export: false,
-                is_async: false,
-                attrs: Vec::new(),
                 is_extension: false,
                 parent: None,
                 nested: BTreeMap::new(),
@@ -4129,7 +4133,7 @@ impl<'a> Sema<'a> {
         }
         let mut ctors = HashMap::new();
         for (cname, &cf) in &tmpl.ctors {
-            let (fname, ftok, fmod, fparams, fret, fvis, fstatic, foverride, fbody, fpure, fnothrow, frefret, fnogc, fdeprecated) = {
+            let (fname, ftok, fmod, fparams, fret, fvis, fstatic, foverride, fbody, fpure, fnothrow, frefret, fnogc, fdeprecated, f_attrs) = {
                 let fi = &self.funcs[cf];
                 (
                     fi.name.clone(),
@@ -4141,11 +4145,12 @@ impl<'a> Sema<'a> {
                     fi.is_static,
                     fi.is_override,
                     fi.body,
-                    fi.is_pure,
-                    fi.is_nothrow,
-                    fi.is_ref_return,
+                    fi.attrs.iter().any(|a| a.name == "pure"),
+                    fi.attrs.iter().any(|a| a.name == "nothrow"),
+                    fi.attrs.iter().any(|a| a.name == "ref"),
                     fi.is_nogc,
                     fi.is_deprecated,
+                    fi.attrs.clone(),
                 )
             };
             let mut params = fparams;
@@ -4172,16 +4177,16 @@ impl<'a> Sema<'a> {
                 is_pure: fpure,
                 is_nothrow: fnothrow,
                 is_ref_return: frefret,
+                is_export: false,
+                is_async: false,
                 is_nogc: fnogc,
                 is_deprecated: fdeprecated,
+                attrs: f_attrs,
                 body: fbody,
                 implicit: false,
                 gdepth: depth,
                 mangle: None,
                 is_extern: false,
-                is_export: false,
-                is_async: false,
-                attrs: Vec::new(),
                 is_extension: false,
                 parent: None,
                 nested: BTreeMap::new(),
