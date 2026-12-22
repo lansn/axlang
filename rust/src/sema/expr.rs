@@ -3,7 +3,7 @@
 //! 成员访问 / 方法调用 / match / eval_const 的实现在 `member.rs`。
 
 use crate::frontend::ast;
-use crate::frontend::ast::{Expr, IsTypeKind};
+use crate::frontend::ast::{Expr, IsTypeKind, RefKind};
 use crate::sema::{BorrowKind, INTERNAL_BUILTINS, is_builtin_type_name, is_reserved, ConstVal, ExportSym, Res, Sema, StmtUse, UseKind, VarState};
 use crate::types::*;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -357,14 +357,14 @@ impl<'a> Sema<'a> {
             Expr::BraceLit { .. } => self.check_brace_lit(e, expected),
             Expr::Unary { .. } => self.check_unary(e, expected),
             /// 取地址 `&x` / 可变引用 `&mut x`：结果类型为 `Ptr(T)`，操作数必须是 place（左值）
-            Expr::AddrOf { operand, mutable } => {
+            Expr::AddrOf { operand, kind } => {
                 let t = self.check_expr(operand, None);
                 if let Some(res) = self.res_of(operand.id) {
                     if matches!(res, Res::Const(_)) {
                         self.err("E7009", &e.tok, "O-16", "`const` 不能取地址，应先复制到变量", &[]);
                     }
                     // `&mut x`：操作数不能是不可变的局部变量
-                    if *mutable {
+                    if matches!(kind, RefKind::Mutable) {
                         if let Res::Local(vi) = res {
                             let b = vi.borrow();
                             if b.is_const {
@@ -732,11 +732,6 @@ impl<'a> Sema<'a> {
                     is_override: false,
                     is_nogc: false,
                     is_deprecated: false,
-                    is_pure: false,
-                    is_nothrow: false,
-                    is_ref_return: false,
-                    is_export: false,
-                    is_async: false,
                     attrs: Vec::new(),
                     implicit: false,
                 gdepth: 0,
@@ -2069,7 +2064,7 @@ impl<'a> Sema<'a> {
                     .unwrap_or(true);
                 // 用户是否显式写了 `&mut`
                 let user_mutable = match &a.k.expr.k {
-                    Expr::AddrOf { mutable, .. } => *mutable,
+                    Expr::AddrOf { kind, .. } => matches!(kind, RefKind::Mutable),
                     _ => false,
                 };
                 // 形参要求可变借用，调用者必须显式写 `&mut`
@@ -3417,11 +3412,6 @@ impl<'a> Sema<'a> {
                         is_static: fi.is_static,
                         is_override: fi.is_override,
                         is_abstract: fi.is_abstract,
-                        is_pure: fi.is_pure,
-                        is_nothrow: fi.is_nothrow,
-                        is_ref_return: fi.is_ref_return,
-                        is_export: fi.is_export,
-                        is_async: fi.is_async,
                         is_nogc: fi.is_nogc,
                         is_deprecated: fi.is_deprecated,
                         body: fi.body,
@@ -3498,7 +3488,7 @@ impl<'a> Sema<'a> {
                 let mutable = params.get(i).map(|p| p.2.as_deref() == Some("mut")).unwrap_or(false);
                 // 用户是否显式写了 `&mut`
                 let user_mutable = match &a.k.expr.k {
-                    Expr::AddrOf { mutable, .. } => *mutable,
+                    Expr::AddrOf { kind, .. } => matches!(kind, RefKind::Mutable),
                     _ => false,
                 };
                 // 形参要求可变借用，调用者必须显式写 `&mut`
@@ -3677,11 +3667,6 @@ impl<'a> Sema<'a> {
             is_abstract: f_abstract,
             is_nogc: f_nogc,
             is_deprecated: f_deprecated,
-            is_pure: f_pure,
-            is_nothrow: f_nothrow,
-            is_ref_return: f_refret,
-            is_export: false,
-            is_async: false,
             attrs: f_attrs,
             body: f_body,
             implicit: false,
@@ -4101,11 +4086,6 @@ impl<'a> Sema<'a> {
                 is_static: fstatic,
                 is_override: foverride,
                 is_abstract: false,
-                is_pure: fpure,
-                is_nothrow: fnothrow,
-                is_ref_return: frefret,
-                is_export: false,
-                is_async: false,
                 is_nogc: fnogc,
                 is_deprecated: fdeprecated,
                 attrs: f_attrs,
@@ -4174,11 +4154,6 @@ impl<'a> Sema<'a> {
                 is_static: fstatic,
                 is_override: foverride,
                 is_abstract: false,
-                is_pure: fpure,
-                is_nothrow: fnothrow,
-                is_ref_return: frefret,
-                is_export: false,
-                is_async: false,
                 is_nogc: fnogc,
                 is_deprecated: fdeprecated,
                 attrs: f_attrs,

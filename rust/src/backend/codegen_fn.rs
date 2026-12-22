@@ -682,34 +682,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             Stmt::Const { .. } => self.var_decl(s),
             // B2 编译期断言：sema 已求值校验，C 层不发射任何代码
             Stmt::StaticAssert { .. } => {}
-            Stmt::Throw { variant, msg } => {
-                let code: u32 = err_kind_code(variant);
-                let msg_c = self.gen(msg, Some(&t_string()), false, false);
-                self.emit("{".to_string());
-                self.ind += 1;
-                self.emit("ax_scope_ok = false;".to_string());
-                self.emit(format!("ax_err e_ = ax_err_new({}, {});", code, msg_c));
-                if let Some((err_var, target, depth)) = self
-                    .try_stack
-                    .last()
-                    .map(|c| (c.err_var.clone(), c.target.clone(), c.defers_depth))
-                {
-                    self.emit_defers_from(depth);
-                    self.emit(format!("{} = e_;", err_var));
-                    self.emit(format!("goto {};", target));
-                } else if self.is_main {
-                    self.emit("ax_write_stderr(e_.msg); ax_write_stderr(AX_S(\"\\n\"));".to_string());
-                    self.emit("return 1;".to_string());
-                } else {
-                    let rt = self.f.ret.clone();
-                    let rtc = self.cg.ct(&rt);
-                    self.emit(format!("{} r_ = {{0}};", rtc));
-                    self.emit(format!("r_.tag = {}; r_.u.err = e_;", crate::backend::AX_FAIL));
-                    self.emit("return r_;".to_string());
-                }
-                self.ind -= 1;
-                self.emit("}".to_string());
-            }
             // `with expr as name { body }`：Python 风格上下文管理器。
             // 生成：t_ctx = expr; name = t_ctx.enter(); { body } t_ctx.exit();
             // 对象方法经 vtable 调用：((ClassName_VT*)t_ctx->vt)->method((void*)t_ctx)
@@ -2835,7 +2807,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             ast::Stmt::Return { value } => {
                 value.as_ref().map_or(false, |e| self.expr_has_call(e))
             }
-            ast::Stmt::Throw { msg, .. } => self.expr_has_call(msg),
             ast::Stmt::TryCatch(n) => {
                 self.block_has_call(&n.body)
                     || n.catches.iter().any(|c| self.block_has_call(&c.body))
@@ -2886,7 +2857,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 self.expr_has_call(lo) || self.expr_has_call(hi)
             }
             ast::ForKind::Iter { iterable, .. } => self.expr_has_call(iterable),
-            ast::ForKind::Kv { iterable, .. } => self.expr_has_call(iterable),
             ast::ForKind::CStyle { init, cond, step } => {
                 let init_has_call = match init {
                     Some(ast::ForInit::Expr { expr }) => self.expr_has_call(expr),
@@ -3355,12 +3325,14 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 self.ind -= 1;
                 self.loop_labels.pop();
             }
-            ast::ForKind::Iter { var, iterable } => {
+            ast::ForKind::Iter { var, var2, iterable } => {
                 let it = iterable;
                 let ty = self.ty_or_int(it.id);
+                let kv = var2.is_some();
                 self.emit("{".to_string());
                 self.ind += 1;
                 if let TyS::Str = &*ty {
+                    // 字符串遍历仅支持单变量 `for c in s`；（k, v) in str 在 sema 已拒绝
                     let itc = self.gen(it, None, false, false);
                     let arr_ty = t_array(t_string(), None);
                     let arr = self.str_chars(&itc);
@@ -3386,113 +3358,79 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     self.emit("}".to_string());
                     return;
                 }
-                if let TyS::Map(..) = &*ty {
-                    let m = self.hoist(it, &ty);
-                    let (kt, _vt) = match &*ty {
-                        TyS::Map(k, v) => (k.clone(), v.clone()),
-                        _ => unreachable!(),
-                    };
-                    let v = self.lv(var);
-                    self.emit(format!("int64_t {}_i = 0;", v));
-                    self.emit(format!("for (; {0}_i < {1}.len; {0}_i++) {{", v, m));
-                    self.ind += 1;
-                    let ktc = self.cg.ct(&kt);
-                    self.emit(format!(
-                        "{0} {1} = *({0}*){2}.entries[{1}_i].k;",
-                        ktc, v, m
-                    ));
-                    let lab = self.tmpn();
-                    self.loop_labels
-                        .push((label.clone(), self.defers.len(), lab.clone()));
-                    self.block(Some(body), None, None);
-                self.emit(format!("{}_cont: ;", lab));
-                    self.loop_labels.pop();
-                    self.ind -= 1;
-                    self.emit("}".to_string());
-                self.emit(format!("{}_brk: ;", lab));
-                    self.ind -= 1;
-                    self.emit("}".to_string());
-                    return;
-                }
-                // 数组
-                let a = self.hoist(it, &ty);
-                let (et, fixed) = match &*ty {
-                    TyS::Array(e, l) => (e.clone(), *l),
-                    _ => (t_int(), None),
-                };
-                let v = self.lv(var);
-                self.emit(format!("int64_t {}_i = 0;", v));
-                // 定长数组的长度在类型里，没有 .len 字段；变长数组才取运行时长度
-                let hi = match fixed {
-                    Some(n) => format!("{}", n),
-                    None => format!("{}.len", a),
-                };
-                self.emit(format!("for (; {0}_i < {1}; {0}_i++) {{", v, hi));
-                self.ind += 1;
-                let etc = self.cg.ct(&et);
-                if fixed.is_some() {
-                    self.emit(format!("{} {} = {}.v[{}_i];", etc, v, a, v));
-                } else {
-                    self.emit(format!(
-                        "{0} {1} = (({0}*){2}.data)[{1}_i];",
-                        etc, v, a
-                    ));
-                }
-                let lab = self.tmpn();
-                self.loop_labels
-                    .push((label.clone(), self.defers.len(), lab.clone()));
-                self.block(Some(body), None, None);
-                self.emit(format!("{}_cont: ;", lab));
-                self.loop_labels.pop();
-                self.ind -= 1;
-                self.emit("}".to_string());
-                self.emit(format!("{}_brk: ;", lab));
-                self.ind -= 1;
-                self.emit("}".to_string());
-            }
-            ast::ForKind::Kv {
-                var,
-                var2,
-                iterable,
-            } => {
-                let it = iterable;
-                let ty = self.ty_or_int(it.id);
-                self.emit("{".to_string());
-                self.ind += 1;
+                // map / array：kv 模式（var2 存在）输出 (k, v) 或 (index, value)；
+                // 单变量模式：map 输出 key，array 输出 value
+                let m = self.hoist(it, &ty);
                 let (kt, vt, is_arr, fixed_len) = match &*ty {
                     TyS::Map(k, v) => (k.clone(), v.clone(), false, None),
                     TyS::Array(e, l) => (t_int(), e.clone(), true, *l),
                     _ => (t_int(), t_int(), false, None),
                 };
-                let m = self.hoist(it, &ty);
                 let v = self.lv(var);
-                let v2 = self.lv(var2);
-                self.emit(format!("int64_t {}_i = 0;", v));
-                if is_arr {
-                    let hi = match fixed_len {
-                        Some(n) => format!("{}", n),
-                        None => format!("{}.len", m),
-                    };
-                    self.emit(format!("for (; {0}_i < {1}; {0}_i++) {{", v, hi));
-                } else {
-                    self.emit(format!("for (; {0}_i < {1}.len; {0}_i++) {{", v, m));
-                }
-                self.ind += 1;
-                let ktc = self.cg.ct(&kt);
-                let vtc = self.cg.ct(&vt);
-                if is_arr {
-                    // 数组：索引即循环计数器，值从 .data / .v 中读取
-                    self.emit(format!("{} {} = {}_i;", ktc, v, v));
-                    if fixed_len.is_some() {
-                        self.emit(format!("{0} {1} = {2}.v[{3}_i];", vtc, v2, m, v));
+                if kv {
+                    let v2 = self.lv(var2.as_deref().unwrap());
+                    self.emit(format!("int64_t {}_i = 0;", v));
+                    if is_arr {
+                        let hi = match fixed_len {
+                            Some(n) => format!("{}", n),
+                            None => format!("{}.len", m),
+                        };
+                        self.emit(format!("for (; {0}_i < {1}; {0}_i++) {{", v, hi));
                     } else {
-                        self.emit(format!("{0} {1} = (({0}*){2}.data)[{3}_i];", vtc, v2, m, v));
+                        self.emit(format!("for (; {0}_i < {1}.len; {0}_i++) {{", v, m));
                     }
+                    self.ind += 1;
+                    let ktc = self.cg.ct(&kt);
+                    let vtc = self.cg.ct(&vt);
+                    if is_arr {
+                        // 数组：索引即循环计数器，值从 .data / .v 中读取
+                        self.emit(format!("{} {} = {}_i;", ktc, v, v));
+                        if fixed_len.is_some() {
+                            self.emit(format!("{0} {1} = {2}.v[{3}_i];", vtc, v2, m, v));
+                        } else {
+                            self.emit(format!("{0} {1} = (({0}*){2}.data)[{3}_i];", vtc, v2, m, v));
+                        }
+                    } else {
+                        self.emit(format!("{0} {1} = *({0}*){2}.entries[{1}_i].k;", ktc, v, m));
+                        self.emit(format!("{0} {1} = *({0}*){2}.entries[{3}_i].v;", vtc, v2, m, v));
+                    }
+                    self.emit(format!("(void){};", v2));
                 } else {
-                    self.emit(format!("{0} {1} = *({0}*){2}.entries[{1}_i].k;", ktc, v, m));
-                    self.emit(format!("{0} {1} = *({0}*){2}.entries[{3}_i].v;", vtc, v2, m, v));
+                    match &*ty {
+                        TyS::Map(..) => {
+                            self.emit(format!("int64_t {}_i = 0;", v));
+                            self.emit(format!("for (; {0}_i < {1}.len; {0}_i++) {{", v, m));
+                            self.ind += 1;
+                            let ktc = self.cg.ct(&kt);
+                            self.emit(format!(
+                                "{0} {1} = *({0}*){2}.entries[{1}_i].k;",
+                                ktc, v, m
+                            ));
+                        }
+                        _ => {
+                            let (et, fixed) = match &*ty {
+                                TyS::Array(e, l) => (e.clone(), *l),
+                                _ => (t_int(), None),
+                            };
+                            let hi = match fixed {
+                                Some(n) => format!("{}", n),
+                                None => format!("{}.len", m),
+                            };
+                            self.emit(format!("int64_t {}_i = 0;", v));
+                            self.emit(format!("for (; {0}_i < {1}; {0}_i++) {{", v, hi));
+                            self.ind += 1;
+                            let etc = self.cg.ct(&et);
+                            if fixed.is_some() {
+                                self.emit(format!("{} {} = {}.v[{}_i];", etc, v, m, v));
+                            } else {
+                                self.emit(format!(
+                                    "{0} {1} = (({0}*){2}.data)[{1}_i];",
+                                    etc, v, m
+                                ));
+                            }
+                        }
+                    }
                 }
-                self.emit(format!("(void){};", v2));
                 let lab = self.tmpn();
                 self.loop_labels
                     .push((label.clone(), self.defers.len(), lab.clone()));

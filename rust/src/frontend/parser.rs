@@ -2515,7 +2515,7 @@ fn is_static_const_init(e: &Expr) -> bool {
             let body = self.parse_block()?;
             return Ok(self.nn(
                 t,
-                Stmt::For { label, kind: ForKind::Kv { var: v1, var2: v2, iterable: it }, body },
+                Stmt::For { label, kind: ForKind::Iter { var: v1, var2: Some(v2), iterable: it }, body },
             ));
         }
         // 单变量遍历：`for v in iter { ... }`
@@ -2539,7 +2539,7 @@ fn is_static_const_init(e: &Expr) -> bool {
                         inclusive: *inclusive,
                         step: Some(args[0].k.expr.clone()),
                     },
-                    _ => ForKind::Iter { var: v, iterable: it },
+                    _ => ForKind::Iter { var: v, var2: None, iterable: it },
                 }
             }
             Expr::Range { lo, hi, inclusive } => {
@@ -2561,7 +2561,7 @@ fn is_static_const_init(e: &Expr) -> bool {
                     step: Some(step),
                 }
             }
-            _ => ForKind::Iter { var: v, iterable: it },
+            _ => ForKind::Iter { var: v, var2: None, iterable: it },
         };
             Ok(self.nn(t, Stmt::For { label, kind, body }))
         } else {
@@ -3187,14 +3187,14 @@ fn is_static_const_init(e: &Expr) -> bool {
         if t.is("&") {
             // 取地址 `&x` 或可变引用 `&mut x`
             self.advance();
-            let mutable = if self.at("IDENT") && self.tok(0).text() == "mut" {
+            let kind = if self.at("IDENT") && self.tok(0).text() == "mut" {
                 self.advance(); // 消耗 `mut` 关键字
-                true
+                RefKind::Mutable
             } else {
-                false
+                RefKind::Shared
             };
             let operand = self.parse_unary()?;
-            return self.ne(t.clone(), Expr::AddrOf { operand, mutable });
+            return self.ne(t.clone(), Expr::AddrOf { operand, kind });
         }
         if t.is("*") {
             // 解引用 `*p`
@@ -3507,7 +3507,10 @@ fn is_static_const_init(e: &Expr) -> bool {
             // 而不是裸的操作数类型。
             if borrow {
                 let tok = e.tok.clone();
-                e = self.ne(tok, Expr::AddrOf { operand: e, mutable: arg_mutable })?;
+                e = self.ne(tok, Expr::AddrOf {
+                    operand: e,
+                    kind: if arg_mutable { RefKind::Mutable } else { RefKind::Shared },
+                })?;
             }
             let tok = e.tok.clone();
             args.push(self.nn(tok, Arg { expr: e, borrow }));

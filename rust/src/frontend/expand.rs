@@ -243,7 +243,7 @@ impl<'a> Expander<'a> {
                         self.expand_expr(hi, d, depth);
                         if let Some(e) = step { self.expand_expr(e, d, depth); }
                     }
-                    ForKind::Iter { iterable, .. } | ForKind::Kv { iterable, .. } => {
+                    ForKind::Iter { iterable, .. } => {
                         self.expand_expr(iterable, d, depth);
                     }
                     ForKind::CStyle { init, cond, step } => {
@@ -269,7 +269,6 @@ impl<'a> Expander<'a> {
                 self.expand_block(body, d, depth);
             }
             Stmt::Return { value: Some(v) } => self.expand_expr(v, d, depth),
-            Stmt::Throw { msg, .. } => self.expand_expr(msg, d, depth),
             Stmt::TryCatch(n) => {
                 self.expand_block(&mut n.body, d, depth);
                 for c in &mut n.catches {
@@ -348,7 +347,7 @@ impl<'a> Expander<'a> {
                         self.splice_tree(hi, frags, d);
                         if let Some(e) = step { self.splice_tree(e, frags, d); }
                     }
-                    ForKind::Iter { iterable, .. } | ForKind::Kv { iterable, .. } => {
+                    ForKind::Iter { iterable, .. } => {
                         self.splice_tree(iterable, frags, d);
                     }
                     ForKind::CStyle { init, cond, step } => {
@@ -708,19 +707,14 @@ impl Hyg {
                         self.block(body);
                         self.pop();
                     }
-                    ForKind::Iter { var, iterable } => {
+                    ForKind::Iter { var, var2, iterable } => {
                         self.expr(iterable);
                         self.push();
                         *var = self.declare(var);
-                        self.block(body);
-                        self.pop();
-                    }
-                    ForKind::Kv { var, var2, iterable } => {
-                        self.expr(iterable);
-                        self.push();
-                        *var = self.declare(var);
-                        let v2 = self.declare(var2);
-                        *var2 = v2;
+                        if let Some(v2) = var2.as_mut() {
+                            let v2_name = self.declare(v2);
+                            *v2 = v2_name;
+                        }
                         self.block(body);
                         self.pop();
                     }
@@ -749,7 +743,6 @@ impl Hyg {
                 }
             }
             Stmt::Return { value: Some(v) } => self.expr(v),
-            Stmt::Throw { msg, .. } => self.expr(msg),
             Stmt::TryCatch(n) => {
                 self.try_catch(n);
             }
@@ -1270,7 +1263,7 @@ fn walk_stmt_children(s: &mut Stmt, f: &mut dyn FnMut(&mut EPtr)) {
                     f(hi);
                     if let Some(e) = step { f(e); }
                 }
-                ForKind::Iter { iterable, .. } | ForKind::Kv { iterable, .. } => f(iterable),
+                ForKind::Iter { iterable, .. } => f(iterable),
                     ForKind::CStyle { init, cond, step } => {
                     if let Some(init) = init {
                         match init {
@@ -1294,7 +1287,6 @@ fn walk_stmt_children(s: &mut Stmt, f: &mut dyn FnMut(&mut EPtr)) {
             walk_block_children(body, f);
         }
         Stmt::Return { value: Some(v) } => f(v),
-        Stmt::Throw { msg, .. } => f(msg),
         Stmt::TryCatch(n) => {
             walk_block_children(&mut n.body, f);
             for c in &mut n.catches {
@@ -1313,7 +1305,7 @@ fn walk_stmt_children(s: &mut Stmt, f: &mut dyn FnMut(&mut EPtr)) {
         }
         Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Return { value: None } => {}
         Stmt::Go { call } => f(call),
-        Stmt::Select { cases, default: _ } => {
+            Stmt::Select { cases, default: _ } => {
             for c in cases.iter_mut() {
                 f(&mut c.lhs);
                 f(&mut c.rhs);

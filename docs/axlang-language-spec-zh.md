@@ -383,6 +383,40 @@ C 层另有 `ax_alloc_set_backend`（自定义 alloc/calloc/free 三回调 + ctx
 - 一个模块只能有一个 `main`（`E3025`）。
 - `main` 只能出现在程序入口文件（`E3028`）。
 
+#### 3.1.1 隐式 main（顶层语句自动包装）
+
+入口文件（即直接传给 `axc` 的 `.ax` 文件）允许在模块级直接写语句，这些语句会被编译器自动包装成隐式 `int main()` 函数（AST 中 `Item::FuncDecl.implicit = true`，文稿 9.4）。这让 axlang 适合写脚本：不需要显式声明 `main`，直接写语句即可运行。
+
+```ax
+// hello.ax —— 脚本风格，无需显式 main，直接写语句
+fmt.println("hello, axlang")
+```
+
+**限制**：
+- 顶层不能声明变量，只能 `const`（否则 `E3024`）。
+- 被 `import` 的文件不能有顶层语句（否则 `E3024`）。
+- 顶层语句与显式 `int main()` 不能同时出现在同一个入口文件（否则 `E3041`）。
+- 一个模块只能有一个 `main`（`E3025`）。
+
+**建议**：
+- 脚本或小工程：直接用顶层语句，享受隐式 main 带来的简洁。
+- 大型程序：建议显式写 `int main()` 作为入口，结构更清晰，入口显而易见。
+
+与显式 main 对比：
+
+```ax
+// script.ax —— 脚本风格，隐式 main
+fmt.println("hello")
+
+// program.ax —— 大型程序风格，显式 main
+int main() {
+    fmt.println("hello")
+    return 0
+}
+```
+
+两者在 C 代码生成层面最终都会产出 `int main()`，行为一致，可根据项目规模选择。
+
 ### 3.2 声明
 
 #### 3.2.1 变量声明

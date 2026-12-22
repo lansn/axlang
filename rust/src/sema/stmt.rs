@@ -549,10 +549,6 @@ impl<'a> Sema<'a> {
             Stmt::StaticAssert { cond, msg } => {
                 self.check_static_assert(cond, msg.as_deref(), &s.tok);
             }
-            Stmt::Throw { variant, msg } => {
-                self.check_throw_semantics(variant, msg, &s.tok);
-                self.sl(s.id).ty = Some(t_never());
-            }
         }
         self.scan_stmt_uses();
     }
@@ -1562,8 +1558,8 @@ impl<'a> Sema<'a> {
                 }
                 self.loop_depth -= 1;
             }
-            ast::ForKind::Iter { var, iterable } | ast::ForKind::Kv { var, iterable, .. } => {
-                let kv = matches!(kind, ast::ForKind::Kv { .. });
+            ast::ForKind::Iter { var, var2, iterable } => {
+                let kv = var2.is_some();
                 let t = self.check_expr(iterable, None);
                 let elem: Ty;
                 let mut elem2: Ty = t_int();
@@ -1610,13 +1606,10 @@ impl<'a> Sema<'a> {
                 }
                 self.push_scope();
                 if kv {
-                    let (v1, v2) = match kind {
-                        ast::ForKind::Kv { var, var2, .. } => (var, var2),
-                        _ => unreachable!(),
-                    };
-                    let vi1 = self.declare(v1, elem, false, &s.tok);
+                    let (v1, v2) = (var.clone(), var2.clone().unwrap());
+                    let vi1 = self.declare(&v1, elem, false, &s.tok);
                     vi1.borrow_mut().is_used = true; // 循环变量隐式被 for 控制使用，不报 W1005
-                    let vi2 = self.declare(v2, elem2, false, &s.tok);
+                    let vi2 = self.declare(&v2, elem2, false, &s.tok);
                     vi2.borrow_mut().is_used = true; // 循环变量隐式被 for 控制使用，不报 W1005
                 } else {
                     let vi = self.declare(var, elem, false, &s.tok);
@@ -1624,10 +1617,8 @@ impl<'a> Sema<'a> {
                 }
                 let mut lv: Vec<String> = Vec::new();
                 if kv {
-                    if let ast::ForKind::Kv { var, var2, .. } = kind {
-                        lv.push(var.clone());
-                        lv.push(var2.clone());
-                    }
+                    lv.push(var.clone());
+                    lv.push(var2.clone().unwrap());
                 } else {
                     lv.push(var.clone());
                 }
@@ -1678,8 +1669,7 @@ impl<'a> Sema<'a> {
             ast::Stmt::For { kind, body, .. } => {
                 match kind {
                     ast::ForKind::Range { var: lv, .. }
-                    | ast::ForKind::Iter { var: lv, .. }
-                    | ast::ForKind::Kv { var: lv, .. } => {
+                    | ast::ForKind::Iter { var: lv, .. } => {
                         // 内层 for 的循环变量会 shadow 外层同名变量，不算对外层 var 的赋值；
                         // 但若内层 for 循环体内又赋了外层 var，仍需继续检查。
                         lv != var && self.block_assigns_var(body, var)

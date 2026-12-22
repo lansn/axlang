@@ -2457,7 +2457,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 self.emit(decl.clone());
             }
             let mut call = format!("{}({})", nm, out.join(", "));
-            if f.is_ref_return {
+            if f.attrs.iter().any(|a| a.name == "ref") {
                 // ref 返回值：解引用指针返回（*{...}）
                 call = format!("*({})", call);
             }

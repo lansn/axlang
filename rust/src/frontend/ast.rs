@@ -296,11 +296,6 @@ pub enum Stmt {
     Return {
         value: Option<EPtr>,
     },
-    /// `throw` 语句：单独成句的 throw，与 Expr::Throw 字段相同
-    Throw {
-        variant: String,
-        msg: EPtr,
-    },
     /// `try { } catch (error e) { } catch (error.Variant e) { } finally { }`
     ///
     /// 块内 `throw` 与失败展开都跳到本块的 catch 链，而不是返回调用方。
@@ -399,13 +394,10 @@ pub enum ForKind {
         inclusive: bool,
         step: Option<EPtr>,
     },
+    /// 遍历循环：`for v in iter`（var2=None）或 `for k, v in iter`（var2=Some）
     Iter {
         var: String,
-        iterable: EPtr,
-    },
-    Kv {
-        var: String,
-        var2: String,
+        var2: Option<String>,
         iterable: EPtr,
     },
     /// C 风格三段式 for：`for init; cond; step { }`
@@ -444,6 +436,16 @@ pub enum SPart {
     Interp { expr: EPtr, fmt: Option<u32> },
 }
 
+/// 引用类型：`&x`（共享/只读）或 `&mut x`（可变）。
+/// 取代 `Expr::AddrOf` 中原有的 `mutable: bool`，语义更自明，且支持穷尽性检查。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RefKind {
+    /// `&x`：共享引用，只读。
+    Shared,
+    /// `&mut x`：可变引用，可读写。
+    Mutable,
+}
+
 #[derive(Clone, Debug)]
 pub enum Expr {
     IntLit { value: i128, raw: String },
@@ -475,8 +477,8 @@ pub enum Expr {
     SafeAccess { recv: EPtr, name: String },
     SafeCall { recv: EPtr, name: String, args: Vec<N<Arg>> },
     Index { recv: EPtr, index: EPtr },
-    /// 取地址 `&x` / 可变引用 `&mut x`；mutable 记录用户是否显式写了 `mut`
-    AddrOf { operand: EPtr, mutable: bool },
+    /// 取地址 `&x` / 可变引用 `&mut x`：结果类型为 `Ptr(T)`，操作数必须是 place（左值）
+    AddrOf { operand: EPtr, kind: RefKind },
     /// 解引用 `*p`
     Deref { operand: EPtr },
     /// 模块级全局变量引用：读取全局变量的值
@@ -984,13 +986,6 @@ fn dump_stmt(s: &Stmt, tok: &Tok, ind: usize, out: &mut Vec<String>) {
                 msg.as_deref().unwrap_or("<none>")
             ),
         ),
-        Stmt::Throw { variant, msg } => {
-            w(
-                out,
-                ind,
-                format!("THROW variant={} msg={}", variant, ex(msg))
-            )
-        }
     }
     let _ = tok;
 }
@@ -1026,10 +1021,10 @@ fn dump_for_kind(s: &ForKind) -> String {
                 step_s
             )
         }
-        ForKind::Iter { var, iterable } => format!("{} in {}", var, ex(iterable)),
-        ForKind::Kv { var, var2, iterable } => {
-            format!("({}, {}) in {}", var, var2, ex(iterable))
-        }
+        ForKind::Iter { var, var2, iterable } => match var2 {
+            Some(v2) => format!("({}, {}) in {}", var, v2, ex(iterable)),
+            None => format!("{} in {}", var, ex(iterable)),
+        },
         ForKind::CStyle { init, cond, step } => {
             let init_s = init.as_ref().map_or_else(|| "".to_string(), |i| match i {
                 ForInit::Expr { expr } => ex(expr),
@@ -1233,7 +1228,13 @@ pub fn ex(e: &EPtr) -> String {
             args.iter().map(|a| ex(&a.k.expr)).collect::<Vec<_>>().join(",")
         ),
         Expr::Index { recv, index } => format!("{}[{}]", ex(recv), ex(index)),
-        Expr::AddrOf { operand, .. } => format!("&{}", ex(operand)),
+        Expr::AddrOf { operand, kind } => {
+            let prefix = match kind {
+                RefKind::Shared => "&",
+                RefKind::Mutable => "&mut ",
+            };
+            format!("{}{}", prefix, ex(operand))
+        },
         Expr::Deref { operand } => format!("*{}", ex(operand)),
         Expr::GlobalRef { name } => format!("GLOBAL({})", name),
         Expr::Unary { op, operand, postfix } => {

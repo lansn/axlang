@@ -1965,7 +1965,7 @@ void Reset_Handler(void) {
 
         // P6 异步编程：async fn 生成协程状态机（帧结构体 + entry + resume 函数）。
         // 返回类型已由 sema 包装为 Future<T>，C 层映射为 ax_future_t*。
-        if f.is_async {
+        if f.attrs.iter().any(|a| a.name == "async") {
             return self.gen_async_func(fid, cname, owner);
         }
 
@@ -2068,7 +2068,7 @@ void Reset_Handler(void) {
             entry_params.join(", ")
         };
         let ret_ct = self.ct(ret_ty); // ax_future_t*
-        let static_kw = if f.is_export || self.compile_stdlib_mod.is_some() {
+        let static_kw = if f.attrs.iter().any(|a| a.name == "export") || self.compile_stdlib_mod.is_some() {
             ""
         } else {
             "static"
@@ -2449,7 +2449,7 @@ void Reset_Handler(void) {
         acc_params.push(format!("{} {}", self.ct(&acc.acc_ty), acc_name_c));
 
         // ---------- 辅助函数声明 ----------
-        let static_kw = if f.is_export || self.compile_stdlib_mod.is_some() {
+        let static_kw = if f.attrs.iter().any(|a| a.name == "export") || self.compile_stdlib_mod.is_some() {
             ""
         } else {
             "static"
@@ -2697,7 +2697,7 @@ void Reset_Handler(void) {
         };
 
         // ---------- 函数签名 ----------
-        let static_kw = if f.is_export || self.compile_stdlib_mod.is_some() {
+        let static_kw = if f.attrs.iter().any(|a| a.name == "export") || self.compile_stdlib_mod.is_some() {
             ""
         } else {
             "static"
@@ -2987,7 +2987,7 @@ void Reset_Handler(void) {
         self.cur_inst = saved_cur_inst;
 
         // ---------- 函数签名（保持原签名，外部调用无感知） ----------
-        let static_kw = if f.is_export || self.compile_stdlib_mod.is_some() {
+        let static_kw = if f.attrs.iter().any(|a| a.name == "export") || self.compile_stdlib_mod.is_some() {
             ""
         } else {
             "static"
