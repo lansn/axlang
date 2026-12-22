@@ -78,7 +78,8 @@ int index(bytes s, bytes sub) {
  * 输出参数：bytes[] - 分割后的片段数组
  */
 bytes[] split(bytes s, bytes sep) {
-    var result: bytes[]= []
+    var result: bytes[] = [[uint8(0)]]
+    result.resize(0)
     var n= s.len()
     var m= sep.len()
     var start= 0
@@ -93,10 +94,11 @@ bytes[] split(bytes s, bytes sep) {
         }
         if found == 1 {
             var segLen= i - start
-            var segment: bytes[]= []
+            var segment: bytes = [uint8(0)]
+            segment.resize(0)
             segment.resize(segLen)
             for k in 0..segLen {
-                segment[k] = s[start + k]
+                segment[k] = uint8(s[start + k])
             }
             result.push(segment)
             i = i + m
@@ -108,10 +110,11 @@ bytes[] split(bytes s, bytes sep) {
     // 追加最后一段 [start, n)
     var segLen= n - start
     if segLen > 0 || start == 0 {
-        var segment= []
+        var segment: bytes = [uint8(0)]
+        segment.resize(0)
         segment.resize(segLen)
         for k in 0..segLen {
-            segment[k] = s[start + k]
+            segment[k] = uint8(int(s[start + k]))
         }
         result.push(segment)
     }
@@ -145,10 +148,11 @@ bytes trimSpace(bytes s) {
         }
     }
     var segLen= end - start
-    var result= []
+    var result: bytes = [uint8(0)]
+    result.resize(0)
     result.resize(segLen)
     for i in 0..segLen {
-        result[i] = s[start + i]
+        result[i] = uint8(int(s[start + i]))
     }
     return result
 }
@@ -161,7 +165,8 @@ bytes trimSpace(bytes s) {
  */
 bytes toUpper(bytes s) {
     var n= s.len()
-    var result= []
+    var result: bytes = [uint8(0)]
+    result.resize(0)
     result.resize(n)
     for i in 0..n {
         var b= int(s[i])
@@ -182,7 +187,8 @@ bytes toUpper(bytes s) {
  */
 bytes toLower(bytes s) {
     var n= s.len()
-    var result= []
+    var result: bytes = [uint8(0)]
+    result.resize(0)
     result.resize(n)
     for i in 0..n {
         var b= int(s[i])
@@ -203,11 +209,12 @@ bytes toLower(bytes s) {
  */
 bytes repeat(bytes s, int count) {
     var n= s.len()
-    var result= []
+    var result: bytes = [uint8(0)]
+    result.resize(0)
     result.resize(n * count)
     for i in 0..count {
         for j in 0..n {
-            result[i * n + j] = s[j]
+            result[i * n + j] = uint8(int(s[j]))
         }
     }
     return result
@@ -266,10 +273,11 @@ bytes trimPrefix(bytes s, bytes prefix) {
         if s[i] != prefix[i] { return s }
     }
     var segLen= n - m
-    var result= []
+    var result: bytes = [uint8(0)]
+    result.resize(0)
     result.resize(segLen)
     for i in 0..segLen {
-        result[i] = s[m + i]
+        result[i] = uint8(int(s[m + i]))
     }
     return result
 }
@@ -290,10 +298,11 @@ bytes trimSuffix(bytes s, bytes suffix) {
     for i in 0..m {
         if s[start + i] != suffix[i] { return s }
     }
-    var result= []
+    var result: bytes = [uint8(0)]
+    result.resize(0)
     result.resize(start)
     for i in 0..start {
-        result[i] = s[i]
+        result[i] = uint8(int(s[i]))
     }
     return result
 }
@@ -318,10 +327,11 @@ bytes trimLeft(bytes s, bytes cutset) {
         start = start + 1
     }
     var segLen= n - start
-    var result= []
+    var result: bytes = [uint8(0)]
+    result.resize(0)
     result.resize(segLen)
     for i in 0..segLen {
-        result[i] = s[start + i]
+        result[i] = uint8(s[start + i])
     }
     return result
 }
@@ -345,10 +355,11 @@ bytes trimRight(bytes s, bytes cutset) {
         if found == 0 { break }
         end = end - 1
     }
-    var result= []
+    var result: bytes = [uint8(0)]
+    result.resize(0)
     result.resize(end)
     for i in 0..end {
-        result[i] = s[i]
+        result[i] = uint8(int(s[i]))
     }
     return result
 }
@@ -362,8 +373,9 @@ bytes trimRight(bytes s, bytes cutset) {
  */
 bytes join(bytes[][] parts, bytes sep) {
     var n= parts.len()
-    if n == 0 { return [] }
-    var result= []
+    if n == 0 { var r: bytes = [uint8(0)]; r.resize(0); return r }
+    var result: bytes = [uint8(0)]
+    result.resize(0)
     var i= 0
     for i < n {
         if i > 0 {

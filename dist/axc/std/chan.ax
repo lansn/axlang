@@ -91,7 +91,7 @@ void channelDestroy(ref Channel ch) {
  */
 bool channelSend(ref Channel ch, int v) {
     unsafe {
-        ax_channel_send(ch, v)
+        return ax_channel_send(ch, v)
     }
 }
 
@@ -105,7 +105,7 @@ bool channelSend(ref Channel ch, int v) {
  */
 bool channelTrySend(ref Channel ch, int v) {
     unsafe {
-        ax_channel_try_send(ch, v)
+        return ax_channel_try_send(ch, v)
     }
 }
 
@@ -120,7 +120,7 @@ bool channelTrySend(ref Channel ch, int v) {
  */
 int channelReceive(ref Channel ch) {
     unsafe {
-        ax_channel_receive(ch)
+        return ax_channel_receive(ch)
     }
 }
 
@@ -134,7 +134,7 @@ int channelReceive(ref Channel ch) {
  */
 bool channelTryReceive(ref Channel ch, ref int out) {
     unsafe {
-        ax_channel_try_receive(ch, out)
+        return ax_channel_try_receive(ch, out)
     }
 }
 
@@ -162,7 +162,7 @@ void channelClose(ref Channel ch) {
  */
 bool channelClosed(ref Channel ch) {
     unsafe {
-        ax_channel_closed(ch)
+        return ax_channel_closed(ch)
     }
 }
 
@@ -176,7 +176,7 @@ bool channelClosed(ref Channel ch) {
  */
 int channelLen(ref Channel ch) {
     unsafe {
-        ax_channel_len(ch)
+        return ax_channel_len(ch)
     }
 }
 
@@ -190,6 +190,6 @@ int channelLen(ref Channel ch) {
  */
 int channelCap(ref Channel ch) {
     unsafe {
-        ax_channel_cap(ch)
+        return ax_channel_cap(ch)
     }
 }

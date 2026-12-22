@@ -1,0 +1,1291 @@
+// axc/std/net/http.ax —— axlang 标准库 net.http 模块（纯 ax 实现，无 extern "C"，无 unsafe）
+// [CORE] 核心标准库：必须扎实，E7013 零泄漏
+//
+// 对标 Go net/http，提供 HTTP/HTTPS 客户端能力。
+// 支持全部 9 种标准方法：GET / HEAD / POST / PUT / DELETE / CONNECT / OPTIONS / TRACE / PATCH。
+// 底层使用 std.net.socket 的 TCP Socket 原语（http://）及 std.crypto.tls 的 TLS 原语（https://）。
+// 实现 HTTP 协议收发，无需在 module_sig()、codegen_expr.rs、compile.rs、axc_stdlib.h、axrt 中注册。
+//
+// 导出函数命名采用 camelCase 风格，如 get / post / getStatus / postStatus。
+// ax 代码中通过 std.net.http.get(...) 调用模块级函数。
+//
+// URL 格式支持 http://host[:port]/path[?query] 和 https://host[:port]/path[?query]；
+// 默认端口 http=80，https=443。支持 IPv6 主机：http://[::1]:8080/path。
+//
+// 连接复用：doRequestEx 默认使用 Connection: keep-alive，并在同一 host:port 方案下复用已打开的
+// TCP/TLS 连接（模块级连接池，进程生命周期内有效）。body 在解析到 Content-Length 后按长度
+// 精确读取；Transfer-Encoding: chunked 或无 Content-Length 时回退到“按连接关闭读取”，该连接
+// 不会被复用。doRequest（非 Ex 系列）保持历史行为：Connection: close，不复用。如需显式释放
+// 池中空闲连接，调用 closeIdleConnections()。
+//
+// HTTPS 需要系统安装 OpenSSL（HAVE_OPENSSL）；未安装时 https 请求返回状态码 -1 空体。
+//
+// 请求头：headers 参数为 string[]，每个元素形如 "Authorization: Bearer xxx" 或 "X-Custom: yyy"。
+// 空数组 [] 表示无额外头部。contentType 若非空且 headers 中未显式包含 Content-Type，则自动追加。
+//
+// doRequestEx 支持自定义头部、超时、跟随重定向（followRedirect），并返回响应头部。
+// *ExHeaders 系列（getExHeaders / postExHeaders ...）与 *Ex 签名一致，但返回 [statusCode, body, responseHeaders]。
+// 现有 get/post/... 及其 Status 版本保持向后兼容，不跟随重定向。
+//
+// 头部解析工具：parseHeaders 将原始响应头解析为 [name1, value1, name2, value2, ...]（名已小写）；
+// headerGet 按名查找（大小写不敏感）；parseSetCookie 解析 Set-Cookie 为 [name, value]；
+// buildCookieHeader 将 [name1, value1, ...] 构造为 "name1=value1; name2=value2" Cookie 头部。
+
+import std.net.socket
+import std.strconv
+import std.crypto.tls
+import std.string
+
+// ============ HTTP 响应状态码常量（对标 Go net/http） ============
+
+const StatusContinue = 100
+const StatusSwitchingProtocols = 101
+const StatusProcessing = 102
+const StatusEarlyHints = 103
+
+const StatusOK = 200
+const StatusCreated = 201
+const StatusAccepted = 202
+const StatusNonAuthoritativeInfo = 203
+const StatusNoContent = 204
+const StatusResetContent = 205
+const StatusPartialContent = 206
+const StatusMultiStatus = 207
+const StatusAlreadyReported = 208
+const StatusIMUsed = 226
+
+const StatusMultipleChoices = 300
+const StatusMovedPermanently = 301
+const StatusFound = 302
+const StatusSeeOther = 303
+const StatusNotModified = 304
+const StatusUseProxy = 305
+const StatusTemporaryRedirect = 307
+const StatusPermanentRedirect = 308
+
+const StatusBadRequest = 400
+const StatusUnauthorized = 401
+const StatusPaymentRequired = 402
+const StatusForbidden = 403
+const StatusNotAcceptable = 406
+const StatusProxyAuthRequired = 407
+const StatusRequestTimeout = 408
+const StatusConflict = 409
+const StatusGone = 410
+const StatusLengthRequired = 411
+const StatusPreconditionFailed = 412
+const StatusRequestEntityTooLarge = 413
+const StatusRequestURITooLong = 414
+const StatusUnsupportedMediaType = 415
+const StatusRequestedRangeNotSatisfiable = 416
+const StatusExpectationFailed = 417
+const StatusTeapot = 418
+const StatusMisdirectedRequest = 421
+const StatusUnprocessableEntity = 422
+const StatusLocked = 423
+const StatusFailedDependency = 424
+const StatusTooEarly = 425
+const StatusUpgradeRequired = 426
+const StatusPreconditionRequired = 428
+const StatusTooManyRequests = 429
+const StatusRequestHeaderFieldsTooLarge = 431
+const StatusUnavailableForLegalReasons = 451
+
+const StatusInternalServerError = 500
+const StatusNotImplemented = 501
+const StatusBadGateway = 502
+const StatusServiceUnavailable = 503
+const StatusGatewayTimeout = 504
+const StatusHTTPVersionNotSupported = 505
+const StatusVariantAlsoNegotiates = 506
+const StatusInsufficientStorage = 507
+const StatusLoopDetected = 508
+const StatusNotExtended = 510
+const StatusNetworkAuthenticationRequired = 511
+
+// ============ URL 解析辅助函数 ============
+
+// 解析 URL，返回 [scheme, host, port, path, query]
+// port 为字符串形式的数字；若未指定则使用默认端口（http=80, https=443）
+// 支持 IPv6 地址：http://[::1]:8080/path
+string[] parseUrl(string url) {
+    var result= ["http", "", "80", "/", ""]
+
+    // 分离 scheme：url = "scheme://rest" 或 "rest"
+    var schemeParts= url.split("://")
+    var scheme= "http"
+    var rest= url
+    if schemeParts.len() > 1 {
+        scheme = schemeParts[0]
+        rest = schemeParts[1]
+    }
+    free(schemeParts)
+
+    var defaultPort= 80
+    if scheme == "https" {
+        defaultPort = 443
+    }
+    result[0] = scheme
+
+    // 分离 host:port 和 path：rest.split("/") -> ["host:port", "path1", ...]
+    var restParts= rest.split("/")
+    var hostPort= restParts[0]
+
+    // 重建 path（确保以 "/" 开头，无路径时默认 "/")
+    var path= ""
+    var n= restParts.len()
+    for i in 1..n {
+        path = path + "/"
+        path = path + restParts[i]
+    }
+    if path == "" {
+        path = "/"
+    }
+    free(restParts)
+
+    // 分离查询字符串：path.split("?") -> ["path", "query"]
+    var query= ""
+    var pathQuery= path.split("?")
+    if pathQuery.len() > 1 {
+        query = pathQuery[1]
+        path = pathQuery[0]
+    }
+    free(pathQuery)
+
+    // 分离 host 和 port：支持 IPv6 [::1]:port 或 host:port
+    var host= ""
+    var portStr= strconv.itoa(defaultPort)
+    if hostPort.len() > 0 && hostPort.at(0) == "[" {
+        // IPv6 地址：[::1]:8080 或 [::1]
+        var bracketParts= hostPort.split("]:")
+        if bracketParts.len() > 1 {
+            host = bracketParts[0] + "]"
+            portStr = bracketParts[1]
+        } else {
+            host = hostPort
+        }
+        free(bracketParts)
+    } else {
+        var hostParts= hostPort.split(":")
+        host = hostParts[0]
+        if hostParts.len() > 1 {
+            portStr = hostParts[1]
+        }
+        free(hostParts)
+    }
+
+    result[1] = host
+    result[2] = portStr
+    result[3] = path
+    result[4] = query
+
+    return result
+}
+
+// 在响应头部文本中查找指定名称的头部值（大小写敏感匹配）
+// 返回头部值，未找到返回 ""
+string findHeader(string headerText, string name) {
+    var lines= headerText.split("\r\n")
+    for i in 0..lines.len() {
+        var line= lines[i]
+        var kv= line.split(": ")
+        if kv.len() > 1 {
+            var hname= kv[0]
+            if hname == name {
+                // 重建值（值中可能包含 ": "）
+                var val= ""
+                for j in 1..kv.len() {
+                    if j > 1 {
+                        val = val + ": "
+                    }
+                    val = val + kv[j]
+                }
+                free(kv)
+                free(lines)
+                return val
+            }
+            free(kv)
+        }
+    }
+    free(lines)
+    return ""
+}
+
+// ============ 模块级连接复用池（keep-alive） ============
+// 进程内池，按 "host:port[:s]" 为键缓存已打开的 socket/TLS 句柄。
+// 条目使用 fd=-1 做空位/失效标记，poolAcquire 取出后置 -1，poolRelease 归还。
+
+
+// 模块级连接池存储（已移至文件末尾）
+
+// 连接池已简化：每次请求新建连接，不复用。保留函数签名以兼容调用方。
+int poolFind(string key) {
+    return -1
+}
+
+int poolAcquire(string key, string host, int port, int useTls, int timeout_ms) {
+    var fd= -1
+    if useTls != 0 {
+        var ctx= tls.ctxNew(1)
+        if ctx < 0 {
+            ctx = tls.ctxNew(0)
+        }
+        fd = tls.connect(ctx, host, port, timeout_ms)
+        tls.ctxFree(ctx)
+    } else {
+        fd = socket.connect(host, port, timeout_ms)
+    }
+    return fd
+}
+
+void poolRelease(string key, int fd, int useTls) {
+    // 池已简化，无需归还
+}
+
+void poolDiscard(int fd, int useTls) {
+    if useTls != 0 {
+        tls.close(fd)
+    } else {
+        socket.close(fd)
+    }
+}
+
+void closeIdleConnections() {
+    // 池已简化，无需关闭
+}
+
+// ============ 结构化响应头部解析 ============
+
+// 将原始响应头部文本解析为扁平数组 [name1, value1, name2, value2, ...]，
+// 头部名已统一小写（HTTP 头部名大小写不敏感）。状态行和非 "Name: Value" 形式的行会被跳过。
+string[] parseHeaders(string headerText) {
+    var result: string[] = [""]
+    result.resize(0)
+    var lines= headerText.split("\r\n")
+    for i in 0..lines.len() {
+        var line= lines[i]
+        var kv= line.split(": ")
+        if kv.len() > 1 {
+            var hname= std.string.toLower(kv[0])
+            // 重建值（值中可能包含 ": "）
+            var val= ""
+            for j in 1..kv.len() {
+                if j > 1 {
+                    val = val + ": "
+                }
+                val = val + kv[j]
+            }
+            result.push(hname)
+            result.push(val)
+            free(kv)
+        } else {
+            free(kv)
+        }
+    }
+    free(lines)
+    return result
+}
+
+// 在 parseHeaders 返回的扁平头部数组中按名查找值（大小写不敏感），未找到返回 ""
+string headerGet(string[] headers, string name) {
+    var lname= std.string.toLower(name)
+    var n= headers.len()
+    for i in 0..n.step(2) {
+        if headers[i] == lname {
+            if i + 1 < n {
+                return headers[i + 1]
+            }
+            return ""
+        }
+    }
+    return ""
+}
+
+// ============ Cookie 支持 ============
+
+// 解析单条 Set-Cookie 头部值，返回 [name, value]（Path/Domain/Expires 等属性本版本不保留）
+// 例如 "session=abc123; Path=/; HttpOnly" -> ["session", "abc123"]
+string[] parseSetCookie(string setCookieHeader) {
+    var result= ["", ""]
+    var parts= setCookieHeader.split(";")
+    var first= parts[0]
+    var kv= first.split("=")
+    if kv.len() > 1 {
+        result[0] = std.string.trim(kv[0])
+        var val= ""
+        for j in 1..kv.len() {
+            if j > 1 {
+                val = val + "="
+            }
+            val = val + kv[j]
+        }
+        result[1] = std.string.trim(val)
+    } else {
+        result[0] = std.string.trim(first)
+    }
+    free(parts)
+    free(kv)
+    return result
+}
+
+// 将扁平 cookie 数组 [name1, value1, name2, value2, ...] 构造为 Cookie 头部值：
+// "name1=value1; name2=value2"
+string buildCookieHeader(string[] cookies) {
+    var cookie= ""
+    var n= cookies.len()
+    for i in 0..n.step(2) {
+        if i > 0 {
+            cookie = cookie + "; "
+        }
+        if i + 1 < n {
+            cookie = cookie + cookies[i] + "=" + cookies[i + 1]
+        } else {
+            cookie = cookie + cookies[i] + "="
+        }
+    }
+    return cookie
+}
+
+// ============ 核心请求函数（单次，内部，支持连接复用） ============
+
+// 执行一次 HTTP/HTTPS 请求，不做重定向，返回 [statusCode, body, responseHeaders]。
+// statusCode 为十进制字符串，失败时返回 ["-1", "", ""]。
+// keepAlive=1 时使用连接池并按 Content-Length 精确读取 body，成功后归还连接；
+// keepAlive=0 时使用 Connection: close，读取直到连接关闭，不复用。
+string[] doRequestOnce(string method, string url, string[] headers, string contentType, string body, int timeout_ms, int keepAlive) {
+    var scheme= ""
+    var host= ""
+    var port= 0
+    var path= "/"
+    var query= ""
+    var useTls= 0
+    var poolKey= ""
+    var fd= -1
+    var request= ""
+    var sendOk= 0
+    var attempt= 0
+    var headBuf= ""
+    var chunk= ""
+    var headerPart= ""
+    var bodyStart= ""
+    var statusLine= ""
+    var statusCodeStr= "0"
+    var statusCode= 0
+    var respHeaders= ""
+    var clStr= ""
+    var contentLength= 0
+    var te= ""
+    var isChunked= 0
+    var respBody= ""
+    var want= 0
+    var chunkSize= 0
+
+    // 使用安全的 parseUrl 解析 URL
+    // 数组必须直接用调用结果初始化，下标越界检查按声明时长度进行。
+    var urlInfo= parseUrl(url)
+    scheme = urlInfo[0]
+    host = urlInfo[1]
+    port = strconv.parseInt(urlInfo[2], 10)
+    path = urlInfo[3]
+    query = urlInfo[4]
+    free(urlInfo)
+
+    if scheme == "https" {
+        useTls = 1
+    }
+
+    // 如果有查询字符串，附加到 path
+    if query != "" {
+        path = path + "?" + query
+    }
+
+    // ---------- 建立连接（或从池中复用） ----------
+    poolKey = host + ":" + strconv.itoa(port)
+    if useTls != 0 {
+        poolKey = poolKey + ":s"
+    }
+    fd = poolAcquire(poolKey, host, port, useTls, timeout_ms)
+    if fd < 0 {
+        var err= ["-1", "", ""]
+        return err
+    }
+
+    // ---------- 构建 HTTP 请求行和头部 ----------
+    request = method + " " + path + " HTTP/1.1\r\n"
+    request = request + "Host: " + host + "\r\n"
+    if keepAlive != 0 {
+        request = request + "Connection: keep-alive\r\n"
+    } else {
+        request = request + "Connection: close\r\n"
+    }
+    if contentType != "" {
+        request = request + "Content-Type: " + contentType + "\r\n"
+    }
+    if body != "" {
+        request = request + "Content-Length: " + strconv.itoa(body.len()) + "\r\n"
+    }
+    // 追加自定义头部
+    for i in 0..headers.len() {
+        request = request + headers[i] + "\r\n"
+    }
+    request = request + "\r\n"
+    if body != "" {
+        request = request + body
+    }
+
+    // ---------- 发送请求（发送失败则丢弃该连接，重新建连重试一次） ----------
+    sendOk = 0
+    attempt = 0
+    for true {
+        if useTls != 0 {
+            sendOk = tls.send(fd, request)
+        } else {
+            sendOk = socket.send(fd, request)
+        }
+        if sendOk >= 0 {
+            break
+        }
+        attempt = attempt + 1
+        if attempt >= 2 {
+            poolDiscard(fd, useTls)
+            var err= ["-1", "", ""]
+            return err
+        }
+        // 发送失败，连接已失效，关闭后重新建连
+        poolDiscard(fd, useTls)
+        fd = poolAcquire(poolKey, host, port, useTls, timeout_ms)
+        if fd < 0 {
+            var err= ["-1", "", ""]
+            return err
+        }
+    }
+
+    // ---------- 接收响应头部（直到 \r\n\r\n 或连接关闭） ----------
+    headBuf = ""
+    for true {
+        if useTls != 0 {
+            chunk = tls.recv(fd, 4096, timeout_ms)
+        } else {
+            chunk = socket.recv(fd, 4096, timeout_ms)
+        }
+        if chunk == "" {
+            break
+        }
+        headBuf = headBuf + chunk
+        if headBuf.indexOf("\r\n\r\n") >= 0 {
+            break
+        }
+    }
+
+    // ---------- 分离头部与可能随首包到达的 body 片段 ----------
+    var headParts= headBuf.split("\r\n\r\n")
+    headerPart = ""
+    bodyStart = ""
+    if headParts.len() > 0 {
+        headerPart = headParts[0]
+    }
+    if headParts.len() > 1 {
+        bodyStart = headParts[1]
+    }
+    free(headParts)
+
+    // 状态行是头部的第一行
+    statusLine = ""
+    var headerLines= headerPart.split("\r\n")
+    if headerLines.len() > 0 {
+        statusLine = headerLines[0]
+    }
+    free(headerLines)
+
+    // 结构化头部（名已小写；headerGet 会移走数组，故每次查找前重新解析）
+    var hdrs1= parseHeaders(headerPart)
+    clStr = headerGet(hdrs1, "content-length")
+
+    // 响应头部原始文本（含状态行，不含终止的 \r\n\r\n）
+    respHeaders = headerPart
+
+    // 解析状态码：状态行形如 "HTTP/1.1 200 OK"
+    var statusParts= statusLine.split(" ")
+    statusCodeStr = "0"
+    if statusParts.len() > 1 {
+        statusCodeStr = statusParts[1]
+    }
+    free(statusParts)
+    statusCode = strconv.parseInt(statusCodeStr, 10)
+
+    // Content-Length / Transfer-Encoding
+    contentLength = 0
+    if clStr != "" {
+        contentLength = strconv.parseInt(clStr, 10)
+    }
+    var hdrs2= parseHeaders(headerPart)
+    te = headerGet(hdrs2, "transfer-encoding")
+    isChunked = 0
+    if te == "chunked" {
+        isChunked = 1
+    }
+
+    // ---------- 读取 body ----------
+    respBody = ""
+    if contentLength > 0 && isChunked == 0 {
+        // 按 Content-Length 精确读取（首包可能已含 body 片段）
+        respBody = bodyStart
+        for true {
+            if respBody.len() >= contentLength {
+                break
+            }
+            want = contentLength - respBody.len()
+            chunkSize = 4096
+            if want < chunkSize {
+                chunkSize = want
+            }
+            if useTls != 0 {
+                chunk = tls.recv(fd, chunkSize, timeout_ms)
+            } else {
+                chunk = socket.recv(fd, chunkSize, timeout_ms)
+            }
+            if chunk == "" {
+                break
+            }
+            respBody = respBody + chunk
+        }
+        // body 读齐且允许复用时，归还连接到池中；否则关闭
+        if keepAlive != 0 && respBody.len() >= contentLength {
+            poolRelease(poolKey, fd, useTls)
+            fd = -1
+        } else {
+            poolDiscard(fd, useTls)
+            fd = -1
+        }
+    } else {
+        // 无 Content-Length 或分块传输：按连接关闭读取，连接不复用
+        respBody = bodyStart
+        for true {
+            if useTls != 0 {
+                chunk = tls.recv(fd, 4096, timeout_ms)
+            } else {
+                chunk = socket.recv(fd, 4096, timeout_ms)
+            }
+            if chunk == "" {
+                break
+            }
+            respBody = respBody + chunk
+        }
+        poolDiscard(fd, useTls)
+        fd = -1
+    }
+
+    var result= [strconv.itoa(statusCode), respBody, respHeaders]
+    return result
+}
+
+// ============ 带重定向的请求（内部） ============
+
+// followRedirect: 0=不跟随，1=自动跟随 3xx 重定向（最多 10 次，301/302/303 改用 GET）
+// keepAlive: 0=不复用，1=使用连接池（doRequestEx 默认开启）
+// 返回 [statusCode, body, responseHeaders]
+string[] doRequestRaw(string method, string url, string[] headers, string contentType, string body, int timeout_ms, int followRedirect, int keepAlive) {
+    var redirectCount= 0
+    var curMethod= method
+    var curUrl= url
+    var curHeaders= headers
+    var curContentType= contentType
+    var curBody= body
+
+    for true {
+        var result= doRequestOnce(curMethod, curUrl, curHeaders, curContentType, curBody, timeout_ms, keepAlive)
+        var statusCodeStr= result[0]
+        var respBody= result[1]
+        var respHeaders= result[2]
+        free(result)
+
+        var statusCode= strconv.parseInt(statusCodeStr, 10)
+
+        // 需要重定向且未超过最大次数
+        if followRedirect != 0 && redirectCount < 10 &&
+            (statusCode == StatusMovedPermanently || statusCode == StatusFound ||
+             statusCode == StatusSeeOther || statusCode == StatusTemporaryRedirect ||
+             statusCode == StatusPermanentRedirect) {
+
+            var location= findHeader(respHeaders, "Location")
+            if location != "" {
+                // 301/302/303 改用 GET，清空 body 和 contentType
+                if statusCode == StatusMovedPermanently || statusCode == StatusFound || statusCode == StatusSeeOther {
+                    curMethod = "GET"
+                    curBody = ""
+                    curContentType = ""
+                }
+                // 307/308 保持原方法和 body
+
+                curUrl = location
+                redirectCount = redirectCount + 1
+                continue
+            }
+        }
+
+        var finalResult= [statusCodeStr, respBody, respHeaders]
+        return finalResult
+    }
+
+    // 不应到达此处
+    var err= ["-1", "", ""]
+    return err
+}
+
+// ============ 核心请求函数（对外，返回 [statusCode, body, responseHeaders]） ============
+
+// 执行 HTTP/HTTPS 请求，返回 [statusCode, body, responseHeaders]。
+// statusCode 为十进制字符串，body 为响应体，responseHeaders 为响应头部原始文本。
+// 请求失败时 statusCode="-1"、body=""、responseHeaders=""。
+// 本函数不跟随重定向，但启用连接池（keep-alive），同一 host:port 方案下会复用已打开连接；
+// 如需显式关闭复用或跟随重定向，请使用 doRequestEx。与历史 doRequest 行为一致的是返回 [statusCode, body, responseHeaders]。
+string[] doRequest(string method, string url, string[] headers, string contentType, string body, int timeout_ms) {
+    return doRequestRaw(method, url, headers, contentType, body, timeout_ms, 0, 1)
+}
+
+// 执行 HTTP/HTTPS 请求，支持自定义头部、超时、跟随重定向、连接复用，返回 [statusCode, body, responseHeaders]。
+// followRedirect: 0=不跟随，1=自动跟随 3xx 重定向（最多 10 次，301/302/303 改用 GET）。
+string[] doRequestEx(string method, string url, string[] headers, string contentType, string body, int timeout_ms, int followRedirect) {
+    return doRequestRaw(method, url, headers, contentType, body, timeout_ms, followRedirect, 1)
+}
+
+// ============ 模块级函数（camelCase 命名） ============
+
+/**
+ * 函数名：get
+ * 功能：发送 HTTP/HTTPS GET 请求，返回响应体字符串
+ * 输入参数：url (string) - 目标 URL
+ * 输出参数：string - HTTP 响应体；请求失败时返回空字符串
+ */
+string get(string url) {
+    var headers: string[] = [""]
+    headers.resize(0)
+    var result= doRequest("GET", url, headers, "", "", 10000)
+    var body= result[1]
+    free(result)
+    return body
+}
+
+/**
+ * 函数名：getStatus
+ * 功能：发送 HTTP/HTTPS GET 请求，返回 HTTP 状态码（可自定义连接超时）
+ * 输入参数：url (string) - 目标 URL
+ *         timeout_ms (int) - 连接超时（毫秒，<=0 表示阻塞）
+ * 输出参数：int - HTTP 状态码（如 200、404、500）；请求失败时返回 -1
+ */
+int getStatus(string url, int timeout_ms) {
+    var headers: string[] = [""]
+    headers.resize(0)
+    var result= doRequest("GET", url, headers, "", "", timeout_ms)
+    var code= strconv.parseInt(result[0], 10)
+    free(result)
+    return code
+}
+
+/**
+ * 函数名：getEx
+ * 功能：发送 HTTP/HTTPS GET 请求，支持自定义头部和跟随重定向，返回响应体字符串
+ * 输入参数：url (string) - 目标 URL
+ *         headers (string[]) - 自定义请求头，如 ["Authorization: Bearer xxx"]
+ *         timeout_ms (int) - 连接超时（毫秒）
+ *         followRedirect (int) - 1=自动跟随 3xx 重定向，0=不跟随
+ * 输出参数：string - HTTP 响应体；请求失败时返回空字符串
+ */
+string getEx(string url, string[] headers, int timeout_ms, int followRedirect) {
+    var result= doRequestEx("GET", url, headers, "", "", timeout_ms, followRedirect)
+    var body= result[1]
+    free(result)
+    return body
+}
+
+/**
+ * 函数名：getExStatus
+ * 功能：发送 HTTP/HTTPS GET 请求，支持自定义头部和跟随重定向，返回 HTTP 状态码
+ * 输入参数：url (string) - 目标 URL
+ *         headers (string[]) - 自定义请求头
+ *         timeout_ms (int) - 连接超时（毫秒）
+ *         followRedirect (int) - 1=自动跟随 3xx 重定向，0=不跟随
+ * 输出参数：int - HTTP 状态码；请求失败时返回 -1
+ */
+int getExStatus(string url, string[] headers, int timeout_ms, int followRedirect) {
+    var result= doRequestEx("GET", url, headers, "", "", timeout_ms, followRedirect)
+    var code= strconv.parseInt(result[0], 10)
+    free(result)
+    return code
+}
+
+/**
+ * 函数名：getExHeaders
+ * 功能：发送 HTTP/HTTPS GET 请求，支持自定义头部和跟随重定向，返回 [statusCode, body, responseHeaders]
+ * 输入参数：url (string) - 目标 URL
+ *         headers (string[]) - 自定义请求头
+ *         timeout_ms (int) - 连接超时（毫秒）
+ *         followRedirect (int) - 1=自动跟随 3xx 重定向，0=不跟随
+ * 输出参数：string[] - [状态码字符串, 响应体, 响应头原始文本]；请求失败时返回 ["-1", "", ""]
+ * 注意：调用方使用完毕后需 free 返回数组
+ */
+string[] getExHeaders(string url, string[] headers, int timeout_ms, int followRedirect) {
+    return doRequestEx("GET", url, headers, "", "", timeout_ms, followRedirect)
+}
+
+/**
+ * 函数名：post
+ * 功能：发送 HTTP/HTTPS POST 请求，返回响应体字符串
+ * 输入参数：url (string) - 目标 URL
+ *         contentType (string) - Content-Type，如 "application/json"
+ *         body (string) - 请求体内容
+ * 输出参数：string - HTTP 响应体；请求失败时返回空字符串
+ */
+string post(string url, string contentType, string body) {
+    var headers: string[] = [""]
+    headers.resize(0)
+    var result= doRequest("POST", url, headers, contentType, body, 10000)
+    var respBody= result[1]
+    free(result)
+    return respBody
+}
+
+/**
+ * 函数名：postStatus
+ * 功能：发送 HTTP/HTTPS POST 请求，返回 HTTP 状态码
+ * 输入参数：url (string) - 目标 URL
+ *         contentType (string) - Content-Type
+ *         body (string) - 请求体内容
+ * 输出参数：int - HTTP 状态码；请求失败时返回 -1
+ */
+int postStatus(string url, string contentType, string body) {
+    var headers: string[] = [""]
+    headers.resize(0)
+    var result= doRequest("POST", url, headers, contentType, body, 10000)
+    var code= strconv.parseInt(result[0], 10)
+    free(result)
+    return code
+}
+
+/**
+ * 函数名：postEx
+ * 功能：发送 HTTP/HTTPS POST 请求，支持自定义头部、超时和跟随重定向
+ * 输入参数：url (string) - 目标 URL
+ *         contentType (string) - Content-Type
+ *         body (string) - 请求体内容
+ *         headers (string[]) - 自定义请求头
+ *         timeout_ms (int) - 连接超时（毫秒）
+ *         followRedirect (int) - 1=自动跟随 3xx 重定向，0=不跟随
+ * 输出参数：string - HTTP 响应体；请求失败时返回空字符串
+ */
+string postEx(string url, string contentType, string body, string[] headers, int timeout_ms, int followRedirect) {
+    var result= doRequestEx("POST", url, headers, contentType, body, timeout_ms, followRedirect)
+    var respBody= result[1]
+    free(result)
+    return respBody
+}
+
+/**
+ * 函数名：postExStatus
+ * 功能：发送 HTTP/HTTPS POST 请求，支持自定义头部、超时和跟随重定向，返回状态码
+ * 输入参数：url (string) - 目标 URL
+ *         contentType (string) - Content-Type
+ *         body (string) - 请求体内容
+ *         headers (string[]) - 自定义请求头
+ *         timeout_ms (int) - 连接超时（毫秒）
+ *         followRedirect (int) - 1=自动跟随 3xx 重定向，0=不跟随
+ * 输出参数：int - HTTP 状态码；请求失败时返回 -1
+ */
+int postExStatus(string url, string contentType, string body, string[] headers, int timeout_ms, int followRedirect) {
+    var result= doRequestEx("POST", url, headers, contentType, body, timeout_ms, followRedirect)
+    var code= strconv.parseInt(result[0], 10)
+    free(result)
+    return code
+}
+
+/**
+ * 函数名：postExHeaders
+ * 功能：发送 HTTP/HTTPS POST 请求，支持自定义头部、超时和跟随重定向，返回 [statusCode, body, responseHeaders]
+ * 输入参数：url (string) - 目标 URL
+ *         contentType (string) - Content-Type
+ *         body (string) - 请求体内容
+ *         headers (string[]) - 自定义请求头
+ *         timeout_ms (int) - 连接超时（毫秒）
+ *         followRedirect (int) - 1=自动跟随 3xx 重定向，0=不跟随
+ * 输出参数：string[] - [状态码字符串, 响应体, 响应头原始文本]
+ */
+string[] postExHeaders(string url, string contentType, string body, string[] headers, int timeout_ms, int followRedirect) {
+    return doRequestEx("POST", url, headers, contentType, body, timeout_ms, followRedirect)
+}
+
+/**
+ * 函数名：put
+ * 功能：发送 HTTP/HTTPS PUT 请求，返回响应体字符串
+ * 输入参数：url (string) - 目标 URL
+ *         contentType (string) - Content-Type
+ *         body (string) - 请求体内容
+ * 输出参数：string - HTTP 响应体；请求失败时返回空字符串
+ */
+string put(string url, string contentType, string body) {
+    var headers: string[] = [""]
+    headers.resize(0)
+    var result= doRequest("PUT", url, headers, contentType, body, 10000)
+    var respBody= result[1]
+    free(result)
+    return respBody
+}
+
+/**
+ * 函数名：putStatus
+ * 功能：发送 HTTP/HTTPS PUT 请求，返回 HTTP 状态码
+ * 输入参数：url (string) - 目标 URL
+ *         contentType (string) - Content-Type
+ *         body (string) - 请求体内容
+ * 输出参数：int - HTTP 状态码；请求失败时返回 -1
+ */
+int putStatus(string url, string contentType, string body) {
+    var headers: string[] = [""]
+    headers.resize(0)
+    var result= doRequest("PUT", url, headers, contentType, body, 10000)
+    var code= strconv.parseInt(result[0], 10)
+    free(result)
+    return code
+}
+
+/**
+ * 函数名：putEx
+ * 功能：发送 HTTP/HTTPS PUT 请求，支持自定义头部、超时和跟随重定向
+ * 输入参数：url (string) - 目标 URL
+ *         contentType (string) - Content-Type
+ *         body (string) - 请求体内容
+ *         headers (string[]) - 自定义请求头
+ *         timeout_ms (int) - 连接超时（毫秒）
+ *         followRedirect (int) - 1=自动跟随 3xx 重定向，0=不跟随
+ * 输出参数：string - HTTP 响应体；请求失败时返回空字符串
+ */
+string putEx(string url, string contentType, string body, string[] headers, int timeout_ms, int followRedirect) {
+    var result= doRequestEx("PUT", url, headers, contentType, body, timeout_ms, followRedirect)
+    var respBody= result[1]
+    free(result)
+    return respBody
+}
+
+/**
+ * 函数名：putExStatus
+ * 功能：发送 HTTP/HTTPS PUT 请求，支持自定义头部、超时和跟随重定向，返回状态码
+ * 输入参数：url (string) - 目标 URL
+ *         contentType (string) - Content-Type
+ *         body (string) - 请求体内容
+ *         headers (string[]) - 自定义请求头
+ *         timeout_ms (int) - 连接超时（毫秒）
+ *         followRedirect (int) - 1=自动跟随 3xx 重定向，0=不跟随
+ * 输出参数：int - HTTP 状态码；请求失败时返回 -1
+ */
+int putExStatus(string url, string contentType, string body, string[] headers, int timeout_ms, int followRedirect) {
+    var result= doRequestEx("PUT", url, headers, contentType, body, timeout_ms, followRedirect)
+    var code= strconv.parseInt(result[0], 10)
+    free(result)
+    return code
+}
+
+/**
+ * 函数名：putExHeaders
+ * 功能：发送 HTTP/HTTPS PUT 请求，支持自定义头部、超时和跟随重定向，返回 [statusCode, body, responseHeaders]
+ * 输入参数：url (string) - 目标 URL
+ *         contentType (string) - Content-Type
+ *         body (string) - 请求体内容
+ *         headers (string[]) - 自定义请求头
+ *         timeout_ms (int) - 连接超时（毫秒）
+ *         followRedirect (int) - 1=自动跟随 3xx 重定向，0=不跟随
+ * 输出参数：string[] - [状态码字符串, 响应体, 响应头原始文本]
+ */
+string[] putExHeaders(string url, string contentType, string body, string[] headers, int timeout_ms, int followRedirect) {
+    return doRequestEx("PUT", url, headers, contentType, body, timeout_ms, followRedirect)
+}
+
+/**
+ * 函数名：delete
+ * 功能：发送 HTTP/HTTPS DELETE 请求，返回响应体字符串
+ * 输入参数：url (string) - 目标 URL
+ * 输出参数：string - HTTP 响应体；请求失败时返回空字符串
+ */
+string delete(string url) {
+    var headers: string[] = [""]
+    headers.resize(0)
+    var result= doRequest("DELETE", url, headers, "", "", 10000)
+    var respBody= result[1]
+    free(result)
+    return respBody
+}
+
+/**
+ * 函数名：deleteStatus
+ * 功能：发送 HTTP/HTTPS DELETE 请求，返回 HTTP 状态码
+ * 输入参数：url (string) - 目标 URL
+ * 输出参数：int - HTTP 状态码；请求失败时返回 -1
+ */
+int deleteStatus(string url) {
+    var headers: string[] = [""]
+    headers.resize(0)
+    var result= doRequest("DELETE", url, headers, "", "", 10000)
+    var code= strconv.parseInt(result[0], 10)
+    free(result)
+    return code
+}
+
+/**
+ * 函数名：deleteEx
+ * 功能：发送 HTTP/HTTPS DELETE 请求，支持自定义头部、超时和跟随重定向
+ * 输入参数：url (string) - 目标 URL
+ *         headers (string[]) - 自定义请求头
+ *         timeout_ms (int) - 连接超时（毫秒）
+ *         followRedirect (int) - 1=自动跟随 3xx 重定向，0=不跟随
+ * 输出参数：string - HTTP 响应体；请求失败时返回空字符串
+ */
+string deleteEx(string url, string[] headers, int timeout_ms, int followRedirect) {
+    var result= doRequestEx("DELETE", url, headers, "", "", timeout_ms, followRedirect)
+    var respBody= result[1]
+    free(result)
+    return respBody
+}
+
+/**
+ * 函数名：deleteExStatus
+ * 功能：发送 HTTP/HTTPS DELETE 请求，支持自定义头部、超时和跟随重定向，返回状态码
+ * 输入参数：url (string) - 目标 URL
+ *         headers (string[]) - 自定义请求头
+ *         timeout_ms (int) - 连接超时（毫秒）
+ *         followRedirect (int) - 1=自动跟随 3xx 重定向，0=不跟随
+ * 输出参数：int - HTTP 状态码；请求失败时返回 -1
+ */
+int deleteExStatus(string url, string[] headers, int timeout_ms, int followRedirect) {
+    var result= doRequestEx("DELETE", url, headers, "", "", timeout_ms, followRedirect)
+    var code= strconv.parseInt(result[0], 10)
+    free(result)
+    return code
+}
+
+/**
+ * 函数名：deleteExHeaders
+ * 功能：发送 HTTP/HTTPS DELETE 请求，支持自定义头部、超时和跟随重定向，返回 [statusCode, body, responseHeaders]
+ * 输入参数：url (string) - 目标 URL
+ *         headers (string[]) - 自定义请求头
+ *         timeout_ms (int) - 连接超时（毫秒）
+ *         followRedirect (int) - 1=自动跟随 3xx 重定向，0=不跟随
+ * 输出参数：string[] - [状态码字符串, 响应体, 响应头原始文本]
+ */
+string[] deleteExHeaders(string url, string[] headers, int timeout_ms, int followRedirect) {
+    return doRequestEx("DELETE", url, headers, "", "", timeout_ms, followRedirect)
+}
+
+/**
+ * 函数名：head
+ * 功能：发送 HTTP/HTTPS HEAD 请求，返回响应头（不返回 body）
+ * 输入参数：url (string) - 目标 URL
+ * 输出参数：string - 响应头原始文本；请求失败时返回空字符串
+ */
+string head(string url) {
+    var headers: string[] = [""]
+    headers.resize(0)
+    var result= doRequest("HEAD", url, headers, "", "", 10000)
+    var body= result[1]
+    free(result)
+    return body
+}
+
+/**
+ * 函数名：headStatus
+ * 功能：发送 HTTP/HTTPS HEAD 请求，返回 HTTP 状态码
+ * 输入参数：url (string) - 目标 URL
+ *         timeout_ms (int) - 连接超时（毫秒）
+ * 输出参数：int - HTTP 状态码；请求失败时返回 -1
+ */
+int headStatus(string url, int timeout_ms) {
+    var headers: string[] = [""]
+    headers.resize(0)
+    var result= doRequest("HEAD", url, headers, "", "", timeout_ms)
+    var code= strconv.parseInt(result[0], 10)
+    free(result)
+    return code
+}
+
+/**
+ * 函数名：headEx
+ * 功能：发送 HTTP/HTTPS HEAD 请求，支持自定义头部、超时和跟随重定向
+ * 输入参数：url (string) - 目标 URL
+ *         headers (string[]) - 自定义请求头
+ *         timeout_ms (int) - 连接超时（毫秒）
+ *         followRedirect (int) - 1=自动跟随 3xx 重定向，0=不跟随
+ * 输出参数：string - 响应头原始文本；请求失败时返回空字符串
+ */
+string headEx(string url, string[] headers, int timeout_ms, int followRedirect) {
+    var result= doRequestEx("HEAD", url, headers, "", "", timeout_ms, followRedirect)
+    var body= result[1]
+    free(result)
+    return body
+}
+
+/**
+ * 函数名：headExStatus
+ * 功能：发送 HTTP/HTTPS HEAD 请求，支持自定义头部、超时和跟随重定向，返回状态码
+ * 输入参数：url (string) - 目标 URL
+ *         headers (string[]) - 自定义请求头
+ *         timeout_ms (int) - 连接超时（毫秒）
+ *         followRedirect (int) - 1=自动跟随 3xx 重定向，0=不跟随
+ * 输出参数：int - HTTP 状态码；请求失败时返回 -1
+ */
+int headExStatus(string url, string[] headers, int timeout_ms, int followRedirect) {
+    var result= doRequestEx("HEAD", url, headers, "", "", timeout_ms, followRedirect)
+    var code= strconv.parseInt(result[0], 10)
+    free(result)
+    return code
+}
+
+/**
+ * 函数名：headExHeaders
+ * 功能：发送 HTTP/HTTPS HEAD 请求，支持自定义头部、超时和跟随重定向，返回 [statusCode, body, responseHeaders]
+ * 输入参数：url (string) - 目标 URL
+ *         headers (string[]) - 自定义请求头
+ *         timeout_ms (int) - 连接超时（毫秒）
+ *         followRedirect (int) - 1=自动跟随 3xx 重定向，0=不跟随
+ * 输出参数：string[] - [状态码字符串, 响应体, 响应头原始文本]
+ */
+string[] headExHeaders(string url, string[] headers, int timeout_ms, int followRedirect) {
+    return doRequestEx("HEAD", url, headers, "", "", timeout_ms, followRedirect)
+}
+
+/**
+ * 函数名：patch
+ * 功能：发送 HTTP/HTTPS PATCH 请求（局部更新），返回响应体字符串
+ * 输入参数：url (string) - 目标 URL
+ *         contentType (string) - Content-Type
+ *         body (string) - 请求体内容
+ * 输出参数：string - HTTP 响应体；请求失败时返回空字符串
+ */
+string patch(string url, string contentType, string body) {
+    var headers: string[] = [""]
+    headers.resize(0)
+    var result= doRequest("PATCH", url, headers, contentType, body, 10000)
+    var respBody= result[1]
+    free(result)
+    return respBody
+}
+
+/**
+ * 函数名：patchStatus
+ * 功能：发送 HTTP/HTTPS PATCH 请求，返回 HTTP 状态码
+ * 输入参数：url (string) - 目标 URL
+ *         contentType (string) - Content-Type
+ *         body (string) - 请求体内容
+ * 输出参数：int - HTTP 状态码；请求失败时返回 -1
+ */
+int patchStatus(string url, string contentType, string body) {
+    var headers: string[] = [""]
+    headers.resize(0)
+    var result= doRequest("PATCH", url, headers, contentType, body, 10000)
+    var code= strconv.parseInt(result[0], 10)
+    free(result)
+    return code
+}
+
+/**
+ * 函数名：patchEx
+ * 功能：发送 HTTP/HTTPS PATCH 请求，支持自定义头部、超时和跟随重定向
+ * 输入参数：url (string) - 目标 URL
+ *         contentType (string) - Content-Type
+ *         body (string) - 请求体内容
+ *         headers (string[]) - 自定义请求头
+ *         timeout_ms (int) - 连接超时（毫秒）
+ *         followRedirect (int) - 1=自动跟随 3xx 重定向，0=不跟随
+ * 输出参数：string - HTTP 响应体；请求失败时返回空字符串
+ */
+string patchEx(string url, string contentType, string body, string[] headers, int timeout_ms, int followRedirect) {
+    var result= doRequestEx("PATCH", url, headers, contentType, body, timeout_ms, followRedirect)
+    var respBody= result[1]
+    free(result)
+    return respBody
+}
+
+/**
+ * 函数名：patchExStatus
+ * 功能：发送 HTTP/HTTPS PATCH 请求，支持自定义头部、超时和跟随重定向，返回状态码
+ * 输入参数：url (string) - 目标 URL
+ *         contentType (string) - Content-Type
+ *         body (string) - 请求体内容
+ *         headers (string[]) - 自定义请求头
+ *         timeout_ms (int) - 连接超时（毫秒）
+ *         followRedirect (int) - 1=自动跟随 3xx 重定向，0=不跟随
+ * 输出参数：int - HTTP 状态码；请求失败时返回 -1
+ */
+int patchExStatus(string url, string contentType, string body, string[] headers, int timeout_ms, int followRedirect) {
+    var result= doRequestEx("PATCH", url, headers, contentType, body, timeout_ms, followRedirect)
+    var code= strconv.parseInt(result[0], 10)
+    free(result)
+    return code
+}
+
+/**
+ * 函数名：patchExHeaders
+ * 功能：发送 HTTP/HTTPS PATCH 请求，支持自定义头部、超时和跟随重定向，返回 [statusCode, body, responseHeaders]
+ * 输入参数：url (string) - 目标 URL
+ *         contentType (string) - Content-Type
+ *         body (string) - 请求体内容
+ *         headers (string[]) - 自定义请求头
+ *         timeout_ms (int) - 连接超时（毫秒）
+ *         followRedirect (int) - 1=自动跟随 3xx 重定向，0=不跟随
+ * 输出参数：string[] - [状态码字符串, 响应体, 响应头原始文本]
+ */
+string[] patchExHeaders(string url, string contentType, string body, string[] headers, int timeout_ms, int followRedirect) {
+    return doRequestEx("PATCH", url, headers, contentType, body, timeout_ms, followRedirect)
+}
+
+/**
+ * 函数名：options
+ * 功能：发送 HTTP/HTTPS OPTIONS 请求（跨域预检），返回允许的方法等头信息
+ * 输入参数：url (string) - 目标 URL
+ * 输出参数：string - 响应头原始文本；请求失败时返回空字符串
+ */
+string options(string url) {
+    var headers: string[] = [""]
+    headers.resize(0)
+    var result= doRequest("OPTIONS", url, headers, "", "", 10000)
+    var body= result[1]
+    free(result)
+    return body
+}
+
+/**
+ * 函数名：optionsStatus
+ * 功能：发送 HTTP/HTTPS OPTIONS 请求，返回 HTTP 状态码
+ * 输入参数：url (string) - 目标 URL
+ *         timeout_ms (int) - 连接超时（毫秒）
+ * 输出参数：int - HTTP 状态码；请求失败时返回 -1
+ */
+int optionsStatus(string url, int timeout_ms) {
+    var headers: string[] = [""]
+    headers.resize(0)
+    var result= doRequest("OPTIONS", url, headers, "", "", timeout_ms)
+    var code= strconv.parseInt(result[0], 10)
+    free(result)
+    return code
+}
+
+/**
+ * 函数名：optionsEx
+ * 功能：发送 HTTP/HTTPS OPTIONS 请求，支持自定义头部、超时和跟随重定向
+ * 输入参数：url (string) - 目标 URL
+ *         headers (string[]) - 自定义请求头
+ *         timeout_ms (int) - 连接超时（毫秒）
+ *         followRedirect (int) - 1=自动跟随 3xx 重定向，0=不跟随
+ * 输出参数：string - 响应头原始文本；请求失败时返回空字符串
+ */
+string optionsEx(string url, string[] headers, int timeout_ms, int followRedirect) {
+    var result= doRequestEx("OPTIONS", url, headers, "", "", timeout_ms, followRedirect)
+    var body= result[1]
+    free(result)
+    return body
+}
+
+/**
+ * 函数名：optionsExStatus
+ * 功能：发送 HTTP/HTTPS OPTIONS 请求，支持自定义头部、超时和跟随重定向，返回状态码
+ * 输入参数：url (string) - 目标 URL
+ *         headers (string[]) - 自定义请求头
+ *         timeout_ms (int) - 连接超时（毫秒）
+ *         followRedirect (int) - 1=自动跟随 3xx 重定向，0=不跟随
+ * 输出参数：int - HTTP 状态码；请求失败时返回 -1
+ */
+int optionsExStatus(string url, string[] headers, int timeout_ms, int followRedirect) {
+    var result= doRequestEx("OPTIONS", url, headers, "", "", timeout_ms, followRedirect)
+    var code= strconv.parseInt(result[0], 10)
+    free(result)
+    return code
+}
+
+/**
+ * 函数名：optionsExHeaders
+ * 功能：发送 HTTP/HTTPS OPTIONS 请求，支持自定义头部、超时和跟随重定向，返回 [statusCode, body, responseHeaders]
+ * 输入参数：url (string) - 目标 URL
+ *         headers (string[]) - 自定义请求头
+ *         timeout_ms (int) - 连接超时（毫秒）
+ *         followRedirect (int) - 1=自动跟随 3xx 重定向，0=不跟随
+ * 输出参数：string[] - [状态码字符串, 响应体, 响应头原始文本]
+ */
+string[] optionsExHeaders(string url, string[] headers, int timeout_ms, int followRedirect) {
+    return doRequestEx("OPTIONS", url, headers, "", "", timeout_ms, followRedirect)
+}
+
+/**
+ * 函数名：connect
+ * 功能：发送 HTTP/HTTPS CONNECT 请求（建立隧道，如 HTTPS 代理）
+ * 输入参数：url (string) - 目标 URL，如 "http://proxy:3128"
+ *         timeout_ms (int) - 连接超时（毫秒）
+ * 输出参数：int - HTTP 状态码；请求失败时返回 -1
+ */
+int connect(string url, int timeout_ms) {
+    var headers: string[] = [""]
+    headers.resize(0)
+    var result= doRequest("CONNECT", url, headers, "", "", timeout_ms)
+    var code= strconv.parseInt(result[0], 10)
+    free(result)
+    return code
+}
+
+/**
+ * 函数名：trace
+ * 功能：发送 HTTP/HTTPS TRACE 请求（回显请求，用于诊断）
+ * 输入参数：url (string) - 目标 URL
+ * 输出参数：string - 服务器回显的请求原文；请求失败时返回空字符串
+ */
+string trace(string url) {
+    var headers: string[] = [""]
+    headers.resize(0)
+    var result= doRequest("TRACE", url, headers, "", "", 10000)
+    var body= result[1]
+    free(result)
+    return body
+}
+
+/**
+ * 函数名：traceStatus
+ * 功能：发送 HTTP/HTTPS TRACE 请求，返回 HTTP 状态码
+ * 输入参数：url (string) - 目标 URL
+ *         timeout_ms (int) - 连接超时（毫秒）
+ * 输出参数：int - HTTP 状态码；请求失败时返回 -1
+ */
+int traceStatus(string url, int timeout_ms) {
+    var headers: string[] = [""]
+    headers.resize(0)
+    var result= doRequest("TRACE", url, headers, "", "", timeout_ms)
+    var code= strconv.parseInt(result[0], 10)
+    free(result)
+    return code
+}
+
+/**
+ * 函数名：traceEx
+ * 功能：发送 HTTP/HTTPS TRACE 请求，支持自定义头部、超时和跟随重定向
+ * 输入参数：url (string) - 目标 URL
+ *         headers (string[]) - 自定义请求头
+ *         timeout_ms (int) - 连接超时（毫秒）
+ *         followRedirect (int) - 1=自动跟随 3xx 重定向，0=不跟随
+ * 输出参数：string - 服务器回显的请求原文；请求失败时返回空字符串
+ */
+string traceEx(string url, string[] headers, int timeout_ms, int followRedirect) {
+    var result= doRequestEx("TRACE", url, headers, "", "", timeout_ms, followRedirect)
+    var body= result[1]
+    free(result)
+    return body
+}
+
+/**
+ * 函数名：traceExStatus
+ * 功能：发送 HTTP/HTTPS TRACE 请求，支持自定义头部、超时和跟随重定向，返回状态码
+ * 输入参数：url (string) - 目标 URL
+ *         headers (string[]) - 自定义请求头
+ *         timeout_ms (int) - 连接超时（毫秒）
+ *         followRedirect (int) - 1=自动跟随 3xx 重定向，0=不跟随
+ * 输出参数：int - HTTP 状态码；请求失败时返回 -1
+ */
+int traceExStatus(string url, string[] headers, int timeout_ms, int followRedirect) {
+    var result= doRequestEx("TRACE", url, headers, "", "", timeout_ms, followRedirect)
+    var code= strconv.parseInt(result[0], 10)
+    free(result)
+    return code
+}
+

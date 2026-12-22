@@ -23,7 +23,8 @@ string[][] readAll(File r) {
     var content= std.file.readAll(r)
     var lines= content.split("\n")
     var n= lines.len()
-    var records: string[][]
+    var records: string[][] = [[""]]
+    records.resize(0)
     records.resize(n)
     for i in 0..n {
         records[i] = lines[i].split(",")

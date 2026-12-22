@@ -54,7 +54,8 @@ string encode(int[] input) {
  * 输出参数：int[] - 解码后的字节数组，解码失败返回空数组
  */
 int[] decode(string input) {
-    var result: int[]
+    var result: int[] = [0]
+    result.resize(0)
     var buffer= 0
     var bitsInBuffer= 0
     // 去掉尾部填充字符 '='

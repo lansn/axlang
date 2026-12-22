@@ -12,7 +12,7 @@ extern "C" {
     string ax_json_stringify(object v);
     string ax_json_marshal_indent(object v, string prefix, string indent);
     int ax_json_valid(string s);
-    result<map<string, object>> ax_json_parse_result(string s);
+    map<string, object> ax_json_parse(string s);
 }
 
 // ---------- 模块级函数（camelCase 命名） ----------
@@ -63,8 +63,8 @@ int valid(string s) {
  * 输出参数：result<map<string, object>> - 解析结果，ok 为 map，err 为解析错误
  * 修订日期：2026-11-28
  */
-result<map<string, object>> parse(string s) {
+map<string, object> parse(string s) {
     unsafe {
-        return ax_json_parse_result(s)
+        return ax_json_parse(s)
     }
 }

@@ -819,6 +819,9 @@ int64_t ax_time_truncate(int64_t t, int64_t d); /* 向零截断到 d 的整数�
    ok 携带 ax_map（string → ax_box*），fail 携带解析错误（code=1 + 位置信息）。 */
 typedef struct { uint8_t tag; union { ax_map ok; ax_err err; } u; } ax_res_map;
 ax_res_map ax_json_parse_result(ax_str s);
+/* ax_json_parse：对 ax 层 json.parse 的薄包装，直接返回 ax_map（出错时返回零初始化空 map）。
+   避免 ax 层直接接收 ax_res_map 导致 C 后端类型不匹配（invalid initializer）。 */
+ax_map ax_json_parse(ax_str s);
 
 /* 输入 / 解析 */
 int   ax_read_line(ax_str* out);          /* 0=读到, 1=EOF */

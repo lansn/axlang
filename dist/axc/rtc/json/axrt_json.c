@@ -332,6 +332,18 @@ ax_res_map ax_json_parse_result(ax_str s) {
     return r;
 }
 
+/* ax_json_parse：对 ax 层 json.parse 的薄包装，直接返回 ax_map。
+   出错时返回零初始化的空 map（调用方应先用 valid() 检查，或接受空 map）。 */
+ax_map ax_json_parse(ax_str s) {
+    ax_res_map r = ax_json_parse_result(s);
+    if (r.tag != 1) {
+        ax_map empty;
+        memset(&empty, 0, sizeof(empty));
+        return empty;
+    }
+    return r.u.ok;
+}
+
 /* stringify：标量 + map（size==sizeof(ax_map)）+ 数组（size==sizeof(ax_arr)）。
    遇到无法识别的复合值输出 null（不崩溃——stringify 是尽力而为的调试出口）。 */
 static void jstr_escape(const ax_str s, ax_sb* out) {

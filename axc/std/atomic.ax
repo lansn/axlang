@@ -39,7 +39,7 @@ const ordSeqCst = 5
  */
 int addInt(ref int addr, int delta) {
     unsafe {
-        ax_atomic_add_int(addr, delta)
+        return ax_atomic_add_int(addr, delta)
     }
 }
 
@@ -52,7 +52,7 @@ int addInt(ref int addr, int delta) {
  */
 int loadInt(ref int addr) {
     unsafe {
-        ax_atomic_load_int(addr)
+        return ax_atomic_load_int(addr)
     }
 }
 
@@ -78,7 +78,7 @@ void storeInt(ref int addr, int val) {
  */
 bool compareAndSwapInt(ref int addr, int old, int replacement) {
     unsafe {
-        ax_atomic_compare_and_swap_int(addr, old, replacement)
+        return ax_atomic_compare_and_swap_int(addr, old, replacement)
     }
 }
 
@@ -91,7 +91,7 @@ bool compareAndSwapInt(ref int addr, int old, int replacement) {
  */
 int addIntOrd(ref int addr, int delta, int order) {
     unsafe {
-        ax_atomic_add_ord_int(addr, delta, order)
+        return ax_atomic_add_ord_int(addr, delta, order)
     }
 }
 
@@ -104,7 +104,7 @@ int addIntOrd(ref int addr, int delta, int order) {
  */
 int loadIntOrd(ref int addr, int order) {
     unsafe {
-        ax_atomic_load_ord_int(addr, order)
+        return ax_atomic_load_ord_int(addr, order)
     }
 }
 
@@ -130,6 +130,6 @@ void storeIntOrd(ref int addr, int val, int order) {
  */
 bool compareAndSwapIntOrd(ref int addr, int old, int replacement, int order) {
     unsafe {
-        ax_atomic_compare_and_swap_ord_int(addr, old, replacement, order)
+        return ax_atomic_compare_and_swap_ord_int(addr, old, replacement, order)
     }
 }

@@ -39,7 +39,7 @@ int _crc32Step(int crc, int b) {
 uint64 _crc64Poly() {
     var hi= 3382191253   // 0xC96C5795，在 int64 范围内
     var lo= 3618808642   // 0xD7870F42，在 int64 范围内
-    return (hi << 32) | lo
+    return (uint64(hi) << 32) | uint64(lo)
 }
 
 /**
@@ -53,7 +53,7 @@ uint64 _crc64Poly() {
 uint64 _fnv64OffsetBasis() {
     var hi= 3419757284   // 0xCbf29ce4，在 int64 范围内
     var lo= 2219463461   // 0x84222325，在 int64 范围内
-    return (hi << 32) | lo
+    return (uint64(hi) << 32) | uint64(lo)
 }
 
 /**
@@ -65,7 +65,7 @@ uint64 _fnv64OffsetBasis() {
 uint64 _crc64Step(uint64 crc, uint64 b) {
     crc = crc ^ b
     for j in 0..8 {
-        var one= 1
+        var one= uint64(1)
         if crc & one == one {
             crc = (crc >> 1) ^ _crc64Poly()
         } else {
@@ -147,11 +147,11 @@ int crc32Update(int old, int[] data) {
  * 注：纯 ax 实现，使用 uint64 包装运算，不触发 R_OVERFLOW
  */
 uint64 crc64(uint64[] data) {
-    var zero= 0
+    var zero= uint64(0)
     var all_ones= ~zero          // 全 1 (0xFFFFFFFFFFFFFFFF)
     var crc= all_ones            // 初始值：全 1
     for i in 0..data.len() {
-        var ff= 255
+        var ff= uint64(255)
         var byte_val= data[i] & ff
         crc = _crc64Step(crc, byte_val)
     }
@@ -166,11 +166,11 @@ uint64 crc64(uint64[] data) {
  * 注：纯 ax 实现，使用 uint64 包装运算，不触发 R_OVERFLOW
  */
 uint64 crc64Update(uint64 old, uint64[] data) {
-    var zero= 0
+    var zero= uint64(0)
     var all_ones= ~zero          // 全 1 (0xFFFFFFFFFFFFFFFF)
     var crc= old ^ all_ones
     for i in 0..data.len() {
-        var ff= 255
+        var ff= uint64(255)
         var byte_val= data[i] & ff
         crc = _crc64Step(crc, byte_val)
     }
@@ -201,7 +201,8 @@ int fnv32(int[] data) {
  * 注：按字符串的 UTF-8 码点逐个计算哈希；ASCII 字符串与按字节计算结果一致
  */
 int fnv32String(string s) {
-    var data= []
+    var data: int[] = [0]
+    data.resize(0)
     for i in 0..s.len() {
         data.push(s.codepointAt(i) ?? 0)
     }
@@ -217,9 +218,9 @@ int fnv32String(string s) {
  */
 uint64 fnv64(uint64[] data) {
     var h= _fnv64OffsetBasis()
-    var prime= 1099511628211   // FNV-64 素数 0x100000001b3，在 int64 范围内
+    var prime= uint64(1099511628211)   // FNV-64 素数 0x100000001b3，在 int64 范围内
     for i in 0..data.len() {
-        var ff= 255
+        var ff= uint64(255)
         h = h ^ (data[i] & ff)
         h = h * prime              // uint64 乘法，包装语义，自动环绕
     }
@@ -235,9 +236,10 @@ uint64 fnv64(uint64[] data) {
  *     纯 ax 实现，使用 uint64 包装运算，不触发 R_OVERFLOW
  */
 uint64 fnv64String(string s) {
-    var data= []
+    var data: uint64[] = [uint64(0)]
+    data.resize(0)
     for i in 0..s.len() {
-        data.push(uint(s.codepointAt(i) ?? 0))
+        data.push(uint64(s.codepointAt(i) ?? 0))
     }
     return fnv64(data)
 }

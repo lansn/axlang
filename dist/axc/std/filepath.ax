@@ -113,7 +113,8 @@ string ext(string path) {
  * 输出参数：string[] - 分割后的字符串数组 [dir, base]
  */
 string[] split(string path) {
-    var result= []
+    var result: string[] = [""]
+    result.resize(0)
     var idx= std.string.lastIndexOf(path, "/")
     if idx < 0 {
         result.push("")
@@ -145,7 +146,8 @@ string[] split(string path) {
 string clean(string path) {
     var parts= path.split("/")
     var n= parts.len()
-    var result= []
+    var result: string[] = [""]
+    result.resize(0)
     for var i= 0; i < n; {
         var p= parts[i]
         if p.len() == 0 || p == "." {
@@ -154,8 +156,9 @@ string clean(string path) {
         }
         if p == ".." {
             if result.len() > 0 && result[result.len() - 1] != ".." {
-                var newResult= []
-                for j in (0..result.len() - 1) {
+            var newResult: string[] = [""]
+            newResult.resize(0)
+            for j in (0..result.len() - 1) {
                     newResult.push(result[j])
                 }
                 result = newResult

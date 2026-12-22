@@ -1,0 +1,82 @@
+// axc/std/encoding/base32.ax —— axlang 标准库 encoding.base32 子模块（纯 ax 实现，无 extern "C"）
+// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
+//
+// 对标 Go encoding/base32（RFC 4648 标准 Base32 编码，无换行）。
+// Base32 字母表：A-Z2-7，输出长度始终为 8 的倍数，不足补 '='。
+//
+// 纯 ax 实现：仅依赖 string/int 类型、string.at()、string.indexOf()、
+// 字符串拼接、int[] 数组、位运算。无需 C 原语包装。
+//
+// 导出函数命名采用 camelCase 风格，如 encode / decode。
+// ax 代码中通过 std.encoding.base32.encode(...) 调用模块级函数。
+
+// Base32 字母表（RFC 4648）：A-Z2-7
+const base32Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+
+// ---------- 模块级函数（camelCase 命名） ----------
+
+/**
+ * 函数名：encode
+ * 功能：对字节数组进行 Base32 标准编码（RFC 4648，无换行）
+ * 输入参数：input (int[]) - 待编码的字节数组（每个元素 0-255）
+ * 输出参数：string - Base32 编码后的字符串（长度为 8 的倍数，不足补 '='）
+ */
+string encode(int[] input) {
+    var result= ""
+    var buffer= 0
+    var bitsInBuffer= 0
+    for i in 0..input.len() {
+        buffer = (buffer << 8) | (input[i] & 0xFF)
+        bitsInBuffer = bitsInBuffer + 8
+        for bitsInBuffer >= 5 {
+            bitsInBuffer = bitsInBuffer - 5
+            var index= (buffer >> bitsInBuffer) & 31
+            buffer = buffer & ((1 << bitsInBuffer) - 1)
+            result = result + (base32Alphabet.at(index) ?? "")
+        }
+    }
+    if bitsInBuffer > 0 {
+        var index= (buffer << (5 - bitsInBuffer)) & 31
+        result = result + (base32Alphabet.at(index) ?? "")
+    }
+    // 补齐填充字符，使总长度为 8 的倍数
+    var padding= (8 - (result.len() % 8)) % 8
+    for p in 0..padding {
+        result = result + "="
+    }
+    return result
+}
+
+/**
+ * 函数名：decode
+ * 功能：对 Base32 字符串进行解码，返回原始字节数组
+ * 输入参数：input (string) - Base32 编码的字符串
+ * 输出参数：int[] - 解码后的字节数组，解码失败返回空数组
+ */
+int[] decode(string input) {
+    var result: int[] = [0]
+    result.resize(0)
+    var buffer= 0
+    var bitsInBuffer= 0
+    // 去掉尾部填充字符 '='
+    var paddedLen= input.len()
+    for paddedLen > 0 && (input.at(paddedLen - 1) ?? "") == "=" {
+        paddedLen = paddedLen - 1
+    }
+    for i in 0..paddedLen {
+        var ch= input.at(i) ?? ""
+        var index= base32Alphabet.indexOf(ch)
+        if index < 0 {
+            index = 0
+        }
+        buffer = (buffer << 5) | index
+        bitsInBuffer = bitsInBuffer + 5
+        for bitsInBuffer >= 8 {
+            bitsInBuffer = bitsInBuffer - 8
+            var byteVal= (buffer >> bitsInBuffer) & 0xFF
+            buffer = buffer & ((1 << bitsInBuffer) - 1)
+            result.push(byteVal)
+        }
+    }
+    return result
+}

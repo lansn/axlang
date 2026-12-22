@@ -3254,62 +3254,80 @@ impl<'a> Sema<'a> {
     /// 处理所有模块（extras + 入口文件）的顶层 `Item::ConstDecl`，按源码顺序求值，
     /// 这样后续定义的 const 可引用前面已定义的 const。
     fn pre_eval_consts(&mut self) {
-        // 收集所有模块的顶层 items（extras 被导入者在前，入口文件在后，保持拓扑序）
-        let mut all_items: Vec<&'a ast::N<Item>> = Vec::new();
+        // 按模块分组处理顶层 const，为每个模块设置正确的 cur_mod_prefix，
+        // 使 reg_name() 返回限定名（模块__const名）而非裸名。
+        // 这样避免：在 collect() 之前 cur_mod_prefix 为 None 时，
+        // 所有模块的 const 用裸名混注，导致跨模块同名 const 误报 E3004，
+        // 且错误路径会错乱到当前正在分析的模块文件。
+        //
+        // 先把要处理的 (canon, path, items) 收集到独立 Vec，避免借用冲突。
+        let mut todo: Vec<(Option<String>, String, Vec<&'a ast::N<Item>>)> = Vec::new();
         for m in &self.extras {
-            all_items.extend(m.module.items.iter());
+            todo.push((
+                Some(m.canon.clone()),
+                m.file_path.clone(),
+                m.module.items.iter().collect(),
+            ));
         }
-        all_items.extend(self.mod_.items.iter());
+        todo.push((None, self.path.clone(), self.mod_.items.iter().collect()));
 
-        for item in all_items {
-            if let Item::ConstDecl { name, ty, init, .. } = &item.k {
-                let reg = self.reg_name(name);
-                // 注册到 self.consts（若已存在则报重复声明 E3004）
-                if !self.consts.contains_key(&reg) {
-                    let t = match ty {
-                        Some(t) => {
-                            let (rt, rejected) = self.resolve_value_type(t, &t.tok, "常量");
-                            if rejected {
-                                t_int()
-                            } else {
-                                rt
+        for (canon, fpath, items) in todo {
+            let saved_prefix = self.cur_mod_prefix.take();
+            let saved_path = std::mem::replace(&mut self.cur_mod_path, String::new());
+            self.cur_mod_prefix = canon.clone();
+            self.cur_mod_path = fpath;
+            for item in items {
+                if let Item::ConstDecl { name, ty, init, .. } = &item.k {
+                    let reg = self.reg_name(name);
+                    // 注册到 self.consts（若已存在则报重复声明 E3004）
+                    if !self.consts.contains_key(&reg) {
+                        let t = match ty {
+                            Some(t) => {
+                                let (rt, rejected) = self.resolve_value_type(t, &t.tok, "常量");
+                                if rejected {
+                                    t_int()
+                                } else {
+                                    rt
+                                }
                             }
-                        }
-                        None => t_int(),
-                    };
-                    let cell = Rc::new(ConstCell {
-                        ty: RefCell::new(t),
-                        value: RefCell::new(None),
-                    });
-                    self.consts.insert(reg.clone(), cell);
-                } else {
-                    self.err("E3004", &item.tok, "N-4", "const `{0}` 重复声明", &[&name]);
-                }
-                // 求值并存值
-                let cell = self.consts.get(&reg).unwrap().clone();
-                let declared = if ty.is_some() {
-                    Some(cell.ty.borrow().clone())
-                } else {
-                    None
-                };
-                let t2 = self.check_expr(init, declared.as_ref());
-                if declared.is_none() {
-                    if matches!(&*t2, TyS::Null | TyS::Void | TyS::Range | TyS::Never) {
-                        self.err("E4007", &init.tok, "T-12", "无法从初始化器推断 const 类型", &[]);
-                        *cell.ty.borrow_mut() = t_int();
+                            None => t_int(),
+                        };
+                        let cell = Rc::new(ConstCell {
+                            ty: RefCell::new(t),
+                            value: RefCell::new(None),
+                        });
+                        self.consts.insert(reg.clone(), cell);
                     } else {
-                        *cell.ty.borrow_mut() = t2;
+                        self.err("E3004", &item.tok, "N-4", "const `{0}` 重复声明", &[&name]);
                     }
-                } else {
-                    let dst = declared.clone().unwrap();
-                    self.coerce(init, &dst, "const 初始化");
+                    // 求值并存值
+                    let cell = self.consts.get(&reg).unwrap().clone();
+                    let declared = if ty.is_some() {
+                        Some(cell.ty.borrow().clone())
+                    } else {
+                        None
+                    };
+                    let t2 = self.check_expr(init, declared.as_ref());
+                    if declared.is_none() {
+                        if matches!(&*t2, TyS::Null | TyS::Void | TyS::Range | TyS::Never) {
+                            self.err("E4007", &init.tok, "T-12", "无法从初始化器推断 const 类型", &[]);
+                            *cell.ty.borrow_mut() = t_int();
+                        } else {
+                            *cell.ty.borrow_mut() = t2;
+                        }
+                    } else {
+                        let dst = declared.clone().unwrap();
+                        self.coerce(init, &dst, "const 初始化");
+                    }
+                    let v = self.eval_const(init);
+                    if v.is_none() {
+                        self.err("E3003", &init.tok, "S-2", "const 初始化器必须是常量表达式", &[]);
+                    }
+                    *cell.value.borrow_mut() = v;
                 }
-                let v = self.eval_const(init);
-                if v.is_none() {
-                    self.err("E3003", &init.tok, "S-2", "const 初始化器必须是常量表达式", &[]);
-                }
-                *cell.value.borrow_mut() = v;
             }
+            self.cur_mod_prefix = saved_prefix;
+            self.cur_mod_path = saved_path;
         }
     }
 
