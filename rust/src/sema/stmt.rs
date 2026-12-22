@@ -315,6 +315,7 @@ impl<'a> Sema<'a> {
     fn stmt_leaves_loop(&self, s: &ast::SPtr) -> bool {
         match &s.k {
             Stmt::Return { .. } | Stmt::Break { .. } => true,
+            Stmt::Simple { lhs, .. } => matches!(&lhs.k, Expr::Throw { .. }),
             Stmt::Continue { .. } => false,
             Stmt::For { .. } => false,
             Stmt::Block(b) => self.block_leaves_loop(b),
@@ -357,6 +358,7 @@ impl<'a> Sema<'a> {
     fn stmt_leaves_func(&self, s: &ast::SPtr) -> bool {
         match &s.k {
             Stmt::Return { .. } => true,
+            Stmt::Simple { lhs, .. } => matches!(&lhs.k, Expr::Throw { .. }),
             Stmt::Block(b) => self.block_leaves_func(b),
             Stmt::If(n) => self.ifnode_leaves_func(n),
             Stmt::TryCatch(n) => {
@@ -469,6 +471,15 @@ impl<'a> Sema<'a> {
                 }
             }
             Stmt::With { expr, name, body } => {
+                // `with` 是语法糖，等价于 `var ctx = expr; var name = ctx.enter(); defer ctx.exit(); { body }`，
+                // 资源清理统一由 defer 管理，不推荐新代码使用 `with`。
+                self.warn(
+                    "W2002",
+                    &s.tok,
+                    "文稿 9.x",
+                    "`with` 语句已废弃，建议改用 `var ctx = expr; var name = ctx.enter(); defer ctx.exit(); { body }`，资源清理统一由 defer 管理",
+                    &[],
+                );
                 // `with expr as name { body }`：Python 风格上下文管理器。
                 // 1. 求值 expr，获得上下文对象；
                 // 2. 查找其 `enter()` 方法，返回值绑定给 name；
@@ -538,8 +549,9 @@ impl<'a> Sema<'a> {
             Stmt::StaticAssert { cond, msg } => {
                 self.check_static_assert(cond, msg.as_deref(), &s.tok);
             }
-            Stmt::Throw { variant: _, msg } => {
-                self.check_expr(msg, Some(&t_string()));
+            Stmt::Throw { variant, msg } => {
+                self.check_throw_semantics(variant, msg, &s.tok);
+                self.sl(s.id).ty = Some(t_never());
             }
         }
         self.scan_stmt_uses();
@@ -1285,7 +1297,8 @@ impl<'a> Sema<'a> {
 
     pub fn stmt_must_exit(&self, s: &ast::SPtr) -> bool {
         match &s.k {
-            Stmt::Return { .. } | Stmt::Throw { .. } | Stmt::Break { .. } | Stmt::Continue { .. } => true,
+            Stmt::Return { .. } | Stmt::Break { .. } | Stmt::Continue { .. } => true,
+            Stmt::Simple { lhs, .. } => matches!(&lhs.k, Expr::Throw { .. }),
             Stmt::Block(b) => self.block_must_exit_block(b),
             Stmt::If(n) => self.ifnode_must_exit(n),
             Stmt::Switch(n) => {
@@ -2055,11 +2068,6 @@ impl<'a> Sema<'a> {
                                     is_static,
                                     is_override,
                                     is_abstract: false,
-                                is_pure: self.funcs[f].is_pure,
-                                is_nothrow: self.funcs[f].is_nothrow,
-                                is_ref_return: self.funcs[f].is_ref_return,
-                                is_export: self.funcs[f].is_export,
-                                is_async: self.funcs[f].is_async,
                                 is_nogc: is_nogc,
                                 is_deprecated: is_deprecated,
                                 attrs: self.funcs[f].attrs.clone(),

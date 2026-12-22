@@ -158,23 +158,46 @@ enum IsTypeKind { Eq, Impl, TypeofEq }
 
 `with` 是 Python 风格上下文管理器，要求目标对象有 `enter()`/`exit()` 方法，正常或异常退出都调用 `exit()`。
 
+### 调研结果
+
+代码库中仅 **1 个测试文件** 使用 `with`：`tests/core/run/with_test.ax`（第 21 行 `with f as file { ... }`）。未在示例、文档或其他测试中发现使用。使用率极低。
+
 ### 问题
 
-这与 `defer`（作用域退出清理）和 `try/catch/finally`（异常清理）在“资源释放”语义上有重叠，却引入了一套独立的 `enter/exit` 协议，对初学者是额外的概念负担。目前测试/示例中 `with` 的使用情况未知，若使用率低，属于“重特性轻使用”。
+这与 `defer`（作用域退出清理）和 `try/catch/finally`（异常清理）在“资源释放”语义上有重叠，却引入了一套独立的 `enter/exit` 协议，对初学者是额外的概念负担。属于“重特性轻使用”。
+
+### 等价替代（defer 写法）
+
+```ax
+// with 写法（语法糖，不推荐新代码使用）
+with open("file.txt") as f {
+    f.read()
+}
+
+// 等价 defer 写法（推荐，仅多一行，复用已有语法）
+var ctx = open("file.txt")
+var f = ctx.enter()
+defer ctx.exit()
+f.read()
+```
 
 ### 建议方案
 
-调研测试/示例中 `with` 的使用情况；若使用率低，建议标记废弃或移除，资源清理统一由 `defer` + `try/finally` 覆盖。
+**保留 `with` 语法（不破坏现有代码），但标记为“语法糖 / 不推荐新代码使用”。**
+
+1. 在 `parser.rs` 解析 `with` 时，发出一条 W20xx 级别的不推荐警告，提示改用 `defer` + `enter/exit`
+2. 在 `docs/axlang-language-spec-zh.md` 中文档化：“`with` 是语法糖，等价于 `var ctx = expr; var name = ctx.enter(); defer ctx.exit(); { body }`，新代码优先使用 `defer` 写法”
+3. 不移除 `with`，避免破坏现有代码
 
 ### 涉及文件
 
 - `rust/src/frontend/ast.rs`：`Stmt::With`
-- `rust/src/frontend/parser.rs`：`parse_stmt` `with` 分支
+- `rust/src/frontend/parser.rs`：`parse_stmt` `with` 分支（添加废弃警告）
 - `rust/src/sema/`、`rust/src/backend/codegen_fn.rs`、`rust/src/frontend/expand.rs`
 
 ### 难度
 
-低（先调研再决定是否移除）
+低（添加警告 + 文档化，不移除语法）
 
 ---
 

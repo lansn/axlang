@@ -874,6 +874,9 @@
     "W2001": {
       "`free({0})` 已废除，资源随作用域自动释放，无需手动调用": "`free({0})` 已废除，资源随作用域自动释放，无需手动调用"
     },
+    "W2002": {
+      "`with` 语句已废弃，建议改用 `var ctx = expr; var name = ctx.enter(); defer ctx.exit(); { body }`，资源清理统一由 defer 管理": "`with` statement is deprecated, use `var ctx = expr; var name = ctx.enter(); defer ctx.exit(); { body }` instead, resource cleanup unified under defer"
+    },
     "E2003": {
       "行首不能是运算符 `{0}`（上一行已是完整语句；续行请把运算符留在行末）": "行首不能是运算符 `{0}`（上一行已是完整语句；续行请把运算符留在行末）"
     },
@@ -1773,6 +1776,9 @@
     },
     "W2001": {
       "`free({0})` 已废除，资源随作用域自动释放，无需手动调用": "`free({0})` 已废除，资源随作用域自动释放，无需手动调用"
+    },
+    "W2002": {
+      "`with` 语句已废弃，建议改用 `var ctx = expr; var name = ctx.enter(); defer ctx.exit(); { body }`，资源清理统一由 defer 管理": "`with` statement is deprecated, use `var ctx = expr; var name = ctx.enter(); defer ctx.exit(); { body }` instead, resource cleanup unified under defer"
     },
     "E2003": {
       "行首不能是运算符 `{0}`（上一行已是完整语句；续行请把运算符留在行末）": "Line start cannot be operator `{0}` (previous line is a complete statement; keep operator at line end for continuation)"
