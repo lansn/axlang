@@ -61,16 +61,8 @@ pub enum Item {
         attrs: Vec<Attr>,
         /// 由入口文件的顶层语句自动包出来的隐式 `main`（文稿 9.4）
         implicit: bool,
-        /// D 语言风格属性：pure 函数无副作用、不调用非纯函数
-        is_pure: bool,
-        /// D 语言风格属性：nothrow 函数不抛出错误，不调用可能 throw 的函数
-        is_nothrow: bool,
-        /// D 语言风格：ref 返回值，按引用返回
-        is_ref_return: bool,
-        /// 导出符号：shared library 模式下会被放进导出列表（def/version script）
-        is_export: bool,
-        /// P6 异步编程：async 函数，返回类型会被自动包装为 Future<T>
-        is_async: bool,
+        // 标记性属性统一由 attrs 承载（@pure / @nothrow / @ref / @export / @async 等），
+        // sema 与 backend 通过 `attrs.iter().any(|a| a.name == "...")` 查询，不再保留独立 bool 字段。
     },
     ClassDecl {
         vis: Option<String>,
@@ -266,6 +258,7 @@ pub enum Stmt {
         ty: Option<TPtr>,
         name: String,
         init: EPtr,
+        attrs: Vec<Attr>,
     },
     /// 表达式语句 / 赋值 / 后缀 ++ --
     Simple {
@@ -991,11 +984,13 @@ fn dump_stmt(s: &Stmt, tok: &Tok, ind: usize, out: &mut Vec<String>) {
                 msg.as_deref().unwrap_or("<none>")
             ),
         ),
-        Stmt::Throw { variant, msg } => w(
-            out,
-            ind,
-            format!("THROW error.{}({})", variant, ex(msg)),
-        ),
+        Stmt::Throw { variant, msg } => {
+            w(
+                out,
+                ind,
+                format!("THROW variant={} msg={}", variant, ex(msg))
+            )
+        }
     }
     let _ = tok;
 }

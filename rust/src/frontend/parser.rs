@@ -318,11 +318,6 @@ impl<'a> Parser<'a> {
                 body: Block { tok, stmts: stmts.into_iter().map(Box::new).collect() },
                 attrs: Vec::new(),
                 implicit: true,
-                is_pure: false,
-                is_nothrow: false,
-                is_ref_return: false,
-                is_export: false,
-                is_async: false,
             });
             items.push(f);
         }
@@ -653,11 +648,6 @@ impl<'a> Parser<'a> {
                 params,
                 body,
                 attrs,
-                is_pure: false,
-                is_nothrow: false,
-                is_ref_return: false,
-                is_export: false,
-                is_async: false,
             },
         ))
     }
@@ -1578,11 +1568,6 @@ fn is_static_const_init(e: &Expr) -> bool {
                 params,
                 body: Block { tok: name.clone(), stmts: Vec::new() },
                 attrs: Vec::new(),
-                is_pure: false,
-                is_nothrow: false,
-                is_ref_return: false,
-                is_export: false,
-                is_async: false,
             },
         ))
     }
@@ -2330,7 +2315,7 @@ fn is_static_const_init(e: &Expr) -> bool {
         let init = self.parse_expr()?;
         Ok(self.nn(
             t,
-            Stmt::Const { vis: None, ty, name: name.text().to_string(), init },
+            Stmt::Const { vis: None, ty, name: name.text().to_string(), init, attrs: Vec::new() },
         ))
     }
 

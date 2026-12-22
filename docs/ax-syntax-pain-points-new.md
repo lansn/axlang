@@ -233,11 +233,212 @@ f.read()
 | P2 | **#3 `Stmt::Throw` 与 `Expr::Throw` 合并** | 结构重复明显，逻辑简单，改动集中 |
 | P2 | **#2 `FuncDecl` 五个 bool 字段→attrs 统一** | 收益高（消除双轨制），但需遍历 sema/codegen，工作量中等 |
 | P3 | **#1 跨作用域变量声明统一** | 涉及测试文件多，需仔细回归，建议放在后面单独专项 |
-| P3 | **#5 `with` 使用率调研/可能移除** | 先调研，不急于代码改动 |
+| P3 | **#5 `with` 标记为已废弃** | ✅ 已完成（W2002 警告） |
+| 文档 | **#6 隐式 main 文档化** | 无代码改动，仅补充文档 |
+
+---
+
+## 7. `ForKind::Iter` 与 `ForKind::Kv` 结构重复（P3）
+
+### 现状（ast.rs ~393-419）
+
+```rust
+pub enum ForKind {
+    Range { var, lo, hi, inclusive, step },
+    Iter { var, iterable },           // `for v in iter`
+    Kv { var, var2, iterable },       // `for k, v in iter`——仅比 Iter 多 var2
+    CStyle { init, cond, step },
+}
+```
+
+### 问题
+
+`Iter` 和 `Kv` 仅差 `var2` 是否存在，结构高度重复。解析、sema、codegen 需分别处理两个变体，增加代码量和认知负担。
+
+### 建议方案
+
+合并为单一变体：
+
+```rust
+Iter { var, var2: Option<String>, iterable }
+```
+
+`var2` 为 `None` 表示单变量遍历 `for v in iter`，为 `Some` 表示键值遍历 `for k, v in iter`。
+
+### 涉及文件
+
+- `rust/src/frontend/ast.rs`：`ForKind` 枚举
+- `rust/src/frontend/parser.rs`：`parse_for` 中的 Iter/Kv 分支
+- `rust/src/sema/`、`rust/src/backend/`：按 Iter/Kv 匹配的地方
+
+### 难度
+
+低（机械合并）
+
+---
+
+## 8. `Stmt::Const` 缺少 `attrs` 字段，与 `Item::ConstDecl` 不一致（P3）
+
+### 现状（ast.rs ~36-43, ~256-261）
+
+- `Item::ConstDecl`: `vis, ty, name, init, attrs`（有 attrs）
+- `Stmt::Const`: `vis, ty, name, init`（缺少 attrs）
+
+### 问题
+
+两者结构本应同构（都是常量声明），但 `Stmt::Const` 缺少 `attrs` 字段，导致局部 const 无法携带属性（如 `@volatile`），与模块级 const 不一致。
+
+### 建议方案
+
+给 `Stmt::Const` 添加 `attrs: Vec<Attr>` 字段，与 `Item::ConstDecl` 保持一致。
+
+### 涉及文件
+
+- `rust/src/frontend/ast.rs`：`Stmt::Const`
+- `rust/src/frontend/parser.rs`：`parse_const_stmt`
+- `rust/src/sema/stmt.rs`：`check_local_const`
+
+### 难度
+
+低（添加字段）
+
+---
+
+## 9. `SwitchNode` / `Stmt::Switch` 命名与 `match` 关键字不一致（P3）
+
+### 现状（ast.rs ~372-390, parser.rs ~2644）
+
+- 语法关键字已统一为 `match`（T-4 已落地）
+- 但 AST 节点仍命名为 `SwitchNode`、`Stmt::Switch`、`Expr::Switch`
+- `dump` 输出仍显示 `MATCH-EXPR` / `MATCH cond=`
+
+### 问题
+
+关键字是 `match`，但 AST 内部名称是 `Switch`，命名不一致，初学者阅读代码和 dump 输出时会困惑。
+
+### 建议方案
+
+将 AST 节点重命名为 `MatchNode`、`Stmt::Match`、`Expr::Match`，与 `match` 关键字保持一致。
+
+### 涉及文件
+
+- `rust/src/frontend/ast.rs`：`SwitchNode`, `SwitchArm`, `Stmt::Switch`, `Expr::Switch`
+- `rust/src/frontend/parser.rs`：`parse_match`（已命名 match），`Stmt::Switch` 构造点
+- `rust/src/sema/`、`rust/src/backend/`：`Stmt::Switch` / `Expr::Switch` 匹配点
+- `rust/src/frontend/ast.rs`：`dump_stmt` / `dump_expr` 中的 `MATCH` 字符串
+
+### 难度
+
+中（涉及重命名，需同步所有匹配点）
+
+---
+
+## 10. `AddrOf { mutable: bool }` 使用 bool 而非枚举（P3）
+
+### 现状（ast.rs ~478）
+
+```rust
+AddrOf { operand: EPtr, mutable: bool },
+```
+
+### 问题
+
+`mutable: bool` 语义不直观（true 表示 `&mut`，false 表示 `&`），且易混淆与 `&mut` 引用的概念。使用枚举更清晰：
+
+```rust
+AddrOf { operand: EPtr, kind: RefKind }  // RefKind::Shared / RefKind::Mutable
+```
+
+### 涉及文件
+
+- `rust/src/frontend/ast.rs`：`Expr::AddrOf`
+- `rust/src/frontend/parser.rs`：`&` / `&mut` 解析
+- `rust/src/sema/`、`rust/src/backend/`：`mutable` 字段使用点
+
+### 难度
+
+低-中（引入枚举，替换 bool）
+
+---
+
+## 11. `Unary { op: String }` / `Binary { op: String }` 使用字符串表示操作符（P3）
+
+### 现状（ast.rs ~485-486）
+
+```rust
+Unary { op: String, operand: EPtr, postfix: bool },
+Binary { op: String, lhs: EPtr, rhs: EPtr },
+```
+
+### 问题
+
+操作符用字符串表示（如 `"+"`, `"-"`, `"=="`），拼写错误在编译期不可见，refactor 时难以静态检查。与 `IsTypeKind` 枚举化形成对比。
+
+### 建议方案
+
+引入 `UnaryOp` / `BinaryOp` 枚举，替代字符串。
+
+### 涉及文件
+
+- `rust/src/frontend/ast.rs`：`Expr::Unary`, `Expr::Binary`
+- `rust/src/frontend/parser.rs`：操作符解析
+- `rust/src/sema/expr.rs`、`rust/src/backend/codegen_expr.rs`：按 op 字符串比较的地方
+
+### 难度
+
+中（涉及多处字符串比较，需改为枚举匹配）
+
+---
+
+## 12. `ForInit::VarDecl` 与 `Stmt::VarDecl` 结构几乎相同（P3）
+
+### 现状（ast.rs ~426-429, ~248-250）
+
+```rust
+// ForInit::VarDecl
+VarDecl { names: Vec<String>, inits: Vec<EPtr>, auto_drop: bool }
+
+// Stmt::VarDecl
+VarDecl { names, ty, inits, attrs, auto_drop }
+```
+
+### 问题
+
+两者都有 `names`, `inits`, `auto_drop`，结构高度重复。可以考虑复用或统一。
+
+### 建议方案
+
+评估是否可统一为同一结构，或至少保持字段顺序和命名一致。
+
+### 涉及文件
+
+- `rust/src/frontend/ast.rs`：`ForInit::VarDecl`, `Stmt::VarDecl`
+
+### 难度
+
+低-中
+
+---
+
+## 建议落地优先级（更新）
+
+| 优先级 | 项 | 原因 |
+|--------|-----|------|
+| P1 | **#4 `Expr::IsType` kind 字符串→枚举** | ✅ 已完成 |
+| P2 | **#3 `Stmt::Throw` 与 `Expr::Throw` 合并** | 结构重复明显，逻辑简单 |
+| P2 | **#2 `FuncDecl` 五个 bool 字段→attrs 统一** | 收益高，但工作量中等 |
+| P3 | **#7 `ForKind::Iter` 与 `Kv` 合并** | 改动小，风险低 |
+| P3 | **#8 `Stmt::Const` 添加 `attrs` 字段** | 改动小，一致性收益 |
+| P3 | **#1 跨作用域变量声明统一** | ✅ 已完成 |
+| P3 | **#5 `with` 标记为已废弃** | ✅ 已完成 |
+| P3 | **#10 `AddrOf` bool→枚举** | 改动小，语义更清晰 |
+| P3 | **#9 `SwitchNode`→`MatchNode` 重命名** | 一致性收益，但需同步多处 |
+| P3 | **#11 `Unary/Binary` op 字符串→枚举** | 收益高，但工作量中等 |
+| P3 | **#12 `ForInit::VarDecl` 与 `Stmt::VarDecl` 统一** | 改动中等，收益中等 |
 | 文档 | **#6 隐式 main 文档化** | 无代码改动，仅补充文档 |
 
 ---
 
 ## 下一步建议
 
-建议先从 **#4 `Expr::IsType` 枚举化**（P1，低风险）开刀，快速验证流程；如果更关心结构简化，可优先做 **#3 `Stmt::Throw` 合并**。每项落地按统一流程：改 `parser.rs`/`ast.rs` → 必要时改 `sema` + `codegen` → 同步 `docs/axlang-language-spec-zh.md` → 跑回归测试 → `cargo build --release` 部署 `dist/axc.exe` → commit → push。
+建议优先落地 **#7 `ForKind::Iter` 与 `Kv` 合并** 和 **#8 `Stmt::Const` 添加 `attrs` 字段**（都是 P3，改动小、风险低）。随后可处理 **#3 `Stmt::Throw` 合并**（P2，结构重复明显）。每项落地按统一流程：改 `parser.rs`/`ast.rs` → 必要时改 `sema` + `codegen` → 跑回归测试 → `cargo build --release` → commit → push。
