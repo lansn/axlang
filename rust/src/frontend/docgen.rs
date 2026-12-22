@@ -6,7 +6,7 @@
 //!
 //! 用法：`axc doc <file1.ax> [file2.ax ...] [-o out.md]`。无 `-o` 时输出到 stdout。
 
-use crate::frontend::ast::{ex_ty, Item, Member, Module};
+use crate::frontend::ast::{ex_ty, Item, Member, MethodKind, Module};
 use crate::frontend::parser::parse_module;
 use std::fs;
 use std::path::Path;
@@ -117,8 +117,7 @@ fn params_sig(ps: &[crate::frontend::ast::N<crate::frontend::ast::Param>]) -> St
         .map(|p| {
             let mut s = String::new();
             if let Some(b) = &p.k.borrow {
-                s += b;
-                s.push(' ');
+                s += &b.to_string();
             }
             s += &ex_ty(&p.k.ty);
             s.push(' ');
@@ -193,11 +192,16 @@ pub fn generate(mod_: &Module, src: &str, path: &str) -> String {
                             }
                             types.push_str(&format!("- 字段 `{} {}`\n", ex_ty(ty), name));
                         }
-                        Member::Method { vis, is_static, ret, name, targs, params, .. } => {
+                        Member::Method { vis, method_kind, ret, name, targs, params, .. } => {
                             if vis.as_deref() == Some("private") {
                                 continue;
                             }
-                            let stat = if *is_static { "static " } else { "" };
+                            let stat = match method_kind {
+                                MethodKind::Static => "static ",
+                                MethodKind::Override => "override ",
+                                MethodKind::Abstract => "abstract ",
+                                MethodKind::Plain => "",
+                            };
                             let mdoc = take_doc(&mut docs, m.tok.line, &lines);
                             types.push_str(&format!(
                                 "- 方法 `{}{}{}({}) {}`",

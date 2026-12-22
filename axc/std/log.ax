@@ -30,13 +30,13 @@ extern "C" {
 }
 
 // 日志级别标志位（与 C 层 axrt 保持一致）
-const int Ldate = 1        // 日期：2026-01-02
-const int Ltime = 2        // 时间：15:04:05
-const int Lmicroseconds = 4  // 微秒分辨率
-const int Llongfile = 8    // 完整文件路径和行号
-const int Lshortfile = 16  // 最终文件元素和行号
-const int LUTC = 32        // 使用 UTC 时区
-const int LstdFlags = Ldate | Ltime  // 默认标志：日期+时间
+const Ldate = 1        // 日期：2026-01-02
+const Ltime = 2        // 时间：15:04:05
+const Lmicroseconds = 4  // 微秒分辨率
+const Llongfile = 8    // 完整文件路径和行号
+const Lshortfile = 16  // 最终文件元素和行号
+const LUTC = 32        // 使用 UTC 时区
+const LstdFlags = Ldate | Ltime  // 默认标志：日期+时间
 
 // ---------- 模块级函数（camelCase 命名） ----------
 

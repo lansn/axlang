@@ -3,15 +3,15 @@
 //! 成员访问 / 方法调用 / match / eval_const 的实现在 `member.rs`。
 
 use crate::frontend::ast;
-use crate::frontend::ast::{Expr, IsTypeKind, RefKind};
-use crate::sema::{BorrowKind, INTERNAL_BUILTINS, is_builtin_type_name, is_reserved, ConstVal, ExportSym, Res, Sema, StmtUse, UseKind, VarState};
+use crate::frontend::ast::{BorrowKind, ClassKind, Expr, IsTypeKind, MethodKind, RefKind};
+use crate::sema::{INTERNAL_BUILTINS, is_builtin_type_name, is_reserved, ConstVal, ExportSym, Res, Sema, StmtUse, UseKind, VarState};
 use crate::types::*;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
-pub fn module_sig(mod_: &str, name: &str) -> Option<(Vec<Option<(Ty, Option<String>)>>, Ty)> {
+pub fn module_sig(mod_: &str, name: &str) -> Option<(Vec<Option<(Ty, Option<BorrowKind>)>>, Ty)> {
     let t = |k: TyS| -> Ty { Rc::new(k) };
-    let none: Option<(Ty, Option<String>)> = None;
+    let none: Option<(Ty, Option<BorrowKind>)> = None;
     Some(match (mod_, name) {
         /* db 模块：纯内建，需数据库驱动（planned 状态） */
         ("db", "query") => (
@@ -39,13 +39,13 @@ pub fn module_sig(mod_: &str, name: &str) -> Option<(Vec<Option<(Ty, Option<Stri
         ("string", "len") => (vec![Some((t_string(), None))], t_int()),
         ("string", "at") => (vec![Some((t_string(), None)), Some((t_int(), None))], t_int()),
         /* sort 模块：排序原语。数组参数按 mut 引用传递（原地排序/查找），不消耗原变量，避免 E7001 */
-        ("sort", "ints") => (vec![Some((t_array(t_int(), None), Some("mut".to_string())))], t_void()),
-        ("sort", "strings") => (vec![Some((t_array(t_string(), None), Some("mut".to_string())))], t_void()),
-        ("sort", "float64s") => (vec![Some((t_array(t_float(), None), Some("mut".to_string())))], t_void()),
-        ("sort", "intsAreSorted") => (vec![Some((t_array(t_int(), None), Some("mut".to_string())))], t_bool()),
-        ("sort", "stringsAreSorted") => (vec![Some((t_array(t_string(), None), Some("mut".to_string())))], t_bool()),
-        ("sort", "searchInts") => (vec![Some((t_array(t_int(), None), Some("mut".to_string()))), Some((t_int(), None))], t_int()),
-        ("sort", "searchStrings") => (vec![Some((t_array(t_string(), None), Some("mut".to_string()))), Some((t_string(), None))], t_int()),
+        ("sort", "ints") => (vec![Some((t_array(t_int(), None), Some(BorrowKind::Mut)))], t_void()),
+        ("sort", "strings") => (vec![Some((t_array(t_string(), None), Some(BorrowKind::Mut)))], t_void()),
+        ("sort", "float64s") => (vec![Some((t_array(t_float(), None), Some(BorrowKind::Mut)))], t_void()),
+        ("sort", "intsAreSorted") => (vec![Some((t_array(t_int(), None), Some(BorrowKind::Mut)))], t_bool()),
+        ("sort", "stringsAreSorted") => (vec![Some((t_array(t_string(), None), Some(BorrowKind::Mut)))], t_bool()),
+        ("sort", "searchInts") => (vec![Some((t_array(t_int(), None), Some(BorrowKind::Mut))), Some((t_int(), None))], t_int()),
+        ("sort", "searchStrings") => (vec![Some((t_array(t_string(), None), Some(BorrowKind::Mut))), Some((t_string(), None))], t_int()),
         ("sort", "slice") => (
             vec![
                 Some((t_array(t_object(), None), None)),
@@ -124,7 +124,7 @@ pub fn module_sig(mod_: &str, name: &str) -> Option<(Vec<Option<(Ty, Option<Stri
         ("xml", "unmarshal") => (
             vec![
                 Some((t_string(), None)),
-                Some((t_object(), Some("mut".to_string()))),
+                Some((t_object(), Some(BorrowKind::Mut))),
             ],
             t_int(),
         ),
@@ -153,31 +153,31 @@ pub fn module_sig(mod_: &str, name: &str) -> Option<(Vec<Option<(Ty, Option<Stri
         ("os.user", "current") => (vec![], t_string()),
         ("os.user", "lookup") => (vec![Some((t_string(), None))], t_string()),
         /* ---------------- sync 模块（对标 Go sync） ---------------- */
-        // 所有 sync 函数的首个参数均为 ref 句柄，borrow 标记为 Some("mut")，
+        // 所有 sync 函数的首个参数均为 ref 句柄，borrow 标记为 Some(BorrowKind::Mut)，
         // codegen 会据此生成 &x 取地址调用 ax_*_lock(&m) 等。
-        ("sync", "mutexLock") => (vec![Some((t_named(DefId::Name("Mutex"), Vec::new()), Some("mut".to_string())))], t_void()),
-        ("sync", "mutexUnlock") => (vec![Some((t_named(DefId::Name("Mutex"), Vec::new()), Some("mut".to_string())))], t_void()),
-        ("sync", "rwmutexLock") => (vec![Some((t_named(DefId::Name("RWMutex"), Vec::new()), Some("mut".to_string())))], t_void()),
-        ("sync", "rwmutexUnlock") => (vec![Some((t_named(DefId::Name("RWMutex"), Vec::new()), Some("mut".to_string())))], t_void()),
-        ("sync", "rwmutexRLock") => (vec![Some((t_named(DefId::Name("RWMutex"), Vec::new()), Some("mut".to_string())))], t_void()),
-        ("sync", "rwmutexRunlock") => (vec![Some((t_named(DefId::Name("RWMutex"), Vec::new()), Some("mut".to_string())))], t_void()),
+        ("sync", "mutexLock") => (vec![Some((t_named(DefId::Name("Mutex"), Vec::new()), Some(BorrowKind::Mut)))], t_void()),
+        ("sync", "mutexUnlock") => (vec![Some((t_named(DefId::Name("Mutex"), Vec::new()), Some(BorrowKind::Mut)))], t_void()),
+        ("sync", "rwmutexLock") => (vec![Some((t_named(DefId::Name("RWMutex"), Vec::new()), Some(BorrowKind::Mut)))], t_void()),
+        ("sync", "rwmutexUnlock") => (vec![Some((t_named(DefId::Name("RWMutex"), Vec::new()), Some(BorrowKind::Mut)))], t_void()),
+        ("sync", "rwmutexRLock") => (vec![Some((t_named(DefId::Name("RWMutex"), Vec::new()), Some(BorrowKind::Mut)))], t_void()),
+        ("sync", "rwmutexRunlock") => (vec![Some((t_named(DefId::Name("RWMutex"), Vec::new()), Some(BorrowKind::Mut)))], t_void()),
         ("sync", "waitgroupAdd") => (
             vec![
-                Some((t_named(DefId::Name("WaitGroup"), Vec::new()), Some("mut".to_string()))),
+                Some((t_named(DefId::Name("WaitGroup"), Vec::new()), Some(BorrowKind::Mut))),
                 Some((t_int(), None)),
             ],
             t_void(),
         ),
-        ("sync", "waitgroupDone") => (vec![Some((t_named(DefId::Name("WaitGroup"), Vec::new()), Some("mut".to_string())))], t_void()),
-        ("sync", "waitgroupWait") => (vec![Some((t_named(DefId::Name("WaitGroup"), Vec::new()), Some("mut".to_string())))], t_void()),
-        ("sync", "onceDo") => (vec![Some((t_named(DefId::Name("Once"), Vec::new()), Some("mut".to_string())))], t_void()),
+        ("sync", "waitgroupDone") => (vec![Some((t_named(DefId::Name("WaitGroup"), Vec::new()), Some(BorrowKind::Mut)))], t_void()),
+        ("sync", "waitgroupWait") => (vec![Some((t_named(DefId::Name("WaitGroup"), Vec::new()), Some(BorrowKind::Mut)))], t_void()),
+        ("sync", "onceDo") => (vec![Some((t_named(DefId::Name("Once"), Vec::new()), Some(BorrowKind::Mut)))], t_void()),
         /* ---------------- errors 模块（编译器内建错误原语） ---------------- */
         ("errors", "new") => (vec![Some((t_string(), None))], t_error()),
         ("errors", "is") => (vec![Some((t_error(), None)), Some((t_error(), None))], t_int()),
         ("errors", "as") => (
             vec![
                 Some((t_error(), None)),
-                Some((t_error(), Some("mut".to_string()))),
+                Some((t_error(), Some(BorrowKind::Mut))),
             ],
             t_int(),
         ),
@@ -298,7 +298,7 @@ impl<'a> Sema<'a> {
                 // 静态方法体内没有 this（文稿 6.1）：静态方法不属于任何对象。
                 let in_static = self
                     .current_func
-                    .map(|f| self.funcs[f].is_static)
+                    .map(|f| self.funcs[f].method_kind.is_static())
                     .unwrap_or(false);
                 if in_static {
                     self.err("E3038", &e.tok, "N-21", "静态方法体内没有 `this`（静态方法不属于任何对象）\n  = 访问实例成员请改为实例方法，或通过参数把实例传进来", &[]);
@@ -727,9 +727,7 @@ impl<'a> Sema<'a> {
                     ret: ret.clone(),
                     generics: Vec::new(),
                     vis: "private".to_string(),
-                    is_static: false,
-                    is_abstract: false,
-                    is_override: false,
+                    method_kind: MethodKind::Plain,
                     is_nogc: false,
                     is_deprecated: false,
                     attrs: Vec::new(),
@@ -2023,7 +2021,7 @@ impl<'a> Sema<'a> {
         &mut self,
         args: &[ast::N<ast::Arg>],
         want: Option<&[Ty]>,
-        borrows: Option<&[Option<String>]>,
+        borrows: Option<&[Option<BorrowKind>]>,
         _eid: u32,
     ) {
         let fixed_len = want.map_or(0, |w| w.len());
@@ -2041,7 +2039,7 @@ impl<'a> Sema<'a> {
                 // 不可知（函数值调用等）时保守按可变借用处理
                 let mutable = borrows
                     .and_then(|b| b.get(i))
-                    .map(|b| b.as_deref() == Some("mut"))
+                    .map(|b| b == &Some(BorrowKind::Mut))
                     .unwrap_or(true);
                 // 用户是否显式写了 `&mut`
                 let user_mutable = match &a.k.expr.k {
@@ -3390,9 +3388,7 @@ impl<'a> Sema<'a> {
                         ret: ret.clone(),
                         generics: Vec::new(),
                         vis: fi.vis.clone(),
-                        is_static: fi.is_static,
-                        is_override: fi.is_override,
-                        is_abstract: fi.is_abstract,
+                        method_kind: fi.method_kind,
                         is_nogc: fi.is_nogc,
                         is_deprecated: fi.is_deprecated,
                         body: fi.body,
@@ -3466,7 +3462,7 @@ impl<'a> Sema<'a> {
             }
             let rejected = self.reject_arena_ref_arg(&a.k.expr);
             if a.k.borrow {
-                let mutable = params.get(i).map(|p| p.2.as_deref() == Some("mut")).unwrap_or(false);
+                let mutable = params.get(i).map(|p| p.2 == Some(BorrowKind::Mut)).unwrap_or(false);
                 // 用户是否显式写了 `&mut`
                 let user_mutable = match &a.k.expr.k {
                     Expr::AddrOf { kind, .. } => matches!(kind, RefKind::Mutable),
@@ -3601,7 +3597,7 @@ impl<'a> Sema<'a> {
             );
             self.depth_err_reported = true;
         }
-        let (f_tok, f_mod, f_params, f_ret, f_vis, f_static, f_override, f_abstract, f_nogc, f_deprecated, f_attrs, f_body, f_parent, f_varargs) = {
+        let (f_tok, f_mod, f_params, f_ret, f_vis, f_method_kind, f_nogc, f_deprecated, f_attrs, f_body, f_parent, f_varargs) = {
             let fi = &self.funcs[m];
             (
                 fi.tok.clone(),
@@ -3609,9 +3605,7 @@ impl<'a> Sema<'a> {
                 fi.params.clone(),
                 fi.ret.clone(),
                 fi.vis.clone(),
-                fi.is_static,
-                fi.is_override,
-                fi.is_abstract,
+                fi.method_kind,
                 fi.is_nogc,
                 fi.is_deprecated,
                 fi.attrs.clone(),
@@ -3643,9 +3637,7 @@ impl<'a> Sema<'a> {
             ret,
             generics: Vec::new(),
             vis: f_vis,
-            is_static: f_static,
-            is_override: f_override,
-            is_abstract: f_abstract,
+            method_kind: f_method_kind,
             is_nogc: f_nogc,
             is_deprecated: f_deprecated,
             attrs: f_attrs,
@@ -3981,8 +3973,7 @@ impl<'a> Sema<'a> {
             tok: tmpl.tok.clone(),
             vis: tmpl.vis.clone(),
             generics: Vec::new(),
-            is_abstract: false,
-            is_final: false,
+            class_kind: ClassKind::Regular,
             fields: Vec::new(),
             methods: std::collections::BTreeMap::new(),
             ctors: HashMap::new(),
@@ -4022,7 +4013,7 @@ impl<'a> Sema<'a> {
         // 方法级类型形参（P2 泛型方法）保留：实例方法在调用点继续物化
         let mut methods = tmpl.methods.clone();
         for (mn, fid) in tmpl.methods.iter() {
-            let (fname, ftok, fmod, fparams, fret, fvis, fstatic, foverride, fbody, fpure, fnothrow, frefret, fnogc, fdeprecated, f_attrs, fgens) = {
+            let (fname, ftok, fmod, fparams, fret, fvis, fmethod_kind, fbody, fpure, fnothrow, frefret, fnogc, fdeprecated, f_attrs, fgens) = {
                 let fi = &self.funcs[*fid];
                 (
                     fi.name.clone(),
@@ -4031,8 +4022,7 @@ impl<'a> Sema<'a> {
                     fi.params.clone(),
                     fi.ret.clone(),
                     fi.vis.clone(),
-                    fi.is_static,
-                    fi.is_override,
+                    fi.method_kind,
                     fi.body,
                     fi.attrs.iter().any(|a| a.name == "pure"),
                     fi.attrs.iter().any(|a| a.name == "nothrow"),
@@ -4064,9 +4054,7 @@ impl<'a> Sema<'a> {
                 ret,
                 generics: fgens,
                 vis: fvis,
-                is_static: fstatic,
-                is_override: foverride,
-                is_abstract: false,
+                method_kind: fmethod_kind,
                 is_nogc: fnogc,
                 is_deprecated: fdeprecated,
                 attrs: f_attrs,
@@ -4250,7 +4238,7 @@ impl<'a> Sema<'a> {
         };
         let f = &self.funcs[fid];
         let ptypes: Vec<Ty> = f.params.iter().map(|p| p.1.clone()).collect();
-        let borrows: Vec<Option<String>> = f.params.iter().map(|p| p.2.clone()).collect();
+        let borrows: Vec<Option<BorrowKind>> = f.params.iter().map(|p| p.2.clone()).collect();
         let param_count = f.params.len();
         let ret = f.ret.clone();
         self.check_call_args(args, Some(&ptypes), Some(&borrows), e.id);
@@ -4567,7 +4555,7 @@ impl<'a> Sema<'a> {
                     return t_object();
                 }
             };
-            let params: Vec<(String, Ty, Option<String>)> = self.funcs[ctor_fid].params.clone();
+            let params: Vec<(String, Ty, Option<BorrowKind>)> = self.funcs[ctor_fid].params.clone();
             if args.len() != params.len() {
                 self.err("E4031", &e.tok, "N-20", "`{0}` 的构造函数 `{1}` 需要 {2} 个实参，得到 {3}", &[&dname, &ctor_name, &params.len(), &args.len()]);
             }
@@ -4804,7 +4792,7 @@ impl<'a> Sema<'a> {
             self.err("E2012", &e.tok, "G-9", "`new` 只能用于 class（struct/enum/interface 不需要 new）", &[]);
             return t_object();
         }
-        if self.typedefs[d as usize].is_abstract {
+        if self.typedefs[d as usize].class_kind.is_abstract() {
             let cls_name = self.typedefs[d as usize].name.clone();
             self.err("E4001", &e.tok, "T-5", "抽象类 `{0}` 不能直接 `new` 实例化，只能作为基类被继承", &[&cls_name]);
             return t_object();
@@ -4926,7 +4914,7 @@ impl<'a> Sema<'a> {
         //    写错实参的代码要报"实参与 T 不符"，而不是被期望类型悄悄带过。
         // 2) 推不出再看期望类型是否已是本模板的实例（零参构造等场景）。
         let dname = self.typedefs[d as usize].name.clone();
-        let ctor_params: Vec<(String, Ty, Option<String>)> = match self.typedefs[d as usize].ctors.get(&dname).copied() {
+        let ctor_params: Vec<(String, Ty, Option<BorrowKind>)> = match self.typedefs[d as usize].ctors.get(&dname).copied() {
             Some(c) => self.funcs[c].params.clone(),
             None => Vec::new(),
         };

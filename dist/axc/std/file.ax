@@ -34,9 +34,9 @@ extern "C" {
 }
 
 // 文件打开模式（与 axrt 保持一致）
-const int FILE_MODE_READ = 0
-const int FILE_MODE_WRITE = 1
-const int FILE_MODE_APPEND = 2
+const FILE_MODE_READ = 0
+const FILE_MODE_WRITE = 1
+const FILE_MODE_APPEND = 2
 
 /**
  * 函数名：open
@@ -276,7 +276,7 @@ int writeLine(File f, string s) {
  * 函数名：close
  * 功能：关闭文件 f，并将调用方句柄置为失效
  * 输入参数：f (ref File) - 文件句柄引用；关闭后 f 失效，再次使用或重复 close
- *          为编译期错误（所有权 E7xxx）或安全 no-op（置 NULL 兜底）
+ *          为编译期错误（所有权 E7xxx）或安全 no-op（置 null 兜底）
  * 输出参数：无
  * 修订日期：2026-12-04（F-6：由按值改为 ref 语义，消除 double close UB）
  */

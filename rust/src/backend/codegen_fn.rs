@@ -3,7 +3,7 @@
 //! return 前先按内→外跑 finally 链；只写 finally 也生成 rethrow 段，不吞错误）。
 //! 语义槽统一读 `Sema::slots`（键 = 节点 id）。
 
-use crate::frontend::ast::{self, Attr, Expr, Stmt};
+use crate::frontend::ast::{self, AssignOp, Attr, BorrowKind, Expr, IncDecOp, MethodKind, Stmt};
 use crate::backend::{cstr, san, AX_FAIL};
 use crate::frontend::lexer::Tok;
 use crate::sema::{Res, VarInfo};
@@ -240,7 +240,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         }
         let mut ps: Vec<String> = Vec::new();
         let mut self_param: Option<String> = None;
-        if self.owner.is_some() && !self.f.is_static {
+        if self.owner.is_some() && !self.f.method_kind.is_static() {
             self_param = Some("void* self_".to_string());
         }
         for (name, ty, borrow) in self.f.params.clone() {
@@ -252,8 +252,8 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 } else {
                     self.cg.ct(&ty)
                 };
-                match borrow.as_deref() {
-                    Some("const") => format!("const {}*", base),
+                match borrow.as_ref() {
+                    Some(BorrowKind::Const) => format!("const {}*", base),
                     _ => format!("{}*", base),
                 }
             } else {
@@ -311,15 +311,15 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             ret = format!("{}*", ret);
         }
         let mut ps: Vec<String> = Vec::new();
-        if self.owner.is_some() && !self.f.is_static {
+        if self.owner.is_some() && !self.f.method_kind.is_static() {
             ps.push("void* self_".to_string());
         }
         for (name, ty, borrow) in self.f.params.clone() {
             let is_ref = borrow.is_some();
             let ct_str = if is_ref {
                 let base = self.ct_conv(&ty, erase);
-                match borrow.as_deref() {
-                    Some("const") => format!("const {}*", base),
+                match borrow.as_ref() {
+                    Some(BorrowKind::Const) => format!("const {}*", base),
                     _ => format!("{}*", base),
                 }
             } else {
@@ -402,7 +402,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 probe, limit
             ));
         }
-        if self.owner.is_some() && !self.f.is_static {
+        if self.owner.is_some() && !self.f.method_kind.is_static() {
             // interface 默认方法没有 this（semantics：签名落到 funcs，body 不引用字段），
             // 只有 class 才做 self_ → 具体类型指针的收窄
             let od = &self.s().typedefs[self.owner.unwrap() as usize];
@@ -1367,7 +1367,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         }
         // ??= 空合并赋值：lhs ??= rhs ≡ if (!lhs.has) { lhs.v = rhs; lhs.has = 1; }
         // sema 已保证 lhs 为可空类型且可写
-        if op.as_deref() == Some("??=") {
+        if matches!(op, Some(AssignOp::NullAssign)) {
             let r = rhs.as_ref().unwrap();
             let (lv, _) = self.lvalue_expr(lhs);
             let rv = self.gen(r, None, false, false);
@@ -1375,7 +1375,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             return;
         }
         // 范围赋值：arr[lo..hi] = rhs / arr[lo..=hi] = rhs
-        if op.as_deref() == Some("=") {
+        if matches!(op, Some(AssignOp::Assign)) {
             if let Expr::Index { recv, index } = &lhs.k {
                 if let Expr::Range { lo, hi, inclusive } = &index.k {
                     let r = rhs.as_ref().unwrap();
@@ -1385,8 +1385,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             }
         }
         let lty = self.ty_or_int(lhs.id);
-        let opc = op.as_ref().unwrap().as_bytes()[0] as char;
-        if opc == '=' && op.as_ref().unwrap().len() == 1 {
+        if matches!(op, Some(AssignOp::Assign)) {
             let r = rhs.as_ref().unwrap();
             // 内存泄漏治理：string（Phase 1）/数组（Phase 2）变量赋值——先释放
             // 旧缓冲（登记表/容量归零判定，视图/字面量/已置零均为空操作），
@@ -1556,7 +1555,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             }
             return;
         }
-        if opc == '+' && matches!(&*lty, TyS::Str) {
+        if matches!(op, Some(AssignOp::AddAssign)) && matches!(&*lty, TyS::Str) {
             let cur = self.gen(lhs, None, false, false);
             let r = rhs.as_ref().unwrap();
             let rv = self.gen(r, None, false, false);
@@ -1609,20 +1608,8 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         let r = rhs.as_ref().unwrap();
         let rv = self.gen(r, Some(&lty), false, false);
         let info = self.bin_info(s.id, &s.tok, Some(lhs), Some(r));
-        // 复合赋值运算符的首字符（+= -= 等）映射为等价的 BinaryOp，复用 binop_c 生成 C 代码。
-        let binop = match opc {
-            '+' => ast::BinaryOp::Add,
-            '-' => ast::BinaryOp::Sub,
-            '*' => ast::BinaryOp::Mul,
-            '/' => ast::BinaryOp::Div,
-            '%' => ast::BinaryOp::Mod,
-            '|' => ast::BinaryOp::BitOr,
-            '^' => ast::BinaryOp::BitXor,
-            '&' => ast::BinaryOp::BitAnd,
-            '<' => ast::BinaryOp::Shl,
-            '>' => ast::BinaryOp::Shr,
-            _ => ast::BinaryOp::Add, // 复合赋值运算符不可能落到这里
-        };
+        // 复合赋值运算符映射为等价的 BinaryOp，复用 binop_c 生成 C 代码。
+        let binop = op.as_ref().unwrap().to_binop().unwrap();
         let val = self.binop_c(&binop, cur, rv, &lty, &info, None);
         self.assign_ast(lhs, val, &lty, Some(r));
     }
@@ -1695,10 +1682,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         let lty = self.ty_or_int(lhs.id);
         let cur = self.gen(lhs, None, false, false);
         let info = self.bin_info(s.id, &s.tok, Some(lhs), None);
-        let binop = if dir == "++" {
-            ast::BinaryOp::Add
-        } else {
-            ast::BinaryOp::Sub
+        let binop = match dir {
+            IncDecOp::PreInc | IncDecOp::PostInc => ast::BinaryOp::Add,
+            IncDecOp::PreDec | IncDecOp::PostDec => ast::BinaryOp::Sub,
         };
         let val = self.binop_c(
             &binop,
@@ -2642,7 +2628,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
     /// 两遍式确保新值表达式中的旧参数值不被提前覆盖。
     fn emit_tail_recursion(&mut self, args: &'a [ast::N<ast::Arg>]) {
         // 第一遍：计算所有新参数值，存入临时变量
-        let mut bound: Vec<(String, Ty, Option<String>, String)> = Vec::new();
+        let mut bound: Vec<(String, Ty, Option<BorrowKind>, String)> = Vec::new();
         for (i, arg) in args.iter().enumerate() {
             let (pname, pty, borrow) = self
                 .f
@@ -2656,8 +2642,8 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         }
         // 第二遍：将新值赋回参数
         for (pname, pty, borrow, temp) in &bound {
-            match borrow.as_deref() {
-                Some("mut") | Some("const") => {
+            match borrow.as_ref() {
+                Some(BorrowKind::Mut) | Some(BorrowKind::Const) => {
                     // ref 参数：通过指针写入
                     let is_nullable = matches!(&**pty, TyS::Nullable(_));
                     if is_nullable {

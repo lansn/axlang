@@ -78,11 +78,11 @@ int index(bytes s, bytes sub) {
  * 输出参数：bytes[] - 分割后的片段数组
  */
 bytes[] split(bytes s, bytes sep) {
-    var result= []
+    var result: bytes[]
     var n= s.len()
     var m= sep.len()
     var start= 0
-    for var i= 0; i < n; {
+    for i in 0..n {
         var j= 0
         var found= 1
         for ; j < m; j++ {
@@ -93,7 +93,7 @@ bytes[] split(bytes s, bytes sep) {
         }
         if found == 1 {
             var segLen= i - start
-            var segment= []
+            var segment: bytes[]
             segment.resize(segLen)
             for k in 0..segLen {
                 segment[k] = s[start + k]

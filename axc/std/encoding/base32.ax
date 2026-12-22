@@ -11,7 +11,7 @@
 // ax 代码中通过 std.encoding.base32.encode(...) 调用模块级函数。
 
 // Base32 字母表（RFC 4648）：A-Z2-7
-const string base32Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+const base32Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
 
 // ---------- 模块级函数（camelCase 命名） ----------
 
@@ -54,7 +54,7 @@ string encode(int[] input) {
  * 输出参数：int[] - 解码后的字节数组，解码失败返回空数组
  */
 int[] decode(string input) {
-    var result= []
+    var result: int[]
     var buffer= 0
     var bitsInBuffer= 0
     // 去掉尾部填充字符 '='

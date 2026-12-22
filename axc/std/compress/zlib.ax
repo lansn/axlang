@@ -18,10 +18,10 @@ extern "C" {
 }
 
 // 压缩级别常量（与 zlib 保持一致）
-const int Z_NO_COMPRESSION = 0
-const int Z_BEST_SPEED = 1
-const int Z_BEST_COMPRESSION = 9
-const int Z_DEFAULT_COMPRESSION = -1
+const Z_NO_COMPRESSION = 0
+const Z_BEST_SPEED = 1
+const Z_BEST_COMPRESSION = 9
+const Z_DEFAULT_COMPRESSION = -1
 
 // ---------- 模块级函数（camelCase 命名） ----------
 

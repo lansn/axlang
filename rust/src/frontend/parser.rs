@@ -469,15 +469,14 @@ impl<'a> Parser<'a> {
             return Ok(vec![self.parse_import()?]);
         }
         let mut vis: Option<String> = None;
-        let mut is_abstract = false;
-        let mut is_final = false;
+        let mut class_kind = ClassKind::Regular;
         if self.at("abstract") {
             self.advance();
-            is_abstract = true;
+            class_kind = ClassKind::Abstract;
         }
         if self.at("final") {
             self.advance();
-            is_final = true;
+            class_kind = ClassKind::Final;
         }
         // `export` 关键字：统一记为 @export 属性，sema/codegen 通过 attrs 查询。
         if self.at("export") {
@@ -488,7 +487,7 @@ impl<'a> Parser<'a> {
             return Ok(vec![self.parse_const(vis, attrs.clone())?]);
         }
         if self.at("class") {
-            return Ok(vec![self.parse_class(vis, is_abstract, is_final, attrs)?]);
+            return Ok(vec![self.parse_class(vis, class_kind, attrs)?]);
         }
         if self.at("struct") || self.at("union") {
             let is_union = self.at("union");
@@ -1000,7 +999,7 @@ fn is_static_const_init(e: &Expr) -> bool {
         // 连续同类型参数语法糖（§15 项 8 方案 1）：`int a, b` 等价于 `int a, int b`
         // 旧写法 `int a, int b` 保持完全兼容。
         let mut prev_ty: Option<TPtr> = None;
-        let mut prev_borrow: Option<String> = None;
+        let mut prev_borrow: Option<BorrowKind> = None;
         while !self.at(")") {
             self.nl();
             // 可变参数标记 `...`：须为最后一个参数，后面紧跟 `)`
@@ -1027,17 +1026,17 @@ fn is_static_const_init(e: &Expr) -> bool {
                 self.nl();
                 break;
             }
-            let (borrow, ty, name): (Option<String>, TPtr, Tok) = if self.at("ref") {
+            let (borrow, ty, name): (Option<BorrowKind>, TPtr, Tok) = if self.at("ref") {
                 // ref 参数：按引用传递，避免拷贝
                 self.advance();
                 let b = if self.at("const") {
                     self.advance();
-                    Some("const".to_string())
+                    Some(BorrowKind::Const)
                 } else if self.tok(0).is("IDENT") && self.tok(0).text() == "mut" {
                     self.advance();
-                    Some("mut".to_string())
+                    Some(BorrowKind::Mut)
                 } else {
-                    Some("mut".to_string())
+                    Some(BorrowKind::Mut)
                 };
                 self.nl();
                 let t = self.parse_type()?;
@@ -1084,7 +1083,7 @@ fn is_static_const_init(e: &Expr) -> bool {
         Ok(ps)
     }
 
-    fn parse_class(&mut self, vis: Option<String>, is_abstract: bool, is_final: bool, attrs: Vec<Attr>) -> PResult<N<Item>> {
+    fn parse_class(&mut self, vis: Option<String>, class_kind: ClassKind, attrs: Vec<Attr>) -> PResult<N<Item>> {
         let t = self.expect("class", None)?;
         let name = self.expect_ident("类名")?;
         let generics = self.parse_generics()?;
@@ -1120,7 +1119,7 @@ fn is_static_const_init(e: &Expr) -> bool {
         self.expect("}", None)?;
         Ok(self.nn(
             t,
-            Item::ClassDecl { vis, is_abstract, is_final, name: name.text().to_string(), generics, parent, members, attrs },
+            Item::ClassDecl { vis, class_kind, name: name.text().to_string(), generics, parent, members, attrs },
         ))
     }
 
@@ -1197,7 +1196,7 @@ fn is_static_const_init(e: &Expr) -> bool {
                 }
             };
             let it = if self.at("class") {
-                self.parse_class(sub_vis, false, false, Vec::new())?
+                self.parse_class(sub_vis, ClassKind::Regular, Vec::new())?
             } else if self.at("struct") {
                 self.parse_struct(sub_vis, Vec::new(), false)?
             } else if self.at("union") {
@@ -1250,13 +1249,20 @@ fn is_static_const_init(e: &Expr) -> bool {
                 let t = mod_tok.unwrap_or_else(|| name.clone());
                 self.err("E3049", Some(&t), "文稿 6.1", "抽象方法不能是 `static`", &[]);
             }
+            let method_kind = if is_abstract {
+                MethodKind::Abstract
+            } else if stat {
+                MethodKind::Static
+            } else if is_override {
+                MethodKind::Override
+            } else {
+                MethodKind::Plain
+            };
             return Ok(Some(self.nn(
                 name.clone(),
                 Member::Method {
                     vis,
-                    is_static: stat,
-                    is_override,
-                    is_abstract,
+                    method_kind,
                     ret: ty,
                     name: name.text().to_string(),
                     targs: method_targs,
@@ -1343,7 +1349,7 @@ fn is_static_const_init(e: &Expr) -> bool {
             || self.at("type")
         {
             let it = if self.at("class") {
-                self.parse_class(None, false, false, Vec::new())?
+                self.parse_class(None, ClassKind::Regular, Vec::new())?
             } else if self.at("struct") {
                 self.parse_struct(None, Vec::new(), false)?
             } else if self.at("union") {
@@ -2267,7 +2273,7 @@ fn is_static_const_init(e: &Expr) -> bool {
             || self.at("%=")
             || self.at("??=")
         {
-            let op = self.advance().kind.clone();
+            let op = AssignOp::from_str(&self.advance().kind).expect("赋值运算符 token 应始终可解析");
             self.nl();
             let rhs = self.parse_expr()?;
             // G-19：链式赋值 a = b = c，a = (b = c) 中 b = c 用作表达式，应报 E4001
@@ -2284,7 +2290,7 @@ fn is_static_const_init(e: &Expr) -> bool {
             )));
         }
         if self.at("++") || self.at("--") {
-            let op = self.advance().kind.clone();
+            let op = IncDecOp::from_str(&self.advance().kind).expect("自增自减运算符 token 应始终可解析");
             return Ok(Some(self.nn(
                 t,
                 Stmt::Simple { lhs, op: None, rhs: None, incdec: Some(op) },
@@ -2409,7 +2415,6 @@ fn is_static_const_init(e: &Expr) -> bool {
                 self.nl();
                 let body = self.parse_block()?;
                 cases.push(SelectCase {
-                    op: "<-".to_string(),
                     lhs,
                     rhs,
                     body,
@@ -3856,13 +3861,13 @@ fn is_static_const_init(e: &Expr) -> bool {
         if !self.at(")") {
             loop {
                 self.nl();
-                let mut borrow = None;
+                let mut borrow: Option<BorrowKind> = None;
                 if self.at("&") {
                     self.advance();
-                    borrow = Some("mut".to_string());
+                    borrow = Some(BorrowKind::Mut);
                     if self.at("const") {
                         self.advance();
-                        borrow = Some("const".to_string());
+                        borrow = Some(BorrowKind::Const);
                     }
                     self.nl();
                 }

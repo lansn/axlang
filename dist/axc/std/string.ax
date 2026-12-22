@@ -411,11 +411,11 @@ string at(string s, int i) {
  */
 string[] split(string s, string sep) {
     if sep.len() == 0 {
-        string[] result = []
-        int n = s.len()
+        var result: string[] = [""]
+        result.resize(0)
+        var n= s.len()
         for i in 0..n {
-            string ch = s.at(i) ?? ""
-            result.push(ch)
+            result.push(charAt(s, i))
         }
         return result
     }
@@ -430,27 +430,23 @@ string[] split(string s, string sep) {
  * 修订日期：2026-12-20
  */
 string[] fields(string s) {
-    string[] result = []
-    int n = s.len()
-    int i = 0
+    var result: string[] = [""]
+    result.resize(0)
+    var n= s.len()
+    var i= 0
     for i < n {
-        string ch = s.at(i) ?? ""
-        int cp = int(ch.codepointAt(0) ?? 0)
-        // 跳过空白字符（空格、制表符、换行、回车、垂直制表、换页）
-        if cp == 0x09 || cp == 0x0A || cp == 0x0B || cp == 0x0C || cp == 0x0D || cp == 0x20 {
-            i = i + 1
+        if isSpaceRune(codepointAt(s, i)) {
+            i++
             continue
         }
         // 收集一个非空白字段
-        string field = ""
+        var field= ""
         for i < n {
-            string ch2 = s.at(i) ?? ""
-            int cp2 = int(ch2.codepointAt(0) ?? 0)
-            if cp2 == 0x09 || cp2 == 0x0A || cp2 == 0x0B || cp2 == 0x0C || cp2 == 0x0D || cp2 == 0x20 {
+            if isSpaceRune(codepointAt(s, i)) {
                 break
             }
-            field = field + ch2
-            i = i + 1
+            field = field + charAt(s, i)
+            i++
         }
         result.push(field)
     }
@@ -466,11 +462,11 @@ string[] fields(string s) {
  */
 string trimPrefix(string s, string prefix) {
     if startsWith(s, prefix) {
-        string result = ""
-        int n = s.len()
-        int pLen = prefix.len()
+        var result= ""
+        var n= s.len()
+        var pLen= prefix.len()
         for i in pLen..n {
-            string ch = s.at(i) ?? ""
+            var ch= s.at(i) ?? ""
             result = result + ch
         }
         return result
@@ -487,11 +483,11 @@ string trimPrefix(string s, string prefix) {
  */
 string trimSuffix(string s, string suffix) {
     if endsWith(s, suffix) {
-        string result = ""
-        int n = s.len()
-        int sufLen = suffix.len()
+        var result= ""
+        var n= s.len()
+        var sufLen= suffix.len()
         for i in 0..(n - sufLen) {
-            string ch = s.at(i) ?? ""
+            var ch= s.at(i) ?? ""
             result = result + ch
         }
         return result
@@ -507,33 +503,18 @@ string trimSuffix(string s, string suffix) {
  * 修订日期：2026-12-20
  */
 string trimLeft(string s, string cutset) {
-    int n = s.len()
-    int i = 0
+    var n= s.len()
+    var i= 0
     for i < n {
-        string ch = s.at(i) ?? ""
-        int cp = int(ch.codepointAt(0) ?? 0)
-        int found = 0
-        int j = 0
-        int m = cutset.len()
-        for j < m {
-            string c2 = cutset.at(j) ?? ""
-            int cp2 = int(c2.codepointAt(0) ?? 0)
-            if cp == cp2 {
-                found = 1
-                break
-            }
-            j = j + 1
-        }
-        if found == 0 {
+        if !containsRune(cutset, codepointAt(s, i)) {
             break
         }
-        i = i + 1
+        i++
     }
-    string result = ""
+    var result= ""
     for i < n {
-        string ch = s.at(i) ?? ""
-        result = result + ch
-        i = i + 1
+        result = result + charAt(s, i)
+        i++
     }
     return result
 }
@@ -546,34 +527,19 @@ string trimLeft(string s, string cutset) {
  * 修订日期：2026-12-20
  */
 string trimRight(string s, string cutset) {
-    int n = s.len()
-    int i = n - 1
+    var n= s.len()
+    var i= n - 1
     for i >= 0 {
-        string ch = s.at(i) ?? ""
-        int cp = int(ch.codepointAt(0) ?? 0)
-        int found = 0
-        int j = 0
-        int m = cutset.len()
-        for j < m {
-            string c2 = cutset.at(j) ?? ""
-            int cp2 = int(c2.codepointAt(0) ?? 0)
-            if cp == cp2 {
-                found = 1
-                break
-            }
-            j = j + 1
-        }
-        if found == 0 {
+        if !containsRune(cutset, codepointAt(s, i)) {
             break
         }
-        i = i - 1
+        i--
     }
-    string result = ""
-    int k = 0
+    var result= ""
+    var k= 0
     for k <= i {
-        string ch = s.at(k) ?? ""
-        result = result + ch
-        k = k + 1
+        result = result + charAt(s, k)
+        k++
     }
     return result
 }
@@ -586,9 +552,9 @@ string trimRight(string s, string cutset) {
  * 修订日期：2026-12-20
  */
 string join(string[] parts, string sep) {
-    string result = ""
-    int n = parts.len()
-    int i = 0
+    var result= ""
+    var n= parts.len()
+    var i= 0
     for i < n {
         if i > 0 {
             result = result + sep
@@ -607,11 +573,11 @@ string join(string[] parts, string sep) {
  * 修订日期：2026-12-20
  */
 int indexRune(string s, int cp) {
-    int n = s.len()
-    int i = 0
+    var n= s.len()
+    var i= 0
     for i < n {
-        string ch = s.at(i) ?? ""
-        int c = int(ch.codepointAt(0) ?? 0)
+        var ch= s.at(i) ?? ""
+        var c= int(ch.codepointAt(0) ?? 0)
         if c == cp {
             return i
         }
@@ -628,15 +594,75 @@ int indexRune(string s, int cp) {
  * 修订日期：2026-12-20
  */
 int lastIndexRune(string s, int cp) {
-    int n = s.len()
-    int i = n - 1
+    var n= s.len()
+    var i= n - 1
     for i >= 0 {
-        string ch = s.at(i) ?? ""
-        int c = int(ch.codepointAt(0) ?? 0)
+        var ch= s.at(i) ?? ""
+        var c= int(ch.codepointAt(0) ?? 0)
         if c == cp {
             return i
         }
         i = i - 1
     }
     return -1
+}
+
+// ============================================================================
+// 字符访问辅助函数（消除 s.at(i) ?? "" / int(ch.codepointAt(0) ?? 0) 的重复书写）
+// ============================================================================
+
+/**
+ * 函数名：charAt
+ * 功能：按索引获取字符串 s 中的单个字符，越界返回 ""
+ * 输入参数：s (string) - 主字符串；i (int) - 字符索引
+ * 输出参数：string - 索引处的字符，越界返回 ""
+ * 修订日期：2026-12-20
+ */
+string charAt(string s, int i) {
+    return s.at(i) ?? ""
+}
+
+/**
+ * 函数名：codepointAt
+ * 功能：获取字符串 s 索引 i 处字符的 Unicode 码点，越界返回 0
+ * 输入参数：s (string) - 主字符串；i (int) - 字符索引
+ * 输出参数：int - 码点值，越界返回 0
+ * 修订日期：2026-12-20
+ */
+int codepointAt(string s, int i) {
+    var ch= s.at(i) ?? ""
+    return int(ch.codepointAt(0) ?? 0)
+}
+
+/**
+ * 函数名：isSpaceRune
+ * 功能：判断码点是否为空白字符（空格、制表符、换行、回车、垂直制表、换页）
+ * 输入参数：cp (int) - Unicode 码点
+ * 输出参数：bool - true 表示是空白字符
+ * 修订日期：2026-12-20
+ */
+bool isSpaceRune(int cp) {
+    return cp == 0x09 || cp == 0x0A || cp == 0x0B || cp == 0x0C || cp == 0x0D || cp == 0x20
+}
+
+/**
+ * 函数名：isDigitRune
+ * 功能：判断码点是否为十进制数字 0-9
+ * 输入参数：cp (int) - Unicode 码点
+ * 输出参数：bool - true 表示是数字
+ * 修订日期：2026-12-20
+ */
+bool isDigitRune(int cp) {
+    return cp >= 48 && cp <= 57
+}
+
+/**
+ * 函数名：isAlphaRune
+ * 功能：判断码点是否为 ASCII 字母 A-Z 或 a-z
+ * 输入参数：cp (int) - Unicode 码点
+ * 输出参数：bool - true 表示是字母
+ * 修订日期：2026-12-20
+ */
+bool isAlphaRune(int cp) {
+    return (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122)
 }

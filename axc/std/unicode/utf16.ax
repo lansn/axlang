@@ -19,7 +19,7 @@ import std.unicode.utf8
  * 输出参数：int[] - UTF-16 码单元数组
  */
 int[] encode(string s) {
-    var result= []
+    var result: int[]
     for i in 0..s.len() {
         var cp= s.codepointAt(i) ?? 0
         if cp <= 0xFFFF {

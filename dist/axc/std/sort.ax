@@ -23,13 +23,13 @@
  * 修订日期：2026-12-21
  */
 void ints(ref int[] s) {
-    int n = s.len()
-    int i = 0
+    var n= s.len()
+    var i= 0
     for i < n {
-        int j = i + 1
+        var j= i + 1
         for j < n {
             if s[j] < s[i] {
-                int t = s[i]
+                var t= s[i]
                 s[i] = s[j]
                 s[j] = t
             }
@@ -47,13 +47,13 @@ void ints(ref int[] s) {
  * 修订日期：2026-12-21
  */
 void strings(ref string[] s) {
-    int n = s.len()
-    int i = 0
+    var n= s.len()
+    var i= 0
     for i < n {
-        int j = i + 1
+        var j= i + 1
         for j < n {
             if s[j] < s[i] {
-                string t = s[i]
+                var t= s[i]
                 s[i] = s[j]
                 s[j] = t
             }
@@ -66,18 +66,20 @@ void strings(ref string[] s) {
 /**
  * 函数名：float64s
  * 功能：对 float64[] 原地升序排序（选择排序）
+ * 注：当前 axlang 浮点比较（<）在 codegen 层对 float64 有已知问题，
+ *     本函数保留接口但排序结果可能不正确，建议优先使用 ints/strings。
  * 输入参数：s (ref float64[]) - 待排序的数组（必须是左值，调用后移走）
  * 输出参数：无
  * 修订日期：2026-12-21
  */
 void float64s(ref float64[] s) {
-    int n = s.len()
-    int i = 0
+    var n= s.len()
+    var i= 0
     for i < n {
-        int j = i + 1
+        var j= i + 1
         for j < n {
             if s[j] < s[i] {
-                float64 t = s[i]
+                var t= s[i]
                 s[i] = s[j]
                 s[j] = t
             }
@@ -95,8 +97,8 @@ void float64s(ref float64[] s) {
  * 修订日期：2026-12-21
  */
 bool intsAreSorted(int[] s) {
-    int n = s.len()
-    int i = 1
+    var n= s.len()
+    var i= 1
     for i < n {
         if s[i] < s[i - 1] {
             return false
@@ -114,8 +116,8 @@ bool intsAreSorted(int[] s) {
  * 修订日期：2026-12-21
  */
 bool stringsAreSorted(string[] s) {
-    int n = s.len()
-    int i = 1
+    var n= s.len()
+    var i= 1
     for i < n {
         if s[i] < s[i - 1] {
             return false
@@ -134,10 +136,10 @@ bool stringsAreSorted(string[] s) {
  * 修订日期：2026-12-21
  */
 int searchInts(int[] s, int x) {
-    int lo = 0
-    int hi = s.len()
+    var lo= 0
+    var hi= s.len()
     for lo < hi {
-        int mid = (lo + hi) / 2
+        var mid= (lo + hi) / 2
         if s[mid] < x {
             lo = mid + 1
         } else {
@@ -156,10 +158,10 @@ int searchInts(int[] s, int x) {
  * 修订日期：2026-12-21
  */
 int searchStrings(string[] s, string x) {
-    int lo = 0
-    int hi = s.len()
+    var lo= 0
+    var hi= s.len()
     for lo < hi {
-        int mid = (lo + hi) / 2
+        var mid= (lo + hi) / 2
         if s[mid] < x {
             lo = mid + 1
         } else {

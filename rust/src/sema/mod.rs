@@ -19,10 +19,11 @@ mod stmt;
 pub mod recursion;
 
 /// 后端查内建模块签名用（`json.Stringify` 的实参要按声明类型装箱）
+pub use crate::frontend::ast::BorrowKind;
 pub use expr::{module_sig, camel_member};
 
 use crate::frontend::ast;
-use crate::frontend::ast::{EPtr, Expr, Item, N, Stmt};
+use crate::frontend::ast::{AssignOp, ClassKind, EPtr, Expr, Item, MethodKind, N, Stmt};
 use crate::diag::Diags;
 use crate::frontend::lexer::Tok;
 use crate::frontend::lexer::TokVal;
@@ -349,8 +350,8 @@ pub struct VarInfo {
     pub is_param: bool,
     /// 该变量是否已被读取（用于 W1005 未使用变量警告）
     pub is_used: bool,
-    /// `ref` / `ref const` 参数的 borrow 标记：`Some("mut")` 或 `Some("const")`，`None` 表示普通按值参数
-    pub borrow: Option<String>,
+    /// `ref` / `ref const` 参数的 borrow 标记：`Some(BorrowKind::Mut)` 或 `Some(BorrowKind::Const)`，`None` 表示普通按值参数
+    pub borrow: Option<BorrowKind>,
     pub idx: usize,
     /// 是否为 `for k < expr` / `for k <= expr` 的隐式 auto-counter 循环变量。
     /// 为 true 时，codegen 会生成 `v_k = 0` 初始化和循环体末尾的 `v_k++` 自动递增。
@@ -395,15 +396,13 @@ impl std::fmt::Debug for ConstCell {
     pub tok: Tok,
     pub module: String,
     pub owner: Option<u32>,
-    pub params: Vec<(String, Ty, Option<String>)>,
+    pub params: Vec<(String, Ty, Option<BorrowKind>)>,
     /// 函数参数默认值（与 params 同索引）：None 表示必传，Some 表示可选，codegen 用于补全缺失实参
     pub param_defaults: Vec<Option<EPtr>>,
     pub ret: Ty,
     pub generics: Vec<(String, Vec<String>)>,
     pub vis: String,
-    pub is_static: bool,
-    pub is_override: bool,
-    pub is_abstract: bool,
+    pub method_kind: MethodKind,
     /// @nogc：函数体内零堆分配（不出现 `new` 表达式），ax 本来无 GC，此处作为静态承诺
     pub is_nogc: bool,
     /// @deprecated：函数已弃用，引用时发 W1004 警告
@@ -474,10 +473,8 @@ pub struct TypeDef {
     pub tok: Tok,
     pub vis: String,
     pub generics: Vec<(String, Vec<String>)>,
-    /// 抽象类：禁止直接 `new` 实例化，只能作为基类被继承
-    pub is_abstract: bool,
-    /// final 类：禁止被其他类 `extend` 继承
-    pub is_final: bool,
+    /// 类种类：普通类 / 抽象类 / final 类
+    pub class_kind: ClassKind,
     pub fields: Vec<(String, Ty, Option<String>, u32)>,
     pub methods: BTreeMap<String, usize>,
     pub ctors: HashMap<String, usize>,
@@ -629,12 +626,6 @@ pub struct StmtUse {
 /// 1) `free(x)` 时 x 是否正在被借用（E7014）
 /// 2) 借用是否越过了作用域边界（E7015）
 /// 3) move/写入是否越过了活跃借用（E7004 跨语句版本）
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum BorrowKind {
-    Const,   // &x —— 只读借用，多个可共存
-    Mut,     // &mut x —— 可变借用，独占
-}
-
 pub struct Sema<'a> {
     pub mod_: &'a ast::Module,
     pub d: &'a mut Diags,
@@ -896,8 +887,7 @@ impl<'a> Sema<'a> {
                 tok: dummy_tok(),
                 vis: "public".to_string(),
                 generics: Vec::new(),
-                is_abstract: false,
-                is_final: false,
+                class_kind: ClassKind::Regular,
                 fields: Vec::new(),
                 methods: BTreeMap::new(),
                 ctors: HashMap::new(),
@@ -1310,7 +1300,7 @@ impl<'a> Sema<'a> {
         ty_str(ty, Some(&|d| self.namer_name(d)))
     }
 
-    fn new_typedef(&mut self, name: &str, kind: &'static str, tok: &Tok, is_abstract: bool, is_final: bool) -> u32 {
+    fn new_typedef(&mut self, name: &str, kind: &'static str, tok: &Tok, class_kind: ClassKind) -> u32 {
         let id = self.typedefs.len() as u32;
         self.typedef_mod.push(self.cur_mod_prefix.clone());
         self.typedefs.push(TypeDef {
@@ -1320,8 +1310,7 @@ impl<'a> Sema<'a> {
             tok: tok.clone(),
             vis: "public".to_string(),
             generics: Vec::new(),
-            is_abstract,
-            is_final,
+            class_kind,
             fields: Vec::new(),
             methods: BTreeMap::new(),
             ctors: HashMap::new(),
@@ -1656,18 +1645,18 @@ impl<'a> Sema<'a> {
     }
 
     fn register_type(&mut self, item: &'a ast::N<Item>) {
-        let (name, vis, generics, kind, is_abstract, is_final, attrs) = match &item.k {
-            Item::ClassDecl { vis, name, generics, is_abstract, is_final, attrs, .. } => {
-                (name, vis, generics, "class", *is_abstract, *is_final, Some(attrs.as_slice()))
+        let (name, vis, generics, kind, class_kind, attrs) = match &item.k {
+            Item::ClassDecl { vis, name, generics, class_kind, attrs, .. } => {
+                (name, vis, generics, "class", *class_kind, Some(attrs.as_slice()))
             }
             Item::StructDecl { vis, name, generics, attrs, .. } => {
-                (name, vis, generics, "struct", false, false, Some(attrs.as_slice()))
+                (name, vis, generics, "struct", ClassKind::Regular, Some(attrs.as_slice()))
             }
             Item::EnumDecl { vis, name, attrs, .. } => {
-                (name, vis, &Vec::new(), "enum", false, false, Some(attrs.as_slice()))
+                (name, vis, &Vec::new(), "enum", ClassKind::Regular, Some(attrs.as_slice()))
             }
             Item::TypeAlias { vis, name, generics, .. } => {
-                (name, vis, generics, "alias", false, false, None)
+                (name, vis, generics, "alias", ClassKind::Regular, None)
             }
             _ => return,
         };
@@ -1676,7 +1665,7 @@ impl<'a> Sema<'a> {
         if !self.declare_name(&reg, &item.tok, true) {
             return;
         }
-        let id = self.new_typedef(&reg, kind, &item.tok, is_abstract, is_final);
+        let id = self.new_typedef(&reg, kind, &item.tok, class_kind);
         let g: Vec<(String, Vec<String>)> = generics
             .iter()
             .map(|g| (g.name.clone(), g.constraints.clone()))
@@ -1895,9 +1884,7 @@ impl<'a> Sema<'a> {
                 .map(|g| (g.name.clone(), g.constraints.clone()))
                 .collect(),
             vis: vis.clone().unwrap_or_else(|| "public".to_string()),
-            is_static: false,
-            is_override: false,
-            is_abstract: false,
+            method_kind: MethodKind::Plain,
             is_nogc,
             is_deprecated,
             attrs: attrs.clone(),
@@ -1949,7 +1936,7 @@ impl<'a> Sema<'a> {
             return;
         }
         let ret_ty = self.resolve_type(ret);
-        let mut param_tys: Vec<(String, Ty, Option<String>)> = Vec::new();
+        let mut param_tys: Vec<(String, Ty, Option<BorrowKind>)> = Vec::new();
         let mut param_defaults: Vec<Option<EPtr>> = Vec::new();
         for p in params {
             let pt = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, p.k.varargs);
@@ -1967,9 +1954,7 @@ impl<'a> Sema<'a> {
             ret: ret_ty,
             generics: Vec::new(),
             vis: "public".to_string(),
-            is_static: false,
-            is_override: false,
-            is_abstract: false,
+            method_kind: MethodKind::Plain,
             is_nogc: false,
             is_deprecated: false,
             attrs: Vec::new(),
@@ -2599,7 +2584,7 @@ impl<'a> Sema<'a> {
                         TyS::Named(DefId::Id(pid), _) => {
                             if let Some(td) = self.typedefs.get(*pid as usize) {
                                 if td.kind == "class" {
-                                    if td.is_final {
+                                    if td.class_kind.is_final() {
                                         let parent_name = td.name.clone();
                                         self.err(
                                             "E3046",
@@ -2760,9 +2745,7 @@ impl<'a> Sema<'a> {
                         }
                         ast::Member::Method {
                             vis,
-                            is_static,
-                            is_override,
-                            is_abstract,
+                            method_kind,
                             ret,
                             name,
                             targs,
@@ -2785,9 +2768,7 @@ impl<'a> Sema<'a> {
                                     .map(|tp| (tp.name.clone(), tp.constraints.clone()))
                                     .collect(),
                                 vis: vis.clone().unwrap_or_else(|| "public".to_string()),
-                                is_static: *is_static,
-                                is_override: *is_override,
-                                is_abstract: *is_abstract,
+                                method_kind: *method_kind,
                                 is_nogc: false,
                                 is_deprecated: false,
                                 attrs: Vec::new(),
@@ -2849,9 +2830,7 @@ impl<'a> Sema<'a> {
                                 ret: t_void(),
                                 generics: Vec::new(),
                                 vis: "public".to_string(),
-                                is_static: false,
-                                is_override: false,
-                                is_abstract: false,
+                                method_kind: MethodKind::Plain,
                                 is_nogc: false,
                                 is_deprecated: false,
                                 attrs: Vec::new(),
@@ -2920,7 +2899,7 @@ impl<'a> Sema<'a> {
             };
             let tok = self.typedefs[d as usize].tok.clone();
             let module = self.cur_mod_prefix.clone().unwrap_or_default();
-            let specs: &[(String, Ty, Vec<(String, Ty, Option<String>)>)] = &[
+            let specs: &[(String, Ty, Vec<(String, Ty, Option<BorrowKind>)>)] = &[
                 (
                     "equals".to_string(),
                     t_bool(),
@@ -2928,7 +2907,7 @@ impl<'a> Sema<'a> {
                         // enum：C 层为 uint32_t，other 按值传递，不带 borrow
                         vec![("other".to_string(), self_ty.clone(), None)]
                     } else {
-                        vec![("other".to_string(), self_ty.clone(), Some("const".to_string()))]
+                        vec![("other".to_string(), self_ty.clone(), Some(BorrowKind::Const))]
                     },
                 ),
                 ("hashCode".to_string(), t_int(), vec![]),
@@ -2949,9 +2928,7 @@ impl<'a> Sema<'a> {
                     ret: mret.clone(),
                     generics: Vec::new(),
                     vis: "public".to_string(),
-                    is_static: false,
-                    is_override: false,
-                    is_abstract: true,
+                    method_kind: MethodKind::Abstract,
                     is_nogc: false,
                     is_deprecated: false,
                     attrs: Vec::new(),
@@ -2982,16 +2959,16 @@ impl<'a> Sema<'a> {
         if let Some(members) = members_opt {
             for m in members {
                 if let ast::Member::Item(inner) = &m.k {
-                    let (name, kind, generics, is_abstract, is_final) = match &inner.k {
-                        Item::ClassDecl { name, generics, is_abstract, is_final, .. } => {
-                            (name, "class", generics, *is_abstract, *is_final)
+                    let (name, kind, generics, class_kind) = match &inner.k {
+                        Item::ClassDecl { name, generics, class_kind, .. } => {
+                            (name, "class", generics, *class_kind)
                         }
-                        Item::StructDecl { name, generics, .. } => (name, "struct", generics, false, false),
-                        Item::EnumDecl { name, .. } => (name, "enum", &Vec::new(), false, false),
-                        Item::TypeAlias { name, generics, .. } => (name, "alias", generics, false, false),
+                        Item::StructDecl { name, generics, .. } => (name, "struct", generics, ClassKind::Regular),
+                        Item::EnumDecl { name, .. } => (name, "enum", &Vec::new(), ClassKind::Regular),
+                        Item::TypeAlias { name, generics, .. } => (name, "alias", generics, ClassKind::Regular),
                         _ => continue,
                     };
-                    let nid = self.new_typedef(name, kind, &inner.tok, is_abstract, is_final);
+                    let nid = self.new_typedef(name, kind, &inner.tok, class_kind);
                     let g: Vec<(String, Vec<String>)> = generics
                         .iter()
                         .map(|g| (g.name.clone(), g.constraints.clone()))
@@ -3056,7 +3033,7 @@ impl<'a> Sema<'a> {
 
         for m in methods {
             // 扩展成员只允许 Member::Method
-            let ast::Member::Method { vis: _, is_static: _, is_override: _, is_abstract: _, ret, name, targs, params, body } = &m.k else {
+            let ast::Member::Method { vis: _, method_kind: _, ret, name, targs, params, body } = &m.k else {
                 self.err("E3036", &m.tok, "文稿 6.1", "扩展块内只能声明方法", &[]);
                 continue;
             };
@@ -3099,10 +3076,8 @@ impl<'a> Sema<'a> {
                     .map(|tp| (tp.name.clone(), tp.constraints.clone()))
                     .collect(),
                 vis: "public".to_string(),
-                is_static: false,
-                is_override: false,
-                                is_abstract: false,
-                                is_nogc: false,
+                method_kind: MethodKind::Plain,
+                is_nogc: false,
                 is_deprecated: false,
                 attrs: Vec::new(),
                 body: Some(body),
@@ -3123,7 +3098,7 @@ impl<'a> Sema<'a> {
             let fid = self.funcs.len() - 1;
 
             // 解析参数类型
-            let mut ps: Vec<(String, Ty, Option<String>)> = Vec::new();
+            let mut ps: Vec<(String, Ty, Option<BorrowKind>)> = Vec::new();
             let mut defaults: Vec<Option<EPtr>> = Vec::new();
             for p in params {
                 let ty = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, p.k.varargs);
@@ -3656,7 +3631,7 @@ impl<'a> Sema<'a> {
                 let ptypes: Vec<Ty> = self.typedefs[pd as usize].ctors.get(&parent_name)
                     .map(|&c| self.funcs[c].params.iter().map(|p| p.1.clone()).collect())
                     .unwrap_or_default();
-                let borrows: Vec<Option<String>> = self.typedefs[pd as usize].ctors.get(&parent_name)
+                let borrows: Vec<Option<BorrowKind>> = self.typedefs[pd as usize].ctors.get(&parent_name)
                     .map(|&c| self.funcs[c].params.iter().map(|p| p.2.clone()).collect())
                     .unwrap_or_default();
                 self.check_call_args(args, Some(&ptypes), Some(&borrows), 0);
@@ -3739,7 +3714,7 @@ impl<'a> Sema<'a> {
                 let entries: Vec<(String, BorrowKind)> = self
                     .active_borrows
                     .iter()
-                    .map(|(p, k)| (p.clone(), *k))
+                    .map(|(p, k)| (p.clone(), k.clone()))
                     .collect();
                 let mut to_remove: Vec<String> = Vec::new();
                 for (place, kind) in entries.iter() {
@@ -3774,7 +3749,7 @@ impl<'a> Sema<'a> {
         }
 
         let is_void = matches!(&*ret, TyS::Void);
-        let is_abs = self.funcs[f].is_abstract;
+        let is_abs = self.funcs[f].method_kind.is_abstract();
         if !is_abs && !is_void && !self.in_main && !self.block_returns(body) {
             self.err("E2006", &tok, "文稿 9.4", "函数 `{0}` 存在没有 return 的路径", &[&name]);
         }
@@ -3850,7 +3825,7 @@ impl<'a> Sema<'a> {
             if has_fields && check_ctor_vis {
                 // 方案 B：成员默认 public，不再检查 vis 缺失（E3037 已废除）
                 let no_ctor = self.typedefs[d as usize].ctors.is_empty();
-                if no_ctor && !self.typedefs[d as usize].is_final {
+                if no_ctor && !self.typedefs[d as usize].class_kind.is_final() {
                     // E3008: 类有字段但没有 constructor（final 类不可被 extend，无需强制 constructor）
                     let disp = self.disp_tyname(d);
                     self.err("E3008", &tok, "文稿 6.1", "类 `{0}` 有字段但没有 constructor", &[&disp]);
@@ -3895,7 +3870,7 @@ impl<'a> Sema<'a> {
                 // @data 自动生成的 equals/hashCode/toString 后端会生成真实 C 实现，不视为真正的抽象方法
                 let is_data_autogen = self.typedefs[d as usize].is_data
                     && matches!(mname.as_str(), "equals" | "hashCode" | "toString");
-                if !self.typedefs[d as usize].is_abstract && fi.is_abstract && !is_data_autogen {
+                if !self.typedefs[d as usize].class_kind.is_abstract() && fi.method_kind.is_abstract() && !is_data_autogen {
                     self.err("E4001", &m_tok, "文稿 6.2", "非抽象类不能声明抽象方法 `{0}`", &[mname]);
                 }
                 let pm = match parent {
@@ -3904,7 +3879,7 @@ impl<'a> Sema<'a> {
                 };
                 let (m_ov, m_tok) = {
                     let fi = &self.funcs[*m];
-                    (fi.is_override, fi.tok.clone())
+                    (fi.method_kind.is_override(), fi.tok.clone())
                 };
                 if let Some(pm) = pm {
                     if !m_ov {
@@ -3932,16 +3907,16 @@ impl<'a> Sema<'a> {
                 }
             }
             // 非抽象类必须实现父类的所有抽象方法
-            if !self.typedefs[d as usize].is_abstract {
+            if !self.typedefs[d as usize].class_kind.is_abstract() {
                 if let Some(p) = parent {
                     let parent_abs: Vec<(String, usize)> = self.typedefs[p as usize]
                         .methods
                         .iter()
-                        .filter(|(_, &mi)| self.funcs[mi].is_abstract)
+                        .filter(|(_, &mi)| self.funcs[mi].method_kind.is_abstract())
                         .map(|(n, &mi)| (n.clone(), mi))
                         .collect();
                     for (pn, pi) in &parent_abs {
-                        let overridden = methods.iter().any(|(n, mi)| n == pn && self.funcs[*mi].is_override);
+                        let overridden = methods.iter().any(|(n, mi)| n == pn && self.funcs[*mi].method_kind.is_override());
                         if !overridden {
                             let ptok = self.funcs[*pi].tok.clone();
                             self.err("E3047", &ptok, "文稿 6.2", "抽象方法 `{0}` 未在子类 `{1}` 中实现", &[pn, &name]);
@@ -3999,7 +3974,7 @@ impl<'a> Sema<'a> {
     fn collect_this_assign(&self, block: &ast::Block, out: &mut HashSet<String>) {
         for s in &block.stmts {
             match &s.k {
-                Stmt::Simple { lhs, op, .. } if op.as_deref() == Some("=") => {
+                Stmt::Simple { lhs, op: Some(AssignOp::Assign), .. } => {
                     if let Expr::FieldAccess { recv, name } = &lhs.k {
                         if matches!(recv.k, Expr::This) {
                             out.insert(name.clone());
@@ -4189,10 +4164,10 @@ impl<'a> Sema<'a> {
                     .collect();
                 out.push(format!("  generics: {}", gs.join(", ")));
             }
-            if fi.is_static {
+            if fi.method_kind.is_static() {
                 out.push("  static".to_string());
             }
-            if fi.is_override {
+            if fi.method_kind.is_override() {
                 out.push("  override".to_string());
             }
             if let Some(owner) = fi.owner {

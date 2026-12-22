@@ -1,4 +1,4 @@
-// axc/std/base64.ax —— axlang 标准库 base64 模块（纯 ax 实现，无 extern "C")
+// axc/std/base64.ax —— axlang 标准库 base64 模块（纯 ax 实现，无 extern "C"）
 // [EXT] 扩展标准库：基本可用，冻结，不追加新特性
 //
 // 对标 Go encoding/base64（RFC 4648 标准编码，无换行）。
@@ -9,7 +9,7 @@
 // ax 代码中通过 std.base64.encode(...) 调用模块级函数。
 
 // Base64 字母表（RFC 4648 标准）
-const string base64Chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+const base64Chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 
 // ---------- 模块级函数（camelCase 命名） ----------
 
@@ -20,32 +20,28 @@ const string base64Chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz
  * 输出参数：string - Base64 编码后的字符串
  */
 string encode(int[] input) {
-    string result = ""
-    int buffer = 0
-    int bitsInBuffer = 0
-    int i = 0
-    while i < input.len() {
+    var result= ""
+    var buffer= 0
+    var bitsInBuffer= 0
+    for i in 0..input.len() {
         buffer = (buffer << 8) | (input[i] & 0xFF)
         bitsInBuffer = bitsInBuffer + 8
-        while bitsInBuffer >= 6 {
+        for bitsInBuffer >= 6 {
             bitsInBuffer = bitsInBuffer - 6
-            int index = (buffer >> bitsInBuffer) & 63
-            string ch = base64Chars.at(index) ?? ""
+            var index= (buffer >> bitsInBuffer) & 63
+            var ch= base64Chars.at(index) ?? ""
             result = result + ch
         }
-        i = i + 1
     }
     if bitsInBuffer > 0 {
-        int index = (buffer << (6 - bitsInBuffer)) & 63
-        string ch = base64Chars.at(index) ?? ""
+        var index= (buffer << (6 - bitsInBuffer)) & 63
+        var ch= base64Chars.at(index) ?? ""
         result = result + ch
     }
     // 补齐填充字符，使总长度为 4 的倍数
-    int padding = (4 - (result.len() % 4)) % 4
-    int p = 0
-    while p < padding {
+    var padding= (4 - (result.len() % 4)) % 4
+    for p in 0..padding {
         result = result + "="
-        p = p + 1
     }
     return result
 }
@@ -57,36 +53,34 @@ string encode(int[] input) {
  * 输出参数：int[] - 解码后的字节数组，解码失败返回空数组
  */
 int[] decode(string input) {
-    int[] result = []
-    int buffer = 0
-    int bitsInBuffer = 0
+    var result: int[]= []
+    var buffer= 0
+    var bitsInBuffer= 0
     // 去掉尾部填充字符 '='（码点 61）
-    int paddedLen = input.len()
-    while paddedLen > 0 {
-        int cp = input.codepointAt(paddedLen - 1) ?? 0
+    var paddedLen= input.len()
+    for paddedLen > 0 {
+        var cp= input.codepointAt(paddedLen - 1) ?? 0
         if cp == 61 {
             paddedLen = paddedLen - 1
         } else {
             break
         }
     }
-    int i = 0
-    while i < paddedLen {
-        int cp = input.codepointAt(i) ?? 0
-        int index = base64IndexOfByCp(cp)
+    for i in 0..paddedLen {
+        var cp= input.codepointAt(i) ?? 0
+        var index= base64IndexOfByCp(cp)
         if index < 0 {
             // 解码失败，停止解码
             break
         }
         buffer = (buffer << 6) | index
         bitsInBuffer = bitsInBuffer + 6
-        while bitsInBuffer >= 8 {
+        for bitsInBuffer >= 8 {
             bitsInBuffer = bitsInBuffer - 8
-            int byteVal = (buffer >> bitsInBuffer) & 0xFF
+            var byteVal= (buffer >> bitsInBuffer) & 0xFF
             buffer = buffer & ((1 << bitsInBuffer) - 1)
             result.push(byteVal)
         }
-        i = i + 1
     }
     return result
 }

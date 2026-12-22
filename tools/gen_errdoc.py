@@ -2,12 +2,12 @@
 """生成 docs/ERRORS.md（多语言错误清单）并校验目录与调用点的一致性。
 
 单一事实源：
-  - 外部多语言配置：axc/loc/zh.json、axc/loc/en.json（{ code: { zh模板: 对应语言模板 } }，
+  - 外部统一多语言配置：axc/loc/messages.json（{ code: { msg_id: { zh: 模板, en: 翻译 } } }，
     支持同一 code 下多条不同语境的模板；涵盖 E 错误码与 W 警告码）
   - 调用点中文模板：rust/src 各报错调用点（`.err` / `.fail` / 直接 `d.error(...)`）
 
 用法：python tools/gen_errdoc.py
-  - 读取 axc/loc/zh.json / axc/loc/en.json 作为目录源；
+  - 读取 axc/loc/messages.json 作为目录源；
   - 扫描调用点，若目录缺条目或调用点缺翻译则报错退出；
   - 生成 docs/ERRORS.md（码 + 中文释义 + 英文释义 + 出处）。
 """
@@ -16,8 +16,7 @@ import os, re, sys, collections, datetime, json
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "rust", "src")
 LOC_DIR = os.path.join(ROOT, "axc", "loc")
-ZH_JSON = os.path.join(LOC_DIR, "zh.json")
-EN_JSON = os.path.join(LOC_DIR, "en.json")
+MSGID_JSON = os.path.join(LOC_DIR, "messages.json")
 OUT = os.path.join(ROOT, "docs", "ERRORS.md")
 
 
@@ -74,21 +73,19 @@ def unesc(z):
     return z.replace('\\n', '\n').replace('\\t', '\t').replace('\\"', '"').replace('\\\\', '\\')
 
 
-def load_catalog(zh_path, en_path):
-    """读 axc/loc/zh.json + axc/loc/en.json -> {(code, zh): en}。
+def load_catalog(msg_path):
+    """读 axc/loc/messages.json -> {(code, zh): en}。
 
-    zh.json: { code: { zh_template: zh_template } }
-    en.json: { code: { zh_template: en_translation } }（缺失者回退 zh 模板）
+    messages.json: { code: { msg_id: { zh: 模板, en: 翻译 } } }
+    （缺失 en 时回退 zh 模板）
     """
-    with open(zh_path, encoding="utf-8") as f:
-        zh_raw = json.load(f)
-    with open(en_path, encoding="utf-8") as f:
-        en_raw = json.load(f)
+    with open(msg_path, encoding="utf-8") as f:
+        raw = json.load(f)
     entries = {}
-    for code, zh_map in zh_raw.items():
-        en_map = en_raw.get(code, {})
-        for zh_tpl, _ in zh_map.items():
-            en_tpl = en_map.get(zh_tpl, zh_tpl)
+    for code, msg_map in raw.items():
+        for _msg_id, entry in msg_map.items():
+            zh_tpl = entry.get("zh", "")
+            en_tpl = entry.get("en", zh_tpl)
             entries[(code, zh_tpl)] = en_tpl
     return entries
 
@@ -136,7 +133,7 @@ def scan_sites():
 
 
 def main():
-    catalog = load_catalog(ZH_JSON, EN_JSON)
+    catalog = load_catalog(MSGID_JSON)
     rules = scan_sites()
 
     # 直接调用站点的模板不在扫描范围（写在 tr(...) 内），补充已知条目

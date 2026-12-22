@@ -5,7 +5,7 @@
 //! 每个入口把结果写进 `Sema::slots`（键 = 节点 id），backend 只读不查。
 
 use crate::frontend::ast;
-use crate::frontend::ast::{Expr, IfTail, IsTypeKind, Stmt};
+use crate::frontend::ast::{AssignOp, Expr, IfTail, IncDecOp, IsTypeKind, Stmt};
 use crate::frontend::lexer::Tok;
 use crate::sema::{BorrowKind, ConstVal, Res, ScopeNode, Sema, StmtUse, UseKind, VarInfo, VarState};
 use crate::types::*;
@@ -122,7 +122,7 @@ impl<'a> Sema<'a> {
                 let entries: Vec<(String, BorrowKind)> = self
                     .active_borrows
                     .iter()
-                    .map(|(p, k)| (p.clone(), *k))
+                    .map(|(p, k)| (p.clone(), k.clone()))
                     .collect();
                 let mut to_remove: Vec<String> = Vec::new();
                 for (place, kind) in entries.iter() {
@@ -846,7 +846,7 @@ impl<'a> Sema<'a> {
         if let Some(d) = incdec {
             let t = self.check_expr(lhs, None);
             if !(is_int(&t) || matches!(&*t, TyS::Float | TyS::Decimal)) {
-                self.err("E4009", &lhs.tok, "文稿 11.1", "`{0}` 只能用于数值", &[&d]);
+                self.err("E4009", &lhs.tok, "文稿 11.1", "`{0}` 只能用于数值", &[&d.as_str()]);
             }
             if let Expr::Path { segs, .. } = &lhs.k {
                 if let Some(v) = self.lookup_var(&segs[0]) {
@@ -858,14 +858,14 @@ impl<'a> Sema<'a> {
                     self.reset_narrow(&segs[0]);
                 }
             } else if !self.is_place(lhs) {
-                self.err("E4001", &lhs.tok, "文稿 11.1", "`{0}` 左侧必须是可写位置", &[&d]);
+                self.err("E4001", &lhs.tok, "文稿 11.1", "`{0}` 左侧必须是可写位置", &[&d.as_str()]);
             }
             return;
         }
         // O-3：重新赋值可复活。对直接变量左值先放回 Live 再取类型——
         // 否则"读左值"本身就触发 E7001，而 `b = new Buf(4)` 恰是复活动作。
         // 字段/元素左值不在此列：对已 move 的对象写字段仍是 use-after-move。
-        if op.as_deref() == Some("=") {
+        if matches!(op, Some(AssignOp::Assign)) {
             if let Expr::Path { segs, .. } = &lhs.k {
                 if let Some(v) = self.lookup_var(&segs[0]) {
                     if v.borrow().state == VarState::Moved {
@@ -875,7 +875,7 @@ impl<'a> Sema<'a> {
             }
         }
         // 范围赋值：arr[lo..hi] = rhs / arr[lo..=hi] = rhs
-        if op.as_deref() == Some("=") {
+        if matches!(op, Some(AssignOp::Assign)) {
             if let Expr::Index { recv, index } = &lhs.k {
                 if let Expr::Range { lo, hi, inclusive } = &index.k {
                     let rhs = rhs.as_ref().unwrap();
@@ -904,7 +904,7 @@ impl<'a> Sema<'a> {
             }
             Some(o) => o.clone(),
         };
-        if !self.is_place(lhs) && (op == "=" || op == "??=") {
+        if !self.is_place(lhs) && matches!(op, AssignOp::Assign | AssignOp::NullAssign) {
             self.err("E4001", &lhs.tok, "文稿 11.1", "赋值左侧必须是可写位置", &[]);
         }
         // const 不可写
@@ -919,7 +919,7 @@ impl<'a> Sema<'a> {
         let rhs = rhs.as_ref().unwrap();
         // ??= 空合并赋值：lhs ??= rhs ≡ if (!lhs.has) { lhs = rhs; }
         // lhs 必须是可空类型（Nullable/Null）且为可写位置（已在上一行 is_place 检查）
-        if op == "??=" {
+        if matches!(op, AssignOp::NullAssign) {
             let inner = match &*t {
                 TyS::Nullable(i) => i.clone(),
                 TyS::Null => t_object(),
@@ -954,9 +954,9 @@ impl<'a> Sema<'a> {
             self.sl(s.id).ty = Some(inner);
             return;
         }
-        let rhs_exp = if op == "=" { Some(t.clone()) } else { None };
+        let rhs_exp = if matches!(op, AssignOp::Assign) { Some(t.clone()) } else { None };
         self.check_expr(rhs, rhs_exp.as_ref());
-        if op == "=" {
+        if matches!(op, AssignOp::Assign) {
             self.coerce(rhs, &t, "赋值");
             if self.moves(&t) {
                 self.take(rhs);
@@ -981,8 +981,7 @@ impl<'a> Sema<'a> {
             return;
         }
         // 组合赋值：按等价的二元运算检查，转换信息随之丢弃（历史行为，测试钉死）
-        let op0 = &op[0..1];
-        if let Some(binop) = ast::BinaryOp::from_str(op0) {
+        if let Some(binop) = op.to_binop() {
             let _ = self.check_binary(s.id, &binop, lhs, rhs, None);
         }
         self.coerce(rhs, &t, "组合赋值");
@@ -2036,7 +2035,7 @@ impl<'a> Sema<'a> {
                                     .zip(generic_args.iter())
                                     .map(|((g, _), t)| (g.clone(), t.clone()))
                                     .collect();
-                                let params2: Vec<(String, Ty, Option<String>)> = params
+                                let params2: Vec<(String, Ty, Option<BorrowKind>)> = params
                                     .iter()
                                     .map(|(n, t, b)| {
                                         let t2 = self.subst_ty(t, &subst_map);

@@ -20,15 +20,13 @@ import std.file
  * 修订日期：2026-12-01
  */
 string[][] readAll(File r) {
-    string content = std.file.readAll(r)
-    string[] lines = content.split("\n")
-    int n = lines.len()
-    string[][] records = []
+    var content= std.file.readAll(r)
+    var lines= content.split("\n")
+    var n= lines.len()
+    var records: string[][]= []
     records.resize(n)
-    int i = 0
-    while i < n {
+    for i in 0..n {
         records[i] = lines[i].split(",")
-        i = i + 1
     }
     free(lines)
     return records
@@ -42,15 +40,13 @@ string[][] readAll(File r) {
  * 修订日期：2026-12-01
  */
 int write(File w, string[] record) {
-    int n = record.len()
-    string line = ""
-    int i = 0
-    while i < n {
+    var n= record.len()
+    var line= ""
+    for i in 0..n {
         if i > 0 {
             line = line + ","
         }
         line = line + record[i]
-        i = i + 1
     }
     return std.file.writeLine(w, line)
 }

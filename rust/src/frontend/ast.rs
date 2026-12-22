@@ -26,6 +26,32 @@ pub struct Module {
 
 // ---------------------------------------------------------------- 声明
 
+/// 类种类：普通类 / 抽象类 / final 类。三者互斥，用枚举替代 is_abstract/is_final 两个 bool。
+#[derive(Clone, Debug, PartialEq, Eq, Copy)]
+pub enum ClassKind {
+    Regular,
+    Abstract,
+    Final,
+}
+
+impl ClassKind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ClassKind::Regular => "class",
+            ClassKind::Abstract => "abstract class",
+            ClassKind::Final => "final class",
+        }
+    }
+
+    pub fn is_abstract(&self) -> bool {
+        matches!(self, ClassKind::Abstract)
+    }
+
+    pub fn is_final(&self) -> bool {
+        matches!(self, ClassKind::Final)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub enum Item {
     Import {
@@ -66,8 +92,7 @@ pub enum Item {
     },
     ClassDecl {
         vis: Option<String>,
-        is_abstract: bool,
-        is_final: bool,
+        class_kind: ClassKind,
         name: String,
         generics: Vec<TypeParam>,
         /// 单一父类（单继承 `class Dog : Animal`）。None 表示无父类。
@@ -142,6 +167,38 @@ pub enum MacroBody {
     Block(Block),
 }
 
+/// 方法种类：普通方法 / static / override / abstract。四者互斥，用枚举替代 is_static/is_override/is_abstract 三个 bool。
+#[derive(Clone, Debug, PartialEq, Eq, Copy)]
+pub enum MethodKind {
+    Plain,
+    Static,
+    Override,
+    Abstract,
+}
+
+impl MethodKind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            MethodKind::Plain => "method",
+            MethodKind::Static => "static method",
+            MethodKind::Override => "override method",
+            MethodKind::Abstract => "abstract method",
+        }
+    }
+
+    pub fn is_static(&self) -> bool {
+        matches!(self, MethodKind::Static)
+    }
+
+    pub fn is_override(&self) -> bool {
+        matches!(self, MethodKind::Override)
+    }
+
+    pub fn is_abstract(&self) -> bool {
+        matches!(self, MethodKind::Abstract)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub enum Member {
     Field {
@@ -160,11 +217,10 @@ pub enum Member {
         init: Option<(String, Vec<N<Arg>>)>,
         body: Block,
     },
+
     Method {
         vis: Option<String>,
-        is_static: bool,
-        is_override: bool,
-        is_abstract: bool,
+        method_kind: MethodKind,
         ret: TPtr,
         name: String,
         /// 方法级类型形参（P2 泛型方法）：`public T pick<T>(T a, T b)`——
@@ -194,7 +250,8 @@ pub struct TypeParam {
 
 #[derive(Clone, Debug)]
 pub struct Param {
-    pub borrow: Option<String>, // None | "mut" | "const"
+    /// None 表示普通按值参数；Some(BorrowKind::Const) 表示 `ref const`；Some(BorrowKind::Mut) 表示 `ref` / `ref mut`。
+    pub borrow: Option<BorrowKind>,
     pub ty: TPtr,
     pub name: String,
     pub varargs: bool,          // true 表示该参数为可变参数 (...)，须为最后一个参数
@@ -224,14 +281,101 @@ pub struct Block {
     pub stmts: Vec<SPtr>,
 }
 
-/// `select` 的单个分支：`case <chanop> { body }`。`op` 为 `"<-"`，方向由
-/// sema/codegen 按操作数类型判断（lhs 为 Channel 发送，rhs 为 Channel 接收）。
+/// `select` 的单个分支：`case <chanop> { body }`。
+/// 通道方向（发送/接收）由 sema/codegen 按 lhs/rhs 的静态类型判断，无需在 AST 中冗余存储 op 字符串。
 #[derive(Clone, Debug)]
 pub struct SelectCase {
-    pub op: String,
     pub lhs: EPtr,
     pub rhs: EPtr,
     pub body: Block,
+}
+
+/// 赋值运算符：`=`、`+=`、`-=`、`*=`、`/=`、`%=`、`??=`。
+/// 复合赋值的首字符可映射为等价的 BinaryOp（用于 codegen 复用 binop_c）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AssignOp {
+    Assign,       // =
+    AddAssign,    // +=
+    SubAssign,    // -=
+    MulAssign,    // *=
+    DivAssign,    // /=
+    ModAssign,    // %=
+    NullAssign,   // ??=
+}
+
+impl AssignOp {
+    /// 映射为等价的 BinaryOp（复合赋值可复用二元运算 codegen）
+    pub fn to_binop(&self) -> Option<BinaryOp> {
+        match self {
+            AssignOp::AddAssign => Some(BinaryOp::Add),
+            AssignOp::SubAssign => Some(BinaryOp::Sub),
+            AssignOp::MulAssign => Some(BinaryOp::Mul),
+            AssignOp::DivAssign => Some(BinaryOp::Div),
+            AssignOp::ModAssign => Some(BinaryOp::Mod),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            AssignOp::Assign => "=",
+            AssignOp::AddAssign => "+=",
+            AssignOp::SubAssign => "-=",
+            AssignOp::MulAssign => "*=",
+            AssignOp::DivAssign => "/=",
+            AssignOp::ModAssign => "%=",
+            AssignOp::NullAssign => "??=",
+        }
+    }
+
+    /// 从 token kind 字符串解析赋值运算符。
+    pub fn from_str(s: &str) -> Option<Self> {
+        match s {
+            "=" => Some(AssignOp::Assign),
+            "+=" => Some(AssignOp::AddAssign),
+            "-=" => Some(AssignOp::SubAssign),
+            "*=" => Some(AssignOp::MulAssign),
+            "/=" => Some(AssignOp::DivAssign),
+            "%=" => Some(AssignOp::ModAssign),
+            "??=" => Some(AssignOp::NullAssign),
+            _ => None,
+        }
+    }
+}
+
+/// 自增/自减运算符：`++x` / `--x` / `x++` / `x--`。
+/// 当前 parser 只产出后置（PostInc/PostDec），前置由一元运算符路径处理，
+/// 枚举保留全量以供将来扩展。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum IncDecOp {
+    PreInc,
+    PreDec,
+    PostInc,
+    PostDec,
+}
+
+impl IncDecOp {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            IncDecOp::PreInc => "++",
+            IncDecOp::PreDec => "--",
+            IncDecOp::PostInc => "++",
+            IncDecOp::PostDec => "--",
+        }
+    }
+
+    pub fn is_inc(&self) -> bool {
+        matches!(self, IncDecOp::PreInc | IncDecOp::PostInc)
+    }
+
+    /// 从 token kind 字符串解析自增自减运算符（parser 中为后置形式）。
+    pub fn from_str(s: &str) -> Option<Self> {
+        match s {
+            "++" => Some(IncDecOp::PostInc),
+            "--" => Some(IncDecOp::PostDec),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -263,9 +407,9 @@ pub enum Stmt {
     /// 表达式语句 / 赋值 / 后缀 ++ --
     Simple {
         lhs: EPtr,
-        op: Option<String>,
+        op: Option<AssignOp>,
         rhs: Option<EPtr>,
-        incdec: Option<String>,
+        incdec: Option<IncDecOp>,
     },
     /// 并行元组赋值：`a, b = b, a` / `x, y = f()`（右侧先全部求值，再按位置解构给左侧）
     /// 借鉴 Python `a, b = b, a`，编译期展开为临时变量 + 逐个赋值，C11 后端无感知。
@@ -455,6 +599,23 @@ pub enum RefKind {
     Shared,
     /// `&mut x`：可变引用，可读写。
     Mutable,
+}
+
+/// 参数 / 变量的引用修饰：None 表示普通按值传递，Some 表示按引用传递。
+/// 与 `RefKind` 并列，语义上 `Const` 对应 `ref const`（只读引用），`Mut` 对应 `ref` / `ref mut`（可变引用）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BorrowKind {
+    Const,
+    Mut,
+}
+
+impl std::fmt::Display for BorrowKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            BorrowKind::Const => write!(f, "ref const "),
+            BorrowKind::Mut => write!(f, "ref mut "),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -945,24 +1106,26 @@ fn dump_member(m: &Member, ind: usize, out: &mut Vec<String>) {
         }
         Member::Method {
             vis,
-            is_static,
-            is_override,
-            is_abstract,
+            method_kind,
             ret,
             name,
             targs: _,
             params,
             body,
         } => {
+            let kind_s = match method_kind {
+                MethodKind::Static => " static",
+                MethodKind::Override => " override",
+                MethodKind::Abstract => " abstract",
+                MethodKind::Plain => "",
+            };
             w(
                 out,
                 ind,
                 format!(
-                    "METHOD {}{}{}{} vis={} ret={}",
+                    "METHOD{} {} vis={} ret={}",
                     name,
-                    if *is_static { " is_static" } else { "" },
-                    if *is_override { " override" } else { "" },
-                    if *is_abstract { " abstract" } else { "" },
+                    kind_s,
                     vis_s(vis),
                     ex_ty(ret)
                 ),
@@ -1021,12 +1184,17 @@ fn dump_stmt(s: &Stmt, tok: &Tok, ind: usize, out: &mut Vec<String>) {
             incdec,
         } => {
             if let Some(d) = incdec {
-                w(out, ind, format!("EXPR {}{}", ex(lhs), d));
+                w(out, ind, format!("EXPR {}{}", ex(lhs), d.as_str()));
             } else if let Some(op) = op {
                 w(
                     out,
                     ind,
-                    format!("{} {} {}", ex(lhs), op, rhs.as_ref().map(ex).unwrap_or_default()),
+                    format!(
+                        "{} {} {}",
+                        ex(lhs),
+                        op.as_str(),
+                        rhs.as_ref().map(ex).unwrap_or_default()
+                    ),
                 );
             } else {
                 w(out, ind, format!("EXPR {}", ex(lhs)));
@@ -1123,7 +1291,7 @@ fn dump_stmt(s: &Stmt, tok: &Tok, ind: usize, out: &mut Vec<String>) {
         Stmt::Select { cases, default } => {
             w(out, ind, "SELECT".to_string());
             for c in cases {
-                w(out, ind + 1, format!("CASE {} {} {}", c.op, ex(&c.lhs), ex(&c.rhs)));
+                w(out, ind + 1, format!("CASE <- {} {}", ex(&c.lhs), ex(&c.rhs)));
                 dump_block(&c.body, ind + 2, out);
             }
             if let Some(d) = default {
@@ -1252,9 +1420,9 @@ fn dump_params(ps: &[N<Param>]) -> String {
     let out: Vec<String> = ps
         .iter()
         .map(|p| {
-            let pre = match p.k.borrow.as_deref() {
-                Some("const") => "ref const ",
-                Some("mut") => "ref mut ",
+            let pre = match p.k.borrow.as_ref() {
+                Some(BorrowKind::Const) => "ref const ",
+                Some(BorrowKind::Mut) => "ref mut ",
                 _ => "",
             };
             let var = if p.k.varargs { "..." } else { "" };

@@ -16,7 +16,7 @@
 mod codegen_expr;
 mod codegen_fn;
 
-use crate::frontend::ast;
+use crate::frontend::ast::{self, BorrowKind, MethodKind};
 use crate::sema::{
     ConstVal, MultiRecTransform, MutualRecTransform, Sema, TypeDef, STDLIB_MODULES,
 };
@@ -2052,8 +2052,8 @@ void Reset_Handler(void) {
             .iter()
             .map(|(name, ty, borrow)| {
                 let ct = if borrow.is_some() {
-                    match borrow.as_deref() {
-                        Some("const") => format!("const {}*", self.ct(ty)),
+                    match borrow.as_ref() {
+                        Some(BorrowKind::Const) => format!("const {}*", self.ct(ty)),
                         _ => format!("{}*", self.ct(ty)),
                     }
                 } else {
@@ -2437,8 +2437,8 @@ void Reset_Handler(void) {
         let mut acc_params: Vec<String> = Vec::new();
         for (name, ty, borrow) in &f.params {
             let ct_str = if borrow.is_some() {
-                match borrow.as_deref() {
-                    Some("const") => format!("const {}*", self.ct(ty)),
+                match borrow.as_ref() {
+                    Some(BorrowKind::Const) => format!("const {}*", self.ct(ty)),
                     _ => format!("{}*", self.ct(ty)),
                 }
             } else {
@@ -2552,8 +2552,8 @@ void Reset_Handler(void) {
         let mut orig_params: Vec<String> = Vec::new();
         for (name, ty, borrow) in &f.params {
             let ct_str = if borrow.is_some() {
-                match borrow.as_deref() {
-                    Some("const") => format!("const {}*", self.ct(ty)),
+                match borrow.as_ref() {
+                    Some(BorrowKind::Const) => format!("const {}*", self.ct(ty)),
                     _ => format!("{}*", self.ct(ty)),
                 }
             } else {
@@ -2706,8 +2706,8 @@ void Reset_Handler(void) {
         for (name, ty, borrow) in &f.params {
             let ct = self.ct(ty);
             let ct_str = if borrow.is_some() {
-                match borrow.as_deref() {
-                    Some("const") => format!("const {}*", ct),
+                match borrow.as_ref() {
+                    Some(BorrowKind::Const) => format!("const {}*", ct),
                     _ => format!("{}*", ct),
                 }
             } else {
@@ -2996,8 +2996,8 @@ void Reset_Handler(void) {
         for (name, ty, borrow) in &f.params {
             let ct = self.ct(ty);
             let ct_str = if borrow.is_some() {
-                match borrow.as_deref() {
-                    Some("const") => format!("const {}*", ct),
+                match borrow.as_ref() {
+                    Some(BorrowKind::Const) => format!("const {}*", ct),
                     _ => format!("{}*", ct),
                 }
             } else {
@@ -3454,7 +3454,7 @@ void Reset_Handler(void) {
         let nm = format!("{}__init_{}", self.class_name(d), ctor_name);
         // 槽键：实例类的 ctor 是实例函数，用它的实例号；普通类回 0
         self.cur_inst = self.s.inst_slot_of.get(&ctor_fid).copied().unwrap_or(0);
-        let ctor_params: Vec<(String, Ty, Option<String>)> = self.s.funcs[ctor_fid].params.clone();
+        let ctor_params: Vec<(String, Ty, Option<BorrowKind>)> = self.s.funcs[ctor_fid].params.clone();
         let erase = self.shared_class_name(d).is_some();
         let mut ps = vec!["void* self_".to_string()];
         for (n, t, _b) in &ctor_params {
@@ -3569,7 +3569,7 @@ void Reset_Handler(void) {
         while let Some(c) = cur {
             let cd = &self.s.typedefs[c as usize];
             if let Some(&fid) = cd.methods.get(name) {
-                if !self.s.funcs[fid].is_static {
+                if !self.s.funcs[fid].method_kind.is_static() {
                     return Some(c);
                 }
             }
@@ -3594,7 +3594,7 @@ void Reset_Handler(void) {
             let cd = self.s.typedefs[c as usize].clone();
             for (name, &fid) in &cd.methods {
                 let f = &self.s.funcs[fid];
-                if f.is_static {
+                if f.method_kind.is_static() {
                     continue;
                 }
                 // 扩展方法不进入虚表
@@ -3628,7 +3628,7 @@ void Reset_Handler(void) {
         while let Some(c) = cur {
             let cd = &self.s.typedefs[c as usize];
             if let Some(&fid) = cd.methods.get(name) {
-                if !self.s.funcs[fid].is_static && !self.s.funcs[fid].is_extension {
+                if !self.s.funcs[fid].method_kind.is_static() && !self.s.funcs[fid].is_extension {
                     return c;
                 }
             }

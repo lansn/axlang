@@ -17,10 +17,10 @@ extern "C" {
 }
 
 // 哈希类型常量
-const int HMAC_MD5 = 0
-const int HMAC_SHA1 = 1
-const int HMAC_SHA256 = 2
-const int HMAC_SHA512 = 3
+const HMAC_MD5 = 0
+const HMAC_SHA1 = 1
+const HMAC_SHA256 = 2
+const HMAC_SHA512 = 3
 
 // ---------- 模块级函数（camelCase 命名） ----------
 

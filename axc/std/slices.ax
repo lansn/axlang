@@ -135,7 +135,7 @@ void reverseStr(ref string[] s) {
  */
 int[] cloneInt(int[] s) {
     var n= s.len()
-    var result= []
+    var result: int[]
     result.resize(n)
     for i in 0..n {
         result[i] = s[i]
@@ -152,7 +152,7 @@ int[] cloneInt(int[] s) {
  */
 string[] cloneStr(string[] s) {
     var n= s.len()
-    var result= []
+    var result: string[]
     result.resize(n)
     for i in 0..n {
         result[i] = s[i]
@@ -382,7 +382,7 @@ float sumFloat(float[] s) {
 int[] concatInt(int[] a, int[] b) {
     var na= a.len()
     var nb= b.len()
-    var result= []
+    var result: int[]
     result.resize(na + nb)
     for i in 0..na {
         result[i] = a[i]
@@ -403,7 +403,7 @@ int[] concatInt(int[] a, int[] b) {
 string[] concatStr(string[] a, string[] b) {
     var na= a.len()
     var nb= b.len()
-    var result= []
+    var result: string[]
     result.resize(na + nb)
     for i in 0..na {
         result[i] = a[i]

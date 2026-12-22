@@ -411,7 +411,8 @@ string at(string s, int i) {
  */
 string[] split(string s, string sep) {
     if sep.len() == 0 {
-        var result= []
+        var result: string[] = [""]
+        result.resize(0)
         var n= s.len()
         for i in 0..n {
             result.push(charAt(s, i))
@@ -429,7 +430,8 @@ string[] split(string s, string sep) {
  * 修订日期：2026-12-20
  */
 string[] fields(string s) {
-    var result= []
+    var result: string[] = [""]
+    result.resize(0)
     var n= s.len()
     var i= 0
     for i < n {

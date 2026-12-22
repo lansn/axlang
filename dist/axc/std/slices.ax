@@ -1,5 +1,5 @@
 // axc/std/slices.ax —— axlang 标准库 slices 模块（ax 语法源码）
-// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
+// [CORE] 核心标准库：必须扎实，E7013 零泄漏
 //
 // 与用户库一样，由 ax 编译器直接解析，生成对应的 C 源码供 gcc 编译。
 //
@@ -22,38 +22,34 @@ import std.math
  * 函数名：containsInt
  * 功能：判断 int[] 是否包含指定值
  * 输入参数：s (int[]) - 整数数组；x (int) - 待查找的值
- * 输出参数：int - 1 表示包含，0 表示不包含
+ * 输出参数：bool - true 表示包含，false 表示不包含
  * 修订日期：2026-12-01
  */
-int containsInt(int[] s, int x) {
-    int i = 0
-    int n = s.len()
-    while i < n {
+bool containsInt(int[] s, int x) {
+    var n= s.len()
+    for i in 0..n {
         if s[i] == x {
-            return 1
+            return true
         }
-        i = i + 1
     }
-    return 0
+    return false
 }
 
 /**
  * 函数名：containsString
  * 功能：判断 string[] 是否包含指定值
  * 输入参数：s (string[]) - 字符串数组；x (string) - 待查找的值
- * 输出参数：int - 1 表示包含，0 表示不包含
+ * 输出参数：bool - true 表示包含，false 表示不包含
  * 修订日期：2026-12-01
  */
-int containsString(string[] s, string x) {
-    int i = 0
-    int n = s.len()
-    while i < n {
+bool containsString(string[] s, string x) {
+    var n= s.len()
+    for i in 0..n {
         if s[i] == x {
-            return 1
+            return true
         }
-        i = i + 1
     }
-    return 0
+    return false
 }
 
 /**
@@ -64,13 +60,11 @@ int containsString(string[] s, string x) {
  * 修订日期：2026-12-01
  */
 int indexInt(int[] s, int x) {
-    int i = 0
-    int n = s.len()
-    while i < n {
+    var n= s.len()
+    for i in 0..n {
         if s[i] == x {
             return i
         }
-        i = i + 1
     }
     return -1
 }
@@ -83,13 +77,11 @@ int indexInt(int[] s, int x) {
  * 修订日期：2026-12-01
  */
 int indexString(string[] s, string x) {
-    int i = 0
-    int n = s.len()
-    while i < n {
+    var n= s.len()
+    for i in 0..n {
         if s[i] == x {
             return i
         }
-        i = i + 1
     }
     return -1
 }
@@ -102,11 +94,11 @@ int indexString(string[] s, string x) {
  * 修订日期：2026-12-01
  */
 void reverse(ref int[] s) {
-    int n = s.len()
-    int i = 0
-    int j = n - 1
-    while i < j {
-        int t = s[i]
+    var n= s.len()
+    var i= 0
+    var j= n - 1
+    for j > i {
+        var t= s[i]
         s[i] = s[j]
         s[j] = t
         i = i + 1
@@ -122,11 +114,11 @@ void reverse(ref int[] s) {
  * 修订日期：2026-12-01
  */
 void reverseStr(ref string[] s) {
-    int n = s.len()
-    int i = 0
-    int j = n - 1
-    while i < j {
-        string t = s[i]
+    var n= s.len()
+    var i= 0
+    var j= n - 1
+    for j > i {
+        var t= s[i]
         s[i] = s[j]
         s[j] = t
         i = i + 1
@@ -142,13 +134,11 @@ void reverseStr(ref string[] s) {
  * 修订日期：2026-12-01
  */
 int[] cloneInt(int[] s) {
-    int n = s.len()
-    int[] result = []
+    var n= s.len()
+    var result: int[]= []
     result.resize(n)
-    int i = 0
-    while i < n {
+    for i in 0..n {
         result[i] = s[i]
-        i = i + 1
     }
     return result
 }
@@ -161,13 +151,11 @@ int[] cloneInt(int[] s) {
  * 修订日期：2026-12-01
  */
 string[] cloneStr(string[] s) {
-    int n = s.len()
-    string[] result = []
+    var n= s.len()
+    var result: string[]= []
     result.resize(n)
-    int i = 0
-    while i < n {
+    for i in 0..n {
         result[i] = s[i]
-        i = i + 1
     }
     return result
 }
@@ -180,11 +168,9 @@ string[] cloneStr(string[] s) {
  * 修订日期：2026-12-01
  */
 void fillInt(ref int[] s, int v) {
-    int n = s.len()
-    int i = 0
-    while i < n {
+    var n= s.len()
+    for i in 0..n {
         s[i] = v
-        i = i + 1
     }
 }
 
@@ -196,11 +182,9 @@ void fillInt(ref int[] s, int v) {
  * 修订日期：2026-12-01
  */
 void fillStr(ref string[] s, string v) {
-    int n = s.len()
-    int i = 0
-    while i < n {
+    var n= s.len()
+    for i in 0..n {
         s[i] = v
-        i = i + 1
     }
 }
 
@@ -212,10 +196,10 @@ void fillStr(ref string[] s, string v) {
  * 修订日期：2026-12-01
  */
 void insertInt(ref int[] s, int i, int v) {
-    int n = s.len()
+    var n= s.len()
     s.resize(n + 1)
-    int k = n
-    while k > i {
+    var k= n
+    for k > i {
         s[k] = s[k - 1]
         k = k - 1
     }
@@ -230,10 +214,10 @@ void insertInt(ref int[] s, int i, int v) {
  * 修订日期：2026-12-01
  */
 void insertStr(ref string[] s, int i, string v) {
-    int n = s.len()
+    var n= s.len()
     s.resize(n + 1)
-    int k = n
-    while k > i {
+    var k= n
+    for k > i {
         s[k] = s[k - 1]
         k = k - 1
     }
@@ -248,12 +232,10 @@ void insertStr(ref string[] s, int i, string v) {
  * 修订日期：2026-12-01
  */
 void deleteRangeInt(ref int[] s, int i, int j) {
-    int n = s.len()
-    int removed = j - i
-    int k = j
-    while k < n {
+    var n= s.len()
+    var removed= j - i
+    for k in j..n {
         s[k - removed] = s[k]
-        k = k + 1
     }
     s.resize(n - removed)
 }
@@ -266,12 +248,10 @@ void deleteRangeInt(ref int[] s, int i, int j) {
  * 修订日期：2026-12-01
  */
 void deleteRangeStr(ref string[] s, int i, int j) {
-    int n = s.len()
-    int removed = j - i
-    int k = j
-    while k < n {
+    var n= s.len()
+    var removed= j - i
+    for k in j..n {
         s[k - removed] = s[k]
-        k = k + 1
     }
     s.resize(n - removed)
 }
@@ -284,17 +264,15 @@ void deleteRangeStr(ref string[] s, int i, int j) {
  * 修订日期：2026-12-01
  */
 int minInt(int[] s) {
-    int n = s.len()
+    var n= s.len()
     if n == 0 {
         return 0
     }
-    int m = s[0]
-    int i = 1
-    while i < n {
+    var m= s[0]
+    for i in 1..n {
         if s[i] < m {
             m = s[i]
         }
-        i = i + 1
     }
     return m
 }
@@ -307,17 +285,15 @@ int minInt(int[] s) {
  * 修订日期：2026-12-01
  */
 int maxInt(int[] s) {
-    int n = s.len()
+    var n= s.len()
     if n == 0 {
         return 0
     }
-    int m = s[0]
-    int i = 1
-    while i < n {
+    var m= s[0]
+    for i in 1..n {
         if s[i] > m {
             m = s[i]
         }
-        i = i + 1
     }
     return m
 }
@@ -330,12 +306,10 @@ int maxInt(int[] s) {
  * 修订日期：2026-12-01
  */
 int sumInt(int[] s) {
-    int n = s.len()
-    int total = 0
-    int i = 0
-    while i < n {
+    var n= s.len()
+    var total= 0
+    for i in 0..n {
         total = total + s[i]
-        i = i + 1
     }
     return total
 }
@@ -348,17 +322,15 @@ int sumInt(int[] s) {
  * 修订日期：2026-12-01
  */
 float minFloat(float[] s) {
-    int n = s.len()
+    var n= s.len()
     if n == 0 {
         return float(0)
     }
-    float m = s[0]
-    int i = 1
-    while i < n {
+    var m= s[0]
+    for i in 1..n {
         if std.math.compare(s[i], m) < int32(0) {
             m = s[i]
         }
-        i = i + 1
     }
     return m
 }
@@ -371,17 +343,15 @@ float minFloat(float[] s) {
  * 修订日期：2026-12-01
  */
 float maxFloat(float[] s) {
-    int n = s.len()
+    var n= s.len()
     if n == 0 {
         return float(0)
     }
-    float m = s[0]
-    int i = 1
-    while i < n {
+    var m= s[0]
+    for i in 1..n {
         if std.math.compare(s[i], m) > int32(0) {
             m = s[i]
         }
-        i = i + 1
     }
     return m
 }
@@ -394,12 +364,10 @@ float maxFloat(float[] s) {
  * 修订日期：2026-12-01
  */
 float sumFloat(float[] s) {
-    int n = s.len()
-    float total = 0.0
-    int i = 0
-    while i < n {
+    var n= s.len()
+    var total= 0.0
+    for i in 0..n {
         total = total + s[i]
-        i = i + 1
     }
     return total
 }
@@ -412,19 +380,15 @@ float sumFloat(float[] s) {
  * 修订日期：2026-12-20
  */
 int[] concatInt(int[] a, int[] b) {
-    int na = a.len()
-    int nb = b.len()
-    int[] result = []
+    var na= a.len()
+    var nb= b.len()
+    var result: int[]= []
     result.resize(na + nb)
-    int i = 0
-    while i < na {
+    for i in 0..na {
         result[i] = a[i]
-        i = i + 1
     }
-    int j = 0
-    while j < nb {
+    for j in 0..nb {
         result[na + j] = b[j]
-        j = j + 1
     }
     return result
 }
@@ -437,19 +401,15 @@ int[] concatInt(int[] a, int[] b) {
  * 修订日期：2026-12-20
  */
 string[] concatStr(string[] a, string[] b) {
-    int na = a.len()
-    int nb = b.len()
-    string[] result = []
+    var na= a.len()
+    var nb= b.len()
+    var result: string[]= []
     result.resize(na + nb)
-    int i = 0
-    while i < na {
+    for i in 0..na {
         result[i] = a[i]
-        i = i + 1
     }
-    int j = 0
-    while j < nb {
+    for j in 0..nb {
         result[na + j] = b[j]
-        j = j + 1
     }
     return result
 }

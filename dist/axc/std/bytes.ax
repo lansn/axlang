@@ -17,12 +17,12 @@
  * 输出参数：bool - true 表示包含，false 表示不包含
  */
 bool contains(bytes s, bytes sub) {
-    int n = s.len()
-    int m = sub.len()
+    var n= s.len()
+    var m= sub.len()
     if m == 0 { return true }
     if n < m { return false }
-    for int i = 0; i <= n - m; i++ {
-        int j = 0
+    for var i= 0; i <= n - m; i++ {
+        var j= 0
         for ; j < m; j++ {
             if s[i + j] != sub[j] {
                 break
@@ -40,7 +40,7 @@ bool contains(bytes s, bytes sub) {
  * 输出参数：bool - true 表示相等，false 表示不相等
  */
 bool equal(bytes a, bytes b) {
-    int n = a.len()
+    var n= a.len()
     if n != b.len() { return false }
     for i in 0..n {
         if a[i] != b[i] { return false }
@@ -55,12 +55,12 @@ bool equal(bytes a, bytes b) {
  * 输出参数：int - 首次出现的索引，未找到返回 -1
  */
 int index(bytes s, bytes sub) {
-    int n = s.len()
-    int m = sub.len()
+    var n= s.len()
+    var m= sub.len()
     if m == 0 { return 0 }
     if n < m { return -1 }
-    for int i = 0; i <= n - m; i++ {
-        int j = 0
+    for var i= 0; i <= n - m; i++ {
+        var j= 0
         for ; j < m; j++ {
             if s[i + j] != sub[j] {
                 break
@@ -78,13 +78,13 @@ int index(bytes s, bytes sub) {
  * 输出参数：bytes[] - 分割后的片段数组
  */
 bytes[] split(bytes s, bytes sep) {
-    bytes[] result = []
-    int n = s.len()
-    int m = sep.len()
-    int start = 0
-    for int i = 0; i < n; {
-        int j = 0
-        int found = 1
+    var result: bytes[]= []
+    var n= s.len()
+    var m= sep.len()
+    var start= 0
+    for i in 0..n {
+        var j= 0
+        var found= 1
         for ; j < m; j++ {
             if i + j >= n || s[i + j] != sep[j] {
                 found = 0
@@ -92,8 +92,8 @@ bytes[] split(bytes s, bytes sep) {
             }
         }
         if found == 1 {
-            int segLen = i - start
-            bytes segment = []
+            var segLen= i - start
+            var segment: bytes[]= []
             segment.resize(segLen)
             for k in 0..segLen {
                 segment[k] = s[start + k]
@@ -106,9 +106,9 @@ bytes[] split(bytes s, bytes sep) {
         }
     }
     // 追加最后一段 [start, n)
-    int segLen = n - start
+    var segLen= n - start
     if segLen > 0 || start == 0 {
-        bytes segment = []
+        var segment= []
         segment.resize(segLen)
         for k in 0..segLen {
             segment[k] = s[start + k]
@@ -125,11 +125,11 @@ bytes[] split(bytes s, bytes sep) {
  * 输出参数：bytes - 去除空白后的字节序列
  */
 bytes trimSpace(bytes s) {
-    int n = s.len()
-    int start = 0
-    int end = n
+    var n= s.len()
+    var start= 0
+    var end= n
     for ; start < n; {
-        int b = int(s[start])
+        var b= int(s[start])
         if b == 0x09 || b == 0x0A || b == 0x0B || b == 0x0C || b == 0x0D || b == 0x20 {
             start = start + 1
         } else {
@@ -137,15 +137,15 @@ bytes trimSpace(bytes s) {
         }
     }
     for end > start {
-        int b = int(s[end - 1])
+        var b= int(s[end - 1])
         if b == 0x09 || b == 0x0A || b == 0x0B || b == 0x0C || b == 0x0D || b == 0x20 {
             end = end - 1
         } else {
             break
         }
     }
-    int segLen = end - start
-    bytes result = []
+    var segLen= end - start
+    var result= []
     result.resize(segLen)
     for i in 0..segLen {
         result[i] = s[start + i]
@@ -160,11 +160,11 @@ bytes trimSpace(bytes s) {
  * 输出参数：bytes - 大写后的字节序列
  */
 bytes toUpper(bytes s) {
-    int n = s.len()
-    bytes result = []
+    var n= s.len()
+    var result= []
     result.resize(n)
     for i in 0..n {
-        int b = int(s[i])
+        var b= int(s[i])
         if b >= 0x61 && b <= 0x7A {  // 'a'-'z'
             result[i] = uint8(b - 0x20)
         } else {
@@ -181,11 +181,11 @@ bytes toUpper(bytes s) {
  * 输出参数：bytes - 小写后的字节序列
  */
 bytes toLower(bytes s) {
-    int n = s.len()
-    bytes result = []
+    var n= s.len()
+    var result= []
     result.resize(n)
     for i in 0..n {
-        int b = int(s[i])
+        var b= int(s[i])
         if b >= 0x41 && b <= 0x5A {  // 'A'-'Z'
             result[i] = uint8(b + 0x20)
         } else {
@@ -202,8 +202,8 @@ bytes toLower(bytes s) {
  * 输出参数：bytes - 重复后的字节序列
  */
 bytes repeat(bytes s, int count) {
-    int n = s.len()
-    bytes result = []
+    var n= s.len()
+    var result= []
     result.resize(n * count)
     for i in 0..count {
         for j in 0..n {
@@ -221,8 +221,8 @@ bytes repeat(bytes s, int count) {
  * 修订日期：2026-12-20
  */
 bool hasPrefix(bytes s, bytes prefix) {
-    int n = s.len()
-    int m = prefix.len()
+    var n= s.len()
+    var m= prefix.len()
     if m == 0 { return true }
     if n < m { return false }
     for i in 0..m {
@@ -239,11 +239,11 @@ bool hasPrefix(bytes s, bytes prefix) {
  * 修订日期：2026-12-20
  */
 bool hasSuffix(bytes s, bytes suffix) {
-    int n = s.len()
-    int m = suffix.len()
+    var n= s.len()
+    var m= suffix.len()
     if m == 0 { return true }
     if n < m { return false }
-    int start = n - m
+    var start= n - m
     for i in 0..m {
         if s[start + i] != suffix[i] { return false }
     }
@@ -258,15 +258,15 @@ bool hasSuffix(bytes s, bytes suffix) {
  * 修订日期：2026-12-20
  */
 bytes trimPrefix(bytes s, bytes prefix) {
-    int n = s.len()
-    int m = prefix.len()
+    var n= s.len()
+    var m= prefix.len()
     if m == 0 { return s }
     if n < m { return s }
     for i in 0..m {
         if s[i] != prefix[i] { return s }
     }
-    int segLen = n - m
-    bytes result = []
+    var segLen= n - m
+    var result= []
     result.resize(segLen)
     for i in 0..segLen {
         result[i] = s[m + i]
@@ -282,15 +282,15 @@ bytes trimPrefix(bytes s, bytes prefix) {
  * 修订日期：2026-12-20
  */
 bytes trimSuffix(bytes s, bytes suffix) {
-    int n = s.len()
-    int m = suffix.len()
+    var n= s.len()
+    var m= suffix.len()
     if m == 0 { return s }
     if n < m { return s }
-    int start = n - m
+    var start= n - m
     for i in 0..m {
         if s[start + i] != suffix[i] { return s }
     }
-    bytes result = []
+    var result= []
     result.resize(start)
     for i in 0..start {
         result[i] = s[i]
@@ -306,19 +306,19 @@ bytes trimSuffix(bytes s, bytes suffix) {
  * 修订日期：2026-12-20
  */
 bytes trimLeft(bytes s, bytes cutset) {
-    int n = s.len()
-    int start = 0
+    var n= s.len()
+    var start= 0
     for start < n {
-        int b = int(s[start])
-        int found = 0
+        var b= int(s[start])
+        var found= 0
         for j in 0..cutset.len() {
             if b == int(cutset[j]) { found = 1; break }
         }
         if found == 0 { break }
         start = start + 1
     }
-    int segLen = n - start
-    bytes result = []
+    var segLen= n - start
+    var result= []
     result.resize(segLen)
     for i in 0..segLen {
         result[i] = s[start + i]
@@ -334,18 +334,18 @@ bytes trimLeft(bytes s, bytes cutset) {
  * 修订日期：2026-12-20
  */
 bytes trimRight(bytes s, bytes cutset) {
-    int n = s.len()
-    int end = n
+    var n= s.len()
+    var end= n
     for end > 0 {
-        int b = int(s[end - 1])
-        int found = 0
+        var b= int(s[end - 1])
+        var found= 0
         for j in 0..cutset.len() {
             if b == int(cutset[j]) { found = 1; break }
         }
         if found == 0 { break }
         end = end - 1
     }
-    bytes result = []
+    var result= []
     result.resize(end)
     for i in 0..end {
         result[i] = s[i]
@@ -361,20 +361,20 @@ bytes trimRight(bytes s, bytes cutset) {
  * 修订日期：2026-12-20
  */
 bytes join(bytes[][] parts, bytes sep) {
-    int n = parts.len()
+    var n= parts.len()
     if n == 0 { return [] }
-    bytes result = []
-    int i = 0
-    while i < n {
+    var result= []
+    var i= 0
+    for i < n {
         if i > 0 {
-            int j = 0
-            while j < sep.len() {
+            var j= 0
+            for j < sep.len() {
                 result.push(sep[j])
                 j = j + 1
             }
         }
-        int j = 0
-        while j < parts[i].len() {
+        var j= 0
+        for j < parts[i].len() {
             result.push(parts[i][j][0])
             j = j + 1
         }
@@ -391,7 +391,7 @@ bytes join(bytes[][] parts, bytes sep) {
  * 修订日期：2026-12-20
  */
 int indexByte(bytes s, int c) {
-    int n = s.len()
+    var n= s.len()
     for i in 0..n {
         if int(s[i]) == c { return i }
     }
@@ -417,14 +417,14 @@ bool containsByte(bytes s, int c) {
  * 修订日期：2026-12-20
  */
 int count(bytes s, bytes sub) {
-    int n = s.len()
-    int m = sub.len()
+    var n= s.len()
+    var m= sub.len()
     if m == 0 { return n + 1 }
     if n < m { return 0 }
-    int cnt = 0
-    int i = 0
+    var cnt= 0
+    var i= 0
     for i <= n - m {
-        int j = 0
+        var j= 0
         for ; j < m; j++ {
             if int(s[i + j]) != int(sub[j]) { break }
         }

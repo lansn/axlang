@@ -4,7 +4,7 @@
 // 对标 Go encoding/hex（小写十六进制）。
 // 纯 ax 实现，模仿 base32.ax 模式。
 
-const string hexChars = "0123456789abcdef"
+const hexChars = "0123456789abcdef"
 
 string encode(int[] input) {
     var result= ""
@@ -19,7 +19,7 @@ string encode(int[] input) {
 }
 
 int[] decode(string input) {
-    var result= []
+    var result: int[]
     var i= 0
     // `for i + 1 < input.len()` 的顶层算子是 `<`，但 LHS 是 `i + 1`（Expr::Binary），
     // 不是单段 Path，故不触发 E3062，保持原写。

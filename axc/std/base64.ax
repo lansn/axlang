@@ -9,7 +9,7 @@
 // ax 代码中通过 std.base64.encode(...) 调用模块级函数。
 
 // Base64 字母表（RFC 4648 标准）
-const string base64Chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+const base64Chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 
 // ---------- 模块级函数（camelCase 命名） ----------
 
@@ -53,7 +53,7 @@ string encode(int[] input) {
  * 输出参数：int[] - 解码后的字节数组，解码失败返回空数组
  */
 int[] decode(string input) {
-    var result= []
+    var result: int[]
     var buffer= 0
     var bitsInBuffer= 0
     // 去掉尾部填充字符 '='（码点 61）

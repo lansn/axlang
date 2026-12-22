@@ -2,8 +2,12 @@
 // [CORE] 核心标准库：必须扎实，E7013 零泄漏
 // 与用户库一样，由 ax 编译器直接解析，生成对应的 C 源码供 gcc 编译。
 //
-// 对标 Go io / C stdio。ax 层仅包装 axrt C 原语，
-// 通过 extern "C" 声明 + unsafe 块调用，不引入 ax 编译器内建能力。
+// 对标 Go io / C stdio。ax 层优先使用编译器内建能力（print / println / readln / readFile / writeFile，
+// 无需 import），仅在内建无法覆盖的场景下通过 extern "C" 声明 + unsafe 块调用 axrt C 原语。
+//
+// 注意：readLine(ref string out) 与内建 readln() 签名不同（ref 输出参数 vs 返回值），
+// readFile(string path, ref string out) 与内建 readFile(path) -> string 签名也不同，
+// 两者保留为 axrt C 原语的薄包装，适用于需要更细粒度控制的场景。
 //
 // 导出函数命名采用 camelCase 风格，如 readLine / writeLine。
 // ax 代码中通过 std.io.readLine(...) 调用模块级函数。
@@ -11,7 +15,6 @@
 extern "C" {
     int ax_read_line(ref string out);
     int ax_read_file(string path, ref string out);
-    void ax_write_stdout(string s);
     void ax_write_stderr(string s);
 }
 
@@ -23,6 +26,8 @@ extern "C" {
  * 输入参数：out (ref string) - 存储读取内容的输出参数
  * 输出参数：int - 读取的字节数，EOF 返回 -1
  * 修订日期：2026-11-27
+ * 注意：与内建 readln() 不同，readln() 无参数且直接返回 string；readLine 使用 ref 输出参数，
+ *       适用于需要区分 EOF 与空行的场景。
  */
 int readLine(ref string out) {
     unsafe {
@@ -36,6 +41,8 @@ int readLine(ref string out) {
  * 输入参数：path (string) - 文件路径；out (ref string) - 存储文件内容的输出参数
  * 输出参数：int - 0 表示成功，非 0 表示失败
  * 修订日期：2026-11-27
+ * 注意：与内建 readFile(path) -> string 不同，readFile 使用 ref 输出参数并返回状态码，
+ *       适用于需要显式错误处理的场景。推荐优先使用内建 readFile(path)。
  */
 int readFile(string path, ref string out) {
     unsafe {
@@ -45,27 +52,24 @@ int readFile(string path, ref string out) {
 
 /**
  * 函数名：write
- * 功能：将字符串 s 输出到标准输出（不换行）
+ * 功能：将字符串 s 输出到标准输出（不换行），委托给内建 print(s)
  * 输入参数：s (string) - 要输出的字符串
  * 输出参数：无
  * 修订日期：2026-11-27
+ * 注意：等价于内建 print(s)，保留是为了 std.io 命名空间下的调用方式。
  */
 void write(string s) {
-    unsafe {
-        ax_write_stdout(s)
-    }
+    print(s)
 }
 
 /**
  * 函数名：writeLine
- * 功能：将字符串 s 输出到标准输出并换行
+ * 功能：将字符串 s 输出到标准输出并换行，委托给内建 println(s)
  * 输入参数：s (string) - 要输出的字符串
  * 输出参数：无
  * 修订日期：2026-11-27
+ * 注意：等价于内建 println(s)，保留是为了 std.io 命名空间下的调用方式。
  */
 void writeLine(string s) {
-    unsafe {
-        ax_write_stdout(s)
-        ax_write_stdout("\n")
-    }
+    println(s)
 }

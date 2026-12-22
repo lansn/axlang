@@ -160,7 +160,7 @@ string mulAbs(string a, string b) {
         return "0"
     }
     var n= a.len() + b.len()
-    var result= []
+    var result: int[] = [0]
     for k in 0..n {
         result.push(0)
     }

@@ -35,13 +35,13 @@ string itoa(int v) {
 string formatUint(int v, int base) {
     if base < 2 || base > 36 { return "" }
     if v == 0 { return "0" }
-    string digits = "0123456789abcdefghijklmnopqrstuvwxyz"
-    bool neg = v < 0
-    int val = v
+    var digits= "0123456789abcdefghijklmnopqrstuvwxyz"
+    var neg= v < 0
+    var val= v
     if neg { val = -val }
-    string result = ""
+    var result= ""
     for val > 0 {
-        int d = val % base
+        var d= val % base
         result = (digits.at(d) ?? "") + result
         val = val / base
     }
@@ -58,13 +58,13 @@ string formatUint(int v, int base) {
 string formatInt(int v, int base) {
     if base < 2 || base > 36 { return "" }
     if v == 0 { return "0" }
-    string digits = "0123456789abcdefghijklmnopqrstuvwxyz"
-    bool neg = v < 0
-    int val = v
+    var digits= "0123456789abcdefghijklmnopqrstuvwxyz"
+    var neg= v < 0
+    var val= v
     if neg { val = -val }
-    string result = ""
+    var result= ""
     for val > 0 {
-        int d = val % base
+        var d= val % base
         result = (digits.at(d) ?? "") + result
         val = val / base
     }
@@ -115,18 +115,18 @@ int parseBool(string s) {
  */
 int parseInt(string s, int base) {
     if base < 2 || base > 36 { return 0 }
-    int n = s.len()
-    int i = 0
-    bool neg = false
-    int val = 0
+    var n= s.len()
+    var i= 0
+    var neg= false
+    var val= 0
     if n > 0 && (s.at(i) ?? "") == "-" {
         neg = true
         i = i + 1
     }
     for ; i < n; i++ {
-        string ch = s.at(i) ?? ""
-        int cp = int(ch.codepointAt(0) ?? 0)
-        int d = 0
+        var ch= s.at(i) ?? ""
+        var cp= int(ch.codepointAt(0) ?? 0)
+        var d= 0
         if cp >= 48 && cp <= 57 { d = cp - 48 }           // 0-9
         else if cp >= 97 && cp <= 122 { d = cp - 97 + 10 } // a-z
         else if cp >= 65 && cp <= 90 { d = cp - 65 + 10 }  // A-Z
@@ -146,12 +146,12 @@ int parseInt(string s, int base) {
  */
 int parseUint(string s, int base) {
     if base < 2 || base > 36 { return 0 }
-    int n = s.len()
-    int val = 0
+    var n= s.len()
+    var val= 0
     for i in 0..n {
-        string ch = s.at(i) ?? ""
-        int cp = int(ch.codepointAt(0) ?? 0)
-        int d = 0
+        var ch= s.at(i) ?? ""
+        var cp= int(ch.codepointAt(0) ?? 0)
+        var d= 0
         if cp >= 48 && cp <= 57 { d = cp - 48 }
         else if cp >= 97 && cp <= 122 { d = cp - 97 + 10 }
         else if cp >= 65 && cp <= 90 { d = cp - 65 + 10 }
@@ -169,10 +169,10 @@ int parseUint(string s, int base) {
  * 输出参数：int - 1 表示可以，0 表示不可以
  */
 int canBackquote(string s) {
-    int n = s.len()
+    var n= s.len()
     for i in 0..n {
-        string ch = s.at(i) ?? ""
-        int cp = int(ch.codepointAt(0) ?? 0)
+        var ch= s.at(i) ?? ""
+        var cp= int(ch.codepointAt(0) ?? 0)
         if cp == 0x60 || cp == 0x0A || cp == 0x0D {  // backquote, LF, CR
             return 0
         }
@@ -187,11 +187,11 @@ int canBackquote(string s) {
  * 输出参数：string - 加引号后的字符串
  */
 string quote(string s) {
-    string result = "\""
-    int n = s.len()
+    var result= "\""
+    var n= s.len()
     for i in 0..n {
-        string ch = s.at(i) ?? ""
-        int cp = int(ch.codepointAt(0) ?? 0)
+        var ch= s.at(i) ?? ""
+        var cp= int(ch.codepointAt(0) ?? 0)
         if cp == 0x22 {           // "
             result = result + "\\\""
         } else if cp == 0x5C {    // \
@@ -205,9 +205,9 @@ string quote(string s) {
         } else if cp < 0x20 || cp == 0x7F {
             // 不可打印字符，用十六进制转义 \xNN
             result = result + "\\x"
-            int hi = (cp >> 4) & 0x0F
-            int lo = cp & 0x0F
-            string hexChars = "0123456789abcdef"
+            var hi= (cp >> 4) & 0x0F
+            var lo= cp & 0x0F
+            var hexChars= "0123456789abcdef"
             result = result + (hexChars.at(hi) ?? "")
             result = result + (hexChars.at(lo) ?? "")
         } else {
@@ -225,20 +225,20 @@ string quote(string s) {
  * 输出参数：string - 去引号后的字符串
  */
 string unquote(string s) {
-    int n = s.len()
+    var n= s.len()
     if n < 2 { return s }
     // 检查首尾是否为双引号
-    string first = s.at(0) ?? ""
-    string last = s.at(n - 1) ?? ""
+    var first= s.at(0) ?? ""
+    var last= s.at(n - 1) ?? ""
     if first != "\"" || last != "\"" { return s }
-    string result = ""
-    for int i = 1; i < n - 1; i++ {
-        string ch = s.at(i) ?? ""
-        int cp = int(ch.codepointAt(0) ?? 0)
+    var result= ""
+    for var i= 1; i < n - 1; i++ {
+        var ch= s.at(i) ?? ""
+        var cp= int(ch.codepointAt(0) ?? 0)
         if cp == 0x5C && i + 1 < n - 1 {  // \
             i = i + 1
-            string esc = s.at(i) ?? ""
-            int ecp = int(esc.codepointAt(0) ?? 0)
+            var esc= s.at(i) ?? ""
+            var ecp= int(esc.codepointAt(0) ?? 0)
             if ecp == 0x22 { result = result + "\"" }
             else if ecp == 0x5C { result = result + "\\" }
             else if ecp == 0x6E { result = result + "\n" }  // n
@@ -246,10 +246,10 @@ string unquote(string s) {
             else if ecp == 0x74 { result = result + "\t" }  // t
             else if ecp == 0x78 {  // xNN
                 if i + 3 < n - 1 {
-                    string h1 = s.at(i + 1) ?? ""
-                    string h2 = s.at(i + 2) ?? ""
-                    int d1 = hexVal(h1)
-                    int d2 = hexVal(h2)
+                    var h1= s.at(i + 1) ?? ""
+                    var h2= s.at(i + 2) ?? ""
+                    var d1= hexVal(h1)
+                    var d2= hexVal(h2)
                     result = result + std.unicode.utf8.encodeRune(d1 * 16 + d2)
                     i = i + 2
                 } else {
@@ -266,7 +266,7 @@ string unquote(string s) {
 }
 
 int hexVal(string c) {
-    int cp = int(c.codepointAt(0) ?? 0)
+    var cp= int(c.codepointAt(0) ?? 0)
     if cp >= 48 && cp <= 57 { return cp - 48 }
     if cp >= 97 && cp <= 102 { return cp - 97 + 10 }
     if cp >= 65 && cp <= 70 { return cp - 65 + 10 }

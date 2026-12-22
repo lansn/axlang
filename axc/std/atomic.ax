@@ -24,11 +24,11 @@ extern "C" {
 
 // ---------------- 内存序常量（A6，与 C11 memory_order 枚举值一致） ----------------
 // 1=consume 不对外提供（C11 不鼓励使用）。
-const int ordRelaxed = 0
-const int ordAcquire = 2
-const int ordRelease = 3
-const int ordAcqRel = 4
-const int ordSeqCst = 5
+const ordRelaxed = 0
+const ordAcquire = 2
+const ordRelease = 3
+const ordAcqRel = 4
+const ordSeqCst = 5
 
 /**
  * 函数名：addInt

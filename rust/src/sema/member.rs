@@ -3,7 +3,7 @@
 //! 与 `expr.rs` 的分界：走 `.` 与 `[` 的都归这里；`module_sig` 在 expr.rs。
 
 use crate::frontend::ast;
-use crate::frontend::ast::{Expr, SPart};
+use crate::frontend::ast::{BorrowKind, Expr, MethodKind, SPart};
 use crate::sema::{const_binop, py_repr, ConstVal, ExportSym, Res, Sema};
 use crate::sema::expr::{module_sig, camel_member};
 use crate::types::*;
@@ -107,7 +107,7 @@ impl<'a> Sema<'a> {
             // 函数引用（文稿 4.1）：`Type.static_method` 不加括号 → 函数值
             if let Some(d) = self.lookup_type_name(tname, &e.tok) {
                 if let Some(&m) = self.typedefs[d as usize].methods.get(&name) {
-                    if self.funcs[m].is_static {
+                    if self.funcs[m].method_kind.is_static() {
                         let ps: Vec<Ty> = self.funcs[m].params.iter().map(|p| p.1.clone()).collect();
                         let ret = self.funcs[m].ret.clone();
                         self.sl(e.id).res = Some(Res::Func(m));
@@ -716,7 +716,7 @@ impl<'a> Sema<'a> {
                 }
                 Some(m) => m,
             };
-            if self.funcs[m].is_static {
+            if self.funcs[m].method_kind.is_static() {
                 let dname = self.typedefs[d as usize].name.clone();
                 self.err("E3013", &e.tok, "N-13", "`{0}` 是静态方法，只能用 `{1}.{2}(...)` 调用", &[&name, &dname, &name]);
             }
@@ -741,7 +741,7 @@ impl<'a> Sema<'a> {
                 let ret = f.ret.clone();
                 (ptypes, ret)
             };
-            let borrows: Vec<Option<String>> =
+            let borrows: Vec<Option<BorrowKind>> =
                 self.funcs[m].params.iter().map(|p| p.2.clone()).collect();
             self.check_call_args(args, Some(&ptypes), Some(&borrows), e.id);
             if args.len() != ptypes.len() {
@@ -945,7 +945,7 @@ impl<'a> Sema<'a> {
             }
             Some(m) => m,
         };
-        if !self.funcs[m].is_static && self.typedefs[d as usize].kind == "class" {
+        if !self.funcs[m].method_kind.is_static() && self.typedefs[d as usize].kind == "class" {
             self.err("E3013", &e.tok, "N-13", "`{0}` 不是静态方法，请用实例调用", &[&name]);
         }
         self.check_member_vis(d, m, &e.tok);
@@ -963,7 +963,7 @@ impl<'a> Sema<'a> {
             m = self.materialize_method(d, m, args, &call_targs, e, &name);
         }
         let ptypes: Vec<Ty> = self.funcs[m].params.iter().map(|p| p.1.clone()).collect();
-        let borrows: Vec<Option<String>> =
+        let borrows: Vec<Option<BorrowKind>> =
             self.funcs[m].params.iter().map(|p| p.2.clone()).collect();
         self.check_call_args(args, Some(&ptypes), Some(&borrows), e.id);
         if args.len() != self.funcs[m].params.len() {
@@ -1115,7 +1115,7 @@ impl<'a> Sema<'a> {
             .iter()
             .map(|p| p.as_ref().map(|(t, _)| t.clone()).unwrap_or_else(t_unknown))
             .collect();
-        let borrows: Vec<Option<String>> = ptypes
+        let borrows: Vec<Option<BorrowKind>> = ptypes
             .iter()
             .map(|p| p.as_ref().and_then(|(_, b)| b.clone()))
             .collect();

@@ -18,14 +18,12 @@
  */
 int _crc32Step(int crc, int b) {
     crc = crc ^ b
-    int j = 0
-    while j < 8 {
+    for j in 0..8 {
         if crc & 1 == 1 {
             crc = (crc >> 1) ^ 0xEDB88320
         } else {
             crc = crc >> 1
         }
-        j = j + 1
     }
     return crc
 }
@@ -39,8 +37,8 @@ int _crc32Step(int crc, int b) {
  * 输出参数：uint64 - 多项式值
  */
 uint64 _crc64Poly() {
-    uint64 hi = 3382191253   // 0xC96C5795，在 int64 范围内
-    uint64 lo = 3618808642   // 0xD7870F42，在 int64 范围内
+    var hi= 3382191253   // 0xC96C5795，在 int64 范围内
+    var lo= 3618808642   // 0xD7870F42，在 int64 范围内
     return (hi << 32) | lo
 }
 
@@ -53,8 +51,8 @@ uint64 _crc64Poly() {
  * 输出参数：uint64 - 偏移基准值
  */
 uint64 _fnv64OffsetBasis() {
-    uint64 hi = 3419757284   // 0xCbf29ce4，在 int64 范围内
-    uint64 lo = 2219463461   // 0x84222325，在 int64 范围内
+    var hi= 3419757284   // 0xCbf29ce4，在 int64 范围内
+    var lo= 2219463461   // 0x84222325，在 int64 范围内
     return (hi << 32) | lo
 }
 
@@ -66,15 +64,13 @@ uint64 _fnv64OffsetBasis() {
  */
 uint64 _crc64Step(uint64 crc, uint64 b) {
     crc = crc ^ b
-    int j = 0
-    while j < 8 {
-        uint64 one = 1
+    for j in 0..8 {
+        var one= 1
         if crc & one == one {
             crc = (crc >> 1) ^ _crc64Poly()
         } else {
             crc = crc >> 1
         }
-        j = j + 1
     }
     return crc
 }
@@ -88,14 +84,12 @@ uint64 _crc64Step(uint64 crc, uint64 b) {
  * 输出参数：int - Adler-32 校验和值
  */
 int adler32(int[] data) {
-    int s1 = 1
-    int s2 = 0
-    int i = 0
-    while i < data.len() {
-        int b = data[i] & 0xFF
+    var s1= 1
+    var s2= 0
+    for i in 0..data.len() {
+        var b= data[i] & 0xFF
         s1 = (s1 + b) % 65521
         s2 = (s2 + s1) % 65521
-        i = i + 1
     }
     return (s2 << 16) | s1
 }
@@ -107,14 +101,12 @@ int adler32(int[] data) {
  * 输出参数：int - 更新后的 Adler-32 校验和
  */
 int adler32Update(int old, int[] data) {
-    int s1 = old & 0xFFFF
-    int s2 = (old >> 16) & 0xFFFF
-    int i = 0
-    while i < data.len() {
-        int b = data[i] & 0xFF
+    var s1= old & 0xFFFF
+    var s2= (old >> 16) & 0xFFFF
+    for i in 0..data.len() {
+        var b= data[i] & 0xFF
         s1 = (s1 + b) % 65521
         s2 = (s2 + s1) % 65521
-        i = i + 1
     }
     return (s2 << 16) | s1
 }
@@ -126,11 +118,9 @@ int adler32Update(int old, int[] data) {
  * 输出参数：int - CRC-32 校验和值
  */
 int crc32(int[] data) {
-    int crc = 0xFFFFFFFF
-    int i = 0
-    while i < data.len() {
+    var crc= 0xFFFFFFFF
+    for i in 0..data.len() {
         crc = _crc32Step(crc, data[i] & 0xFF)
-        i = i + 1
     }
     return crc ^ 0xFFFFFFFF
 }
@@ -142,11 +132,9 @@ int crc32(int[] data) {
  * 输出参数：int - 更新后的 CRC-32 校验和
  */
 int crc32Update(int old, int[] data) {
-    int crc = old ^ 0xFFFFFFFF
-    int i = 0
-    while i < data.len() {
+    var crc= old ^ 0xFFFFFFFF
+    for i in 0..data.len() {
         crc = _crc32Step(crc, data[i] & 0xFF)
-        i = i + 1
     }
     return crc ^ 0xFFFFFFFF
 }
@@ -159,15 +147,13 @@ int crc32Update(int old, int[] data) {
  * 注：纯 ax 实现，使用 uint64 包装运算，不触发 R_OVERFLOW
  */
 uint64 crc64(uint64[] data) {
-    uint64 zero = 0
-    uint64 all_ones = ~zero          // 全 1 (0xFFFFFFFFFFFFFFFF)
-    uint64 crc = all_ones            // 初始值：全 1
-    int i = 0
-    while i < data.len() {
-        uint64 ff = 255
-        uint64 byte_val = data[i] & ff
+    var zero= 0
+    var all_ones= ~zero          // 全 1 (0xFFFFFFFFFFFFFFFF)
+    var crc= all_ones            // 初始值：全 1
+    for i in 0..data.len() {
+        var ff= 255
+        var byte_val= data[i] & ff
         crc = _crc64Step(crc, byte_val)
-        i = i + 1
     }
     return crc ^ all_ones            // 最终异或全 1
 }
@@ -180,15 +166,13 @@ uint64 crc64(uint64[] data) {
  * 注：纯 ax 实现，使用 uint64 包装运算，不触发 R_OVERFLOW
  */
 uint64 crc64Update(uint64 old, uint64[] data) {
-    uint64 zero = 0
-    uint64 all_ones = ~zero          // 全 1 (0xFFFFFFFFFFFFFFFF)
-    uint64 crc = old ^ all_ones
-    int i = 0
-    while i < data.len() {
-        uint64 ff = 255
-        uint64 byte_val = data[i] & ff
+    var zero= 0
+    var all_ones= ~zero          // 全 1 (0xFFFFFFFFFFFFFFFF)
+    var crc= old ^ all_ones
+    for i in 0..data.len() {
+        var ff= 255
+        var byte_val= data[i] & ff
         crc = _crc64Step(crc, byte_val)
-        i = i + 1
     }
     return crc ^ all_ones
 }
@@ -200,13 +184,11 @@ uint64 crc64Update(uint64 old, uint64[] data) {
  * 输出参数：int - 32 位哈希值（以 int 形式返回）
  */
 int fnv32(int[] data) {
-    int h = 2166136261
-    int i = 0
-    while i < data.len() {
+    var h= 2166136261
+    for i in 0..data.len() {
         h = h ^ (data[i] & 0xFF)
         h = h * 16777619
         h = h & 0xFFFFFFFF
-        i = i + 1
     }
     return h
 }
@@ -219,11 +201,9 @@ int fnv32(int[] data) {
  * 注：按字符串的 UTF-8 码点逐个计算哈希；ASCII 字符串与按字节计算结果一致
  */
 int fnv32String(string s) {
-    int[] data = []
-    int i = 0
-    while i < s.len() {
+    var data= []
+    for i in 0..s.len() {
         data.push(s.codepointAt(i) ?? 0)
-        i = i + 1
     }
     return fnv32(data)
 }
@@ -236,14 +216,12 @@ int fnv32String(string s) {
  * 注：纯 ax 实现，使用 uint64 包装运算，不触发 R_OVERFLOW
  */
 uint64 fnv64(uint64[] data) {
-    uint64 h = _fnv64OffsetBasis()
-    uint64 prime = 1099511628211   // FNV-64 素数 0x100000001b3，在 int64 范围内
-    int i = 0
-    while i < data.len() {
-        uint64 ff = 255
+    var h= _fnv64OffsetBasis()
+    var prime= 1099511628211   // FNV-64 素数 0x100000001b3，在 int64 范围内
+    for i in 0..data.len() {
+        var ff= 255
         h = h ^ (data[i] & ff)
         h = h * prime              // uint64 乘法，包装语义，自动环绕
-        i = i + 1
     }
     return h
 }
@@ -257,11 +235,9 @@ uint64 fnv64(uint64[] data) {
  *     纯 ax 实现，使用 uint64 包装运算，不触发 R_OVERFLOW
  */
 uint64 fnv64String(string s) {
-    uint64[] data = []
-    int i = 0
-    while i < s.len() {
+    var data= []
+    for i in 0..s.len() {
         data.push(uint(s.codepointAt(i) ?? 0))
-        i = i + 1
     }
     return fnv64(data)
 }

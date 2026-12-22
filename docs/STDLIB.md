@@ -1,5 +1,5 @@
 <!-- 本文件由 tools/gen_stdlib_doc.py 生成，请勿手改；内建方法变更后重新运行。 -->
-<!-- 生成时间：2026-12-14 18:46:42 -->
+<!-- 生成时间：2026-12-22 22:29:11 -->
 
 # axlang 内置库与标准库
 
@@ -352,6 +352,11 @@
 *对应 `axc/std/alloc.ax`（标准库 ax 源码），符号定义见各模块源文件。*
 
 
+### std.sort
+
+*对应 `axc/std/sort.ax`（标准库 ax 源码），符号定义见各模块源文件。*
+
+
 ## 内建类型实例方法
 
 ### string
@@ -420,8 +425,6 @@
 | `max` | a.max() -> T——数组中的最大元素（需 T 可比较） |
 | `sum` | a.sum() -> T——数组元素求和（需 T 支持加法） |
 | `toString` | a.toString() -> string——转为展示字符串 |
-| `splat` | *签名待补充*（在 tools/gen_stdlib_doc.py 的 DESC 里补） |
-| `extract` | *签名待补充*（在 tools/gen_stdlib_doc.py 的 DESC 里补） |
 
 ### map
 
@@ -512,5 +515,3 @@
 - module.fmt.fprintf
 - module.fmt.errorf
 - module.fmt.scanf
-- array.splat
-- array.extract

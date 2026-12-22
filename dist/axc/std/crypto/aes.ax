@@ -18,12 +18,12 @@ extern "C" {
 }
 
 // 密钥长度常量（字节）
-const int AES_KEY_128 = 16
-const int AES_KEY_192 = 24
-const int AES_KEY_256 = 32
+const AES_KEY_128 = 16
+const AES_KEY_192 = 24
+const AES_KEY_256 = 32
 
 // 块大小（字节）
-const int AES_BLOCK_SIZE = 16
+const AES_BLOCK_SIZE = 16
 
 // ---------- 模块级函数（camelCase 命名） ----------
 

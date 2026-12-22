@@ -3,7 +3,7 @@
 //! 借用约定：所有节点都从 `&'a` 的 AST 借用（不 clone EPtr——clone 出来的
 //! 盒子的生命周期只有函数栈帧，无法传给需要 `&'a` 的递归 gen）。
 
-use crate::frontend::ast::{self, Expr, Pat, SPart, Stmt};
+use crate::frontend::ast::{self, BorrowKind, Expr, Pat, SPart, Stmt};
 use crate::backend::{cstr, san, tag_of, AX_FAIL, AX_OK};
 use crate::sema::{ConstVal, camel_member};
 use crate::types::*;
@@ -106,7 +106,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
     /// ref 形参统一走 ref_arg_c，非 ref 维持原 gen 转换。
     fn method_arg_c(
         &mut self,
-        p: Option<&(String, Ty, Option<String>)>,
+        p: Option<&(String, Ty, Option<BorrowKind>)>,
         e: &'a ast::EPtr,
     ) -> String {
         if let Some(p) = p {
@@ -1870,7 +1870,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 }
                 None => format!("{}__new", self.cg.class_name(&td)),
             };
-            let params: Vec<(String, Ty, Option<String>)> = match ctor_fid {
+            let params: Vec<(String, Ty, Option<BorrowKind>)> = match ctor_fid {
                 Some(c) => self.cg.s.funcs[c].params.clone(),
                 None => Vec::new(),
             };
@@ -3243,7 +3243,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 if td.kind == "struct" {
                     return self.struct_literal(&ty, &td, args);
                 }
-                let params: Vec<(String, Ty, Option<String>)> = match td.ctors.get(&td.name).copied().or_else(|| td.ctors.values().next().copied()) {
+                let params: Vec<(String, Ty, Option<BorrowKind>)> = match td.ctors.get(&td.name).copied().or_else(|| td.ctors.values().next().copied()) {
                     Some(c) => self.cg.s.funcs[c].params.clone(),
                     None => Vec::new(),
                 };
