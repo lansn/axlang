@@ -1,6 +1,6 @@
 // EXPECT: E3002
 // `:=` 短变量声明必须有初值。
 int main() {
-    i :=
+    var i
     return 0
 }

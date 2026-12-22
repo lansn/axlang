@@ -383,7 +383,7 @@ impl<'a> Parser<'a> {
                 self.nl();
                 continue;
             }
-            if name != "os" && name != "arch" && name != "pure" && name != "nothrow" && name != "nogc" && name != "deprecated" && name != "packed" && name != "align" && name != "interrupt" && name != "mmio" && name != "inline" && name != "noinline" && name != "cold" && name != "section" && name != "weak" && name != "volatile" && name != "threadLocal" && name != "test" && name != "data" {
+            if name != "os" && name != "arch" && name != "pure" && name != "nothrow" && name != "nogc" && name != "deprecated" && name != "packed" && name != "align" && name != "interrupt" && name != "mmio" && name != "inline" && name != "noinline" && name != "cold" && name != "section" && name != "weak" && name != "volatile" && name != "threadLocal" && name != "test" && name != "data" && name != "ref" && name != "export" && name != "async" {
                 self.err("E3029", Some(&t), "L-23", "未知属性 `@{0}`（只支持 @os、@arch、@pure、@nothrow、@nogc、@deprecated、@packed、@align、@interrupt、@mmio、@inline、@noinline、@cold、@section、@weak、@volatile、@threadLocal、@test、@data、@cfg）", &[&name]);
             }
             let mut args = Vec::new();
@@ -476,7 +476,6 @@ impl<'a> Parser<'a> {
         let mut vis: Option<String> = None;
         let mut is_abstract = false;
         let mut is_final = false;
-        let mut is_export = false;
         if self.at("abstract") {
             self.advance();
             is_abstract = true;
@@ -485,9 +484,10 @@ impl<'a> Parser<'a> {
             self.advance();
             is_final = true;
         }
+        // `export` 关键字：统一记为 @export 属性，sema/codegen 通过 attrs 查询。
         if self.at("export") {
-            self.advance();
-            is_export = true;
+            let et = self.advance();
+            attrs.push(Attr { tok: et, name: "export".to_string(), args: Vec::new() });
         }
         if self.at("const") {
             return Ok(vec![self.parse_const(vis, attrs.clone())?]);
@@ -551,20 +551,21 @@ impl<'a> Parser<'a> {
             self.expect_term();
             return Ok(vec![]);
         }
-        // `async fn`：P6 异步函数声明
+        // `async fn`：`async` 统一记为 @async 属性，sema/codegen 通过 attrs 查询。
         if self.at("async") {
-            self.advance(); // 消耗 `async`
+            let atok = self.advance(); // 消耗 `async`
             if self.at("fn") {
-                return Ok(vec![self.parse_func(attrs, vis, is_export, true)?]);
+                attrs.push(Attr { tok: atok, name: "async".to_string(), args: Vec::new() });
+            } else {
+                // `async` 后面不是 `fn`，回退报错
+                let t = self.tok(0).clone();
+                self.err("E2001", Some(&t), "文稿 9.1", "`async` 后必须跟 `fn`，如 `async fn foo() { ... }`", &[]);
+                self.sync();
+                return Ok(vec![]);
             }
-            // `async` 后面不是 `fn`，回退报错
-            let t = self.tok(0).clone();
-            self.err("E2001", Some(&t), "文稿 9.1", "`async` 后必须跟 `fn`，如 `async fn foo() { ... }`", &[]);
-            self.sync();
-            return Ok(vec![]);
         }
         // 函数
-        match self.parse_func(attrs, vis, is_export, false) {
+        match self.parse_func(attrs, vis) {
             Ok(it) => Ok(vec![it]),
             Err(e) => {
                 if self.at("if") || self.at("for") || self.at("return") {
@@ -624,13 +625,15 @@ impl<'a> Parser<'a> {
         false
     }
 
-    fn parse_func(&mut self, attrs: Vec<Attr>, vis: Option<String>, is_export: bool, is_async: bool) -> PResult<N<Item>> {
-        let is_ref_return = self.at("ref") || self.at("&");
-        if is_ref_return {
-            self.advance(); // 消耗 `ref` 或 `&` 返回值修饰符
+    fn parse_func(&mut self, mut attrs: Vec<Attr>, vis: Option<String>) -> PResult<N<Item>> {
+        // `ref` 返回值修饰符：按引用返回，统一记为 @ref 属性；移除 `&` 作为返回修饰符的识别，
+        // 避免与 `&x` 取地址混淆。
+        if self.at("ref") {
+            let rtok = self.advance(); // 消耗 `ref`
+            attrs.push(Attr { tok: rtok, name: "ref".to_string(), args: Vec::new() });
         }
-        // `async fn`：`async` 已在 top_stmt 中消耗，这里消耗 `fn` 关键字。
-        if is_async && self.at("fn") {
+        // `async fn`：`async` 已在 parse_top_item 中以 @async 属性形式进入 attrs，这里只消耗 `fn` 关键字。
+        if self.at("fn") {
             self.advance();
         }
         let ret = self.parse_type()?;
@@ -639,9 +642,6 @@ impl<'a> Parser<'a> {
         let params = self.parse_params()?;
         self.nl();
         let body = self.parse_block()?;
-        // 从属性中读取 pure/nothrow 标记
-        let is_pure = attrs.iter().any(|a| a.name == "pure");
-        let is_nothrow = attrs.iter().any(|a| a.name == "nothrow");
         Ok(self.nn(
             name.clone(),
             Item::FuncDecl {
@@ -653,11 +653,11 @@ impl<'a> Parser<'a> {
                 params,
                 body,
                 attrs,
-                is_pure,
-                is_nothrow,
-                is_ref_return,
-                is_export,
-                is_async,
+                is_pure: false,
+                is_nothrow: false,
+                is_ref_return: false,
+                is_export: false,
+                is_async: false,
             },
         ))
     }
@@ -742,27 +742,35 @@ impl<'a> Parser<'a> {
         Ok(items)
     }
 
+    /// 模块级常量声明（统一 const 语法）：
+    /// - `const MAX = 100`：类型推断
+    /// - `const MAX: int = 100`：显式类型（冒号形式）
+    /// 已废除 `const int MAX = 100`（类型名直接跟在 const 后）。
     fn parse_const(&mut self, vis: Option<String>, attrs: Vec<Attr>) -> PResult<N<Item>> {
         let t = self.expect("const", None)?;
-        let mut ty: Option<TPtr> = None;
-        let m = self.mark();
-        match self.parse_type() {
-            Ok(cand) => {
-                if self.at("IDENT") {
-                    ty = Some(cand);
-                } else {
-                    self.reset(m);
-                }
-            }
-            Err(_) => self.reset(m),
-        }
+        self.nl();
+
         let name = self.expect_ident("常量名")?;
+        // 可选显式类型注解：const MAX: int = 100
+        let ty = if self.at(":") {
+            self.advance(); // 吃掉 ":"
+            self.nl();
+            Some(self.parse_type()?)
+        } else {
+            None
+        };
         self.expect("=", None)?;
         self.nl();
         let init = self.parse_expr()?;
         Ok(self.nn(
             t,
-            Item::ConstDecl { vis, ty, name: name.text().to_string(), init, attrs },
+            Item::ConstDecl {
+                vis,
+                ty,
+                name: name.text().to_string(),
+                init,
+                attrs,
+            },
         ))
     }
 
@@ -801,43 +809,91 @@ impl<'a> Parser<'a> {
         Ok((cond, msg))
     }
 
-    /// 模块级全局变量声明：
-    /// - `var count = 0`：类型推断，必须有初值（var 仅用于推断，不带显式类型）
-    /// - `int count = 0`：无 var 关键字，显式类型
-    /// - `Mutex mu`：无初始化表达式，C 静态存储期零初始化
+    /// 模块级全局变量声明（统一 var 语法）：
+    /// - `var count = 0`：类型推断，必须有初值
+    /// - `var count: int = 0`：显式类型（冒号形式），必须有初值
+    /// - `var mu: Mutex`：显式类型，无初始化表达式，C 静态存储期零初始化
+    /// - `var a, b = 1, 2`：多变量多初值
+    /// - `var a, b = f()`：元组解构（多个名，单个表达式初值）
     fn parse_module_var(&mut self, vis: Option<String>, attrs: Vec<Attr>) -> PResult<N<Item>> {
         let t = self.tok(0).clone();
-        let mut ty: Option<TPtr> = None;
-        if self.at("var") {
-            // var 仅用于类型推断：var count = 0，必须有初值，不允许 var int count = 0
-            self.advance(); // 吃掉 var
+        self.expect("var", None)?;
+        self.nl();
+
+        // 解析多个变量名，每个可带可选类型注解：var x: int, y: string
+        // 语法：var name [: type] [, name2 [: type2] ...] [= init]
+        let mut names: Vec<String> = Vec::new();
+        let mut tys: Vec<Option<TPtr>> = Vec::new();
+        loop {
+            self.nl();
             let name = self.expect_ident("变量名")?;
-            let init = if self.accept("=").is_some() {
+            // 可选类型注解：var x: int
+            let ty = if self.at(":") {
+                self.advance(); // 吃掉 ":"
                 self.nl();
-                vec![self.parse_expr()?]
+                Some(self.parse_type()?)
             } else {
-                let tk = self.tok(0).clone();
-                self.err("E3002", Some(&tk), "文稿 3.3", "变量声明必须有初值", &[]);
-                vec![]
+                None
             };
-            let nm = name.text().to_string();
-            self.expect_term();
-            Ok(self.nn(
-                t,
-                Item::VarDecl { vis, ty: None, names: vec![nm], inits: init, attrs },
-            ))
-        } else {
-            // 调用方（parse_module_var_or_top_stmt）已保证当前 token 是 `var`，
-            // 此分支不可达，仅作类型检查器闭环。
-            let tk = self.tok(0).clone();
-            self.err("E2001", Some(&tk), "G-1", "期望 `var` 关键字", &[]);
-            Err(ParseError {
-                code: "E2001",
-                msg: "期望 `var` 关键字".to_string(),
-                tok: tk,
-                rule: "G-1",
-            })
+            names.push(name.text().to_string());
+            tys.push(ty);
+            self.nl();
+            if self.accept(",").is_none() {
+                break;
+            }
         }
+
+        // 可选初值：var x = 1, y = 2 或 var a, b = f()
+        let inits = if self.accept("=").is_some() {
+            self.nl();
+            let mut inits = vec![self.parse_expr()?];
+            while self.accept(",").is_some() {
+                self.nl();
+                inits.push(self.parse_expr()?);
+            }
+            inits
+        } else {
+            Vec::new()
+        };
+
+        // 元组解构：var a, b = f()（多个名，单个表达式初值）
+        if names.len() > 1 && inits.len() == 1 {
+            let init = inits.into_iter().next().unwrap();
+            self.expect_term();
+            return Ok(self.nn(
+                t,
+                Item::VarDecl {
+                    vis,
+                    ty: None,
+                    names,
+                    inits: vec![init.clone()],
+                    attrs,
+                },
+            ));
+        }
+
+        if names.len() != inits.len() && !inits.is_empty() {
+            let tk = self.tok(0).clone();
+            self.err(
+                "E4027",
+                Some(&tk),
+                "T-38",
+                "变量个数与初值个数不符：{0} 个变量，{1} 个初值",
+                &[&names.len(), &inits.len()],
+            );
+        }
+
+        self.expect_term();
+        Ok(self.nn(
+            t,
+            Item::VarDecl {
+                vis,
+                ty: tys.into_iter().next().flatten(), // 单变量时保留类型；多变量时类型由 sema 逐个推断
+                names,
+                inits,
+                attrs,
+            },
+        ))
     }
 
 /// 解析模块级变量声明。如果初始化表达式无法作为 C 静态常量初始化器
@@ -845,12 +901,13 @@ impl<'a> Parser<'a> {
 /// 隐式 main 内的局部变量，避免全局变量零初始化后未被赋值的问题。
 fn parse_module_var_or_top_stmt(&mut self, vis: Option<String>, attrs: Vec<Attr>) -> PResult<Vec<N<Item>>> {
     let item = self.parse_module_var(vis, attrs)?;
-            if let Item::VarDecl { names, inits, attrs, .. } = &item.k {
+            if let Item::VarDecl { names, ty, inits, attrs, .. } = &item.k {
         let needs_runtime_init = inits.iter().any(|init| !Self::is_static_const_init(&init.k));
         if needs_runtime_init {
             for (name, init) in names.iter().zip(inits.iter()) {
                 let st = Stmt::VarDecl {
                     names: vec![name.clone()],
+                    ty: ty.clone(),
                     inits: vec![init.clone()],
                     attrs: attrs.clone(),
                     auto_drop: false,
@@ -2010,12 +2067,26 @@ fn is_static_const_init(e: &Expr) -> bool {
             self.nl();
             // Swift/Kotlin 风格：`throw "msg"` 自动包装为 error.Invalid，返回 result<T> 失败值
             // 保留原有语法：`throw error.NotFound("msg")` 显式指定错误变体
+            // throw 是 Never 表达式，作为语句时统一用 Stmt::Simple 包裹 Expr::Throw，
+            // 避免与 Expr::Throw 维护两套重复结构。
             if self.at("IDENT") && self.tok(0).text() == "error" {
                 let (variant, msg) = self.parse_error_ctor_parts()?;
-                return Ok(Some(self.nn(t, Stmt::Throw { variant, msg })));
+                let throw_node = self.nn(t.clone(), Expr::Throw { variant, msg });
+                return Ok(Some(self.nn(t.clone(), Stmt::Simple {
+                    lhs: Box::new(throw_node),
+                    op: None,
+                    rhs: None,
+                    incdec: None,
+                })));
             } else {
                 let msg = self.parse_expr()?;
-                return Ok(Some(self.nn(t, Stmt::Throw { variant: String::new(), msg })));
+                let throw_node = self.nn(t.clone(), Expr::Throw { variant: String::new(), msg });
+                return Ok(Some(self.nn(t.clone(), Stmt::Simple {
+                    lhs: Box::new(throw_node),
+                    op: None,
+                    rhs: None,
+                    incdec: None,
+                })));
             }
         }
         if k == "defer" {
@@ -2051,12 +2122,22 @@ fn is_static_const_init(e: &Expr) -> bool {
         if k == "var" {
             self.advance();
             // 支持 `var a, b = 1, 2`：多个变量名（逗号分隔）+ 多个初值（逗号分隔）
+            // 支持 `var name [: type] = init`：可选的冒号类型注解
             // `var` 是类型推断关键字，必须有初值（否则无法推断，E3002）。
             // 当 names.len() > 1 且 inits.len() == 1 时，作为元组解构：var a, b = f()
-            // 已砍掉 var (a, b) = f() 的强制括号路径（Stmt::VarTuple 由无括号语法触发）。
-            let mut names = vec![self.expect_ident_or_underscore_name("变量名")?];
+            // 第一个变量名，带可选的 `: type` 类型注解
+            let name = self.expect_ident_or_underscore_name("变量名")?;
+            let ty = if self.at(":") {
+                self.advance(); // 吃掉 ":"
+                self.nl();
+                Some(self.parse_type()?)
+            } else {
+                None
+            };
+            let mut names = vec![name];
             while self.accept(",").is_some() {
                 self.nl();
+                // 后续变量名暂不支持单独类型注解（与 Item::VarDecl 保持一致：单变量时保留类型）
                 names.push(self.expect_ident_or_underscore_name("变量名")?);
             }
             if !self.at("=") {
@@ -2085,10 +2166,13 @@ fn is_static_const_init(e: &Expr) -> bool {
                     &[&names.len(), &inits.len()],
                 );
             }
+            // 单变量时保留类型注解；多变量时由 sema 逐个推断（与 Item::VarDecl 一致）
+            let var_ty = if names.len() == 1 { ty } else { None };
             return Ok(Some(self.nn(
                 t,
                 Stmt::VarDecl {
                     names,
+                    ty: var_ty,
                     inits,
                     attrs: stmt_attrs,
                     auto_drop: false,
@@ -2225,21 +2309,22 @@ fn is_static_const_init(e: &Expr) -> bool {
     }
 
     /// 语句级 `const`：与模块级 ConstDecl 同构（sema 走 check_local_const）。
+    /// - `const MAX = 100`：类型推断
+    /// - `const MAX: int = 100`：显式类型（冒号形式）
+    /// 已废除 `const int MAX = 100`（类型名直接跟在 const 后）。
     fn parse_const_stmt(&mut self) -> PResult<N<Stmt>> {
         let t = self.expect("const", None)?;
-        let mut ty: Option<TPtr> = None;
-        let m = self.mark();
-        match self.parse_type() {
-            Ok(cand) => {
-                if self.at("IDENT") {
-                    ty = Some(cand);
-                } else {
-                    self.reset(m);
-                }
-            }
-            Err(_) => self.reset(m),
-        }
+        self.nl();
+
         let name = self.expect_ident("常量名")?;
+        // 可选显式类型注解：const MAX: int = 100
+        let ty = if self.at(":") {
+            self.advance(); // 吃掉 ":"
+            self.nl();
+            Some(self.parse_type()?)
+        } else {
+            None
+        };
         self.expect("=", None)?;
         self.nl();
         let init = self.parse_expr()?;

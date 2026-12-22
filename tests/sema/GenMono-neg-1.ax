@@ -5,6 +5,6 @@ class Point {
     Point(int px) { this.x = px }
 }
 int main() {
-    Point p = Point<int>(1)
+    var p = Point<int>(1)
     return p.x
 }

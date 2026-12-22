@@ -67,11 +67,11 @@ pub enum Item {
         is_nothrow: bool,
         /// D 语言风格：ref 返回值，按引用返回
         is_ref_return: bool,
-    /// 导出符号：shared library 模式下会被放进导出列表（def/version script）
-    is_export: bool,
-    /// P6 异步编程：async 函数，返回类型会被自动包装为 Future<T>
-    is_async: bool,
-},
+        /// 导出符号：shared library 模式下会被放进导出列表（def/version script）
+        is_export: bool,
+        /// P6 异步编程：async 函数，返回类型会被自动包装为 Future<T>
+        is_async: bool,
+    },
     ClassDecl {
         vis: Option<String>,
         is_abstract: bool,
@@ -247,6 +247,8 @@ pub enum Stmt {
     Block(Block),
     VarDecl {
         names: Vec<String>,
+        /// 可选显式类型注解（`var x: int = 1`）；None 表示类型推断。
+        ty: Option<TPtr>,
         inits: Vec<EPtr>,
         /// A4 语句级变量属性（如 @volatile）；顶层/局部共用。
         attrs: Vec<Attr>,
@@ -301,6 +303,7 @@ pub enum Stmt {
     Return {
         value: Option<EPtr>,
     },
+    /// `throw` 语句：单独成句的 throw，与 Expr::Throw 字段相同
     Throw {
         variant: String,
         msg: EPtr,
@@ -651,17 +654,24 @@ fn dump_item(it: &Item, tok: &Tok, ind: usize, out: &mut Vec<String>) {
             generics,
             params,
             body,
+            attrs,
             ..
         } => {
+            let attr_s = if attrs.is_empty() {
+                String::new()
+            } else {
+                format!(" attrs=[{}]", attrs.iter().map(|a| format!("@{}{}", a.name, if a.args.is_empty() { String::new() } else { format!("({})", a.args.join(",")) })).collect::<Vec<_>>().join(" "))
+            };
             w(
                 out,
                 ind,
                 format!(
-                    "FUNC {} vis={} ret={} generics={}",
+                    "FUNC {} vis={} ret={} generics={}{}",
                     name,
                     vis_s(vis),
                     ex_ty(ret),
-                    dump_generics(generics)
+                    dump_generics(generics),
+                    attr_s
                 ),
             );
             w(out, ind + 1, format!("PARAMS {}", dump_params(params)));
@@ -897,9 +907,6 @@ fn dump_stmt(s: &Stmt, tok: &Tok, ind: usize, out: &mut Vec<String>) {
             ind,
             format!("RETURN {}", value.as_ref().map_or(String::new(), ex)),
         ),
-        Stmt::Throw { variant, msg } => {
-            w(out, ind, format!("THROW error.{}({})", variant, ex(msg)));
-        }
         Stmt::TryCatch(n) => {
             w(out, ind, "TRY".to_string());
             dump_block(&n.body, ind + 1, out);
@@ -959,6 +966,11 @@ fn dump_stmt(s: &Stmt, tok: &Tok, ind: usize, out: &mut Vec<String>) {
                 ex(cond),
                 msg.as_deref().unwrap_or("<none>")
             ),
+        ),
+        Stmt::Throw { variant, msg } => w(
+            out,
+            ind,
+            format!("THROW error.{}({})", variant, ex(msg)),
         ),
     }
     let _ = tok;

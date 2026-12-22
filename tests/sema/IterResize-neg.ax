@@ -3,7 +3,7 @@
 import std.io
 
 int main() {
-    int[] a = [1, 2, 3]
+    var a = [1, 2, 3]
     for x in a {
         a.push(4)
     }

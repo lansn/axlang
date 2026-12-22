@@ -314,7 +314,7 @@ impl<'a> Sema<'a> {
 
     fn stmt_leaves_loop(&self, s: &ast::SPtr) -> bool {
         match &s.k {
-            Stmt::Return { .. } | Stmt::Throw { .. } | Stmt::Break { .. } => true,
+            Stmt::Return { .. } | Stmt::Break { .. } => true,
             Stmt::Continue { .. } => false,
             Stmt::For { .. } => false,
             Stmt::Block(b) => self.block_leaves_loop(b),
@@ -356,7 +356,7 @@ impl<'a> Sema<'a> {
 
     fn stmt_leaves_func(&self, s: &ast::SPtr) -> bool {
         match &s.k {
-            Stmt::Return { .. } | Stmt::Throw { .. } => true,
+            Stmt::Return { .. } => true,
             Stmt::Block(b) => self.block_leaves_func(b),
             Stmt::If(n) => self.ifnode_leaves_func(n),
             Stmt::TryCatch(n) => {
@@ -510,7 +510,6 @@ impl<'a> Sema<'a> {
                 }
             }
             Stmt::Return { .. } => self.check_return(s),
-            Stmt::Throw { .. } => self.check_throw(s),
             Stmt::TryCatch(_) => self.check_try_catch(s),
             Stmt::Defer { .. } => self.check_defer(s),
             Stmt::Break { label } => {
@@ -538,6 +537,9 @@ impl<'a> Sema<'a> {
             Stmt::Const { .. } => self.check_local_const(s),
             Stmt::StaticAssert { cond, msg } => {
                 self.check_static_assert(cond, msg.as_deref(), &s.tok);
+            }
+            Stmt::Throw { variant: _, msg } => {
+                self.check_expr(msg, Some(&t_string()));
             }
         }
         self.scan_stmt_uses();
@@ -1734,7 +1736,8 @@ impl<'a> Sema<'a> {
         let t = self.check_expr(value, check_ty.as_ref());
         // E7010：ref 返回函数不得返回局部变量的引用（会悬垂，局部变量随函数结束而释放）
         if let Some(f) = self.current_func {
-            if self.funcs[f].is_ref_return {
+            // ref 返回：从 attrs 查询 @ref 属性
+            if self.funcs[f].attrs.iter().any(|a| a.name == "ref") {
                 if let Expr::Path { segs, .. } = &value.k {
                     if let Some(v) = self.lookup_var(&segs[0]) {
                         let vi = v.borrow();
@@ -1795,22 +1798,14 @@ impl<'a> Sema<'a> {
         }
     }
 
-    fn check_throw(&mut self, s: &ast::SPtr) {
-        let (variant, msg) = match &s.k {
-            Stmt::Throw { variant, msg } => (variant, msg),
-            _ => return,
-        };
-        self.check_throw_semantics(variant, msg, &s.tok);
-        self.sl(s.id).ty = Some(t_never());
-    }
-
-    /// 共享的 throw 语义检查（供 `Stmt::Throw` 与 `Expr::Throw` 复用）。
+    /// 共享的 throw 语义检查（供 `Expr::Throw` 复用）。
     /// 检查：nothrow 函数禁止、auto_wrap 要求 result<T>/try 块、错误变体合法性、
     /// 消息必须为 string。不设置类型槽，由调用方自行设置。
     pub(crate) fn check_throw_semantics(&mut self, variant: &str, msg: &ast::EPtr, tok: &Tok) {
         let auto_wrap = variant.is_empty();
         if let Some(f) = self.current_func {
-            if self.funcs[f].is_nothrow {
+            // notthrow：从 attrs 查询 @nothrow 属性
+            if self.funcs[f].attrs.iter().any(|a| a.name == "nothrow") {
                 let fname = self.funcs[f].name.clone();
                 self.err("E6014", tok, "文稿 10.1", "`nothrow` 函数 `{0}` 内不能 `throw`", &[&fname]);
                 return;
@@ -1957,12 +1952,12 @@ impl<'a> Sema<'a> {
             && matches!(&*src, TyS::Func(..))
             && self.ty_contains_param(&src)
         {
-            let (f, fname, module, generics, params, ret, vis, is_static, is_override, is_nogc, is_deprecated, body, owner, parent) = {
+            let (f, fname, module, generics, params, ret, vis, is_static, is_override, is_nogc, is_deprecated, attrs, body, owner, parent) = {
                 if let Some(Res::Func(fid)) = self.sl(node.id).res.clone() {
                     let fi = &self.funcs[fid];
                     if fi.generics.is_empty() {
                         // 非泛型函数不走此分支
-                        (0, String::new(), String::new(), Vec::new(), Vec::new(), t_void(), String::new(), false, false, false, false, None, None, None)
+                        (0, String::new(), String::new(), Vec::new(), Vec::new(), t_void(), String::new(), false, false, false, false, Vec::new(), None, None, None)
                     } else {
                         (
                             fid,
@@ -1976,13 +1971,14 @@ impl<'a> Sema<'a> {
                             fi.is_override,
                             fi.is_nogc,
                             fi.is_deprecated,
+                            fi.attrs.clone(),
                             fi.body,
                             fi.owner,
                             fi.parent,
                         )
                     }
                 } else {
-                    (0, String::new(), String::new(), Vec::new(), Vec::new(), t_void(), String::new(), false, false, false, false, None, None, None)
+                    (0, String::new(), String::new(), Vec::new(), Vec::new(), t_void(), String::new(), false, false, false, false, Vec::new(), None, None, None)
                 }
             };
 
@@ -2062,16 +2058,17 @@ impl<'a> Sema<'a> {
                                 is_pure: self.funcs[f].is_pure,
                                 is_nothrow: self.funcs[f].is_nothrow,
                                 is_ref_return: self.funcs[f].is_ref_return,
+                                is_export: self.funcs[f].is_export,
+                                is_async: self.funcs[f].is_async,
                                 is_nogc: is_nogc,
                                 is_deprecated: is_deprecated,
+                                attrs: self.funcs[f].attrs.clone(),
                                 body,
                                     implicit: false,
                                     gdepth: depth,
                                     mangle: Some(mangle.clone()),
                                     is_extension: self.funcs[f].is_extension,
                                     is_extern: false,
-                                    is_export: false,
-                                    is_async: false,
                                     parent,
                                     nested: BTreeMap::new(),
                                     varargs: false,

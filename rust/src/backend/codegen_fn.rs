@@ -673,7 +673,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             Stmt::Select { cases, default } => self.select_stmt(s, cases, default),
             Stmt::Unsafe { .. } => self.unsafe_stmt(s),
             Stmt::Return { .. } => self.return_stmt(s),
-            Stmt::Throw { .. } => self.throw_stmt(s),
             Stmt::TryCatch(_) => self.try_catch_stmt(s),
             Stmt::Defer { call } => {
                 self.defers.last_mut().unwrap().push(DeferAction::Call { call });
@@ -683,6 +682,34 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             Stmt::Const { .. } => self.var_decl(s),
             // B2 编译期断言：sema 已求值校验，C 层不发射任何代码
             Stmt::StaticAssert { .. } => {}
+            Stmt::Throw { variant, msg } => {
+                let code: u32 = err_kind_code(variant);
+                let msg_c = self.gen(msg, Some(&t_string()), false, false);
+                self.emit("{".to_string());
+                self.ind += 1;
+                self.emit("ax_scope_ok = false;".to_string());
+                self.emit(format!("ax_err e_ = ax_err_new({}, {});", code, msg_c));
+                if let Some((err_var, target, depth)) = self
+                    .try_stack
+                    .last()
+                    .map(|c| (c.err_var.clone(), c.target.clone(), c.defers_depth))
+                {
+                    self.emit_defers_from(depth);
+                    self.emit(format!("{} = e_;", err_var));
+                    self.emit(format!("goto {};", target));
+                } else if self.is_main {
+                    self.emit("ax_write_stderr(e_.msg); ax_write_stderr(AX_S(\"\\n\"));".to_string());
+                    self.emit("return 1;".to_string());
+                } else {
+                    let rt = self.f.ret.clone();
+                    let rtc = self.cg.ct(&rt);
+                    self.emit(format!("{} r_ = {{0}};", rtc));
+                    self.emit(format!("r_.tag = {}; r_.u.err = e_;", crate::backend::AX_FAIL));
+                    self.emit("return r_;".to_string());
+                }
+                self.ind -= 1;
+                self.emit("}".to_string());
+            }
             // `with expr as name { body }`：Python 风格上下文管理器。
             // 生成：t_ctx = expr; name = t_ctx.enter(); { body } t_ctx.exit();
             // 对象方法经 vtable 调用：((ClassName_VT*)t_ctx->vt)->method((void*)t_ctx)
@@ -2697,7 +2724,11 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         match &s.k {
             ast::Stmt::Block(b) => Self::block_needs_ax_scope_ok(b),
             ast::Stmt::Defer { .. } => false,
-            ast::Stmt::Throw { .. } => true,
+            ast::Stmt::Simple { lhs, op: None, rhs: None, incdec: None } => {
+                // `throw expr` 作为语句时会设置 ax_scope_ok = false，
+                // 函数体需声明 ax_scope_ok 标志。
+                matches!(&lhs.k, ast::Expr::Throw { .. })
+            }
             ast::Stmt::Return { value } => {
                 value.as_ref().map_or(false, |e| matches!(&e.k, ast::Expr::Throw { .. }))
             }
@@ -2920,7 +2951,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             }
             ast::Expr::Range { lo, hi, .. } => self.expr_has_call(lo) || self.expr_has_call(hi),
             ast::Expr::Try { inner } => self.expr_has_call(inner),
-            ast::Expr::Throw { .. } => false,
+            ast::Expr::Throw { msg, .. } => self.expr_has_call(msg),
             ast::Expr::ChanRecv { chan } => self.expr_has_call(chan),
             ast::Expr::ChanSend { chan, value } => {
                 self.expr_has_call(chan) || self.expr_has_call(value)
@@ -2968,43 +2999,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             self.block(Some(f), None, None);
         }
         self.try_stack = saved;
-    }
-
-    fn throw_stmt(&mut self, s: &'a ast::N<Stmt>) {
-        let (variant, msg) = match &s.k {
-            Stmt::Throw { variant, msg } => (variant, msg),
-            _ => unreachable!(),
-        };
-        let code: u32 = err_kind_code(variant);
-        let msg_c = self.gen(msg, Some(&t_string()), false, false);
-        self.emit("{".to_string());
-        self.ind += 1;
-        // 抛错：标记当前路径为失败，使 defer(fail) 生效、defer(ok) 跳过
-        self.emit("ax_scope_ok = false;".to_string());
-        self.emit(format!("ax_err e_ = ax_err_new({}, {});", code, msg_c));
-        if let Some((err_var, target, depth)) = self
-            .try_stack
-            .last()
-            .map(|c| (c.err_var.clone(), c.target.clone(), c.defers_depth))
-        {
-            // 有就地捕获目标：把错误交给本块的 catch / finally，不离开函数
-            self.emit_defers_from(depth);
-            self.emit(format!("{} = e_;", err_var));
-            self.emit(format!("goto {};", target));
-        } else if self.is_main {
-            self.emit_defers(None);
-            self.emit("ax_write_stderr(e_.msg); ax_write_stderr(AX_S(\"\\n\"));".to_string());
-            self.emit("return 1;".to_string());
-        } else {
-            self.emit_defers(None);
-            let rt = self.f.ret.clone();
-            let rtc = self.cg.ct(&rt);
-            self.emit(format!("{} r_ = {{0}};", rtc));
-            self.emit(format!("r_.tag = {}; r_.u.err = e_;", AX_FAIL));
-            self.emit("return r_;".to_string());
-        }
-        self.ind -= 1;
-        self.emit("}".to_string());
     }
 
     /// `try { } catch (error e) { } catch (error.NotFound e) { } finally { }`

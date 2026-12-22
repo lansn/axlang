@@ -3,6 +3,6 @@ var base = 5
 
 int main() {
     // @threadLocal 局部变量初值必须是编译期常量，不能用运行期表达式
-    @threadLocal int badInit = base + 1
+    @threadLocal var badInit = base + 1
     return badInit
 }

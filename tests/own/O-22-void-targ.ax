@@ -11,6 +11,6 @@ class Box<T> {
 }
 
 int main() {
-    Box<void> b = Box<void>(1)
+    var b: Box<void> = Box<void>(1)
     return 0
 }

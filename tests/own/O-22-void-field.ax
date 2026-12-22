@@ -5,6 +5,6 @@ struct S {
 }
 
 int main() {
-    S s = S()
+    var s = S()
     return 0
 }

@@ -3,7 +3,7 @@
 import std.strconv
 
 int main() {
-    bytes b = [65]
+    var b: bytes = [65]
     var s = strconv.itoa(b[0])
     return 0
 }

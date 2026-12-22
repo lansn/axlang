@@ -404,16 +404,24 @@ impl std::fmt::Debug for ConstCell {
     pub is_static: bool,
     pub is_override: bool,
     pub is_abstract: bool,
-    /// D 语言风格：pure 函数无副作用，不调用非纯函数
-    pub is_pure: bool,
-    /// D 语言风格：nothrow 函数不抛出错误，不调用可能 throw 的函数
-    pub is_nothrow: bool,
-    /// D 语言风格：ref 返回值，按引用返回
-    pub is_ref_return: bool,
     /// @nogc：函数体内零堆分配（不出现 `new` 表达式），ax 本来无 GC，此处作为静态承诺
     pub is_nogc: bool,
     /// @deprecated：函数已弃用，引用时发 W1004 警告
     pub is_deprecated: bool,
+    /// @pure：纯函数，无副作用
+    pub is_pure: bool,
+    /// @nothrow：不抛出错误
+    pub is_nothrow: bool,
+    /// @ref 返回值：按引用返回
+    pub is_ref_return: bool,
+    /// @export：导出符号
+    pub is_export: bool,
+    /// @async：异步函数
+    pub is_async: bool,
+    /// 函数顶层属性（@pure / @nothrow / @ref / @export / @async 等）。sema 与 backend
+    /// 通过 `attrs.iter().any(|a| a.name == "...")` 查询，不再保留 is_pure/is_nothrow/
+    /// is_ref_return/is_export/is_async 独立 bool 字段。
+    pub attrs: Vec<crate::frontend::ast::Attr>,
     pub body: Option<&'a ast::Block>,
     /// 构造函数初始化列表 `: Base(args)`：直接父类名 + 实参（引用 AST 节点，生命周期 'a），
     /// codegen 在构造函数体开头发出父类构造调用；非构造函数为 None。
@@ -426,10 +434,6 @@ impl std::fmt::Debug for ConstCell {
     pub mangle: Option<String>,
     /// 是否为 `extern "C"` 外部函数：不生成函数定义，调用点直接使用 C 函数名。
     pub is_extern: bool,
-    /// 导出符号：shared library 模式下会被放进导出列表（def/version script）
-    pub is_export: bool,
-    /// P6 异步编程：async 函数，返回类型会被自动包装为 Future<T>
-    pub is_async: bool,
     /// 扩展方法标记：扩展方法不进入 vtable，后端生成独立 C 函数，首参为接收者。
     pub is_extension: bool,
     /// A3 函数属性；None = 无属性
@@ -1714,32 +1718,25 @@ impl<'a> Sema<'a> {
     }
 
     fn register_func(&mut self, item: &'a ast::N<Item>) {
-        let (name, vis, generics, body, implicit, attrs, is_ref_return, is_export, is_async) =
-            match &item.k {
-                Item::FuncDecl {
-                    vis,
-                    name,
-                    generics,
-                    body,
-                    implicit,
-                    attrs,
-                    is_ref_return,
-                    is_export,
-                    is_async,
-                    ..
-                } => (
-                    name,
-                    vis,
-                    generics,
-                    body,
-                    *implicit,
-                    attrs,
-                    *is_ref_return,
-                    *is_export,
-                    *is_async,
-                ),
-                _ => return,
-            };
+        let (name, vis, generics, body, implicit, attrs) = match &item.k {
+            Item::FuncDecl {
+                vis,
+                name,
+                generics,
+                body,
+                implicit,
+                attrs,
+                ..
+            } => (
+                name,
+                vis,
+                generics,
+                body,
+                *implicit,
+                attrs,
+            ),
+            _ => return,
+        };
         // 文稿 9.4：全工程只能有一个 int main——非入口文件声明 main 直接报错。
         // 隐式 main 是"顶层语句"包出来的，被 import 的模块里出现它要说清楚是"不能写语句"。
         // `main` 只能在入口文件声明。入口文件即使有 `package` 声明，cur_mod_path
@@ -1774,9 +1771,8 @@ impl<'a> Sema<'a> {
         if !self.declare_name(&reg, &item.tok, false) {
             return;
         }
-        // 从属性中读取 pure/nothrow 标记（@pure / @nothrow）
-        let is_pure = attrs.iter().any(|a| a.name == "pure");
-        let is_nothrow = attrs.iter().any(|a| a.name == "nothrow");
+        // 纯函数 / notthrow 标记：sema 与 backend 统一通过 `attrs.iter().any(|a| a.name == "...")` 查询，
+        // 不再在 FuncInfo 中保留独立 bool 字段。
         let is_nogc = attrs.iter().any(|a| a.name == "nogc");
         let is_deprecated = attrs.iter().any(|a| a.name == "deprecated");
         // A3 函数属性：@inline/@noinline/@cold/@section("x")/@weak/@alias("x")
@@ -1912,19 +1908,20 @@ impl<'a> Sema<'a> {
             is_static: false,
             is_override: false,
             is_abstract: false,
-            is_pure,
-            is_nothrow,
-            is_ref_return,
+            is_pure: false,
+            is_nothrow: false,
+            is_ref_return: false,
             is_nogc,
             is_deprecated,
+            is_export: false,
+            is_async: false,
+            attrs: attrs.clone(),
             body: Some(body),
             ctor_init: None,
             implicit,
             gdepth: 0,
             mangle: None,
             is_extern: false,
-            is_export,
-            is_async,
             fn_attrs,
             is_extension: false,
             parent: None,
@@ -1993,6 +1990,7 @@ impl<'a> Sema<'a> {
             is_ref_return: false,
             is_nogc: false,
             is_deprecated: false,
+            attrs: Vec::new(),
             body: None,
             ctor_init: None,
             implicit: false,
@@ -2541,8 +2539,9 @@ impl<'a> Sema<'a> {
             None => return,
         };
         let (params, ret, generics, is_async) = match &item.k {
-            Item::FuncDecl { params, ret, generics, is_async, .. } => {
-                (params, ret, generics, *is_async)
+            Item::FuncDecl { params, ret, generics, attrs, .. } => {
+                let is_async = attrs.iter().any(|a| a.name == "async");
+                (params, ret, generics, is_async)
             }
             _ => return,
         };
@@ -2814,6 +2813,7 @@ impl<'a> Sema<'a> {
                                 is_ref_return: false,
                                 is_nogc: false,
                                 is_deprecated: false,
+                                attrs: Vec::new(),
                                 implicit: false,
                                 gdepth: 0,
                                 mangle: None,
@@ -2882,6 +2882,7 @@ impl<'a> Sema<'a> {
                                 is_ref_return: false,
                                 is_nogc: false,
                                 is_deprecated: false,
+                                attrs: Vec::new(),
                                 implicit: false,
                                 gdepth: 0,
                                 mangle: None,
@@ -2986,12 +2987,13 @@ impl<'a> Sema<'a> {
                     is_ref_return: false,
                     is_nogc: false,
                     is_deprecated: false,
+                    is_export: false,
+                    is_async: false,
+                    attrs: Vec::new(),
                     implicit: false,
                     gdepth: 0,
                     mangle: None,
                     is_extern: false,
-                    is_export: false,
-                    is_async: false,
                     is_extension: false,
                     parent: Some(d as usize),
                     nested: BTreeMap::new(),
@@ -3134,20 +3136,21 @@ impl<'a> Sema<'a> {
                 vis: "public".to_string(),
                 is_static: false,
                 is_override: false,
-                is_abstract: false,
-                is_pure: false,
-                is_nothrow: false,
-                is_ref_return: false,
-                is_nogc: false,
+                                is_abstract: false,
+                                is_pure: false,
+                                is_nothrow: false,
+                                is_ref_return: false,
+                                is_nogc: false,
+                                is_export: false,
+                                is_async: false,
                 is_deprecated: false,
+                attrs: Vec::new(),
                 body: Some(body),
                 ctor_init: None,
                 implicit: false,
                 gdepth: 0,
                 mangle: None,
                 is_extern: false,
-                is_export: false,
-                is_async: false,
                 is_extension: true,
                 parent: Some(target_id as usize),
                 nested: BTreeMap::new(),
@@ -3577,19 +3580,18 @@ impl<'a> Sema<'a> {
             return;
         }
         self.checked_funcs.insert(f);
-        let (params, ret, name, tok, owner, generics, body, is_async) = {
-            let fi = &self.funcs[f];
-            (
-                fi.params.clone(),
-                fi.ret.clone(),
-                fi.name.clone(),
-                fi.tok.clone(),
-                fi.owner,
-                fi.generics.clone(),
-                fi.body,
-                fi.is_async,
-            )
-        };
+        let fi = &self.funcs[f];
+        let (params, ret, name, tok, owner, generics, body) = (
+            fi.params.clone(),
+            fi.ret.clone(),
+            fi.name.clone(),
+            fi.tok.clone(),
+            fi.owner,
+            fi.generics.clone(),
+            fi.body,
+        );
+        // async 标记：从 attrs 查询，不再读取独立 bool 字段。
+        let is_async = fi.attrs.iter().any(|a| a.name == "async");
         let fi_gdepth = self.funcs[f].gdepth;
         let saved_gdepth = self.cur_gdepth;
         let saved_ctx = (
