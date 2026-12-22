@@ -2605,7 +2605,9 @@ fn is_static_const_init(e: &Expr) -> bool {
             let init = self.parse_expr()?;
             return Ok(Some(ForInit::VarDecl {
                 names: vec![name],
+                ty: None,
                 inits: vec![init],
+                attrs: vec![],
                 auto_drop: false,
             }));
         }

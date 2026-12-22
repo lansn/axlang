@@ -418,7 +418,18 @@ pub enum ForKind {
 #[derive(Clone, Debug)]
 pub enum ForInit {
     Expr { expr: EPtr },
-    VarDecl { names: Vec<String>, inits: Vec<EPtr>, auto_drop: bool },
+    /// 与 Stmt::VarDecl 保持同款字段（names/inits/auto_drop/ty/attrs），
+    /// 供三段式 for 的变量声明 init 使用（`for var i = 0; ...`）。
+    VarDecl {
+        names: Vec<String>,
+        /// 可选显式类型注解（`for var i: int = 0`）；None 表示类型推断。
+        ty: Option<TPtr>,
+        inits: Vec<EPtr>,
+        /// 顶层属性（如 @volatile）。
+        attrs: Vec<Attr>,
+        /// 阶段 1 自动释放：由 sema 在检查阶段根据类型自动设置。
+        auto_drop: bool,
+    },
 }
 
 /// for 的 step 部分：支持 `i++` / `i--` 以及普通表达式（如 `i = i + 1`）。
