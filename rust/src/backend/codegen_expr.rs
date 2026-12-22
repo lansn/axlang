@@ -583,7 +583,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 self.if_stmt(n, e.id, Some(&ty), Some(&tv));
                 tv
             }
-            Expr::Switch(n) => {
+            Expr::Match(n) => {
                 if inline {
                     return "0".to_string();
                 }
@@ -595,7 +595,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 let tyc = self.cg.ct(&ty);
                 self.emit(format!("{} {};", tyc, tv));
                 self.emit(format!("memset(&{}, 0, sizeof({}));", tv, tv));
-                self.switch_stmt(n, e.id, Some(&ty), Some(&tv));
+                self.match_stmt(n, e.id, Some(&ty), Some(&tv));
                 tv
             }
             Expr::AnonFunc { .. } => {
@@ -5602,19 +5602,19 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         format!("{}({})", nm, out.join(", "))
     }
 
-    // ---------- switch ----------
+    // ---------- match ----------
 
-    pub fn switch_stmt_stmt(&mut self, s: &'a ast::N<Stmt>) {
+    pub fn match_stmt_stmt(&mut self, s: &'a ast::N<Stmt>) {
         let n = match &s.k {
-            Stmt::Switch(n) => n,
+            Stmt::Match(n) => n,
             _ => unreachable!(),
         };
-        self.switch_stmt(n, s.id, None, None);
+        self.match_stmt(n, s.id, None, None);
     }
 
-    pub fn switch_stmt(
+    pub fn match_stmt(
         &mut self,
-        n: &'a ast::SwitchNode,
+        n: &'a ast::MatchNode,
         node_id: u32,
         want: Option<&Ty>,
         out_var: Option<&str>,
@@ -5625,7 +5625,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             .and_then(|s| s.scrut_ty.clone())
             .unwrap_or_else(t_object);
 
-        // 是否为无表达式 switch（`switch { case cond: ... }`）
+        // 是否为无表达式 match（`match { case cond: ... }`）
         let exprless = n.scrutinee.is_none();
 
         // 有表达式时：生成 scrutinee 变量（供 C switch 或 if 链使用）
@@ -5701,16 +5701,16 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             return;
         }
 
-        // 类型 switch：按运行时 tag 比较，匹配后解包绑定变量。
+        // 类型 match：按运行时 tag 比较，匹配后解包绑定变量。
         // 判断表达式可为 object/类（ax_box*，tag 字段、ax_unbox_ref 解包）或
         // 联合类型（Union_<hash> 按值结构体：tag 为成员索引，用 .tag / .u.v{i} 取载荷）。
-        let is_type_switch = n.arms.iter().any(|arm| {
+        let is_type_match = n.arms.iter().any(|arm| {
             arm.pats
                 .iter()
                 .any(|pat| matches!(&pat.k, ast::Pat::Type { .. }))
         });
-        if is_type_switch {
-            let sv = sv_opt.expect("类型 switch 的判断表达式不应为空");
+        if is_type_match {
+            let sv = sv_opt.expect("类型 match 的判断表达式不应为空");
             let is_union = matches!(&*st, TyS::Union(_));
             let union_members = match &*st {
                 TyS::Union(members) => members.clone(),
@@ -5746,7 +5746,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                                     format!("({}->tag == {}u)", sv, tag)
                                 }
                             }
-                            _ => unreachable!("类型 switch 的 case 由 sema 限定为 Pat::Type"),
+                            _ => unreachable!("类型 match 的 case 由 sema 限定为 Pat::Type"),
                         })
                         .collect();
                     let cond = conds.join(" || ");
@@ -5817,7 +5817,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             return;
         }
 
-        // 无表达式 switch / string / bool / result / 其他 / 含非字面量 case：生成 if 链
+        // 无表达式 match / string / bool / result / 其他 / 含非字面量 case：生成 if 链
         let sv = sv_opt.as_deref().unwrap_or("");
         let mut chain_open = false;
         for arm in &n.arms {
@@ -5896,7 +5896,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             let cond: Option<String> = if arm.pats.is_empty() {
                 None // default -> else
             } else {
-                // 多值 case：sv == v1 || sv == v2 || ...（无表达式 switch 时 cond 本身）
+                // 多值 case：sv == v1 || sv == v2 || ...（无表达式 match 时 cond 本身）
                 let conds: Vec<String> = arm
                     .pats
                     .iter()
@@ -5904,7 +5904,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         ast::Pat::Lit { expr } => {
                             let lit = self.gen(expr, None, false, false);
                             if exprless {
-                                // 无表达式 switch：条件表达式本身即为条件（必须是 bool）
+                                // 无表达式 match：条件表达式本身即为条件（必须是 bool）
                                 lit
                             } else if let Some(sv) = &sv_opt {
                                 if matches!(&*st, TyS::Str) {

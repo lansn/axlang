@@ -446,8 +446,8 @@ impl<'a> Sema<'a> {
             Stmt::If(n) => {
                 self.check_if(s.id, &s.tok, n, None);
             }
-            Stmt::Switch(n) => {
-                self.check_switch(s.id, &s.tok, n, false);
+            Stmt::Match(n) => {
+                self.check_match(s.id, &s.tok, n, false);
             }
             Stmt::For { .. } => self.check_for(s),
             Stmt::Go { call } => self.check_go(s, call),
@@ -1297,8 +1297,8 @@ impl<'a> Sema<'a> {
             Stmt::Simple { lhs, .. } => matches!(&lhs.k, Expr::Throw { .. }),
             Stmt::Block(b) => self.block_must_exit_block(b),
             Stmt::If(n) => self.ifnode_must_exit(n),
-            Stmt::Switch(n) => {
-                // switch 有 default 且所有分支都必须退出时，整体才算退出；
+            Stmt::Match(n) => {
+                // match 有 default 且所有分支都必须退出时，整体才算退出；
                 // 无 default 时存在“无命中”落空路径，保守返回 false。
                 n.arms.iter().any(|a| a.pats.is_empty())
                     && !n.arms.is_empty()
@@ -1359,7 +1359,7 @@ impl<'a> Sema<'a> {
                 rhs: None,
                 incdec: None,
             } => self.ty_of(lhs.id),
-            Stmt::If(..) | Stmt::Switch(..) => self.ty_of(last.id),
+            Stmt::If(..) | Stmt::Match(..) => self.ty_of(last.id),
             _ => Some(t_void()),
         }
     }

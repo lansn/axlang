@@ -2338,11 +2338,11 @@ impl<'a> Sema<'a> {
 
     // ---------------------------------------------------------------- match
 
-    pub fn check_switch(
+    pub fn check_match(
         &mut self,
         mid: u32,
         tok: &crate::frontend::lexer::Tok,
-        n: &ast::SwitchNode,
+        n: &ast::MatchNode,
         is_expr: bool,
     ) {
         let st = match &n.scrutinee {
@@ -2352,13 +2352,13 @@ impl<'a> Sema<'a> {
         self.sl(mid).scrut_ty = Some(st.clone());
 
         // 是否为类型 match：任意一臂含 Pat::Type
-        let is_type_switch = n
+        let is_type_match = n
             .arms
             .iter()
             .any(|arm| arm.pats.iter().any(|pat| matches!(&pat.k, ast::Pat::Type { .. })));
 
         // 类型 match：判断表达式必须是 object 或 类/具名类型
-        if is_type_switch {
+        if is_type_match {
             if n.scrutinee.is_none() {
                 self.err(
                     "E4028",
@@ -2397,7 +2397,7 @@ impl<'a> Sema<'a> {
         let mut seen_case_vals: Vec<String> = Vec::new();
         let mut seen_enum_variants: HashSet<String> = HashSet::new();
         let mut has_default = false;
-        let is_c_switch = matches!(&*st, TyS::Int(..) | TyS::Enum(..));
+        let is_c_match = matches!(&*st, TyS::Int(..) | TyS::Enum(..));
         // 表达式 match：收集每个臂体的值类型，用于推断统一返回类型
         let mut arm_tys: Vec<Ty> = Vec::new();
         for arm in &n.arms {
@@ -2414,7 +2414,7 @@ impl<'a> Sema<'a> {
                     );
                 }
                 has_default = true;
-            } else if is_type_switch {
+            } else if is_type_match {
                 // 类型 match：每个 pat 应为 Pat::Type，匹配运行时 tag，可选绑定变量
                 for pat in &arm.pats {
                     match &pat.k {
@@ -2488,7 +2488,7 @@ impl<'a> Sema<'a> {
                                 );
                             }
                             // 重复 case 值检查（仅对 int 字面量可比较时；非字面量表达式无法编译期比较，跳过）
-                            if is_c_switch {
+                            if is_c_match {
                                 if let ast::Expr::IntLit { value, .. } = &expr.k {
                                     let v = value.to_string();
                                     if seen_case_vals.contains(&v) {
@@ -2605,7 +2605,7 @@ impl<'a> Sema<'a> {
                 }
             }
             // fallthrough 仅在 int/enum C match 路径允许（类型 match / 无表达式 / if 链均禁止）
-            if arm.fallthrough && !is_c_switch {
+            if arm.fallthrough && !is_c_match {
                 self.err(
                     "E4040",
                     &arm.tok,
@@ -2616,7 +2616,7 @@ impl<'a> Sema<'a> {
             }
             // 表达式 match：检查臂体块的最后一条表达式作为分支值
             if is_expr {
-                if let Some(arm_val_ty) = self.check_switch_arm_value(&arm.body, &arm.tok) {
+                if let Some(arm_val_ty) = self.check_match_arm_value(&arm.body, &arm.tok) {
                     arm_tys.push(arm_val_ty);
                 }
             } else {
@@ -2681,7 +2681,7 @@ impl<'a> Sema<'a> {
     }
 
     /// 表达式 match：检查臂体块的最后一条表达式，返回其类型（出错时已记录诊断，返回 None）
-    fn check_switch_arm_value(
+    fn check_match_arm_value(
         &mut self,
         body: &ast::Block,
         tok: &crate::frontend::lexer::Tok,

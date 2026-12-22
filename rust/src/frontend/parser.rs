@@ -1882,7 +1882,7 @@ fn is_static_const_init(e: &Expr) -> bool {
                     self.expect_term();
                 }
                 Ok(None) => {
-                    // 语句被同步跳过（如不支持的 switch 已报 E2010 并跳过整个块），
+                    // 语句被同步跳过（如不支持的 match 已报 E2010 并跳过整个块），
                     // 不再 expect_term，避免把下一条语句的起始 token 误报为 E2002。
                     self.nl();
                 }
@@ -1974,7 +1974,7 @@ fn is_static_const_init(e: &Expr) -> bool {
         }
         if k == "match" {
             let n = self.parse_match()?;
-            return Ok(Some(self.nn(t, Stmt::Switch(Box::new(n)))));
+            return Ok(Some(self.nn(t, Stmt::Match(Box::new(n)))));
         }
         if k == "for" {
             let f = self.parse_for(None)?;
@@ -2641,7 +2641,7 @@ fn is_static_const_init(e: &Expr) -> bool {
         Ok(ForStep::Expr { expr })
     }
 
-    fn parse_match(&mut self) -> PResult<SwitchNode> {
+    fn parse_match(&mut self) -> PResult<MatchNode> {
         let t = self.expect("match", None)?;
         self.nl();
 
@@ -2686,12 +2686,12 @@ fn is_static_const_init(e: &Expr) -> bool {
                         }
                     }
                 }
-                arms.push(SwitchArm { tok: wtk, pats: Vec::new(), body, fallthrough });
+                arms.push(MatchArm { tok: wtk, pats: Vec::new(), body, fallthrough });
                 self.nl();
                 continue;
             }
             // 值分支：v1, v2, ... => { body }
-            // 或者类型分支：T [x] => { body }（类型 switch，T 为类型名，可选绑定名 x）
+            // 或者类型分支：T [x] => { body }（类型 match，T 为类型名，可选绑定名 x）
             let mut pats: Vec<N<Pat>> = Vec::new();
             loop {
                 // 类型 match：值后跟 RESERVED_TYPES 中的类型名
@@ -2744,13 +2744,13 @@ fn is_static_const_init(e: &Expr) -> bool {
                 }
             }
 
-            arms.push(SwitchArm { tok: t.clone(), pats, body, fallthrough });
+            arms.push(MatchArm { tok: t.clone(), pats, body, fallthrough });
             self.nl();
         }
         self.nl();
         self.expect("}", None)?;
         let _ = t;
-        Ok(SwitchNode { scrutinee, arms })
+        Ok(MatchNode { scrutinee, arms })
     }
 
     fn parse_pattern(&mut self) -> PResult<N<Pat>> {
@@ -3663,7 +3663,7 @@ fn is_static_const_init(e: &Expr) -> bool {
         }
         if k == "match" {
             let n = self.parse_match()?;
-            return self.ne(t, Expr::Switch(Box::new(n)));
+            return self.ne(t, Expr::Match(Box::new(n)));
         }
         if k == "this" {
             self.advance();

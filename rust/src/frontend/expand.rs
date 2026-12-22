@@ -15,7 +15,7 @@
 //!   块（可含多条语句、局部变量声明、控制流），随后逐条继续展开。
 //!
 //! 卫生性（v2）：宏体内声明的局部名字（变量/元组解构/局部 const、for 变量、
-//! match 与 switch 绑定、catch 绑定、匿名函数形参）在展开时统一 gensym
+//! match 与 match 绑定、catch 绑定、匿名函数形参）在展开时统一 gensym
 //! 重命名为唯一名 `__axm<展开号>_<原名>`，体内引用按作用域栈同步改写。
 //! 因此宏内临时变量既不与调用点同名变量冲突，也不会捕获调用点的同名变量；
 //! 宏体内**未声明**的自由标识符保持原样，在调用点上下文中求值（与 C 宏一致，
@@ -40,7 +40,7 @@ use crate::diag::Diags;
 use crate::frontend::ast::{
     Block, CatchArm, EPtr, Expr, ForInit, ForKind, ForStep, IfNode, IfTail,
     Item, MacroBody, Member, Module, Pat, SPart, SPtr, Stmt,
-    SwitchNode, TryCatchNode, Ty,
+    MatchNode, TryCatchNode, Ty,
 };
 use crate::frontend::lexer::{Lexer, StrPart, Tok, TokVal};
 use crate::frontend::parser::Parser;
@@ -225,7 +225,7 @@ impl<'a> Expander<'a> {
                 }
             }
             Stmt::If(n) => self.expand_if_node(n, d, depth),
-            Stmt::Switch(sw) => {
+            Stmt::Match(sw) => {
                 if let Some(scr) = &mut sw.scrutinee {
                     self.expand_expr(scr, d, depth);
                 }
@@ -372,7 +372,7 @@ impl<'a> Expander<'a> {
                 }
                 self.splice_frags(body, frags, d);
             }
-            Stmt::Switch(sw) => {
+            Stmt::Match(sw) => {
                 if let Some(scr) = &mut sw.scrutinee {
                     self.splice_tree(scr, frags, d);
                 }
@@ -696,7 +696,7 @@ impl Hyg {
                 }
             }
             Stmt::If(n) => self.if_node(n),
-            Stmt::Switch(sw) => self.switch_node(sw),
+            Stmt::Match(sw) => self.match_node(sw),
             Stmt::For { label: _, kind, body } => {
                 match kind {
                     ForKind::Range { var, lo, hi, .. } => {
@@ -787,7 +787,7 @@ impl Hyg {
         }
     }
 
-    fn switch_node(&mut self, sw: &mut SwitchNode) {
+    fn match_node(&mut self, sw: &mut MatchNode) {
         if let Some(scr) = &mut sw.scrutinee {
             self.expr(scr);
         }
@@ -823,7 +823,7 @@ impl Hyg {
         self.pop();
     }
 
-    /// 模式绑定名重命名（match / switch / is 模式）
+    /// 模式绑定名重命名（match / match / is 模式）
     fn pat(&mut self, p: &mut Pat) {
         match p {
             Pat::Lit { expr } => self.expr(expr),
@@ -889,14 +889,14 @@ impl Hyg {
             self.pop();
             return;
         }
-        // if / match / switch 表达式：分支体是新的绑定作用域
+        // if / match / match 表达式：分支体是新的绑定作用域
         match &mut e.k {
             Expr::If(n) => {
                 self.if_node(n);
                 return;
             }
-            Expr::Switch(n) => {
-                self.switch_node(n);
+            Expr::Match(n) => {
+                self.match_node(n);
                 return;
             }
             _ => {}
@@ -1056,7 +1056,7 @@ fn renumber_child_stmts(k: &mut Stmt, next_id: &mut u32) {
     match k {
         Stmt::Block(b) => renumber_block(b, next_id),
         Stmt::If(n) => renumber_if_stmts(n, next_id),
-        Stmt::Switch(sw) => {
+        Stmt::Match(sw) => {
             for arm in sw.arms.iter_mut() {
                 renumber_block(&mut arm.body, next_id);
             }
@@ -1159,8 +1159,8 @@ fn walk_children(e: &mut Expr, f: &mut dyn FnMut(&mut EPtr)) {
         Expr::If(n) => {
             walk_if_node(n, f);
         }
-        Expr::Switch(n) => {
-            walk_switch_node(n, f);
+        Expr::Match(n) => {
+            walk_match_node(n, f);
         }
         Expr::AnonFunc { body, .. } => walk_block_children(body, f),
         Expr::BlockLit { body } => walk_block_children(body, f),
@@ -1188,7 +1188,7 @@ fn walk_if_node(n: &mut IfNode, f: &mut dyn FnMut(&mut EPtr)) {
     }
 }
 
-fn walk_switch_node(n: &mut SwitchNode, f: &mut dyn FnMut(&mut EPtr)) {
+fn walk_match_node(n: &mut MatchNode, f: &mut dyn FnMut(&mut EPtr)) {
     if let Some(scr) = &mut n.scrutinee {
         f(scr);
     }
@@ -1245,7 +1245,7 @@ fn walk_stmt_children(s: &mut Stmt, f: &mut dyn FnMut(&mut EPtr)) {
                 }
             }
         }
-        Stmt::Switch(sw) => {
+        Stmt::Match(sw) => {
             if let Some(scr) = &mut sw.scrutinee {
                 f(scr);
             }

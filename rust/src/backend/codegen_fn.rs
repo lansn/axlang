@@ -645,7 +645,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
     fn gen_value_stmt(&mut self, s: &'a ast::N<Stmt>, want: &Ty, out_var: &str) {
         match &s.k {
             Stmt::If(n) => self.if_stmt(n, s.id, Some(want), Some(out_var)),
-            Stmt::Switch(n) => self.switch_stmt(n, s.id, Some(want), Some(out_var)),
+            Stmt::Match(n) => self.match_stmt(n, s.id, Some(want), Some(out_var)),
             Stmt::Unsafe { body } => {
                 self.block(Some(body), Some(want), Some(out_var));
             }
@@ -667,7 +667,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             Stmt::Simple { .. } => self.simple(s),
             Stmt::TupleAssign { .. } => self.tuple_assign(s),
             Stmt::If(_) => self.if_stmt_stmt(s),
-            Stmt::Switch(_) => self.switch_stmt_stmt(s),
+            Stmt::Match(_) => self.match_stmt_stmt(s),
             Stmt::For { .. } => self.for_stmt(s),
             Stmt::Go { call } => self.go_stmt(s, call),
             Stmt::Select { cases, default } => self.select_stmt(s, cases, default),
@@ -2795,11 +2795,11 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     || self.block_has_call(&n.then_)
                     || self.if_tail_has_call(&n.els)
             }
-            ast::Stmt::Switch(n) => {
+            ast::Stmt::Match(n) => {
                 n.scrutinee
                     .as_ref()
                     .map_or(false, |e| self.expr_has_call(e))
-                    || n.arms.iter().any(|arm| self.switch_arm_has_call(arm))
+                    || n.arms.iter().any(|arm| self.match_arm_has_call(arm))
             }
             ast::Stmt::For { kind, body, .. } => {
                 self.for_kind_has_call(kind) || self.block_has_call(body)
@@ -2847,7 +2847,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         }
     }
 
-    fn switch_arm_has_call(&self, arm: &'a ast::SwitchArm) -> bool {
+    fn match_arm_has_call(&self, arm: &'a ast::MatchArm) -> bool {
         self.block_has_call(&arm.body)
     }
 
@@ -2942,7 +2942,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             /// P6 异步编程：`await expr` 传播到其操作数
             ast::Expr::Await { operand } => self.expr_has_call(operand),
             ast::Expr::ArrayTypeLit { .. } => false,
-            ast::Expr::Switch(n) => {
+            ast::Expr::Match(n) => {
                 n.scrutinee.as_ref().map_or(false, |e| self.expr_has_call(e))
                     || n.arms.iter().any(|arm| {
                         arm.pats.iter().any(|pat| {

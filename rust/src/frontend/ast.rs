@@ -274,7 +274,7 @@ pub enum Stmt {
         rhs: Vec<EPtr>,
     },
     If(Box<IfNode>),
-    Switch(Box<SwitchNode>),
+    Match(Box<MatchNode>),
     For {
         label: Option<String>,
         kind: ForKind,
@@ -369,13 +369,13 @@ pub struct CatchArm {
 /// 分支体为语句块（Block），与 match 的单表达式臂体不同。
 /// `scrutinee: None` 表示无表达式的 match（`match { cond => ... }`，等价 if 链）。
 #[derive(Clone, Debug)]
-pub struct SwitchNode {
+pub struct MatchNode {
     pub scrutinee: Option<EPtr>,
-    pub arms: Vec<SwitchArm>,
+    pub arms: Vec<MatchArm>,
 }
 
 #[derive(Clone, Debug)]
-pub struct SwitchArm {
+pub struct MatchArm {
     pub tok: Tok,
     /// 空 vec 表示 `_`（通配符/兜底）分支；非空表示 `v1, v2, ... =>`（值 match，pat 为 Pat::Lit）
     /// 或 `T [x] =>`（类型 match，pat 为 Pat::Type，可选绑定变量 x）
@@ -498,9 +498,9 @@ pub enum Expr {
     New { path: Vec<String>, targs: Vec<TPtr>, args: Vec<N<Arg>> },
     If(Box<IfNode>),
     /// `match expr { ... => ... }` 作为表达式：每个臂体块的最后一条表达式作为分支值，
-    /// 整个 match 产生一个值。与 Stmt::Switch 复用 SwitchNode，sema/codegen
+    /// 整个 match 产生一个值。与 Stmt::Match 复用 MatchNode，sema/codegen
     /// 根据上下文区分语句形式（void）与表达式形式（有返回值）。
-    Switch(Box<SwitchNode>),
+    Match(Box<MatchNode>),
     AnonFunc { params: Vec<N<Param>>, body: Block },
     /// 块字面量 `{ 语句... }`（P2 宏片段）：只允许作为语句宏的实参
     /// （`m({ ... })`），展开时整块 splice 到宏体内片段形参的使用点。
@@ -891,7 +891,7 @@ fn dump_stmt(s: &Stmt, tok: &Tok, ind: usize, out: &mut Vec<String>) {
             );
         }
         Stmt::If(n) => dump_if(n, ind, out),
-        Stmt::Switch(n) => {
+        Stmt::Match(n) => {
             w(out, ind, format!("MATCH cond={}", n.scrutinee.as_ref().map_or_else(|| "<none>".to_string(), |e| ex(e))));
             for arm in &n.arms {
                 if arm.pats.is_empty() {
@@ -1281,7 +1281,7 @@ pub fn ex(e: &EPtr) -> String {
             format!("STATIC_ASSERT({}, {})", ex(cond), m)
         }
         Expr::If(n) => format!("IF({}){{...}}", ex(&n.cond)),
-        Expr::Switch(n) => format!("MATCH-EXPR cond={}", n.scrutinee.as_ref().map_or_else(|| "<none>".to_string(), |e| ex(e))),
+        Expr::Match(n) => format!("MATCH-EXPR cond={}", n.scrutinee.as_ref().map_or_else(|| "<none>".to_string(), |e| ex(e))),
         Expr::AnonFunc { params, .. } => format!("ANON{}", dump_params(params)),
         Expr::BlockLit { .. } => "BLOCK-LIT".to_string(),
         Expr::IsType { kind, .. } => format!("is({})", kind),

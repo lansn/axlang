@@ -684,8 +684,8 @@ impl<'a> Sema<'a> {
                 // 类型字面量表达式（如 int[]），表示空数组，类型由期望类型推断
                 expected.cloned().unwrap_or_else(t_void)
             }
-            Expr::Switch(n) => {
-                self.check_switch(e.id, &e.tok, n, true);
+            Expr::Match(n) => {
+                self.check_match(e.id, &e.tok, n, true);
                 return self.ty_of(e.id).unwrap_or_else(t_void);
             }
             Expr::AnonFunc { params, body } => {

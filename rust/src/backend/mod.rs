@@ -73,7 +73,7 @@ pub fn kind_name(e: &ast::Expr) -> &'static str {
         ast::Expr::Await { .. } => "Await",
         ast::Expr::StaticAssert { .. } => "StaticAssert",
         ast::Expr::ArrayTypeLit { .. } => "ArrayTypeLit",
-        ast::Expr::Switch(_) => "Switch",
+        ast::Expr::Match(_) => "Match",
     }
 }
 
