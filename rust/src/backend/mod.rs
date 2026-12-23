@@ -1727,6 +1727,18 @@ void Reset_Handler(void) {
                     _ => None,
                 }
             }
+            // 数组字面量：仅当所有元素均为静态常量时，生成 C 聚合初始化 {e1, e2, ...}。
+            // 否则返回 None，走全局变量零初始化（无运行时赋值）。
+            ast::Expr::ArrayLit { elems } => {
+                let mut inits = Vec::new();
+                for e in elems {
+                    match self.global_init_c(&e.k) {
+                        Some(v) => inits.push(v),
+                        None => return None,
+                    }
+                }
+                Some(format!("{{{}}}", inits.join(", ")))
+            }
             _ => None,
         }
     }

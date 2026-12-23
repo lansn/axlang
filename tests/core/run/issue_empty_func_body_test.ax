@@ -1,0 +1,9 @@
+// tests/core/run/issue_empty_func_body_test.ax
+// 复现问题 3：空函数体
+
+int foo() {}
+
+int main() {
+    foo()
+    return 0
+}

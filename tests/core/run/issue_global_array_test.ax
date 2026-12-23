@@ -1,0 +1,12 @@
+// tests/core/run/issue_global_array_test.ax
+// 复现问题 2：全局数组初始化在运行时长度为 0
+
+var g_arr: int[5] = [10, 20, 30, 40, 50]
+var g_arr2: int[3] = [1, 2, 3]
+var g_arr3: string[2] = ["a", "b"]
+
+int main() {
+    println(g_arr[0])
+    println(g_arr[4])
+    return 0
+}

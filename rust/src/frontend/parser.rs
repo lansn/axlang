@@ -933,23 +933,9 @@ impl<'a> Parser<'a> {
 /// 隐式 main 内的局部变量，避免全局变量零初始化后未被赋值的问题。
 fn parse_module_var_or_top_stmt(&mut self, vis: Option<String>, attrs: Vec<Attr>) -> PResult<Vec<N<Item>>> {
     let item = self.parse_module_var(vis, attrs)?;
-            if let Item::VarDecl { names, ty, inits, attrs, .. } = &item.k {
-        let needs_runtime_init = inits.iter().any(|init| !Self::is_static_const_init(&init.k));
-        if needs_runtime_init {
-            for (name, init) in names.iter().zip(inits.iter()) {
-                let st = Stmt::VarDecl {
-                    names: vec![name.clone()],
-                    ty: ty.clone(),
-                    inits: vec![init.clone()],
-                    attrs: attrs.clone(),
-                    auto_drop: false,
-                };
-                let node = self.nn(item.tok.clone(), st);
-                self.top_stmts.push(node);
-            }
-            return Ok(vec![]);
-        }
-    }
+    // 始终返回 Item::VarDecl，使模块级 var 成为真正的全局变量。
+    // 需要运行时初始化的变量（如字符串、非空数组）在 backend 的 gen_globals / gen_main_wrapper
+    // 中处理，避免被转为隐式 main 内的局部变量导致 E3041（既有 main 又有顶层语句）。
     Ok(vec![item])
 }
 
@@ -959,9 +945,9 @@ fn parse_module_var_or_top_stmt(&mut self, vis: Option<String>, attrs: Vec<Attr>
 fn is_static_const_init(e: &Expr) -> bool {
     match e {
         Expr::IntLit { .. } | Expr::BoolLit { .. } | Expr::NullLit => true,
-        // 空数组字面量 [] 可视为静态常量初始化器（零元素，无运行时分配），
-        // 避免模块级 `string[] flagNames = []` 被误转为顶层语句导致 E3024/E3003。
-        Expr::ArrayLit { elems } if elems.is_empty() => true,
+        // 空数组字面量 [] 可视为静态常量初始化器（零元素，无运行时分配）。
+        // 非空数组字面量：仅当所有元素均为静态常量时，可在模块级作为真正的全局变量（C 聚合初始化）。
+        Expr::ArrayLit { elems } => elems.iter().all(|e| Self::is_static_const_init(&e.k)),
         _ => false,
     }
 }

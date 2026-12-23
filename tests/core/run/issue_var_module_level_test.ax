@@ -1,0 +1,13 @@
+// tests/core/run/issue_var_module_level_test.ax
+// 复现问题 1：var 不能用于模块级（E3024）
+
+var g_a: int = 42
+var g_b: string = "hello"
+var g_c: int[3] = [1, 2, 3]
+var g_d: int[5] = [10, 20, 30, 40, 50]
+
+int main() {
+    println(g_a)
+    println(g_b)
+    return 0
+}
