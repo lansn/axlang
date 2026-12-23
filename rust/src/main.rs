@@ -40,10 +40,12 @@
 
 mod backend;
 mod cli;
+mod dap;
 mod diag;
 mod diag_msg;
 mod driver;
 mod frontend;
+mod lsp;
 mod sema;
 mod types;
 

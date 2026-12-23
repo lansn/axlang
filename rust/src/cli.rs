@@ -1703,6 +1703,7 @@ pub fn parse_args(argv: &[String]) -> Opts {
             "doc" => o.cmd = "doc".to_string(),
             "fmt" => o.cmd = "fmt".to_string(),
             "lsp" => o.cmd = "lsp".to_string(),
+            "dap" => o.cmd = "dap".to_string(),
             "get" => o.cmd = "get".to_string(),
             "put" => o.cmd = "put".to_string(),
             "env" => o.env_cmd = true,
@@ -2378,6 +2379,18 @@ pub fn run(argv: &[String]) -> i32 {
             return 1;
         }
         return crate::frontend::fmt::run_fmt(&opts.files, opts.out.as_deref());
+    }
+
+    // `axc lsp` 子命令（C3 工具链三件套之一）：语言服务器协议，
+    // 通过 stdin/stdout JSON-RPC 与编辑器通信。
+    if opts.cmd == "lsp" {
+        return crate::lsp::run();
+    }
+
+    // `axc dap` 子命令：调试器适配器协议，
+    // 通过 stdin/stdout JSON-RPC 与调试前端通信。
+    if opts.cmd == "dap" {
+        return crate::dap::run();
     }
     // `axc get` 子命令（C1 包管理）：按 package.json [deps] 拉取/更新依赖到 vendor/
     // 并维护 package.lock 版本锁定。不需要 file 参数。
