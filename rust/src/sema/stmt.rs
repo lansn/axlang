@@ -603,8 +603,8 @@ impl<'a> Sema<'a> {
     }
 
     fn check_var_decl(&mut self, s: &ast::SPtr) {
-        let (names, inits, attrs) = match &s.k {
-            Stmt::VarDecl { names, inits, attrs, .. } => (names, inits, attrs),
+        let (names, inits, attrs, ty_opt) = match &s.k {
+            Stmt::VarDecl { names, inits, attrs, ty, auto_drop: _ } => (names, inits, attrs, ty),
             _ => return,
         };
         if names.is_empty() {
@@ -649,6 +649,11 @@ impl<'a> Sema<'a> {
         }
 
         // 逐个处理每个 name（parser 已保证每个 var 都有初值，类型始终从初值推断）
+        // C 风格 `int y = 10` 或 `var y: int = 10` 时 ty_opt 为 Some，以显式类型为准。
+        let explicit_ty: Option<Ty> = match ty_opt {
+            Some(ast_ty) => Some(self.resolve_type(ast_ty)),
+            None => None,
+        };
         let mut declared: Vec<(String, Rc<RefCell<VarInfo>>)> = Vec::with_capacity(names.len());
         for (i, nm) in names.iter().enumerate() {
             let init = inits.get(i).unwrap_or_else(|| {
@@ -656,25 +661,33 @@ impl<'a> Sema<'a> {
                 // 不会到达：parser 已保证每个 var 都有 init，此处仅为类型检查器闭环
                 panic!("internal: var decl without init");
             });
-            let init_ty_opt: Option<&Ty> = None;
-            let t = self.check_expr(init, init_ty_opt);
+            let t = self.check_expr(init, None);
 
-            // 推断类型（始终从初值推断，无显式类型）
-            let dst = match &*t {
-                TyS::Null => {
-                    self.err("E4007", &init.tok, "T-11", "`var` 不能从 null 推断类型", &[]);
-                    t_object()
+            let dst = match &explicit_ty {
+                Some(et) => {
+                    // 显式类型：检查初值可赋给显式类型，以显式类型为准
+                    self.coerce(init, et, "变量初始化");
+                    et.clone()
                 }
-                TyS::Void => {
-                    self.err("E4007", &init.tok, "T-11", "`var` 不能从 void 表达式推断类型", &[]);
-                    t_object()
+                None => {
+                    // 推断类型（从初值推断，无显式类型）
+                    match &*t {
+                        TyS::Null => {
+                            self.err("E4007", &init.tok, "T-11", "`var` 不能从 null 推断类型", &[]);
+                            t_object()
+                        }
+                        TyS::Void => {
+                            self.err("E4007", &init.tok, "T-11", "`var` 不能从 void 表达式推断类型", &[]);
+                            t_object()
+                        }
+                        TyS::Range => {
+                            self.err("E4007", &init.tok, "T-11", "`var` 不能持有 range（range 只能用于 for 头）", &[]);
+                            t_int()
+                        }
+                        TyS::Never => t_object(),
+                        _ => t,
+                    }
                 }
-                TyS::Range => {
-                    self.err("E4007", &init.tok, "T-11", "`var` 不能持有 range（range 只能用于 for 头）", &[]);
-                    t_int()
-                }
-                TyS::Never => t_object(),
-                _ => t,
             };
             let init_ty = self.ty_of(init.id).unwrap_or_else(|| t_object());
 

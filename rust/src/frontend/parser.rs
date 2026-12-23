@@ -2106,6 +2106,34 @@ fn is_static_const_init(e: &Expr) -> bool {
             let (cond, msg) = self.parse_static_assert_args()?;
             return Ok(Some(self.nn(t, Stmt::StaticAssert { cond, msg })));
         }
+        // C 风格显式类型变量声明：`int y = 10`、`float x = 2.25`、`string s = "hello"` 等
+        // 识别条件：IDENT(类型名) IDENT(变量名) = ，且类型名为已知基础类型名。
+        // 支持所有内建标量：int/int32/int64/float/float32/float64/string/bool/decimal/bytes/rune。
+        // 枚举、类/struct、数组、map 等复杂类型可用 `var name: Type = init` 形式。
+        if k == "IDENT" {
+            let type_name = t.text().to_string();
+            let is_basic_type = matches!(type_name.as_str(),
+                "int" | "int32" | "int64" | "float" | "float32" | "float64" |
+                "string" | "bool" | "decimal" | "void" | "bytes" | "rune"
+            );
+            if is_basic_type && self.tok(1).is("IDENT") && self.tok(2).is("=") {
+                let type_tok = self.advance(); // 消耗类型名
+                let type_name = type_tok.text().to_string();
+                let name_tok = self.expect_ident("变量名")?;
+                let name = name_tok.text().to_string();
+                self.expect("=", None)?;
+                self.nl();
+                let init = self.parse_expr()?;
+                let ast_ty = self.ne(type_tok.clone(), Ty::Named { path: vec![type_name], args: Vec::new() })?;
+                return Ok(Some(self.nn(type_tok, Stmt::VarDecl {
+                    names: vec![name],
+                    ty: Some(ast_ty),
+                    inits: vec![init],
+                    attrs: vec![],
+                    auto_drop: false,
+                })));
+            }
+        }
         if k == "var" {
             self.advance();
             // 支持 `var a, b = 1, 2`：多个变量名（逗号分隔）+ 多个初值（逗号分隔）
