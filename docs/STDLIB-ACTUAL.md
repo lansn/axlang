@@ -2,7 +2,7 @@
 
 > **生成依据**：`axc/std/*.ax` 实际源码（v0.0.31），与编译器源码 `rust/src/sema/mod.rs` 的 `STDLIB_MODULES` 同步核对。
 > **修订日期**：2026-12-24
-> **本次更新**：`std.encoding.xml` 重写——补全文本级 XML 工具 `escape/escapeText/unescape/valid/cdata/wrap/parseAttrs/stripTags`（函数数 2→15，纯 ax 线性实现），对象级保留 C 原语桥接；同步修复运行时 `ax_str_data` 在 -O0 未内联时返回已失效形参副本栈地址的问题（改为取实参地址的 C11 宏 `ax_str_data_ptr(&(s))`，修复 `containsAny`/`indexAny`/`lastIndexAny` 多字符集误判，纯标准 C11）。此前更新：`std.sort` 重写为 O(n log n) 原地堆排序并补全 `float64sAreSorted`/`searchFloat64s`（新增 2.57 节）；`std.bufio` 重写并补全 `readAll`/`readLines`/`writeLines`；`std.csv` 重写为引号感知解析与按需转义写出（支持引号内逗号/换行/`""`/CRLF），补全 `parseLine`/`parseAll`/`formatLine`/`writeAll`；`std.slices` 重写——统一 `/** ... */` 文档注释与 C 风格显式类型，新建数组先 resize 到目标长度再一次直写，`insertInt/insertStr/deleteRangeInt/deleteRangeStr/sliceInt/sliceStr` 增加索引与区间越界钳制（区间统一为半开 [from, to)），补全 `lastIndexInt/lastIndexString/countInt/countString/equalInt/equalStr/sliceInt/sliceStr/copyInt/copyStr` 共 10 个函数（模块函数数 22→32）；`std.bytes`/`std.path`/`std.filepath` 重写——bytes 新增 `sliceBytes` 内部辅助统一单次 resize + 直写，`join` 参数由 `bytes[][]` 修正为 `bytes[]` 并预计算总长一次 resize，`split` 改用条件循环并支持空分隔符与末尾空段（Go bytes.Split 语义），补全 `lastIndex/clone/compare`；path 的 `join/clean` 改用 `string[]` 缓冲 + 线性 join、`clean` 的 `..` 回退改用 `resize(len-1)` 原地缩尾、`dir/base/ext` 改用 `lastIndexOf` + 单次切片；filepath 纯字符串函数委托 `std.path`，`split` 改用两次单次切片。`std.math.big` 性能重写——内部数值统一为低位在前 `int[]`，输入字符串仅解析一次；`divAbs/modAbs` 由逐位减法循环（O(10ⁿ)）改为竖式长除试商 0..9（O(n·m)），消除所有逐字符前置拼接与过时的 `+ ""` 副本 hack；核心字符串模块性能重写——`std.string.join` 直连 C 层 `ax_str_join`、`trimPrefix/trimSuffix/trimLeft/trimRight/fields` 改用 `ax_str_slice_cp` 单次切片、`codepointAt` 直连 `ax_str_codepoint_at`，新增 `slice`；`std.strconv` 整数格式化改为高位优先单次 join、解析/转义改用 `codepointAt`，修复 `unquote` 末尾 `\xNN` 与 `option<int>` 解包，补全 `formatHex/formatOct/formatBin/quoteRune/isValidInt`；`std.hex` 重写为缓冲 + join，补全 `encodeByte/decodeToString/isValid`。同步修复 C 层 `ax_str_join/ax_str_join_arena` 的 SSO 短字符串分隔符悬垂指针问题（纯 C11）。标准局部 `var` 声明已全部替换为显式类型声明；对 compress/zip、crypto/md5、os/exec、os/user、db/sqlite 等 stub 模块进行实质性重写，补全 isZip/readAndClose、sumHex/sumStringHex/sumFileHex、start/runAndOutput、homeDir/uid/gid/username 等函数；base64/base32/utf16 输出改为先积累 string[] 再 std.string.join，避免循环内 O(n²) 字符串拼接；flag.ax 模块级常量由 var 改为 const（const AX_FLAG_BOOL/INT/STRING/MAX），局部变量统一 C 风格显式类型，新增 usage() 返回帮助文本；net/http.ax、os/user.ax 适配新编译器移动检查与 int32 显式转换；新增 std.unicode.utf32（encode/decode/runeCount）；按 O-21 语义清除标准库全部已废除的 free() 调用（资源随作用域自动释放）。模块总数由 53 增至 61。
+> **本次更新**：`std.regexp` 重写——由旧版 C `regex.h` 包装（Windows 全存根）改为纯 ax 正则引擎：递归下降解析模式 → 扁平 AST（`int[]` 节点表）→ Thompson NFA 字节码（`CHAR/ANY/CLASS/SPLIT/JMP/BOL/EOL/MATCH`）→ 有序 Pike VM（leftmost-first，线性时间 O(n·m)，无回溯爆炸），模式与主题均按 Unicode 码点处理，`.` 匹配单个码点、返回码点索引；支持 `[]`/`[^]` 字符类（区间、`\d\D\w\W\s\S`、转义）、`|`、`(...)`、`(?:...)`、内联/作用域标志 `(?i)(?m)(?s)(?i:...)(?-i)`、量词 `* + ? {n} {n,} {n,m}` 及惰性后缀 `?`、转义 `\n\r\t\f\v\a\xHH\uHHHH`；函数数 7→16，补全 `isValid/fullMatch/matches/findString/findAllIndex/findAll/replaceFirst/splitN/quoteMeta`，`replace/replaceFirst` 改为字面量替换，`split/splitN` 对齐 Go `regexp.Split` 语义（空主题/空匹配边界一致），`free` 保留为兼容空操作 `regexp_free`（句柄为纯 ax `int[]`，随作用域自动释放）。C 层仅新增 3 个线性 UTF-8 原语 `ax_regexp_utf8_codepoints/ax_regexp_utf8_offsets/ax_regexp_slice_bytes`（纯标准 C11），消除逐码点访问的 O(n²)。此前更新：`std.encoding.xml` 重写——补全文本级 XML 工具 `escape/escapeText/unescape/valid/cdata/wrap/parseAttrs/stripTags`（函数数 2→15，纯 ax 线性实现），对象级保留 C 原语桥接；同步修复运行时 `ax_str_data` 在 -O0 未内联时返回已失效形参副本栈地址的问题（改为取实参地址的 C11 宏 `ax_str_data_ptr(&(s))`，修复 `containsAny`/`indexAny`/`lastIndexAny` 多字符集误判，纯标准 C11）。此前更新：`std.sort` 重写为 O(n log n) 原地堆排序并补全 `float64sAreSorted`/`searchFloat64s`（新增 2.57 节）；`std.bufio` 重写并补全 `readAll`/`readLines`/`writeLines`；`std.csv` 重写为引号感知解析与按需转义写出（支持引号内逗号/换行/`""`/CRLF），补全 `parseLine`/`parseAll`/`formatLine`/`writeAll`；`std.slices` 重写——统一 `/** ... */` 文档注释与 C 风格显式类型，新建数组先 resize 到目标长度再一次直写，`insertInt/insertStr/deleteRangeInt/deleteRangeStr/sliceInt/sliceStr` 增加索引与区间越界钳制（区间统一为半开 [from, to)），补全 `lastIndexInt/lastIndexString/countInt/countString/equalInt/equalStr/sliceInt/sliceStr/copyInt/copyStr` 共 10 个函数（模块函数数 22→32）；`std.bytes`/`std.path`/`std.filepath` 重写——bytes 新增 `sliceBytes` 内部辅助统一单次 resize + 直写，`join` 参数由 `bytes[][]` 修正为 `bytes[]` 并预计算总长一次 resize，`split` 改用条件循环并支持空分隔符与末尾空段（Go bytes.Split 语义），补全 `lastIndex/clone/compare`；path 的 `join/clean` 改用 `string[]` 缓冲 + 线性 join、`clean` 的 `..` 回退改用 `resize(len-1)` 原地缩尾、`dir/base/ext` 改用 `lastIndexOf` + 单次切片；filepath 纯字符串函数委托 `std.path`，`split` 改用两次单次切片。`std.math.big` 性能重写——内部数值统一为低位在前 `int[]`，输入字符串仅解析一次；`divAbs/modAbs` 由逐位减法循环（O(10ⁿ)）改为竖式长除试商 0..9（O(n·m)），消除所有逐字符前置拼接与过时的 `+ ""` 副本 hack；核心字符串模块性能重写——`std.string.join` 直连 C 层 `ax_str_join`、`trimPrefix/trimSuffix/trimLeft/trimRight/fields` 改用 `ax_str_slice_cp` 单次切片、`codepointAt` 直连 `ax_str_codepoint_at`，新增 `slice`；`std.strconv` 整数格式化改为高位优先单次 join、解析/转义改用 `codepointAt`，修复 `unquote` 末尾 `\xNN` 与 `option<int>` 解包，补全 `formatHex/formatOct/formatBin/quoteRune/isValidInt`；`std.hex` 重写为缓冲 + join，补全 `encodeByte/decodeToString/isValid`。同步修复 C 层 `ax_str_join/ax_str_join_arena` 的 SSO 短字符串分隔符悬垂指针问题（纯 C11）。标准局部 `var` 声明已全部替换为显式类型声明；对 compress/zip、crypto/md5、os/exec、os/user、db/sqlite 等 stub 模块进行实质性重写，补全 isZip/readAndClose、sumHex/sumStringHex/sumFileHex、start/runAndOutput、homeDir/uid/gid/username 等函数；base64/base32/utf16 输出改为先积累 string[] 再 std.string.join，避免循环内 O(n²) 字符串拼接；flag.ax 模块级常量由 var 改为 const（const AX_FLAG_BOOL/INT/STRING/MAX），局部变量统一 C 风格显式类型，新增 usage() 返回帮助文本；net/http.ax、os/user.ax 适配新编译器移动检查与 int32 显式转换；新增 std.unicode.utf32（encode/decode/runeCount）；按 O-21 语义清除标准库全部已废除的 free() 调用（资源随作用域自动释放）。模块总数由 53 增至 61。
 > **跨项目铁律**：所有涉及及生成的 C 代码 / GCC 源码，均必须使用标准 C（C11），不得使用任何 GNU/Clang 扩展。
 
 ---
@@ -58,7 +58,7 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 | `std.unicode.utf8` | `axc/std/unicode/utf8.ax` | 14 | UTF-8 处理（valid/runeCount/decodeRune/runeStart/encodeRune/runeLen/isDigit/isAlpha/isSpace/isLower/isUpper/isAlnum/toUpper/toLower，纯 ax） |
 | `std.unicode.utf16` | `axc/std/unicode/utf16.ax` | 3 | UTF-16 编解码（encode/decode/runeCount，纯 ax） |
 | `std.unicode.utf32` | `axc/std/unicode/utf32.ax` | 3 | UTF-32 编解码（encode/decode/runeCount，纯 ax） |
-| `std.regexp` | `axc/std/regexp.ax` | 7 | 正则表达式（compile/isMatch/find/findIndex/replace/split/free，C 原语包装） |
+| `std.regexp` | `axc/std/regexp.ax` | 16 | 正则表达式（纯 ax Thompson NFA + 有序 Pike VM，线性时间、码点索引：compile/isValid/isMatch/fullMatch/matches/find/findIndex/findString/findAllIndex/findAll/replace/replaceFirst/split/splitN/quoteMeta/regexp_free） |
 | `std.compress.gzip` | `axc/std/compress/gzip.ax` | 4 | gzip 压缩（compress/decompress/compressFile/decompressFile，C 原语包装，需 zlib） |
 | `std.compress.zlib` | `axc/std/compress/zlib.ax` | 5 | zlib 压缩（compress/decompress/compressLevel/compressFile/decompressFile，C 原语包装，需 zlib） |
 | `std.compress.bzip2` | `axc/std/compress/bzip2.ax` | 2 | bzip2 压缩（compress/decompress，C 原语包装，需 libbzip2） |
@@ -1000,18 +1000,37 @@ sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`
 
 源文件：`axc/std/regexp.ax`
 
-> 对标 Go regexp / C regex.h（POSIX 正则表达式）。ax 层仅包装 axrt C 原语，通过 extern "C" 声明 + unsafe 块调用。
-> 正则表达式对象在 ax 层表现为 int[]（句柄数组，底层对应 C 侧 regex_t 封装）。
+> 对标 Go regexp（RE2 语法子集）与 POSIX ERE 常用语法。**纯 ax 实现**（不依赖 C `regex.h`，跨平台一致）：
+> 1. 解析：递归下降把模式解析为 AST（`int[]` 扁平节点表，节点类型 `N_EMPTY/LIT/ANY/CLASS/BOL/EOL/CONCAT/ALT/STAR/PLUS/QUEST/REPEAT`）；
+> 2. 编译：Thompson NFA 字节码，每条指令 4 个 int `[op, a, b, c]`（`OP_CHAR/ANY/CLASS/SPLIT/JMP/BOL/EOL/MATCH`），`{n,m}` 展开为 NFA，无回溯爆炸；
+> 3. 执行：有序 Pike VM（线程优先级 = 左分支优先），线性时间 O(n·m)，语义为 leftmost-first（与 Go 一致）；
+> 4. 码点索引：模式与主题串均按 Unicode 码点处理，`.` 匹配单个码点，`*` 等返回的索引均为码点索引（与 `std.string` 各函数一致，可直接配合 `string.mid/left` 等使用）。
+>
+> 句柄为 `int[]`（头部魔数 `0x41585245` "AXRE" + 指令数 + 4 int 头部），由作用域自动释放，无需手工 `free`。
+> 与 C 层仅保留 3 个 UTF-8 线性辅助原语（`ax_regexp_utf8_codepoints/ax_regexp_utf8_offsets/ax_regexp_slice_bytes`），消除 ax 字符串逐码点访问的 O(n²)。
+>
+> 支持语法：字面量、`.`（任意码点，默认不匹配 `\n`）、`^` `$` 锚点、`[...]` `[^...]` 字符类（区间 `a-z`、转义、`\d \D \w \W \s \S`、`]` 作首字符为字面量、`-` 在首尾为字面量）、`|` 选择、`(...)` 分组、`(?:...)` 非捕获分组、内联标志 `(?i)`（ASCII 忽略大小写）/`(?m)`（多行锚点）/`(?s)`（dotall）及可作用域的 `(?i:...)`/`(?-i)`、量词 `* + ? {n} {n,} {n,m}` 及惰性后缀 `?`、转义 `\n \r \t \f \v \a \\ \. \* ...`、`\xHH`、`\uHHHH`。
+> 暂不支持：捕获组提取（`(...)` 仅分组）、`\b`/`\B` 词边界、反向引用、Unicode 属性类 `\p{...}`。
+> 限制：单次编译字节码上限 `RE_MAX_CODE_INTS = 400000`（超出判为非法模式），重复次数上限 `RE_MAX_COUNT = 99999`。
 
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
-| `compile` | `compile(pattern: string) -> int[]` | 编译正则表达式模式，返回正则表达式句柄 | `pattern` (string) - 正则表达式模式字符串 | `int[]` - 正则表达式句柄，编译失败返回空数组 |
-| `isMatch` | `isMatch(re: int[], s: string) -> int` | 判断字符串 s 是否完全匹配正则表达式 re | `re` (int[]) - 正则表达式句柄；`s` (string) - 待匹配的字符串 | `int` - 1 表示匹配，0 表示不匹配 |
-| `find` | `find(re: int[], s: string) -> int` | 在字符串 s 中查找正则表达式 re 的首次匹配位置 | `re` (int[]) - 正则表达式句柄；`s` (string) - 待搜索的字符串 | `int` - 匹配起始索引，未找到返回 -1 |
-| `findIndex` | `findIndex(re: int[], s: string) -> int[]` | 在字符串 s 中查找正则表达式 re 的首次匹配范围 [start, end) | `re` (int[]) - 正则表达式句柄；`s` (string) - 待搜索的字符串 | `int[]` - [start, end) 两个元素，未找到返回 [-1, -1] |
-| `replace` | `replace(re: int[], s: string, replacement: string) -> string` | 将字符串 s 中所有匹配 re 的部分替换为 replacement | `re` (int[]) - 正则表达式句柄；`s` (string) - 原字符串；`replacement` (string) - 替换字符串 | `string` - 替换后的字符串 |
-| `split` | `split(re: int[], s: string) -> string[]` | 按正则表达式 re 分割字符串 s | `re` (int[]) - 正则表达式句柄；`s` (string) - 待分割的字符串 | `string[]` - 分割后的片段数组 |
-| `free` | `free(re: int[]) -> void` | 释放正则表达式句柄 re 占用的资源 | `re` (int[]) - 正则表达式句柄 | 无 |
+| `compile` | `compile(pattern: string) -> int[]` | 编译正则表达式模式，返回 NFA 程序句柄 | `pattern` (string) - 正则表达式模式字符串 | `int[]` - 程序句柄；模式非法返回空数组 |
+| `isValid` | `isValid(pattern: string) -> bool` | 判断模式语法是否合法 | `pattern` (string) - 正则模式 | `bool` - true 合法，false 语法错误 |
+| `isMatch` | `isMatch(re: int[], s: string) -> int` | 判断 s 中是否存在匹配 re 的子串（部分匹配，对标 Go `MatchString`） | `re` (int[]) - 正则句柄；`s` (string) - 待匹配字符串 | `int` - 1 存在匹配，0 不匹配或句柄非法 |
+| `fullMatch` | `fullMatch(re: int[], s: string) -> int` | 判断 re 是否完整匹配整个 s（等价 `^(?:re)$`） | `re` (int[]) - 正则句柄；`s` (string) - 待匹配字符串 | `int` - 1 整串匹配，0 否则 |
+| `matches` | `matches(pattern: string, s: string) -> int` | 一次性便捷匹配：编译模式并判断 s 中是否存在匹配 | `pattern` (string) - 正则模式；`s` (string) - 待匹配字符串 | `int` - 1 匹配，0 不匹配或模式非法 |
+| `find` | `find(re: int[], s: string) -> int` | 查找 s 中首次匹配的起始位置 | `re` (int[]) - 正则句柄；`s` (string) - 待搜索字符串 | `int` - 起始码点索引，未找到返回 -1 |
+| `findIndex` | `findIndex(re: int[], s: string) -> int[]` | 查找 s 中首次匹配的范围 [start, end) | `re` (int[]) - 正则句柄；`s` (string) - 待搜索字符串 | `int[]` - 两元数组 [start, end)（码点索引），未找到或句柄非法返回 [-1, -1] |
+| `findString` | `findString(re: int[], s: string) -> string` | 返回 s 中首次匹配到的子串（对标 Go `FindString`） | `re` (int[]) - 正则句柄；`s` (string) - 待搜索字符串 | `string` - 匹配子串，未找到返回 "" |
+| `findAllIndex` | `findAllIndex(re: int[], s: string) -> int[]` | 查找所有不重叠匹配的范围 | `re` (int[]) - 正则句柄；`s` (string) - 待搜索字符串 | `int[]` - 扁平数组 `[s0, e0, s1, e1, ...]`（码点索引），无匹配返回空数组；与 Go 一致忽略紧邻前一匹配的空匹配 |
+| `findAll` | `findAll(re: int[], s: string) -> string[]` | 返回所有不重叠匹配到的子串 | `re` (int[]) - 正则句柄；`s` (string) - 待搜索字符串 | `string[]` - 匹配子串数组，无匹配返回空数组 |
+| `replace` | `replace(re: int[], s: string, replacement: string) -> string` | 把所有不重叠匹配替换为 replacement（字面量替换，不解析 `$` 引用） | `re` (int[]) - 正则句柄；`s` (string) - 原字符串；`replacement` (string) - 替换文本 | `string` - 替换后的字符串；无匹配时返回 s 的副本 |
+| `replaceFirst` | `replaceFirst(re: int[], s: string, replacement: string) -> string` | 仅把首个匹配替换为 replacement（字面量替换） | `re` (int[]) - 正则句柄；`s` (string) - 原字符串；`replacement` (string) - 替换文本 | `string` - 替换后的字符串；无匹配时返回 s 的副本 |
+| `split` | `split(re: int[], s: string) -> string[]` | 按 re 的所有匹配分割 s（等价 `splitN(re, s, -1)`） | `re` (int[]) - 正则句柄；`s` (string) - 待分割字符串 | `string[]` - 分割后的片段数组 |
+| `splitN` | `splitN(re: int[], s: string, n: int) -> string[]` | 按 re 分割 s，最多返回 n 个片段（对标 Go `regexp.Split`） | `re` (int[]) - 正则句柄；`s` (string) - 待分割字符串；`n` (int) - 片段上限：n<0 全部、n==0 空数组、n>0 至多 n 段 | `string[]` - 分割后的片段数组 |
+| `quoteMeta` | `quoteMeta(s: string) -> string` | 转义 s 中的全部正则元字符，使结果可被 `compile` 当作字面量模式 | `s` (string) - 原始字符串 | `string` - 转义后的模式字符串 |
+| `regexp_free` | `regexp_free(re: int[]) -> void` | 兼容旧 API 的释放函数；句柄为纯 ax `int[]` 随作用域自动释放，本函数为空操作 | `re` (int[]) - 正则句柄（可忽略） | 无 |
 
 ---
 
