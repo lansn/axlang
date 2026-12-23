@@ -513,7 +513,7 @@ impl<'a> Parser<'a> {
         // `while` 关键字已废除（模块级和函数内部均不支持），避免被误当作类型名解析
         if self.at("IDENT") && self.tok(0).text() == "while" {
             let t = self.advance();
-            self.err("E2011", Some(&t), "文稿 9.1", "`while` 关键字已废除，请改用 `for ; cond; step { }`", &[]);
+            self.err("E2011", Some(&t), "文稿 9.1", "`while` 不支持，请使用 `for ; cond; step { }`", &[]);
             self.sync();
             return Ok(vec![]);
         }
@@ -2017,7 +2017,7 @@ fn is_static_const_init(e: &Expr) -> bool {
         }
         // `while` 关键字已废除，模块级和函数内部均不支持
         if k == "while" {
-            self.err("E2011", Some(&t), "文稿 9.1", "`while` 关键字已废除，请改用 `for ; cond; step { }`", &[]);
+            self.err("E2011", Some(&t), "文稿 9.1", "`while` 不支持，请使用 `for ; cond; step { }`", &[]);
             self.sync();
             return Ok(Some(self.nn(t.clone(), Stmt::Block(Block { tok: t.clone(), stmts: Vec::new() }))));
         }
