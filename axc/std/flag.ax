@@ -159,7 +159,6 @@ int parse() {
                         flagStore[base + 4] = "1"
                         i = i + 1
                     } else {
-                        free(args)
                         return 1
                     }
                     break
@@ -185,7 +184,6 @@ int parse() {
         }
         i = i + 1
     }
-    free(args)
     return 0
 }
 
