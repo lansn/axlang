@@ -510,10 +510,10 @@ impl<'a> Parser<'a> {
         if self.at("var") {
             return self.parse_module_var_or_top_stmt(vis, attrs);
         }
-        // `while` 在模块级不支持（不是顶层语句关键字），避免被误当作类型名解析
+        // `while` 关键字已废除（模块级和函数内部均不支持），避免被误当作类型名解析
         if self.at("IDENT") && self.tok(0).text() == "while" {
             let t = self.advance();
-            self.err("E2011", Some(&t), "文稿 9.1", "模块级不支持 `while` 语句，请改用 `for ; cond; step { }`", &[]);
+            self.err("E2011", Some(&t), "文稿 9.1", "`while` 关键字已废除，请改用 `for ; cond; step { }`", &[]);
             self.sync();
             return Ok(vec![]);
         }
