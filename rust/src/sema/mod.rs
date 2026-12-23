@@ -360,6 +360,9 @@ pub struct VarInfo {
     /// 编译期常量下标越界检查（E4005）。定长数组 `T[N]` 走类型本身的 `len`，
     /// 此字段仅对 `T[]` 有效。None 表示编译期未知（只能保留运行时检查）。
     pub known_len: Option<i64>,
+    /// 若该指针变量的初值为 `&<local_var>`（<local_var> 为非参数局部变量），记录该局部变量名。
+    /// 供 `check_return` 用于拒绝局部地址逃逸（E7011）；其他情况为 None。
+    pub init_addr_of_local: Option<String>,
 }
 
 pub struct ConstCell {
@@ -1607,6 +1610,7 @@ impl<'a> Sema<'a> {
                                     idx: 0,
                                     auto_counter: false,
                                     known_len: None,
+                                    init_addr_of_local: None,
                                 }));
                                 self.globals.insert(name.clone(), v.clone());
                                 self.sl(item.id).varinfo = Some(v);
@@ -3619,6 +3623,7 @@ impl<'a> Sema<'a> {
                     idx: i,
                     auto_counter: false,
                     known_len: None,
+                    init_addr_of_local: None,
                 })),
             );
         }

@@ -2173,11 +2173,12 @@ impl<'a> Sema<'a> {
         self.register_borrow(place, mutable, tok);
     }
     /// O-10 判据：赋值即整份复制、不走 move 的类型（规格书 11.1 表）。
-    /// 堆对象（Str / class / T[] / map / object / ArenaRef）不在其列。
+    /// 堆对象（class / T[] / map / object / ArenaRef）不在其列。
     fn is_copy_ty(t: &Ty) -> bool {
         matches!(
             &**t,
             TyS::Bool
+                | TyS::Str
                 | TyS::Float
                 | TyS::Decimal
                 | TyS::Int(..)

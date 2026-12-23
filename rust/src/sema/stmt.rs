@@ -184,6 +184,7 @@ impl<'a> Sema<'a> {
                 idx: 0,
                 auto_counter: false,
                 known_len: None,
+                init_addr_of_local: None,
             }));
         }
         if self.lookup_type_name(name, tok).is_some() {
@@ -201,6 +202,7 @@ impl<'a> Sema<'a> {
             idx: 0,
             auto_counter: false,
             known_len: None,
+            init_addr_of_local: None,
         }));
         if let Some(s) = &self.scope {
             s.borrow_mut().names.insert(name.to_string(), v.clone());
@@ -765,6 +767,22 @@ impl<'a> Sema<'a> {
                 if let ast::Expr::ArrayLit { elems } = &init.k {
                     if let TyS::Array(_, None) = &*final_ty {
                         v.borrow_mut().known_len = Some(elems.len() as i64);
+                    }
+                }
+                // 若初值为 `&<local 非参变量>`（含 `&arr[0]`、`&obj.field`、`&&x`），记录该局部变量名，
+                // 供 check_return 拒绝局部地址逃逸（E7011）。
+                if let ast::Expr::AddrOf { operand, .. } = &init.k {
+                    let pk = self.place_key(operand);
+                    let base = pk
+                        .as_deref()
+                        .and_then(|s| s.split(|c| c == '.' || c == '[').next());
+                    if let Some(b) = base {
+                        if let Some(vb) = self.lookup_var(&b) {
+                            let vib = vb.borrow();
+                            if !vib.is_param && !vib.is_const {
+                                v.borrow_mut().init_addr_of_local = Some(b.to_string());
+                            }
+                        }
                     }
                 }
             }
@@ -1785,20 +1803,8 @@ impl<'a> Sema<'a> {
             }
         }
         // E7011：禁止返回指向局部变量的指针（会悬垂，局部变量随函数结束而释放）
-        if let Expr::AddrOf { operand, .. } = &value.k {
-            if let Some(Res::Local(vi)) = self.res_of(operand.id) {
-                let vi = vi.borrow();
-                if !vi.is_param {
-                    self.err(
-                        "E7011",
-                        &value.tok,
-                        "O-11",
-                        "返回指向局部变量 `{0}` 的指针会悬垂（局部变量随函数结束而释放）",
-                        &[&vi.name],
-                    );
-                }
-            }
-        }
+        // 覆盖 `&x`、`&&x`、`&arr[0]`、`&obj.field` 及 `var p = &x; return p;`。
+        self.check_return_addr_escape(&value);
         // P6 async：async fn 的 ret 是 Future<T>，return expr 的实际类型应为 T
         let actual_ret_ty = if self.in_async {
             match &*ret {
@@ -1826,6 +1832,75 @@ impl<'a> Sema<'a> {
         if self.moves(&actual_ret_ty) {
             self.take(value);
         }
+    }
+
+    /// 检查 `return <expr>` 是否会把指向局部变量的地址逃逸出函数。
+    /// 命中则报 E7011。覆盖：
+    ///   - `return &x;` / `return &&x;`（x 为非参数局部变量）
+    ///   - `return &arr[0];` / `return &obj.field;`（arr/obj 为非参数局部变量）
+    ///   - `var p = &x; return p;`（p 的初值为局部地址，记于 `VarInfo.init_addr_of_local`）
+    fn check_return_addr_escape(&mut self, value: &ast::EPtr) {
+        match &value.k {
+            Expr::AddrOf { operand, .. } => {
+                // 直接 &x：res_of 为 Res::Local（保持既有行为；Res::Const 为 Res::Const，不在此处重复报错）
+                let direct_target: Option<String> =
+                    if let Some(Res::Local(vi)) = self.res_of(operand.id) {
+                        let vi = vi.borrow();
+                        if !vi.is_param {
+                            Some(vi.name.clone())
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    };
+                if let Some(name) = direct_target {
+                    self.err_e7011(value, &name);
+                    return;
+                }
+                // 递归/间接：&&x、&arr[0]、&obj.field —— 透过 place_key 找基础变量
+                let pk = self.place_key(operand);
+                if let Some(pk) = pk {
+                    let base: Option<&str> = pk.split(|c| c == '.' || c == '[').next();
+                    if let Some(b) = base {
+                        let should_err = self.lookup_var(b).map_or(false, |v| {
+                            let vi = v.borrow();
+                            !vi.is_param && !vi.is_const
+                        });
+                        if should_err {
+                            self.err_e7011(value, b);
+                        }
+                    }
+                }
+            }
+            Expr::Path { segs, .. } => {
+                // return p，其中 p 是由 `&<local>` 初始化的局部指针变量
+                if segs.len() == 1 {
+                    let target: Option<String> = self.lookup_var(&segs[0]).and_then(|v| {
+                        let vi = v.borrow();
+                        if !vi.is_param {
+                            vi.init_addr_of_local.clone()
+                        } else {
+                            None
+                        }
+                    });
+                    if let Some(t) = target {
+                        self.err_e7011(value, &t);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn err_e7011(&mut self, value: &ast::EPtr, target: &str) {
+        self.err(
+            "E7011",
+            &value.tok,
+            "O-11",
+                        "返回指向局部变量 `{0}` 的指针会悬垂（局部变量随函数结束而释放）",
+                        &[&target],
+        );
     }
 
     /// 共享的 throw 语义检查（供 `Expr::Throw` 复用）。
@@ -2216,7 +2291,7 @@ impl<'a> Sema<'a> {
         // Nullable(inner) 的载荷仍是引用型时同样必须 move：例如 User(Profile? p)
         // 把 Profile* 存进堆对象字段，若源变量不 move，退出作用域时局部变量与
         // 对象字段会各自 drop 同一指针（nullsafe_test.ax double free 根因）。
-        matches!(&**t, TyS::Object | TyS::Map(..) | TyS::Drop(_) | TyS::Array(..) | TyS::Str)
+        matches!(&**t, TyS::Object | TyS::Map(..) | TyS::Drop(_))
             || self.is_ref(t)
             || match &**t {
                 TyS::Nullable(inner) => self.moves(inner),
