@@ -510,6 +510,45 @@ impl<'a> Parser<'a> {
         if self.at("var") {
             return self.parse_module_var_or_top_stmt(vis, attrs);
         }
+        // 模块级 C 风格显式类型变量声明：`int g = 10`、`string[] names = []`、`int* p = &a` 等
+        // 试探性解析：先尝试 parse_type 解析完整类型（含 [] / * / 泛型后缀），
+        // 若后面紧跟 IDENT =，则视为模块级变量声明（Item::VarDecl，真正的全局变量）；
+        // 否则回退，由 top_is_stmt / parse_stmt 处理为顶层语句（隐式 main 内局部变量）。
+        if self.at("IDENT") {
+            let m = self.mark();
+            if let Ok(ast_ty) = self.parse_type() {
+                if self.tok(0).is("IDENT") && self.tok(1).is("=") {
+                    let first_tok = self.tok(0).clone();
+                    let mut names: Vec<String> = Vec::new();
+                    let mut inits: Vec<EPtr> = Vec::new();
+                    loop {
+                        let name_tok = self.expect_ident("变量名")?;
+                        names.push(name_tok.text().to_string());
+                        self.expect("=", None)?;
+                        self.nl();
+                        let init = self.parse_expr()?;
+                        inits.push(init);
+                        self.nl();
+                        if self.accept(",").is_none() {
+                            break;
+                        }
+                    }
+                    self.expect_term();
+                    return Ok(vec![self.nn(
+                        first_tok,
+                        Item::VarDecl {
+                            vis,
+                            ty: Some(ast_ty),
+                            names,
+                            inits,
+                            attrs,
+                        },
+                    )]);
+                }
+                // 不是变量声明模式（如 `foo()` 调用、`x = 1` 赋值），回退
+                self.reset(m);
+            }
+        }
         // 顶层语句：入口文件里合法（包成隐式 `main`），被 import 的模块里由 sema 报 E3024。
         // 放在 parse_func 之前，避免先把 `Println("x")` 当函数声明去解析再报一条莫名其妙的错。
         if self.top_is_stmt() {
@@ -2218,47 +2257,34 @@ fn is_static_const_init(e: &Expr) -> bool {
             let f = self.parse_for(Some(label))?;
             return Ok(Some(self.nn(t, f.k)));
         }
-        // 显式类型局部变量声明（int x = 1 等）已废除，统一用 `var x = 1`。
-        // IDENT 开头的非关键字语句一律走表达式路径。
-        // 拒绝 `Type name = ...` 形式的显式类型局部变量声明，避免被误解析为表达式语句。
+        // C 风格显式类型局部变量声明：`int x = 1`、`string s = "hello"` 等
+        // 与 `var x : T = init` 等价，类型从显式注解获得（不靠推断）。
+        // 若不匹配 `Type name = init` 形态，则回退并走表达式路径。
         if k == "IDENT" && self.tok(1).is("IDENT") {
-            let type_tok = self.tok(0).clone();
-            let name_tok = self.tok(1).clone();
-            self.err(
-                "E4001",
-                Some(&type_tok),
-                "T-1",
-                "显式类型局部变量声明 `{0} {1}` 已废除，请使用 `var {1} = ...` 进行类型推断",
-                &[&type_tok.text(), &name_tok.text()],
-            );
-            // 消耗类型名和变量名，避免级联错误
-            self.advance();
-            self.advance();
-            self.nl();
-            // 若后面是 `=`，跳过初值表达式直到行尾/分号/右花括号
-            if self.at("=") {
-                self.advance();
-                self.nl();
-                while !self.at("NL") && !self.at(";") && !self.at("}") && !self.at("EOF") {
+            let m = self.mark();
+            if let Ok(ast_ty) = self.parse_type() {
+                if self.at("IDENT") {
+                    let name = self.tok(0).text().to_string();
                     self.advance();
+                    if self.at("=") {
+                        self.advance();
+                        self.nl();
+                        if let Ok(init) = self.parse_expr() {
+                            return Ok(Some(self.nn(
+                                t.clone(),
+                                Stmt::VarDecl {
+                                    names: vec![name],
+                                    ty: Some(ast_ty),
+                                    inits: vec![init],
+                                    attrs: vec![],
+                                    auto_drop: false,
+                                },
+                            )));
+                        }
+                    }
                 }
             }
-            let lhs = self.ne(
-                t.clone(),
-                Expr::Path {
-                    segs: vec![type_tok.text().to_string()],
-                    args: Vec::new(),
-                },
-            )?;
-            return Ok(Some(self.nn(
-                t,
-                Stmt::Simple {
-                    lhs,
-                    op: None,
-                    rhs: None,
-                    incdec: None,
-                },
-            )));
+            self.reset(m);
         }
         // 兜底：属性未被声明消费（走到表达式路径）→ @volatile/@threadLocal 误用
         if !stmt_attrs.is_empty() {
@@ -2629,7 +2655,8 @@ fn is_static_const_init(e: &Expr) -> bool {
     /// 支持：
     ///   - 空（下一个是 `;`）→ 返回 None
     ///   - `var name = expr`
-    ///   - 普通表达式（如 `j`、`i = 0`）
+    ///   - `Type name = expr`（C 风格显式类型，如 `int i = 0`、`int[] arr = []`）
+    ///   - 普通表达式（如 `j`、`i = 0`，i 需在外层已声明）
     fn parse_for_init(&mut self) -> PResult<Option<ForInit>> {
         // 空 init：下一个是 `;`
         if self.at(";") {
@@ -2652,8 +2679,32 @@ fn is_static_const_init(e: &Expr) -> bool {
                 auto_drop: false,
             }));
         }
+        // C 风格显式类型声明：`int i = 0`、`int[] arr = []`、`int* p = &a` 等
+        // 试探性解析：先尝试 parse_type 解析完整类型（含 [] / * / 泛型后缀），
+        // 若后面紧跟 IDENT =，则视为变量声明；否则回退，按普通表达式处理。
+        if self.at("IDENT") {
+            let m = self.mark();
+            if let Ok(ast_ty) = self.parse_type() {
+                if self.tok(0).is("IDENT") && self.tok(1).is("=") {
+                    let name_tok = self.expect_ident("循环变量")?;
+                    let name = name_tok.text().to_string();
+                    self.expect("=", None)?;
+                    self.nl();
+                    let init = self.parse_expr()?;
+                    return Ok(Some(ForInit::VarDecl {
+                        names: vec![name],
+                        ty: Some(ast_ty),
+                        inits: vec![init],
+                        attrs: vec![],
+                        auto_drop: false,
+                    }));
+                }
+                // 不是变量声明模式，回退
+                self.reset(m);
+            }
+        }
 
-        // 普通表达式 init（如 `j`、`i = 0`）
+        // 普通表达式 init（如 `j`、`i = 0`，i 需在外层已声明）
         let expr = self.parse_expr()?;
         Ok(Some(ForInit::Expr { expr }))
     }
