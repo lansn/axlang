@@ -510,6 +510,13 @@ impl<'a> Parser<'a> {
         if self.at("var") {
             return self.parse_module_var_or_top_stmt(vis, attrs);
         }
+        // `while` 在模块级不支持（不是顶层语句关键字），避免被误当作类型名解析
+        if self.at("IDENT") && self.tok(0).text() == "while" {
+            let t = self.advance();
+            self.err("E2011", Some(&t), "文稿 9.1", "模块级不支持 `while` 语句，请改用 `for ; cond; step { }`", &[]);
+            self.sync();
+            return Ok(vec![]);
+        }
         // 模块级 C 风格显式类型变量声明：`int g = 10`、`string[] names = []`、`int* p = &a` 等
         // 试探性解析：先尝试 parse_type 解析完整类型（含 [] / * / 泛型后缀），
         // 若后面紧跟 IDENT =，则视为模块级变量声明（Item::VarDecl，真正的全局变量）；
@@ -2008,6 +2015,12 @@ fn is_static_const_init(e: &Expr) -> bool {
             let b = self.parse_block()?;
             return Ok(Some(self.nn(t, Stmt::Block(b))));
         }
+        // `while` 关键字已废除，模块级和函数内部均不支持
+        if k == "while" {
+            self.err("E2011", Some(&t), "文稿 9.1", "`while` 关键字已废除，请改用 `for ; cond; step { }`", &[]);
+            self.sync();
+            return Ok(Some(self.nn(t.clone(), Stmt::Block(Block { tok: t.clone(), stmts: Vec::new() }))));
+        }
         if k == "if" {
             let n = self.parse_if()?;
             return Ok(Some(self.nn(t, Stmt::If(Box::new(n)))));
@@ -2207,11 +2220,6 @@ fn is_static_const_init(e: &Expr) -> bool {
         }
         if k == "var" {
             self.advance();
-            // 支持 `var a, b = 1, 2`：多个变量名（逗号分隔）+ 多个初值（逗号分隔）
-            // 支持 `var name [: type] = init`：可选的冒号类型注解
-            // `var x: int;` 无初值但有显式类型，按类型零值预设（int→0, string→"", bool→false 等）
-            // `var x;` 无类型无初值，无法推断，报 E3002
-            // 当 names.len() > 1 且 inits.len() == 1 时，作为元组解构：var a, b = f()
             // 第一个变量名，带可选的 `: type` 类型注解
             let name = self.expect_ident_or_underscore_name("变量名")?;
             let ty = if self.at(":") {
@@ -2221,6 +2229,48 @@ fn is_static_const_init(e: &Expr) -> bool {
             } else {
                 None
             };
+
+            // ---------- 模式 B：`var name = init, name2 = init2, ...` ----------
+            // 每个变量独立绑定初值。读完第一个变量名后，若下一个是 `=`，进入模式 B；
+            // 若下一个是 `,`，进入模式 A（先读全部变量名，再统一读全部初值）。
+            // 两者互斥，无歧义；100% 兼容现有语法：
+            //   `var a, b = f()` 元组解构、`var a, b = 1, 2` 等均走模式 A，不受影响。
+            if self.at("=") {
+                let mut names = vec![name];
+                let mut inits: Vec<EPtr> = Vec::new();
+                self.advance(); // =
+                self.nl();
+                let init = self.parse_expr()?;
+                inits.push(init);
+                while self.accept(",").is_some() {
+                    self.nl();
+                    let next_name = self.expect_ident_or_underscore_name("变量名")?;
+                    names.push(next_name);
+                    self.expect("=", None)?;
+                    self.nl();
+                    let next_init = self.parse_expr()?;
+                    inits.push(next_init);
+                }
+                // 单变量时保留类型注解；多变量时由 sema 逐个推断
+                let var_ty = if names.len() == 1 { ty } else { None };
+                return Ok(Some(self.nn(
+                    t,
+                    Stmt::VarDecl {
+                        names,
+                        ty: var_ty,
+                        inits,
+                        attrs: stmt_attrs,
+                        auto_drop: false,
+                    },
+                )));
+            }
+
+            // ---------- 模式 A：原有逻辑 ----------
+            // 支持 `var a, b = 1, 2`：多个变量名（逗号分隔）+ 多个初值（逗号分隔）
+            // 支持 `var name [: type] = init`：可选的冒号类型注解
+            // `var x: int;` 无初值但有显式类型，按类型零值预设（int→0, string→"", bool→false 等）
+            // `var x;` 无类型无初值，无法推断，报 E3002
+            // 当 names.len() > 1 且 inits.len() == 1 时，作为元组解构：var a, b = f()
             let mut names = vec![name];
             while self.accept(",").is_some() {
                 self.nl();
@@ -2731,6 +2781,28 @@ fn is_static_const_init(e: &Expr) -> bool {
                 attrs: vec![],
                 auto_drop: false,
             }));
+        }
+        // `:=` 短变量声明已废除：`for j := 0;` 应明确报错，避免被 parse_type 误当作类型名
+        if self.at("IDENT") && self.tok(1).is(":") {
+            let tk = self.tok(1).clone();
+            self.err(
+                "E2001",
+                Some(&tk),
+                "文稿 3.3",
+                "不支持 `:=` 语法，请使用 `var name = init` 或 `int name = init`",
+                &[],
+            );
+            // 消费 `:` 和 `=`，同步到表达式结束（分行或 `;`）
+            self.advance(); // :
+            if self.at("=") {
+                self.advance(); // =
+            }
+            while !self.at(";") && !self.at("NL") && !self.at("EOF") {
+                self.advance();
+            }
+            // 返回占位符，避免上层级联错误
+            let dummy_expr = Box::new(N { id: 0, tok: tk.clone(), k: Expr::Path { segs: vec!["_".to_string()], args: Vec::new() } });
+            return Ok(Some(ForInit::Expr { expr: dummy_expr }));
         }
         // C 风格显式类型声明：`int i = 0`、`int[] arr = []`、`int* p = &a` 等
         // 试探性解析：先尝试 parse_type 解析完整类型（含 [] / * / 泛型后缀），
