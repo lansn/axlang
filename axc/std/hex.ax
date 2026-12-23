@@ -7,11 +7,11 @@
 const hexChars = "0123456789abcdef"
 
 string encode(int[] input) {
-    var result= ""
+    string result= ""
     for i in 0..input.len() {
-        var b= input[i] & 0xFF
-        var hi= (b >> 4) & 0x0F
-        var lo= b & 0x0F
+        int b= input[i] & 0xFF
+        int hi= (b >> 4) & 0x0F
+        int lo= b & 0x0F
         result = result + (hexChars.at(hi) ?? "")
         result = result + (hexChars.at(lo) ?? "")
     }
@@ -19,16 +19,16 @@ string encode(int[] input) {
 }
 
 int[] decode(string input) {
-    var result: int[] = [0]
+    int[] result = [0]
     result.resize(0)
-    var i= 0
+    int i= 0
     // `for i + 1 < input.len()` 的顶层算子是 `<`，但 LHS 是 `i + 1`（Expr::Binary），
     // 不是单段 Path，故不触发 E3062，保持原写。
     for i + 1 < input.len() {
-        var c1= input.at(i) ?? ""
-        var c2= input.at(i + 1) ?? ""
-        var v1= val(c1)
-        var v2= val(c2)
+        string c1= input.at(i) ?? ""
+        string c2= input.at(i + 1) ?? ""
+        int v1= val(c1)
+        int v2= val(c2)
         if v1 < 0 || v2 < 0 {
             break
         }
@@ -39,7 +39,7 @@ int[] decode(string input) {
 }
 
 int val(string c) {
-    var cp= c.codepointAt(0) ?? 0
+    int cp= c.codepointAt(0) ?? 0
     if cp >= 48 && cp <= 57 { return cp - 48 }
     if cp >= 97 && cp <= 102 { return cp - 97 + 10 }
     if cp >= 65 && cp <= 70 { return cp - 65 + 10 }
