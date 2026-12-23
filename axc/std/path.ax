@@ -56,7 +56,6 @@ string dir(string path) {
         }
         result = result + parts[i]
     }
-    free(parts)
     return result
 }
 
@@ -70,11 +69,9 @@ string base(string path) {
     string[] parts= path.split("/")
     int n= parts.len()
     if n <= 1 {
-        free(parts)
         return path
     }
     string r= parts[n - 1]
-    free(parts)
     return r
 }
 
@@ -96,7 +93,6 @@ string ext(string path) {
         return ""
     }
     string r= "." + dotParts[m - 1]
-    free(dotParts)
     return r
 }
 
@@ -134,8 +130,6 @@ string clean(string path) {
         result.push(p)
         i = i + 1
     }
-    free(parts)
-
     string joined= ""
     for j in 0..result.len() {
         if j > 0 {
@@ -143,8 +137,6 @@ string clean(string path) {
         }
         joined = joined + result[j]
     }
-    free(result)
-
     if std.string.startsWith(path, "/") && joined.len() > 0 {
         joined = "/" + joined
     }
