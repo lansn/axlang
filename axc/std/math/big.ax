@@ -194,7 +194,6 @@ string mulAbs(string a, string b) {
     for ; idx < n; idx = idx + 1 {
         resultStr = resultStr + strconv.itoa(result[idx])
     }
-    free(result)
     return resultStr
 }
 
