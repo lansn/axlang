@@ -105,9 +105,12 @@ const StatusNetworkAuthenticationRequired = 511
 
 // ============ URL 解析辅助函数 ============
 
-// 解析 URL，返回 [scheme, host, port, path, query]
-// port 为字符串形式的数字；若未指定则使用默认端口（http=80, https=443）
-// 支持 IPv6 地址：http://[::1]:8080/path
+/**
+ * 函数名：parseUrl
+ * 功能：解析 URL，返回 [scheme, host, port, path, query]
+ * 输入参数：url (string) - 目标 URL，如 "http://example.com:8080/path?q=1"
+ * 输出参数：string[] - [scheme, host, port, path, query]，port 为字符串形式的数字，未指定时使用默认端口（http=80, https=443）
+ */
 string[] parseUrl(string url) {
     string[] result = ["http", "", "80", "/", ""]
 
@@ -182,8 +185,12 @@ string[] parseUrl(string url) {
     return result
 }
 
-// 在响应头部文本中查找指定名称的头部值（大小写敏感匹配）
-// 返回头部值，未找到返回 ""
+/**
+ * 函数名：findHeader
+ * 功能：在响应头部文本中查找指定名称的头部值（大小写敏感匹配）
+ * 输入参数：headerText (string) - 响应头部原始文本；name (string) - 头部名称
+ * 输出参数：string - 头部值，未找到返回 ""
+ */
 string findHeader(string headerText, string name) {
     string[] lines = headerText.split("\r\n")
     for i in 0..lines.len() {
@@ -219,10 +226,22 @@ string findHeader(string headerText, string name) {
 // 模块级连接池存储（已移至文件末尾）
 
 // 连接池已简化：每次请求新建连接，不复用。保留函数签名以兼容调用方。
+/**
+ * 函数名：poolFind
+ * 功能：在连接池中查找指定键的连接条目
+ * 输入参数：key (string) - 连接池键，如 "host:port:s"
+ * 输出参数：int - 找到返回句柄索引，未找到返回 -1
+ */
 int poolFind(string key) {
     return -1
 }
 
+/**
+ * 函数名：poolAcquire
+ * 功能：获取或建立到指定主机的 TCP/TLS 连接
+ * 输入参数：key (string) - 连接池键；host (string) - 目标主机；port (int) - 目标端口；useTls (int) - 是否使用 TLS（1=是，0=否）；timeout_ms (int) - 连接超时毫秒
+ * 输出参数：int - 连接句柄 fd，失败返回 -1
+ */
 int poolAcquire(string key, string host, int port, int useTls, int timeout_ms) {
     int fd = -1
     if useTls != 0 {
@@ -238,10 +257,20 @@ int poolAcquire(string key, string host, int port, int useTls, int timeout_ms) {
     return fd
 }
 
+/**
+ * 函数名：poolRelease
+ * 功能：将连接归还到连接池（当前简化版本为空操作）
+ * 输入参数：key (string) - 连接池键；fd (int) - 连接句柄；useTls (int) - 是否使用 TLS
+ * 输出参数：void
+ */
 void poolRelease(string key, int fd, int useTls) {
-    // 池已简化，无需归还
-}
 
+/**
+ * 函数名：poolDiscard
+ * 功能：丢弃并关闭指定连接，释放 socket/TLS 资源
+ * 输入参数：fd (int) - 连接句柄；useTls (int) - 是否使用 TLS
+ * 输出参数：void
+ */
 void poolDiscard(int fd, int useTls) {
     if useTls != 0 {
         tls.close(fd)
@@ -250,14 +279,22 @@ void poolDiscard(int fd, int useTls) {
     }
 }
 
+/**
+ * 函数名：closeIdleConnections
+ * 功能：关闭池中所有空闲连接（当前简化版本为空操作）
+ * 输入参数：无
+ * 输出参数：void
+ */
 void closeIdleConnections() {
-    // 池已简化，无需关闭
-}
 
 // ============ 结构化响应头部解析 ============
 
-// 将原始响应头部文本解析为扁平数组 [name1, value1, name2, value2, ...]，
-// 头部名已统一小写（HTTP 头部名大小写不敏感）。状态行和非 "Name: Value" 形式的行会被跳过。
+/**
+ * 函数名：parseHeaders
+ * 功能：将原始响应头部文本解析为扁平数组 [name1, value1, name2, value2, ...]，头部名已统一小写
+ * 输入参数：headerText (string) - 原始响应头部文本
+ * 输出参数：string[] - 扁平头部数组，状态行和非 "Name: Value" 形式的行会被跳过
+ */
 string[] parseHeaders(string headerText) {
     string[] result = [""]
     result.resize(0)
@@ -286,7 +323,12 @@ string[] parseHeaders(string headerText) {
     return result
 }
 
-// 在 parseHeaders 返回的扁平头部数组中按名查找值（大小写不敏感），未找到返回 ""
+/**
+ * 函数名：headerGet
+ * 功能：在 parseHeaders 返回的扁平头部数组中按名查找值（大小写不敏感）
+ * 输入参数：headers (string[]) - 扁平头部数组；name (string) - 头部名称
+ * 输出参数：string - 头部值，未找到返回 ""
+ */
 string headerGet(string[] headers, string name) {
     string lname = std.string.toLower(name)
     int n = headers.len()
@@ -303,8 +345,12 @@ string headerGet(string[] headers, string name) {
 
 // ============ Cookie 支持 ============
 
-// 解析单条 Set-Cookie 头部值，返回 [name, value]（Path/Domain/Expires 等属性本版本不保留）
-// 例如 "session=abc123; Path=/; HttpOnly" -> ["session", "abc123"]
+/**
+ * 函数名：parseSetCookie
+ * 功能：解析单条 Set-Cookie 头部值，返回 [name, value]（Path/Domain/Expires 等属性本版本不保留）
+ * 输入参数：setCookieHeader (string) - Set-Cookie 头部值，如 "session=abc123; Path=/; HttpOnly"
+ * 输出参数：string[] - [name, value]，例如 ["session", "abc123"]
+ */
 string[] parseSetCookie(string setCookieHeader) {
     string[] result = ["", ""]
     string[] parts = setCookieHeader.split(";")
@@ -328,8 +374,12 @@ string[] parseSetCookie(string setCookieHeader) {
     return result
 }
 
-// 将扁平 cookie 数组 [name1, value1, name2, value2, ...] 构造为 Cookie 头部值：
-// "name1=value1; name2=value2"
+/**
+ * 函数名：buildCookieHeader
+ * 功能：将扁平 cookie 数组 [name1, value1, name2, value2, ...] 构造为 Cookie 头部值
+ * 输入参数：cookies (string[]) - 扁平 cookie 数组
+ * 输出参数：string - Cookie 头部值，如 "name1=value1; name2=value2"
+ */
 string buildCookieHeader(string[] cookies) {
     string cookie = ""
     int n = cookies.len()
@@ -348,10 +398,12 @@ string buildCookieHeader(string[] cookies) {
 
 // ============ 核心请求函数（单次，内部，支持连接复用） ============
 
-// 执行一次 HTTP/HTTPS 请求，不做重定向，返回 [statusCode, body, responseHeaders]。
-// statusCode 为十进制字符串，失败时返回 ["-1", "", ""]。
-// keepAlive=1 时使用连接池并按 Content-Length 精确读取 body，成功后归还连接；
-// keepAlive=0 时使用 Connection: close，读取直到连接关闭，不复用。
+/**
+ * 函数名：doRequestOnce
+ * 功能：执行一次 HTTP/HTTPS 请求，不做重定向，返回 [statusCode, body, responseHeaders]
+ * 输入参数：method (string) - HTTP 方法；url (string) - 目标 URL；headers (string[]) - 请求头数组；contentType (string) - Content-Type；body (string) - 请求体；timeout_ms (int) - 超时毫秒；keepAlive (int) - 是否启用连接复用
+ * 输出参数：string[] - [statusCode, body, responseHeaders]，statusCode 为十进制字符串，失败时返回 ["-1", "", ""]
+ */
 string[] doRequestOnce(string method, string url, string[] headers, string contentType, string body, int timeout_ms, int keepAlive) {
     string scheme = ""
     string host = ""
@@ -593,9 +645,12 @@ string[] doRequestOnce(string method, string url, string[] headers, string conte
 
 // ============ 带重定向的请求（内部） ============
 
-// followRedirect: 0=不跟随，1=自动跟随 3xx 重定向（最多 10 次，301/302/303 改用 GET）
-// keepAlive: 0=不复用，1=使用连接池（doRequestEx 默认开启）
-// 返回 [statusCode, body, responseHeaders]
+/**
+ * 函数名：doRequestRaw
+ * 功能：带重定向的 HTTP/HTTPS 请求（内部），自动跟随 3xx 重定向（最多 10 次）
+ * 输入参数：method (string) - HTTP 方法；url (string) - 目标 URL；headers (string[]) - 请求头数组；contentType (string) - Content-Type；body (string) - 请求体；timeout_ms (int) - 超时毫秒；followRedirect (int) - 是否跟随重定向；keepAlive (int) - 是否启用连接复用
+ * 输出参数：string[] - [statusCode, body, responseHeaders]
+ */
 string[] doRequestRaw(string method, string url, string[] headers, string contentType, string body, int timeout_ms, int followRedirect, int keepAlive) {
     int redirectCount = 0
     string curMethod = method
@@ -646,17 +701,22 @@ string[] doRequestRaw(string method, string url, string[] headers, string conten
 
 // ============ 核心请求函数（对外，返回 [statusCode, body, responseHeaders]） ============
 
-// 执行 HTTP/HTTPS 请求，返回 [statusCode, body, responseHeaders]。
-// statusCode 为十进制字符串，body 为响应体，responseHeaders 为响应头部原始文本。
-// 请求失败时 statusCode="-1"、body=""、responseHeaders=""。
-// 本函数不跟随重定向，但启用连接池（keep-alive），同一 host:port 方案下会复用已打开连接；
-// 如需显式关闭复用或跟随重定向，请使用 doRequestEx。与历史 doRequest 行为一致的是返回 [statusCode, body, responseHeaders]。
+/**
+ * 函数名：doRequest
+ * 功能：执行 HTTP/HTTPS 请求，返回 [statusCode, body, responseHeaders]；不跟随重定向，启用连接池（keep-alive）
+ * 输入参数：method (string) - HTTP 方法；url (string) - 目标 URL；headers (string[]) - 请求头数组；contentType (string) - Content-Type；body (string) - 请求体；timeout_ms (int) - 超时毫秒
+ * 输出参数：string[] - [statusCode, body, responseHeaders]，请求失败时 statusCode="-1"
+ */
 string[] doRequest(string method, string url, string[] headers, string contentType, string body, int timeout_ms) {
     return doRequestRaw(method, url, headers, contentType, body, timeout_ms, 0, 1)
 }
 
-// 执行 HTTP/HTTPS 请求，支持自定义头部、超时、跟随重定向、连接复用，返回 [statusCode, body, responseHeaders]。
-// followRedirect: 0=不跟随，1=自动跟随 3xx 重定向（最多 10 次，301/302/303 改用 GET）。
+/**
+ * 函数名：doRequestEx
+ * 功能：执行 HTTP/HTTPS 请求，支持自定义头部、超时、跟随重定向、连接复用，返回 [statusCode, body, responseHeaders]
+ * 输入参数：method (string) - HTTP 方法；url (string) - 目标 URL；headers (string[]) - 请求头数组；contentType (string) - Content-Type；body (string) - 请求体；timeout_ms (int) - 超时毫秒；followRedirect (int) - 是否跟随 3xx 重定向
+ * 输出参数：string[] - [statusCode, body, responseHeaders]
+ */
 string[] doRequestEx(string method, string url, string[] headers, string contentType, string body, int timeout_ms, int followRedirect) {
     return doRequestRaw(method, url, headers, contentType, body, timeout_ms, followRedirect, 1)
 }
