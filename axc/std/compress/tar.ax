@@ -7,7 +7,7 @@
 // ax 代码中通过 std.compress.tar.read(...) / std.compress.tar.write(...) 调用模块级函数。
 //
 // 注意：TAR 格式是未压缩的归档格式，常与 gzip 配合使用（.tar.gz）。
-// 当前为 stub 实现，read 返回空数组，write 返回 0 表示失败。
+// C 层 axrt_tar.c 提供完整的 TAR 读写实现，ax 层通过 extern "C" 调用。
 
 extern "C" {
     /* TAR 归档读写 */
