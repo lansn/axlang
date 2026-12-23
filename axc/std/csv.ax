@@ -29,7 +29,6 @@ string[][] readAll(File r) {
     for i in 0..n {
         records[i] = lines[i].split(",")
     }
-    free(lines)
     return records
 }
 
