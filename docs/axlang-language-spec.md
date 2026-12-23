@@ -1103,7 +1103,7 @@ Each piece of memory has only one "owner" at any given time. The same resource c
 
 **Move Semantics**
 
-Variable assignment, passing as function arguments, or as return values transfers ownership to the receiver; source variable is zeroed and cannot be read or used again.
+Variable assignment, passing as function arguments (except arrays, see §5.5.2), or as return values transfers ownership to the receiver; source variable is zeroed and cannot be read or used again.
 
 **Borrow Checking**
 
@@ -1120,20 +1120,23 @@ After variable declaration and initialization, it owns its memory. Ownership tra
 | Situation | Example | Result |
 |-----------|---------|--------|
 | Variable assignment | `var b = a;` | `a`'s ownership transfers to `b`, `a` zeroed |
-| Function argument | `foo(a);` | `a`'s ownership transfers to parameter, `a` zeroed |
+| Function argument (non-array) | `foo(a);` | `a`'s ownership transfers to parameter, `a` zeroed |
+| Function argument (array) | `sort.ints(arr);` | Passed as a borrowed view, no move; caller retains ownership, `arr` remains usable |
 | Function return | `return a;` | `a`'s ownership transfers to caller, `a` zeroed |
 
 **Zeroing rule**: After being moved, arrays become `len=0, data=NULL`, objects become `NULL`, scalar types (int/float/bool etc.) copy by value, not affected by move.
 
 **Prohibited use of moved variables**: Zeroed variables cannot be read, address-taken, or used as arguments, otherwise `E7001` (moved value cannot be used).
 
+**Array argument exception**: Arrays (`T[]` / `T[N]`) passed as function arguments use borrowed-view semantics and do not move. The parameter does not own the underlying buffer and never frees it; the caller retains ownership, so the source variable stays readable and can be passed repeatedly. Element mutations through the parameter are visible to the caller; rebinding the parameter to a new array does not affect the caller; returning an array parameter inserts a deep copy so the returned value owns an independent buffer and cannot double-free. Variable assignment (`var b = a`) and returning a local array (`return a`) still follow move semantics.
+
 ```ax
 var arr = [1, 2, 3];
 var arr2 = arr;        // arr's ownership transfers to arr2, arr zeroed
 println(arr);          // E7001: arr already moved, cannot be used
 
-sort.ints(arr2);       // arr2's ownership transfers to function, arr2 zeroed
-println(arr2[0]);      // E7001: arr2 already moved, cannot be used
+sort.ints(arr2);       // array argument passed as borrowed view, no move
+println(arr2[0]);      // valid: arr2 still owned by caller and reusable
 ```
 
 #### 5.5.3 Borrowing

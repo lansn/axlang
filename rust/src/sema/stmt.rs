@@ -1831,7 +1831,17 @@ impl<'a> Sema<'a> {
             return;
         }
         self.coerce(value, &actual_ret_ty, "return");
-        if self.moves(&actual_ret_ty) {
+        // 返回数组形参/全局时不能按 move 置零源：形参与调用方共享底层缓冲，
+        // 调用方仍持有所有权。跳过 take 让后端走 container_elem_dup 深拷贝，
+        // 返回独立缓冲，避免调用方变量与返回值双重释放。
+        let ret_is_borrowed_array = matches!(&*actual_ret_ty, TyS::Array(..))
+            && matches!(&value.k, Expr::Path { .. })
+            && match self.res_of(value.id) {
+                Some(Res::Local(vi)) => vi.borrow().is_param,
+                Some(Res::Global(_)) => true,
+                _ => false,
+            };
+        if self.moves(&actual_ret_ty) && !ret_is_borrowed_array {
             self.take(value);
         }
     }
@@ -2299,6 +2309,19 @@ impl<'a> Sema<'a> {
                 TyS::Nullable(inner) => self.moves(inner),
                 _ => false,
             }
+    }
+
+    /// 函数实参是否触发所有权转移（move）。
+    ///
+    /// 数组实参按「借用视图」传递：形参不负责 drop，调用方保留所有权，
+    /// 源变量调用后仍可继续使用（数组元素修改对调用方可见）；其余引用型
+    /// （Map / Object / class / Nullable(引用)）维持 move，与赋值/返回语义一致。
+    pub fn arg_moves(&self, expected: &Ty, is_borrow: bool) -> bool {
+        if is_borrow || matches!(&**expected, TyS::Array(..)) {
+            false
+        } else {
+            self.moves(expected)
+        }
     }
 
     pub fn is_ref(&self, t: &Ty) -> bool {

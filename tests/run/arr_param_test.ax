@@ -1,0 +1,62 @@
+// tests/run/arr_param_test.ax —— 数组作为函数实参按借用视图传递（不 move）
+// 验证：调用后源变量仍可多次读取、元素修改可见、返回数组形参深拷贝无双释放、
+//       定长数组传参、数组字面量临时实参。
+
+int sum(int[] xs) {
+    int total = 0
+    var i = 0
+    for i < xs.len() {
+        total = total + xs[i]
+        i = i + 1
+    }
+    return total
+}
+
+void bumpFirst(int[] xs) {
+    xs[0] = xs[0] + 100
+}
+
+int[] identity(int[] xs) {
+    return xs
+}
+
+int[] makeNew(int[] xs) {
+    return [9, 8, 7]
+}
+
+int firstOfFixed(int[3] xs) {
+    return xs[0]
+}
+
+int main() {
+    int[] a = [1, 2, 3, 4]
+    println(sum(a))
+    println(sum(a))          // 同一变量多次传参
+    println(a.len())
+    println(a[0])
+
+    bumpFirst(a)             // 形参元素修改对调用方可见
+    println(sum(a))
+    println(a[0])
+
+    int[] b = identity(a)    // 返回数组形参：深拷贝，与 a 独立存活
+    println(b.len())
+    println(sum(b))
+    println(sum(a))
+    b[0] = 999
+    println(a[0])
+    println(b[0])
+
+    int[] c = makeNew(a)     // 形参重绑定新数组不影响调用方
+    println(sum(c))
+    println(sum(a))
+
+    println(sum([10, 20]))   // 数组字面量临时实参
+
+    int[3] f = [7, 8, 9]     // 定长数组传参
+    println(firstOfFixed(f))
+    println(f[0])
+
+    println("arr_param_ok")
+    return 0
+}

@@ -2078,14 +2078,14 @@ impl<'a> Sema<'a> {
             } else if let Some(e) = &exp {
                 if !rejected {
                     self.coerce(&a.k.expr, e, "实参");
-                    // 若签名声明该参数为 borrow（ref），即使用户未显式写 &，
-                    // 也不将实参标记为 moved——参数按引用传递，原变量仍可继续使用。
+                    // 签名声明为 borrow（ref）或实参为数组时不标记 moved：
+                    // 参数按借用视图传递，原变量仍可继续使用。
                     // 这对 sort.ints(arr) 等原地修改数组的内建函数至关重要。
-                    let is_borrow_param = borrows
+                    let is_borrow = borrows
                         .and_then(|b| b.get(i))
                         .map(|b| b.is_some())
                         .unwrap_or(false);
-                    if self.moves(e) && !is_borrow_param {
+                    if self.arg_moves(e, is_borrow) {
                         self.take(&a.k.expr);
                     }
                 }
@@ -3499,7 +3499,10 @@ impl<'a> Sema<'a> {
             } else if let Some(ex) = &exp {
                 if !rejected {
                     self.coerce(&a.k.expr, ex, "实参");
-                    if self.moves(ex) {
+                    // 数组实参按借用视图传入（不 move），调用方变量仍可用；
+                    // 其余引用型维持 move 语义。
+                    let is_borrow = params.get(i).map(|p| p.2.is_some()).unwrap_or(false);
+                    if self.arg_moves(ex, is_borrow) {
                         self.take(&a.k.expr);
                     }
                 }
