@@ -2146,26 +2146,47 @@ fn is_static_const_init(e: &Expr) -> bool {
         }
         // C 风格显式类型变量声明：`int y = 10`、`float x = 2.25`、`string s = "hello"`、
         // `int[] arr = []`、`int* p = &a`、`int[][] m = [][]`、`map<int,string> mp = {1: "a"}` 等
+        // 也支持无初值声明：`int y;`、`string s;`（各类型按零值预设，sema 回填默认初值）
         // 试探性解析：先尝试 parse_type 解析完整类型（含 [] / * / 泛型后缀），
-        // 若后面紧跟 IDENT =，则视为变量声明；否则回退，按普通表达式处理。
+        // 若后面紧跟 IDENT，则视为变量声明；若 IDENT 后是 `(`，则是函数声明，回退。
         if k == "IDENT" {
             let m = self.mark();
             let ty_result = self.parse_type();
             match ty_result {
                 Ok(ast_ty) => {
-                    if self.tok(0).is("IDENT") && self.tok(1).is("=") {
+                    if self.tok(0).is("IDENT") {
+                        // `TypeName funcName(...)` 是函数声明，回退
+                        if self.tok(1).is("(") {
+                            self.reset(m);
+                    } else {
+                        // `int x` / `string a`：必须有初值，缺少时报 E3002（而非 E2001）
                         let name_tok = self.expect_ident("变量名")?;
                         let name = name_tok.text().to_string();
-                        self.expect("=", None)?;
-                        self.nl();
-                        let init = self.parse_expr()?;
-                        return Ok(Some(self.nn(t, Stmt::VarDecl {
-                            names: vec![name],
-                            ty: Some(ast_ty),
-                            inits: vec![init],
-                            attrs: vec![],
-                            auto_drop: false,
-                        })));
+                        if self.at("=") {
+                            self.advance();
+                            self.nl();
+                            let mut inits: Vec<EPtr> = Vec::new();
+                            inits.push(self.parse_expr()?);
+                            return Ok(Some(self.nn(t, Stmt::VarDecl {
+                                names: vec![name],
+                                ty: Some(ast_ty),
+                                inits,
+                                attrs: vec![],
+                                auto_drop: false,
+                            })));
+                        } else {
+                            self.err(
+                                "E3002",
+                                Some(&name_tok),
+                                "文稿 3.3",
+                                "变量声明必须有初值",
+                                &[],
+                            );
+                            // 不 reset：self.reset(m) 会 truncate_to 删除刚报的 E3002。
+                            // 已消费的 `Type name` 不会重复解析，主循环继续处理下一条语句。
+                            return Ok(None);
+                        }
+                    }
                     }
                     // 不是变量声明模式（如 foo() 函数调用、x = 1 赋值），回退
                     self.reset(m);
@@ -2180,7 +2201,8 @@ fn is_static_const_init(e: &Expr) -> bool {
             self.advance();
             // 支持 `var a, b = 1, 2`：多个变量名（逗号分隔）+ 多个初值（逗号分隔）
             // 支持 `var name [: type] = init`：可选的冒号类型注解
-            // `var` 是类型推断关键字，必须有初值（否则无法推断，E3002）。
+            // `var x: int;` 无初值但有显式类型，按类型零值预设（int→0, string→"", bool→false 等）
+            // `var x;` 无类型无初值，无法推断，报 E3002
             // 当 names.len() > 1 且 inits.len() == 1 时，作为元组解构：var a, b = f()
             // 第一个变量名，带可选的 `: type` 类型注解
             let name = self.expect_ident_or_underscore_name("变量名")?;
@@ -2197,13 +2219,12 @@ fn is_static_const_init(e: &Expr) -> bool {
                 // 后续变量名暂不支持单独类型注解（与 Item::VarDecl 保持一致：单变量时保留类型）
                 names.push(self.expect_ident_or_underscore_name("变量名")?);
             }
-            if !self.at("=") {
-                let tk = self.tok(0).clone();
-                self.err("E3002", Some(&tk), "文稿 3.3", "变量声明必须有初值", &[]);
-            }
+            // 必须有初值：var x = 1, y = 2 或 var a, b = f()
+            // 无初值直接报 E3002
+            let mut inits: Vec<EPtr> = Vec::new();
             self.expect("=", None)?;
             self.nl();
-            let mut inits = vec![self.parse_expr()?];
+            inits.push(self.parse_expr()?);
             while self.accept(",").is_some() {
                 self.nl();
                 inits.push(self.parse_expr()?);
@@ -2221,7 +2242,8 @@ fn is_static_const_init(e: &Expr) -> bool {
                 let pat = Pat::Tuple { pats };
                 return Ok(Some(self.nn(t, Stmt::VarTuple { pat, init })));
             }
-            if names.len() != inits.len() {
+
+            if names.len() != inits.len() && !inits.is_empty() {
                 let tk = self.tok(0).clone();
                 self.err(
                     "E4027",
@@ -2263,7 +2285,8 @@ fn is_static_const_init(e: &Expr) -> bool {
             let m = self.mark();
             if let Ok(ast_ty) = self.parse_type() {
                 if self.at("IDENT") {
-                    let name = self.tok(0).text().to_string();
+                    let name_tok = self.tok(0).clone();
+                    let name = name_tok.text().to_string();
                     self.advance();
                     if self.at("=") {
                         self.advance();
@@ -2281,6 +2304,8 @@ fn is_static_const_init(e: &Expr) -> bool {
                             )));
                         }
                     }
+                    // 注意：缺少初值的情况由第 2148 行的 `if k == "IDENT"` 块统一报 E3002，
+                    // 这里无需重复。
                 }
             }
             self.reset(m);
