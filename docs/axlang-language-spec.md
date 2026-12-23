@@ -167,13 +167,18 @@ axlang is a systems programming language that **does not introduce runtime garba
 
 - **No GC thread**: The runtime contains no background garbage collection thread and no STW (Stop-The-World) pauses.
 - **No reference counting**: Object lifecycles are explicitly controlled by the program; no automatic retain/release is inserted.
-- **Manual memory management**: Allocation uses `malloc` / arena; deallocation uses `free` / `ax_arena_free` / `defer`, all explicitly performed by the program.
+- **Common memory fully automatic**: `string`, arrays, `map`, `result`, `object`, `drop T*` etc. regular local variables are automatically released by the compiler when leaving scope; users don't need to manually call `free` (`free()` is abolished, calling it reports `W2001`).
+- **Arena is an advanced optional feature**: `Arena` / `ArenaRef<T>` is a region allocator (one-time bump allocation, batch release), for advanced users who need manual control over memory lifecycle (e.g., batch temporary object allocation, embedded scenarios). Ordinary users don't need to use it; if there are special needs, embedded C code can be used instead (see §5.5.4).
 - **Compile-time ownership**: `move` semantics zero out the source variable at compile time (arrays `len=0,data=NULL`, objects `NULL`), preventing double free, with zero runtime overhead.
 - **Link-time dead code elimination**: Compilation uses `-ffunction-sections -fdata-sections -Wl,--gc-sections`, deleting only never-called function sections; this is a compiler/linker optimization and **does not affect runtime behavior**.
 
 ```
 ax
-// Example: explicit arena management, defer guarantees release
+// Common usage: automatic release, no manual memory management needed
+var s = "hello"
+var arr = [1, 2, 3]
+
+// Advanced usage: Arena (optional, ordinary users don't need it)
 arena = ax_arena_create()
 defer ax_arena_free(arena)
 ```
@@ -239,7 +244,7 @@ axlang supports `async` functions and `await` expressions for asynchronous opera
 
 ```ax
 async int fetchData() {
-    int result := await loadRemote()
+    int result = await loadRemote()
     return result
 }
 ```
@@ -251,7 +256,7 @@ async int fetchData() {
 ##### `await` Expression
 
 ```ax
-int value := await fetchData()
+int value = await fetchData()
 ```
 
 - `await` can only appear inside an `async` function body (sema check, otherwise error)
@@ -298,7 +303,7 @@ func map Self range Rounding Arena ArenaRef
 | `+` `-` `*` `/` `%` `&` `\|` `^` `~` `!` `<` `>` | Arithmetic / bitwise / unary |
 | `=` `?` `:` `.` `,` `;` `(` `)` `[` `]` `{` `}` `@` | Separators and markers |
 | `<-` | Channel send/receive (`ch <- v` send, `v = <-ch` receive, expression `<-ch` receive) |
-| `:=` | Short variable declaration (`name := init`: declare + infer type + assign, see §3.2.1); longest match takes precedence over `:` + `=` |
+| `:=` | ~~Short variable declaration (`name := init`）~~ **已废除**：请使用 `var name = init`（类型推断）或 `Type name = init`（C 风格显式类型，§3.2.1） |
 
 ### 2.7 Literals
 
@@ -389,18 +394,17 @@ C layer additionally has `ax_alloc_set_backend` (custom alloc / calloc / free th
 
 ```ax
 var x = 42;           // type inference
-name := 42;           // short variable declaration: declare + infer type + assign (Go style)
-a, b := 1, "hi";      // multiple variables, each type inferred independently
 int y = 10;           // explicit type: type name = value (C style)
 int? z = null;        // nullable
+var arr = [];         // type inference from empty array literal
+var mp = {1: "a"};    // type inference from map literal
 ```
 
-- `:=` is statement-level only (inside a function body; use `var` or an explicit type at module level, otherwise `E3024`). It coexists with `var`; both use the same type-inference path.
-- `:=` requires an initializer (`E3002`); line continuation is supported, e.g. `name :=\n  42`.
-- Multiple variables `a, b := v1, v2` require matching counts (`E4027`).
+- `:=` **已废除**：不再识别 `:=` 短变量声明。请使用 `var name = init`（类型推断）或 `Type name = init`（C 风格显式类型，§3.2.1）。
 - `var` can be used for local variables and module-level (global variables), syntax unified: `var x = 1`. Module-level `var` generates a global variable, see §3.2.9.
 - Variable declaration must have an initializer (`E3002`).
-- `var` / `:=` cannot infer type from `null` (`E4007`).
+- `var` cannot infer type from `null` (`E4007`).
+- Explicit type C-style declaration `Type name = init` now supports composite types: `int[] arr = []`, `int* p = &a`, `int[][] m = [][]`, `map<int,string> mp = {1: "a"}` (§3.2.1).
 - Unused local variables report warning `W1005`.
 
 #### 3.2.2 Constant Declaration
@@ -530,17 +534,20 @@ extern "C" {
 
 #### 3.2.9 Global Variables and Global Arrays
 
-Module-level (file top-level) declares global variables/constants using `var` (type inference) or `const` (constant), with syntax identical to local variable declaration (`var x = 1` / `const x = 1`). The `global` keyword is abolished and no longer used. Global variables are generated at the C layer as `{module_prefix}__{variable name}`, read/written using the same global name, and do not produce `v_<name>` style local variable name conflicts.
+Module-level (file top-level) declares global variables/constants using `var` (type inference), `const` (constant), or C-style explicit type declaration (`Type name = init`). The `global` keyword is abolished and no longer used. Global variables are generated at the C layer as `{module_prefix}__{variable name}`, read/written using the same global name, and do not produce `v_<name>` style local variable name conflicts.
 
 ```ax
 var count = 0;              // scalar global variable, type inferred as int, C layer {prefix}__count
 const MAX = 100;            // global constant, compile-time evaluated
 int buf[5];                 // fixed-length global array, explicit type, C layer {prefix}__buf[5]
 int buf2[sizeof(int)];      // array length can use sizeof constant expression (see §5.3.1)
-string name = "ax";         // reference-type global variable
+string name = "ax";         // reference-type global variable, C-style explicit type
+int* p = &a;                // pointer global variable, C-style explicit type
+map<int,string> mp = {1: "a"}; // generic map global variable, C-style explicit type
 ```
 
 - `var` may omit the type (inferred), or write an explicit type (e.g. `int buf[5]`)
+- C-style explicit type declaration `Type name = init` is also supported (e.g. `string name = "ax"`, `int* p = &a`, `map<int,string> mp = {1: "a"}`), no `var` keyword needed
 - `const` initializer must be a constant expression (`E3003`); cannot be reassigned (`E3005`)
 - Array suffix `[expr]` can be written as fixed length `int buf[5]`, or compile-time constant expression `int buf[sizeof(int)]`
 - Global array index access `buf[i]` generates `{prefix}__buf.v[i]` (consistent with fixed-length array C layer expansion)
