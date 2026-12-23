@@ -61,7 +61,7 @@ string homeDir() {
  * 修订日期：2026-12-24
  */
 int uid() {
-    return std.os.getuid()
+    return int(std.os.getuid())
 }
 
 /**
@@ -71,7 +71,7 @@ int uid() {
  * 修订日期：2026-12-24
  */
 int gid() {
-    return std.os.getgid()
+    return int(std.os.getgid())
 }
 
 /**
