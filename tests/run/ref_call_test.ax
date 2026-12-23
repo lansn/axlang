@@ -1,0 +1,42 @@
+// tests/run/ref_call_test.ax —— 调用处 `ref` 语法（与 `&mut` / `&` 等价）
+// 验证：ref / ref const / ref mut 调用处借用、源变量不 move、readLine(ref line)
+
+import std.io
+
+void inc(ref int x) {
+    x = x + 1
+}
+
+void peek(ref const int x) {
+    println(x)
+}
+
+void setStr(ref string s) {
+    s = "changed"
+}
+
+int main() {
+    var n = 10
+    inc(ref n)
+    println(n)          // 11
+    inc(ref mut n)
+    println(n)          // 12
+    peek(ref const n)
+    println(n)          // 12（源变量仍可用）
+
+    var s = "init"
+    setStr(ref s)
+    println(s)          // changed
+
+    var m = 5
+    inc(&mut m)
+    println(m)          // 6（旧写法兼容）
+
+    var line = "unchanged"
+    var r = std.io.readLine(ref line)
+    println(r)          // 1（测试运行器无 stdin 输入 → EOF，ax_read_line 约定 0=读到 / 1=EOF）
+    println(line)       // unchanged
+
+    println("ref_call_ok")
+    return 0
+}

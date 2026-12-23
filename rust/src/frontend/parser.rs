@@ -3766,13 +3766,23 @@ fn is_static_const_init(e: &Expr) -> bool {
             self.nl();
         let mut borrow = false;
         let mut arg_mutable = false;
-        if self.at("&") && !self.tok(1).is("{") {
+        let is_amp = self.at("&") && !self.tok(1).is("{");
+        // `ref expr` / `ref const expr` / `ref mut expr`：调用处借用实参，
+        // 与 `&mut expr` / `&expr` 等价。`ref` 默认可变，与形参 `ref T` 对称，
+        // 使规范写法 `io.readLine(ref line)` 与 `int readLine(ref string out)` 一致。
+        let is_ref = self.at("ref");
+        if is_amp || is_ref {
             // `&{ ... }`：块字面量不可借用，`&` 不与块实参组合
             self.advance();
             borrow = true;
-            // `&mut expr`：显式可变引用
             if self.at("IDENT") && self.tok(0).text() == "mut" {
                 self.advance(); // 消耗 `mut`
+                arg_mutable = true;
+            } else if is_ref && self.at("const") {
+                self.advance(); // `ref const expr`：只读借用
+                arg_mutable = false;
+            } else if is_ref {
+                // `ref expr`：默认可变借用（匹配形参 `ref T`）
                 arg_mutable = true;
             }
             self.nl();

@@ -1143,6 +1143,8 @@ println(arr2[0]);      // valid: arr2 still owned by caller and reusable
 
 Use `&` prefix operator to borrow a variable, without obtaining ownership, only obtaining temporary access rights.
 
+**Call-site `ref` prefix**: When a parameter is declared as `ref T` (or `ref const T`), the call site may also write `ref x` (mutable borrow by default, equivalent to `&mut x`), `ref mut x` (equivalent to `&mut x`), or `ref const x` (equivalent to `&x`), keeping call syntax symmetric with the declaration — e.g. `io.readLine(ref line)` matches `int readLine(ref string out)`. The borrow lasts only for the calling statement and does not transfer ownership, so the source variable remains usable afterwards.
+
 **Borrowing rules**:
 
 | Rule | Description | Violation diagnostic |
