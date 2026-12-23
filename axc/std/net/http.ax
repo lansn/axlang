@@ -122,8 +122,6 @@ string[] parseUrl(string url) {
         scheme = schemeParts[0]
         rest = schemeParts[1]
     }
-    free(schemeParts)
-
     int defaultPort = 80
     if scheme == "https" {
         defaultPort = 443
@@ -144,8 +142,6 @@ string[] parseUrl(string url) {
     if path == "" {
         path = "/"
     }
-    free(restParts)
-
     // 分离查询字符串：path.split("?") -> ["path", "query"]
     string query = ""
     string[] pathQuery = path.split("?")
@@ -153,8 +149,6 @@ string[] parseUrl(string url) {
         query = pathQuery[1]
         path = pathQuery[0]
     }
-    free(pathQuery)
-
     // 分离 host 和 port：支持 IPv6 [::1]:port 或 host:port
     string host = ""
     string portStr = strconv.itoa(defaultPort)
@@ -167,14 +161,12 @@ string[] parseUrl(string url) {
         } else {
             host = hostPort
         }
-        free(bracketParts)
     } else {
         string[] hostParts = hostPort.split(":")
         host = hostParts[0]
         if hostParts.len() > 1 {
             portStr = hostParts[1]
         }
-        free(hostParts)
     }
 
     result[1] = host
@@ -207,14 +199,10 @@ string findHeader(string headerText, string name) {
                     }
                     val = val + kv[j]
                 }
-                free(kv)
-                free(lines)
                 return val
             }
-            free(kv)
         }
     }
-    free(lines)
     return ""
 }
 
@@ -264,6 +252,8 @@ int poolAcquire(string key, string host, int port, int useTls, int timeout_ms) {
  * 输出参数：void
  */
 void poolRelease(string key, int fd, int useTls) {
+    // 池已简化，无需归还
+}
 
 /**
  * 函数名：poolDiscard
@@ -286,6 +276,8 @@ void poolDiscard(int fd, int useTls) {
  * 输出参数：void
  */
 void closeIdleConnections() {
+    // 池已简化，无需关闭
+}
 
 // ============ 结构化响应头部解析 ============
 
@@ -314,12 +306,9 @@ string[] parseHeaders(string headerText) {
             }
             result.push(hname)
             result.push(val)
-            free(kv)
         } else {
-            free(kv)
         }
     }
-    free(lines)
     return result
 }
 
@@ -369,8 +358,6 @@ string[] parseSetCookie(string setCookieHeader) {
     } else {
         result[0] = std.string.trim(first)
     }
-    free(parts)
-    free(kv)
     return result
 }
 
@@ -440,8 +427,6 @@ string[] doRequestOnce(string method, string url, string[] headers, string conte
     port = strconv.parseInt(urlInfo[2], 10)
     path = urlInfo[3]
     query = urlInfo[4]
-    free(urlInfo)
-
     if scheme == "https" {
         useTls = 1
     }
@@ -539,16 +524,12 @@ string[] doRequestOnce(string method, string url, string[] headers, string conte
     if headParts.len() > 1 {
         bodyStart = headParts[1]
     }
-    free(headParts)
-
     // 状态行是头部的第一行
     statusLine = ""
     string[] headerLines = headerPart.split("\r\n")
     if headerLines.len() > 0 {
         statusLine = headerLines[0]
     }
-    free(headerLines)
-
     // 结构化头部（名已小写；headerGet 会移走数组，故每次查找前重新解析）
     string[] hdrs = parseHeaders(headerPart)
     clStr = headerGet(hdrs, "content-length")
@@ -562,7 +543,6 @@ string[] doRequestOnce(string method, string url, string[] headers, string conte
     if statusParts.len() > 1 {
         statusCodeStr = statusParts[1]
     }
-    free(statusParts)
     statusCode = strconv.parseInt(statusCodeStr, 10)
 
     // Content-Length / Transfer-Encoding
@@ -570,6 +550,7 @@ string[] doRequestOnce(string method, string url, string[] headers, string conte
     if clStr != "" {
         contentLength = strconv.parseInt(clStr, 10)
     }
+    hdrs = parseHeaders(headerPart)
     te = headerGet(hdrs, "transfer-encoding")
     isChunked = 0
     if te == "chunked" {
@@ -664,8 +645,6 @@ string[] doRequestRaw(string method, string url, string[] headers, string conten
         string statusCodeStr = result[0]
         string respBody = result[1]
         string respHeaders = result[2]
-        free(result)
-
         int statusCode = strconv.parseInt(statusCodeStr, 10)
 
         // 需要重定向且未超过最大次数
@@ -734,7 +713,6 @@ string get(string url) {
     headers.resize(0)
     string[] result = doRequest("GET", url, headers, "", "", 10000)
     string body = result[1]
-    free(result)
     return body
 }
 
@@ -750,7 +728,6 @@ int getStatus(string url, int timeout_ms) {
     headers.resize(0)
     string[] result = doRequest("GET", url, headers, "", "", timeout_ms)
     int code = strconv.parseInt(result[0], 10)
-    free(result)
     return code
 }
 
@@ -766,7 +743,6 @@ int getStatus(string url, int timeout_ms) {
 string getEx(string url, string[] headers, int timeout_ms, int followRedirect) {
     string[] result = doRequestEx("GET", url, headers, "", "", timeout_ms, followRedirect)
     string body = result[1]
-    free(result)
     return body
 }
 
@@ -782,7 +758,6 @@ string getEx(string url, string[] headers, int timeout_ms, int followRedirect) {
 int getExStatus(string url, string[] headers, int timeout_ms, int followRedirect) {
     string[] result = doRequestEx("GET", url, headers, "", "", timeout_ms, followRedirect)
     int code = strconv.parseInt(result[0], 10)
-    free(result)
     return code
 }
 
@@ -813,7 +788,6 @@ string post(string url, string contentType, string body) {
     headers.resize(0)
     string[] result = doRequest("POST", url, headers, contentType, body, 10000)
     string respBody = result[1]
-    free(result)
     return respBody
 }
 
@@ -830,7 +804,6 @@ int postStatus(string url, string contentType, string body) {
     headers.resize(0)
     string[] result = doRequest("POST", url, headers, contentType, body, 10000)
     int code = strconv.parseInt(result[0], 10)
-    free(result)
     return code
 }
 
@@ -848,7 +821,6 @@ int postStatus(string url, string contentType, string body) {
 string postEx(string url, string contentType, string body, string[] headers, int timeout_ms, int followRedirect) {
     string[] result = doRequestEx("POST", url, headers, contentType, body, timeout_ms, followRedirect)
     string respBody = result[1]
-    free(result)
     return respBody
 }
 
@@ -866,7 +838,6 @@ string postEx(string url, string contentType, string body, string[] headers, int
 int postExStatus(string url, string contentType, string body, string[] headers, int timeout_ms, int followRedirect) {
     string[] result = doRequestEx("POST", url, headers, contentType, body, timeout_ms, followRedirect)
     int code = strconv.parseInt(result[0], 10)
-    free(result)
     return code
 }
 
@@ -898,7 +869,6 @@ string put(string url, string contentType, string body) {
     headers.resize(0)
     string[] result = doRequest("PUT", url, headers, contentType, body, 10000)
     string respBody = result[1]
-    free(result)
     return respBody
 }
 
@@ -915,7 +885,6 @@ int putStatus(string url, string contentType, string body) {
     headers.resize(0)
     string[] result = doRequest("PUT", url, headers, contentType, body, 10000)
     int code = strconv.parseInt(result[0], 10)
-    free(result)
     return code
 }
 
@@ -933,7 +902,6 @@ int putStatus(string url, string contentType, string body) {
 string putEx(string url, string contentType, string body, string[] headers, int timeout_ms, int followRedirect) {
     string[] result = doRequestEx("PUT", url, headers, contentType, body, timeout_ms, followRedirect)
     string respBody = result[1]
-    free(result)
     return respBody
 }
 
@@ -951,7 +919,6 @@ string putEx(string url, string contentType, string body, string[] headers, int 
 int putExStatus(string url, string contentType, string body, string[] headers, int timeout_ms, int followRedirect) {
     string[] result = doRequestEx("PUT", url, headers, contentType, body, timeout_ms, followRedirect)
     int code = strconv.parseInt(result[0], 10)
-    free(result)
     return code
 }
 
@@ -981,7 +948,6 @@ string delete(string url) {
     headers.resize(0)
     string[] result = doRequest("DELETE", url, headers, "", "", 10000)
     string respBody = result[1]
-    free(result)
     return respBody
 }
 
@@ -996,7 +962,6 @@ int deleteStatus(string url) {
     headers.resize(0)
     string[] result = doRequest("DELETE", url, headers, "", "", 10000)
     int code = strconv.parseInt(result[0], 10)
-    free(result)
     return code
 }
 
@@ -1012,7 +977,6 @@ int deleteStatus(string url) {
 string deleteEx(string url, string[] headers, int timeout_ms, int followRedirect) {
     string[] result = doRequestEx("DELETE", url, headers, "", "", timeout_ms, followRedirect)
     string respBody = result[1]
-    free(result)
     return respBody
 }
 
@@ -1028,7 +992,6 @@ string deleteEx(string url, string[] headers, int timeout_ms, int followRedirect
 int deleteExStatus(string url, string[] headers, int timeout_ms, int followRedirect) {
     string[] result = doRequestEx("DELETE", url, headers, "", "", timeout_ms, followRedirect)
     int code = strconv.parseInt(result[0], 10)
-    free(result)
     return code
 }
 
@@ -1056,7 +1019,6 @@ string head(string url) {
     headers.resize(0)
     string[] result = doRequest("HEAD", url, headers, "", "", 10000)
     string body = result[1]
-    free(result)
     return body
 }
 
@@ -1072,7 +1034,6 @@ int headStatus(string url, int timeout_ms) {
     headers.resize(0)
     string[] result = doRequest("HEAD", url, headers, "", "", timeout_ms)
     int code = strconv.parseInt(result[0], 10)
-    free(result)
     return code
 }
 
@@ -1088,7 +1049,6 @@ int headStatus(string url, int timeout_ms) {
 string headEx(string url, string[] headers, int timeout_ms, int followRedirect) {
     string[] result = doRequestEx("HEAD", url, headers, "", "", timeout_ms, followRedirect)
     string body = result[1]
-    free(result)
     return body
 }
 
@@ -1104,7 +1064,6 @@ string headEx(string url, string[] headers, int timeout_ms, int followRedirect) 
 int headExStatus(string url, string[] headers, int timeout_ms, int followRedirect) {
     string[] result = doRequestEx("HEAD", url, headers, "", "", timeout_ms, followRedirect)
     int code = strconv.parseInt(result[0], 10)
-    free(result)
     return code
 }
 
@@ -1134,7 +1093,6 @@ string patch(string url, string contentType, string body) {
     headers.resize(0)
     string[] result = doRequest("PATCH", url, headers, contentType, body, 10000)
     string respBody = result[1]
-    free(result)
     return respBody
 }
 
@@ -1151,7 +1109,6 @@ int patchStatus(string url, string contentType, string body) {
     headers.resize(0)
     string[] result = doRequest("PATCH", url, headers, contentType, body, 10000)
     int code = strconv.parseInt(result[0], 10)
-    free(result)
     return code
 }
 
@@ -1169,7 +1126,6 @@ int patchStatus(string url, string contentType, string body) {
 string patchEx(string url, string contentType, string body, string[] headers, int timeout_ms, int followRedirect) {
     string[] result = doRequestEx("PATCH", url, headers, contentType, body, timeout_ms, followRedirect)
     string respBody = result[1]
-    free(result)
     return respBody
 }
 
@@ -1187,7 +1143,6 @@ string patchEx(string url, string contentType, string body, string[] headers, in
 int patchExStatus(string url, string contentType, string body, string[] headers, int timeout_ms, int followRedirect) {
     string[] result = doRequestEx("PATCH", url, headers, contentType, body, timeout_ms, followRedirect)
     int code = strconv.parseInt(result[0], 10)
-    free(result)
     return code
 }
 
@@ -1217,7 +1172,6 @@ string options(string url) {
     headers.resize(0)
     string[] result = doRequest("OPTIONS", url, headers, "", "", 10000)
     string body = result[1]
-    free(result)
     return body
 }
 
@@ -1233,7 +1187,6 @@ int optionsStatus(string url, int timeout_ms) {
     headers.resize(0)
     string[] result = doRequest("OPTIONS", url, headers, "", "", timeout_ms)
     int code = strconv.parseInt(result[0], 10)
-    free(result)
     return code
 }
 
@@ -1249,7 +1202,6 @@ int optionsStatus(string url, int timeout_ms) {
 string optionsEx(string url, string[] headers, int timeout_ms, int followRedirect) {
     string[] result = doRequestEx("OPTIONS", url, headers, "", "", timeout_ms, followRedirect)
     string body = result[1]
-    free(result)
     return body
 }
 
@@ -1265,7 +1217,6 @@ string optionsEx(string url, string[] headers, int timeout_ms, int followRedirec
 int optionsExStatus(string url, string[] headers, int timeout_ms, int followRedirect) {
     string[] result = doRequestEx("OPTIONS", url, headers, "", "", timeout_ms, followRedirect)
     int code = strconv.parseInt(result[0], 10)
-    free(result)
     return code
 }
 
@@ -1294,7 +1245,6 @@ int connect(string url, int timeout_ms) {
     headers.resize(0)
     string[] result = doRequest("CONNECT", url, headers, "", "", timeout_ms)
     int code = strconv.parseInt(result[0], 10)
-    free(result)
     return code
 }
 
@@ -1309,7 +1259,6 @@ string trace(string url) {
     headers.resize(0)
     string[] result = doRequest("TRACE", url, headers, "", "", 10000)
     string body = result[1]
-    free(result)
     return body
 }
 
@@ -1325,7 +1274,6 @@ int traceStatus(string url, int timeout_ms) {
     headers.resize(0)
     string[] result = doRequest("TRACE", url, headers, "", "", timeout_ms)
     int code = strconv.parseInt(result[0], 10)
-    free(result)
     return code
 }
 
@@ -1341,7 +1289,6 @@ int traceStatus(string url, int timeout_ms) {
 string traceEx(string url, string[] headers, int timeout_ms, int followRedirect) {
     string[] result = doRequestEx("TRACE", url, headers, "", "", timeout_ms, followRedirect)
     string body = result[1]
-    free(result)
     return body
 }
 
@@ -1357,6 +1304,5 @@ string traceEx(string url, string[] headers, int timeout_ms, int followRedirect)
 int traceExStatus(string url, string[] headers, int timeout_ms, int followRedirect) {
     string[] result = doRequestEx("TRACE", url, headers, "", "", timeout_ms, followRedirect)
     int code = strconv.parseInt(result[0], 10)
-    free(result)
     return code
 }
