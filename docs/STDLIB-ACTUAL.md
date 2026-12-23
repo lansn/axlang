@@ -2,7 +2,7 @@
 
 > **生成依据**：`axc/std/*.ax` 实际源码（v0.0.31），与编译器源码 `rust/src/sema/mod.rs` 的 `STDLIB_MODULES` 同步核对。
 > **修订日期**：2026-12-24
-> **本次更新**：`std.math.big` 性能重写——内部数值统一为低位在前 `int[]`，输入字符串仅解析一次；`divAbs/modAbs` 由逐位减法循环（O(10ⁿ)）改为竖式长除试商 0..9（O(n·m)），消除所有逐字符前置拼接与过时的 `+ ""` 副本 hack；核心字符串模块性能重写——`std.string.join` 直连 C 层 `ax_str_join`、`trimPrefix/trimSuffix/trimLeft/trimRight/fields` 改用 `ax_str_slice_cp` 单次切片、`codepointAt` 直连 `ax_str_codepoint_at`，新增 `slice`；`std.strconv` 整数格式化改为高位优先单次 join、解析/转义改用 `codepointAt`，修复 `unquote` 末尾 `\xNN` 与 `option<int>` 解包，补全 `formatHex/formatOct/formatBin/quoteRune/isValidInt`；`std.hex` 重写为缓冲 + join，补全 `encodeByte/decodeToString/isValid`。同步修复 C 层 `ax_str_join/ax_str_join_arena` 的 SSO 短字符串分隔符悬垂指针问题（纯 C11）。标准局部 `var` 声明已全部替换为显式类型声明；对 compress/zip、crypto/md5、os/exec、os/user、db/sqlite 等 stub 模块进行实质性重写，补全 isZip/readAndClose、sumHex/sumStringHex/sumFileHex、start/runAndOutput、homeDir/uid/gid/username 等函数；base64/base32/utf16 输出改为先积累 string[] 再 std.string.join，避免循环内 O(n²) 字符串拼接；flag.ax 模块级常量由 var 改为 const（const AX_FLAG_BOOL/INT/STRING/MAX），局部变量统一 C 风格显式类型，新增 usage() 返回帮助文本；net/http.ax、os/user.ax 适配新编译器移动检查与 int32 显式转换；新增 std.unicode.utf32（encode/decode/runeCount）；按 O-21 语义清除标准库全部已废除的 free() 调用（资源随作用域自动释放）。模块总数由 53 增至 61。
+> **本次更新**：`std.bytes`/`std.path`/`std.filepath` 重写——bytes 新增 `sliceBytes` 内部辅助统一单次 resize + 直写，`join` 参数由 `bytes[][]` 修正为 `bytes[]` 并预计算总长一次 resize，`split` 改用条件循环并支持空分隔符与末尾空段（Go bytes.Split 语义），补全 `lastIndex/clone/compare`；path 的 `join/clean` 改用 `string[]` 缓冲 + 线性 join、`clean` 的 `..` 回退改用 `resize(len-1)` 原地缩尾、`dir/base/ext` 改用 `lastIndexOf` + 单次切片；filepath 纯字符串函数委托 `std.path`，`split` 改用两次单次切片。`std.math.big` 性能重写——内部数值统一为低位在前 `int[]`，输入字符串仅解析一次；`divAbs/modAbs` 由逐位减法循环（O(10ⁿ)）改为竖式长除试商 0..9（O(n·m)），消除所有逐字符前置拼接与过时的 `+ ""` 副本 hack；核心字符串模块性能重写——`std.string.join` 直连 C 层 `ax_str_join`、`trimPrefix/trimSuffix/trimLeft/trimRight/fields` 改用 `ax_str_slice_cp` 单次切片、`codepointAt` 直连 `ax_str_codepoint_at`，新增 `slice`；`std.strconv` 整数格式化改为高位优先单次 join、解析/转义改用 `codepointAt`，修复 `unquote` 末尾 `\xNN` 与 `option<int>` 解包，补全 `formatHex/formatOct/formatBin/quoteRune/isValidInt`；`std.hex` 重写为缓冲 + join，补全 `encodeByte/decodeToString/isValid`。同步修复 C 层 `ax_str_join/ax_str_join_arena` 的 SSO 短字符串分隔符悬垂指针问题（纯 C11）。标准局部 `var` 声明已全部替换为显式类型声明；对 compress/zip、crypto/md5、os/exec、os/user、db/sqlite 等 stub 模块进行实质性重写，补全 isZip/readAndClose、sumHex/sumStringHex/sumFileHex、start/runAndOutput、homeDir/uid/gid/username 等函数；base64/base32/utf16 输出改为先积累 string[] 再 std.string.join，避免循环内 O(n²) 字符串拼接；flag.ax 模块级常量由 var 改为 const（const AX_FLAG_BOOL/INT/STRING/MAX），局部变量统一 C 风格显式类型，新增 usage() 返回帮助文本；net/http.ax、os/user.ax 适配新编译器移动检查与 int32 显式转换；新增 std.unicode.utf32（encode/decode/runeCount）；按 O-21 语义清除标准库全部已废除的 free() 调用（资源随作用域自动释放）。模块总数由 53 增至 61。
 > **跨项目铁律**：所有涉及及生成的 C 代码 / GCC 源码，均必须使用标准 C（C11），不得使用任何 GNU/Clang 扩展。
 
 ---
@@ -26,7 +26,7 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 | `std.string` | `axc/std/string.ax` | 25 | 字符串操作（compare/contains/indexOf/toUpper/toLower 等） |
 | `std.sync` | `axc/std/sync.ax` | 10 | 同步原语（mutexLock/rwmutexLock/waitgroupAdd 等） |
 | `std.time` | `axc/std/time.ax` | 14 | 时间处理（nowMs/now/sleep/unix/date/toString/round/truncate 等） |
-| `std.bytes` | `axc/std/bytes.ax` | 8 | 字节数组操作（contains/equal/index/split 等） |
+| `std.bytes` | `axc/std/bytes.ax` | 21 | 字节数组操作（contains/equal/compare/index/lastIndex/clone/split/join 等，含内部 sliceBytes） |
 | `std.bufio` | `axc/std/bufio.ax` | 3 | 缓冲 I/O（newReader/newWriter/scanner） |
 | `std.csv` | `axc/std/csv.ax` | 2 | CSV 读写（readAll/write） |
 | `std.filepath` | `axc/std/filepath.ax` | 12 | 路径操作（rel/join/dir/base/ext/split/clean/abs 等） |
@@ -358,16 +358,39 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 
 源文件：`axc/std/bytes.ax`
 
+> 2026-12-24 重写：新增内部辅助 `sliceBytes(s, from, to)` 统一单次 `resize` + 直写拷贝；`join` 参数由 `bytes[][]` 修正为 `bytes[]`（与 `bytes = uint8[]` 一致），预计算总长一次 `resize`；`split` 支持空分隔符与末尾空段（Go bytes.Split 语义）。
+
+内部辅助函数：
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `sliceBytes` | `sliceBytes(s: bytes, from: int, to: int) -> bytes` | 按 [from, to) 拷贝字节序列，单次 resize + 直写 | `s` (bytes) - 源字节序列；`from` (int) - 起始索引；`to` (int) - 结束索引（不含） | `bytes` - 子字节序列 |
+
+模块级函数：
+
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
 | `contains` | `contains(s: bytes, sub: bytes) -> bool` | 判断字节序列 s 是否包含子序列 sub | `s` (bytes) - 字节序列；`sub` (bytes) - 子序列 | `bool` - true 表示包含，false 表示不包含 |
 | `equal` | `equal(a: bytes, b: bytes) -> bool` | 判断两个字节序列是否相等 | `a` (bytes) - 第一个字节序列；`b` (bytes) - 第二个字节序列 | `bool` - true 表示相等，false 表示不相等 |
+| `compare` | `compare(a: bytes, b: bytes) -> int` | 按字典序比较两个字节序列（对标 Go bytes.Compare） | `a` (bytes), `b` (bytes) - 待比较的字节序列 | `int` - -1/0/1 表示小于/等于/大于 |
 | `index` | `index(s: bytes, sub: bytes) -> int` | 返回子序列 sub 在 s 中首次出现的索引 | `s` (bytes) - 字节序列；`sub` (bytes) - 子序列 | `int` - 首次出现的索引，未找到返回 -1 |
-| `split` | `split(s: bytes, sep: bytes) -> bytes[]` | 按分隔符 sep 分割字节序列 s | `s` (bytes) - 字节序列；`sep` (bytes) - 分隔符 | `bytes[]` - 分割后的片段数组 |
-| `trimSpace` | `trimSpace(s: bytes) -> bytes` | 去除字节序列 s 两端的空白字符 | `s` (bytes) - 待处理的字节序列 | `bytes` - 去除空白后的字节序列 |
-| `toUpper` | `toUpper(s: bytes) -> bytes` | 将字节序列 s 转换为大写 | `s` (bytes) - 待转换的字节序列 | `bytes` - 大写后的字节序列 |
-| `toLower` | `toLower(s: bytes) -> bytes` | 将字节序列 s 转换为小写 | `s` (bytes) - 待转换的字节序列 | `bytes` - 小写后的字节序列 |
+| `lastIndex` | `lastIndex(s: bytes, sub: bytes) -> int` | 返回子序列 sub 在 s 中最后一次出现的索引 | `s` (bytes) - 字节序列；`sub` (bytes) - 子序列 | `int` - 最后一次出现的索引，未找到返回 -1 |
+| `clone` | `clone(s: bytes) -> bytes` | 返回字节序列 s 的独立副本 | `s` (bytes) - 源字节序列 | `bytes` - 与 s 内容相同的新字节序列 |
+| `split` | `split(s: bytes, sep: bytes) -> bytes[]` | 按分隔符 sep 分割字节序列 s（保留末尾空段） | `s` (bytes) - 字节序列；`sep` (bytes) - 分隔符 | `bytes[]` - 分割后的片段数组；sep 为空时按单字节切分 |
+| `trimSpace` | `trimSpace(s: bytes) -> bytes` | 去除字节序列 s 两端的 ASCII 空白字符 | `s` (bytes) - 待处理的字节序列 | `bytes` - 去除空白后的字节序列 |
+| `toUpper` | `toUpper(s: bytes) -> bytes` | 将字节序列 s 转换为大写（仅 ASCII a-z） | `s` (bytes) - 待转换的字节序列 | `bytes` - 大写后的字节序列 |
+| `toLower` | `toLower(s: bytes) -> bytes` | 将字节序列 s 转换为小写（仅 ASCII A-Z） | `s` (bytes) - 待转换的字节序列 | `bytes` - 小写后的字节序列 |
 | `repeat` | `repeat(s: bytes, count: int) -> bytes` | 将字节序列 s 重复 count 次 | `s` (bytes) - 字节序列；`count` (int) - 重复次数 | `bytes` - 重复后的字节序列 |
+| `hasPrefix` | `hasPrefix(s: bytes, prefix: bytes) -> bool` | 判断 s 是否以 prefix 开头 | `s` (bytes) - 字节序列；`prefix` (bytes) - 前缀 | `bool` - true 表示是 |
+| `hasSuffix` | `hasSuffix(s: bytes, suffix: bytes) -> bool` | 判断 s 是否以 suffix 结尾 | `s` (bytes) - 字节序列；`suffix` (bytes) - 后缀 | `bool` - true 表示是 |
+| `trimPrefix` | `trimPrefix(s: bytes, prefix: bytes) -> bytes` | 去掉前缀 prefix，不匹配则原样返回 | `s` (bytes) - 字节序列；`prefix` (bytes) - 前缀 | `bytes` - 去掉前缀后的字节序列 |
+| `trimSuffix` | `trimSuffix(s: bytes, suffix: bytes) -> bytes` | 去掉后缀 suffix，不匹配则原样返回 | `s` (bytes) - 字节序列；`suffix` (bytes) - 后缀 | `bytes` - 去掉后缀后的字节序列 |
+| `trimLeft` | `trimLeft(s: bytes, cutset: bytes) -> bytes` | 去掉左侧所有在 cutset 中的字节 | `s` (bytes) - 字节序列；`cutset` (bytes) - 字节集 | `bytes` - 去掉左侧字节后的序列 |
+| `trimRight` | `trimRight(s: bytes, cutset: bytes) -> bytes` | 去掉右侧所有在 cutset 中的字节 | `s` (bytes) - 字节序列；`cutset` (bytes) - 字节集 | `bytes` - 去掉右侧字节后的序列 |
+| `join` | `join(parts: bytes[], sep: bytes) -> bytes` | 用 sep 连接字节序列数组，预计算总长一次 resize | `parts` (bytes[]) - 字节序列数组；`sep` (bytes) - 分隔符 | `bytes` - 连接后的字节序列 |
+| `indexByte` | `indexByte(s: bytes, c: int) -> int` | 返回字节 c 在 s 中首次出现的索引 | `s` (bytes) - 字节序列；`c` (int) - 待查找的字节值 | `int` - 首次出现的索引，未找到返回 -1 |
+| `containsByte` | `containsByte(s: bytes, c: int) -> bool` | 判断 s 是否包含字节 c | `s` (bytes) - 字节序列；`c` (int) - 待查找的字节值 | `bool` - true 表示包含 |
+| `count` | `count(s: bytes, sub: bytes) -> int` | 返回 sub 在 s 中非重叠出现的次数 | `s` (bytes) - 字节序列；`sub` (bytes) - 子序列 | `int` - 出现次数 |
 
 ---
 
@@ -398,6 +421,8 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 
 源文件：`axc/std/filepath.ax`
 
+> 2026-12-24 重写：join/dir/base/ext/clean/isAbs 委托 `std.path`；split 改用 `lastIndexOf` + 两次单次切片，消除全量 split 与循环拼接。
+
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
 | `rel` | `rel(basepath: string, targpath: string) -> string` | 返回从 basepath 到 targpath 的相对路径 | `basepath` (string) - 基准路径；`targpath` (string) - 目标路径 | `string` - 相对路径字符串 |
@@ -408,7 +433,7 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 | `split` | `split(path: string) -> string[]` | 将路径分割为目录和文件名两部分 | `path` (string) - 文件路径 | `string[]` - 分割后的字符串数组 |
 | `clean` | `clean(path: string) -> string` | 规范化路径，删除冗余的斜杠和 .. 等 | `path` (string) - 待规范化的路径 | `string` - 规范化后的路径字符串 |
 | `abs` | `abs(path: string) -> string` | 返回路径的绝对路径形式 | `path` (string) - 待转换的路径 | `string` - 绝对路径字符串 |
-| `isAbs` | `isAbs(path: string) -> int` | 判断路径是否为绝对路径 | `path` (string) - 待判断的路径 | `int` - 1 表示绝对路径，0 表示相对路径 |
+| `isAbs` | `isAbs(path: string) -> bool` | 判断路径是否为绝对路径 | `path` (string) - 待判断的路径 | `bool` - true 表示绝对路径 |
 | `evalSymlinks` | `evalSymlinks(path: string) -> string` | 解析路径中的符号链接，返回实际路径 | `path` (string) - 待解析的路径 | `string` - 解析后的实际路径字符串 |
 | `glob` | `glob(pattern: string) -> string[]` | 根据模式匹配文件 | `pattern` (string) - 文件匹配模式 | `string[]` - 匹配到的路径数组 |
 | `walk` | `walk(root: string) -> string[]` | 递归遍历根目录 | `root` (string) - 根目录路径 | `string[]` - 所有文件路径数组 |
@@ -850,8 +875,9 @@ sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`
 
 源文件：`axc/std/path.ax`
 
-> 对标 Go path 包（斜杠分隔路径，与 OS 路径分隔符无关）。所有操作仅依赖 ax 层的字符串方法（split/len/+）和 std.string 函数，不依赖 axrt C 原语，无需在编译器 Rust 源码中注册。
+> 对标 Go path 包（斜杠分隔路径，与 OS 路径分隔符无关）。仅依赖内建字符串方法（lastIndexOf/startsWith/endsWith/split）与 C 层线性 join（ax_str_join），不依赖 axrt C 原语，无需在编译器 Rust 源码中注册。
 > path 模块处理斜杠分隔的路径，不依赖操作系统路径分隔符（与 std.filepath 不同）。
+> 2026-12-24 重写：join/clean 改用 `string[]` 缓冲 + 线性 join，`clean` 的 `..` 回退改用 `resize(len-1)` 原地缩尾，`dir/base/ext` 改用 `lastIndexOf` + 单次切片。
 
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
@@ -860,7 +886,7 @@ sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`
 | `base` | `base(path: string) -> string` | 返回路径的文件名部分（最后一个斜杠之后的部分） | `path` (string) - 文件路径 | `string` - 文件名部分字符串 |
 | `ext` | `ext(path: string) -> string` | 返回路径的扩展名（最后一个点之后的部分，含点） | `path` (string) - 文件路径 | `string` - 扩展名字符串（含点），无扩展名返回空字符串 |
 | `clean` | `clean(path: string) -> string` | 规范化路径，删除冗余的斜杠并解析 . 和 .. | `path` (string) - 待规范化的路径 | `string` - 规范化后的路径字符串 |
-| `isAbs` | `isAbs(path: string) -> int` | 判断路径是否为绝对路径（以斜杠开头） | `path` (string) - 待判断的路径 | `int` - 1 表示绝对路径，0 表示相对路径 |
+| `isAbs` | `isAbs(path: string) -> bool` | 判断路径是否为绝对路径（以斜杠开头） | `path` (string) - 待判断的路径 | `bool` - true 表示绝对路径 |
 
 ---
 
