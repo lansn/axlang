@@ -1,0 +1,18 @@
+divide_ok=
+5
+divide_by_zero_caught=
+division by zero
+lookup_ok=
+value_for_existing
+lookup_notfound_caught=
+key not found: missing
+inner_catch_money=
+nested money error
+outer_catch_io=
+rethrow as IO
+caught_finally_test=
+test finally
+finally_executed_1
+no_error_in_try
+finally_executed_2
+result_try_catch_comprehensive_ok

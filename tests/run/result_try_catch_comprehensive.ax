@@ -1,0 +1,94 @@
+// tests/run/result_try_catch_comprehensive.ax
+// 验证 result/try/catch 错误处理系统综合测试：
+// 1. result<T> 返回类型（ok(v) 成功值，throw 失败值）
+// 2. try 块内的 result 隐式展开（implicit_try，需显式类型注解 var r: T = f()）
+// 3. throw 自动包装及 catch
+// 4. 嵌套 try/catch
+// 5. finally 块行为（有错误/无错误时均执行）
+// 6. catch 不同的错误变体（NotFound/Invalid/Money/IO）
+
+result<int> divide(int a, int b) {
+    if b == 0 {
+        throw error.Invalid("division by zero")
+    }
+    return ok(a / b)
+}
+
+result<string> lookup(string key) {
+    if key == "missing" {
+        throw error.NotFound("key not found: " + key)
+    }
+    return ok("value_for_" + key)
+}
+
+int main() {
+    // 1. result<T> 返回类型，try 块内隐式展开（成功情况，需显式类型注解）
+    try {
+        var r: int = divide(10, 2)
+        println("divide_ok=")
+        println(r)
+    } catch error.Invalid e {
+        println("divide error: " + e.msg)
+    }
+
+    // 2. 除以零，抛出 Invalid，被 catch 捕获
+    try {
+        var r: int = divide(10, 0)
+        println(r)
+    } catch error.Invalid e {
+        println("divide_by_zero_caught=")
+        println(e.msg)
+    }
+
+    // 3. 查找存在的 key
+    try {
+        var r: string = lookup("existing")
+        println("lookup_ok=")
+        println(r)
+    } catch error.NotFound e {
+        println("lookup error: " + e.msg)
+    }
+
+    // 4. 查找不存在的 key，NotFound 被 catch 捕获
+    try {
+        var r: string = lookup("missing")
+        println(r)
+    } catch error.NotFound e {
+        println("lookup_notfound_caught=")
+        println(e.msg)
+    }
+
+    // 5. 嵌套 try/catch：内层 catch Money 后抛 IO，外层 catch IO
+    try {
+        try {
+            throw error.Money("nested money error")
+        } catch error.Money e {
+            println("inner_catch_money=")
+            println(e.msg)
+            throw error.IO("rethrow as IO")
+        }
+    } catch error.IO e {
+        println("outer_catch_io=")
+        println(e.msg)
+    }
+
+    // 6. finally 块：有错误时也执行
+    try {
+        throw error.NotFound("test finally")
+    } catch error.NotFound e {
+        println("caught_finally_test=")
+        println(e.msg)
+    } finally {
+        println("finally_executed_1")
+    }
+
+    // 7. finally 块：无错误时也执行
+    try {
+        println("no_error_in_try")
+    } finally {
+        println("finally_executed_2")
+    }
+
+    println("result_try_catch_comprehensive_ok")
+    return 0
+}
