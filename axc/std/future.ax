@@ -60,7 +60,7 @@ void futureDestroy(Future<int> fut) {
  */
 int futureResult(Future<int> fut) {
     unsafe {
-        var out = 0
+        int out = 0
         ax_future_result_int(fut, &mut out)
         return out
     }
