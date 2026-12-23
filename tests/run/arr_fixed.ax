@@ -1,0 +1,41 @@
+// tests/run/arr_fixed.ax —— 单维定长数组测试
+// 验证：定长数组声明、初始化、元素读写、长度查询
+
+int main() {
+    // ---------- int 定长数组 ----------
+    int[5] arr = [10, 20, 30, 40, 50]
+    println("arr.len()=")
+    println(arr.len())        // 5
+    println("arr[0]=")
+    println(arr[0])           // 10
+    println("arr[4]=")
+    println(arr[4])           // 50
+
+    // 元素修改
+    arr[2] = 99
+    println("arr[2]=")
+    println(arr[2])           // 99
+
+    // ---------- string 定长数组 ----------
+    string[3] names = ["a", "b", "c"]
+    println("names[1]=")
+    println(names[1])         // b
+    names[0] = "z"
+    println("names[0]=")
+    println(names[0])         // z
+
+    // ---------- bool 定长数组 ----------
+    bool[4] flags = [true, false, true, false]
+    println("flags[2]=")
+    println(flags[2])         // true
+
+    // ---------- 零值初始化 ----------
+    int[3] zeros = [0, 0, 0]
+    println("zeros[0]=")
+    println(zeros[0])         // 0
+    println("zeros[2]=")
+    println(zeros[2])         // 0
+
+    println("arr_fixed_ok")
+    return 0
+}

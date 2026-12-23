@@ -655,14 +655,16 @@ impl<'a> Sema<'a> {
         // 无初值时：要求显式类型（ty_opt / explicit_ty），按类型零值预设（int→0, string→"", bool→false 等）。
         // C 风格 `int y = 10` 或 `var y: int = 10` 时 ty_opt 为 Some，以显式类型为准。
         let explicit_ty: Option<Ty> = match ty_opt {
-            Some(ast_ty) => Some(self.resolve_type(ast_ty)),
+            // 值位置统一拒绝 void（含 `void[]` 等递归包含 void 的类型），
+            // 与全局变量 / 字段 / 形参走同一入口。
+            Some(ast_ty) => Some(self.resolve_value_type(ast_ty, &s.tok, "变量").0),
             None => None,
         };
         let mut declared: Vec<(String, Rc<RefCell<VarInfo>>)> = Vec::with_capacity(names.len());
         for (i, nm) in names.iter().enumerate() {
             // 必须有初值（parser 已强制，sema 做兜底；不可达分支仅作类型检查器安抚）
             let init = inits.get(i).cloned().expect("internal: var decl without init");
-            let t = self.check_expr(&init, None);
+            let t = self.check_expr(&init, explicit_ty.as_ref());
             let mut final_ty: Ty = t_object();
             match &explicit_ty {
                 Some(et) => {
