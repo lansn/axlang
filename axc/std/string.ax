@@ -411,9 +411,9 @@ string at(string s, int i) {
  */
 string[] split(string s, string sep) {
     if sep.len() == 0 {
-        var result: string[] = [""]
+        string[] result = [""]
         result.resize(0)
-        var n= s.len()
+        int n= s.len()
         for i in 0..n {
             result.push(charAt(s, i))
         }
@@ -430,17 +430,17 @@ string[] split(string s, string sep) {
  * 修订日期：2026-12-20
  */
 string[] fields(string s) {
-    var result: string[] = [""]
+    string[] result = [""]
     result.resize(0)
-    var n= s.len()
-    var i= 0
+    int n= s.len()
+    int i= 0
     for i < n {
         if isSpaceRune(codepointAt(s, i)) {
             i++
             continue
         }
         // 收集一个非空白字段
-        var field= ""
+        string field= ""
         for i < n {
             if isSpaceRune(codepointAt(s, i)) {
                 break
@@ -462,11 +462,11 @@ string[] fields(string s) {
  */
 string trimPrefix(string s, string prefix) {
     if startsWith(s, prefix) {
-        var result= ""
-        var n= s.len()
-        var pLen= prefix.len()
+        string result= ""
+        int n= s.len()
+        int pLen= prefix.len()
         for i in pLen..n {
-            var ch= s.at(i) ?? ""
+            string ch= s.at(i) ?? ""
             result = result + ch
         }
         return result
@@ -483,11 +483,11 @@ string trimPrefix(string s, string prefix) {
  */
 string trimSuffix(string s, string suffix) {
     if endsWith(s, suffix) {
-        var result= ""
-        var n= s.len()
-        var sufLen= suffix.len()
+        string result= ""
+        int n= s.len()
+        int sufLen= suffix.len()
         for i in 0..(n - sufLen) {
-            var ch= s.at(i) ?? ""
+            string ch= s.at(i) ?? ""
             result = result + ch
         }
         return result
@@ -503,15 +503,15 @@ string trimSuffix(string s, string suffix) {
  * 修订日期：2026-12-20
  */
 string trimLeft(string s, string cutset) {
-    var n= s.len()
-    var i= 0
+    int n= s.len()
+    int i= 0
     for i < n {
         if !containsRune(cutset, codepointAt(s, i)) {
             break
         }
         i++
     }
-    var result= ""
+    string result= ""
     for i < n {
         result = result + charAt(s, i)
         i++
@@ -527,16 +527,16 @@ string trimLeft(string s, string cutset) {
  * 修订日期：2026-12-20
  */
 string trimRight(string s, string cutset) {
-    var n= s.len()
-    var i= n - 1
+    int n= s.len()
+    int i= n - 1
     for i >= 0 {
         if !containsRune(cutset, codepointAt(s, i)) {
             break
         }
         i--
     }
-    var result= ""
-    var k= 0
+    string result= ""
+    int k= 0
     for k <= i {
         result = result + charAt(s, k)
         k++
@@ -552,9 +552,9 @@ string trimRight(string s, string cutset) {
  * 修订日期：2026-12-20
  */
 string join(string[] parts, string sep) {
-    var result= ""
-    var n= parts.len()
-    var i= 0
+    string result= ""
+    int n= parts.len()
+    int i= 0
     for i < n {
         if i > 0 {
             result = result + sep
@@ -573,11 +573,11 @@ string join(string[] parts, string sep) {
  * 修订日期：2026-12-20
  */
 int indexRune(string s, int cp) {
-    var n= s.len()
-    var i= 0
+    int n= s.len()
+    int i= 0
     for i < n {
-        var ch= s.at(i) ?? ""
-        var c= int(ch.codepointAt(0) ?? 0)
+        string ch= s.at(i) ?? ""
+        int c= int(ch.codepointAt(0) ?? 0)
         if c == cp {
             return i
         }
@@ -594,11 +594,11 @@ int indexRune(string s, int cp) {
  * 修订日期：2026-12-20
  */
 int lastIndexRune(string s, int cp) {
-    var n= s.len()
-    var i= n - 1
+    int n= s.len()
+    int i= n - 1
     for i >= 0 {
-        var ch= s.at(i) ?? ""
-        var c= int(ch.codepointAt(0) ?? 0)
+        string ch= s.at(i) ?? ""
+        int c= int(ch.codepointAt(0) ?? 0)
         if c == cp {
             return i
         }
@@ -630,7 +630,7 @@ string charAt(string s, int i) {
  * 修订日期：2026-12-20
  */
 int codepointAt(string s, int i) {
-    var ch= s.at(i) ?? ""
+    string ch= s.at(i) ?? ""
     return int(ch.codepointAt(0) ?? 0)
 }
 
