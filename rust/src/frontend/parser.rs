@@ -2159,33 +2159,41 @@ fn is_static_const_init(e: &Expr) -> bool {
                         if self.tok(1).is("(") {
                             self.reset(m);
                     } else {
-                        // `int x` / `string a`：必须有初值，缺少时报 E3002（而非 E2001）
-                        let name_tok = self.expect_ident("变量名")?;
-                        let name = name_tok.text().to_string();
-                        if self.at("=") {
+                        // C 风格多变量声明：`Type a = 1, b = 2, ...`
+                        // 每个变量都必须有独立的初值，缺少任一初值时报 E3002。
+                        let mut names: Vec<String> = Vec::new();
+                        let mut inits: Vec<EPtr> = Vec::new();
+                        loop {
+                            let name_tok = self.expect_ident("变量名")?;
+                            let name = name_tok.text().to_string();
+                            names.push(name);
+                            if !self.at("=") {
+                                self.err(
+                                    "E3002",
+                                    Some(&name_tok),
+                                    "文稿 3.3",
+                                    "变量声明必须有初值",
+                                    &[],
+                                );
+                                // 不 reset：self.reset(m) 会 truncate_to 删除刚报的 E3002。
+                                return Ok(None);
+                            }
                             self.advance();
                             self.nl();
-                            let mut inits: Vec<EPtr> = Vec::new();
-                            inits.push(self.parse_expr()?);
-                            return Ok(Some(self.nn(t, Stmt::VarDecl {
-                                names: vec![name],
-                                ty: Some(ast_ty),
-                                inits,
-                                attrs: vec![],
-                                auto_drop: false,
-                            })));
-                        } else {
-                            self.err(
-                                "E3002",
-                                Some(&name_tok),
-                                "文稿 3.3",
-                                "变量声明必须有初值",
-                                &[],
-                            );
-                            // 不 reset：self.reset(m) 会 truncate_to 删除刚报的 E3002。
-                            // 已消费的 `Type name` 不会重复解析，主循环继续处理下一条语句。
-                            return Ok(None);
+                            let init = self.parse_expr()?;
+                            inits.push(init);
+                            if self.accept(",").is_none() {
+                                break;
+                            }
+                            self.nl();
                         }
+                        return Ok(Some(self.nn(t, Stmt::VarDecl {
+                            names,
+                            ty: Some(ast_ty),
+                            inits,
+                            attrs: vec![],
+                            auto_drop: false,
+                        })));
                     }
                     }
                     // 不是变量声明模式（如 foo() 函数调用、x = 1 赋值），回退
@@ -2351,6 +2359,27 @@ fn is_static_const_init(e: &Expr) -> bool {
                 Stmt::TupleAssign { lhs: lhs_vec, rhs: rhs_vec },
             )));
         }
+        // `:=` 短变量声明已废除：`sum := 0`、`i := 0` 等应明确报错，而非误报 E2002。
+        if self.at(":") {
+            let tk = self.tok(0).clone();
+            self.err(
+                "E2001",
+                Some(&tk),
+                "文稿 3.3",
+                "`:=` 短变量声明已废除，请使用 `var name = init` 或 `int name = init`",
+                &[],
+            );
+            // 消费 `:` 和可能的 `=`，避免级联错误
+            self.advance();
+            if self.at("=") {
+                self.advance();
+            }
+            self.nl();
+            // 尝试解析 rhs 以同步，避免把后续 token 当成新语句
+            let _ = self.parse_expr();
+            return Ok(Some(self.nn(t, Stmt::Simple { lhs, op: None, rhs: None, incdec: None })));
+        }
+
         if self.at("=")
             || self.at("+=")
             || self.at("-=")
@@ -2706,29 +2735,73 @@ fn is_static_const_init(e: &Expr) -> bool {
         // C 风格显式类型声明：`int i = 0`、`int[] arr = []`、`int* p = &a` 等
         // 试探性解析：先尝试 parse_type 解析完整类型（含 [] / * / 泛型后缀），
         // 若后面紧跟 IDENT =，则视为变量声明；否则回退，按普通表达式处理。
+        // 注意：parse_type 可能在遇到 `Type < x` 这种非泛型形态时部分消耗 token 后报错，
+        // 因此无论 Ok 还是 Err，只要不是 `Type name = init` 形态，都必须 reset(m)。
         if self.at("IDENT") {
             let m = self.mark();
-            if let Ok(ast_ty) = self.parse_type() {
-                if self.tok(0).is("IDENT") && self.tok(1).is("=") {
-                    let name_tok = self.expect_ident("循环变量")?;
-                    let name = name_tok.text().to_string();
-                    self.expect("=", None)?;
-                    self.nl();
-                    let init = self.parse_expr()?;
-                    return Ok(Some(ForInit::VarDecl {
-                        names: vec![name],
-                        ty: Some(ast_ty),
-                        inits: vec![init],
-                        attrs: vec![],
-                        auto_drop: false,
-                    }));
+            let ty_result = self.parse_type();
+            match ty_result {
+                Ok(ast_ty) => {
+                    if self.tok(0).is("IDENT") && self.tok(1).is("=") {
+                        let name_tok = self.expect_ident("循环变量")?;
+                        let name = name_tok.text().to_string();
+                        self.expect("=", None)?;
+                        self.nl();
+                        let init = self.parse_expr()?;
+                        return Ok(Some(ForInit::VarDecl {
+                            names: vec![name],
+                            ty: Some(ast_ty),
+                            inits: vec![init],
+                            attrs: vec![],
+                            auto_drop: false,
+                        }));
+                    }
                 }
-                // 不是变量声明模式，回退
-                self.reset(m);
+                Err(_) => {}
             }
+            // 不是变量声明模式（或 parse_type 失败），回退到标记位置
+            self.reset(m);
         }
 
         // 普通表达式 init（如 `j`、`i = 0`，i 需在外层已声明）
+        // 先检查 `IDENT = expr` 赋值表达式（parse_expr 不处理 `=` 作为中缀运算符）
+        if self.at("IDENT") && self.tok(1).is("=") {
+            let lhs_tok = self.tok(0).clone();
+            let lhs_name = self.expect_ident("循环变量")?.text().to_string();
+            self.advance(); // =
+            self.nl();
+            let rhs = self.parse_expr()?;
+            let lhs = self.ne(lhs_tok.clone(), Expr::Path { segs: vec![lhs_name], args: Vec::new() })?;
+            let assign = self.ne(lhs_tok, Expr::Binary { op: BinaryOp::Assign, lhs, rhs })?;
+            return Ok(Some(ForInit::Expr { expr: assign }));
+        }
+        // `:=` 短变量声明已废除：`for j := 0;` 应明确报错
+        if self.at("IDENT") && self.tok(1).is(":") {
+            let tk = self.tok(1).clone();
+            self.err(
+                "E2001",
+                Some(&tk),
+                "文稿 3.3",
+                "`:=` 短变量声明已废除，请使用 `var name = init` 或 `int name = init`",
+                &[],
+            );
+            // 消费 `:` 和可能的 `=`，同步到表达式结束
+            self.advance(); // :
+            if self.at("=") {
+                self.advance(); // =
+            }
+            self.nl();
+            let _ = self.parse_expr();
+            // 返回一个占位符，避免上层继续解析产生级联错误
+            let dummy = self.ne(
+                tk.clone(),
+                Expr::Path { segs: vec![tk.text().to_string()], args: Vec::new() },
+            );
+            return Ok(Some(ForInit::Expr { expr: dummy.unwrap_or_else(|_| {
+                // 构造一个最小的错误占位符
+                Box::new(N { id: 0, tok: tk.clone(), k: Expr::Path { segs: vec!["_".to_string()], args: Vec::new() } })
+            })}));
+        }
         let expr = self.parse_expr()?;
         Ok(Some(ForInit::Expr { expr }))
     }
