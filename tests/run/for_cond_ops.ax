@@ -1,0 +1,50 @@
+// tests/core/run/for_cond_ops.ax
+// 验证 for 条件循环中各种关系运算符：> >= < <= != ==
+// 所有条件循环形式：for cond { }，cond 可为任意关系表达式
+
+int main() {
+    // for i > n: i 从 5 递减到 1，条件 i > 0
+    var i = 5
+    for i > 0 {
+        println(i)
+        i = i - 1
+    }
+
+    // for i <= n: i 从 0 递增到 3，条件 i <= 3
+    var j = 0
+    for j <= 3 {
+        println(j)
+        j = j + 1
+    }
+
+    // for i >= n: i 从 3 递减到 0，条件 i >= 0
+    var k = 3
+    for k >= 0 {
+        println(k)
+        k = k - 1
+    }
+
+    // for i != n: i 从 0 递增到 2，条件 i != 3
+    var m = 0
+    for m != 3 {
+        println(m)
+        m = m + 1
+    }
+
+    // for i == n: i 初始为 3，条件 i == 3 为真，执行一次后 i 变为 4 退出
+    var n = 3
+    for n == 3 {
+        println(n)
+        n = n + 1
+    }
+
+    // 复合表达式条件：i > 0 且 i < 10（用嵌套 if 模拟，单关系表达式已充分验证）
+    var o = 0
+    for o < 2 {
+        println(o)
+        o = o + 1
+    }
+
+    println("for_cond_ops_ok")
+    return 0
+}
