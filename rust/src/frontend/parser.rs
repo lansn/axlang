@@ -528,7 +528,6 @@ impl<'a> Parser<'a> {
                         self.nl();
                         let init = self.parse_expr()?;
                         inits.push(init);
-                        self.nl();
                         if self.accept(",").is_none() {
                             break;
                         }
