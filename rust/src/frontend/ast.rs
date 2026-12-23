@@ -389,6 +389,12 @@ impl IncDecOp {
     }
 }
 
+impl std::fmt::Display for IncDecOp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.as_str())
+    }
+}
+
 #[derive(Clone, Debug)]
 pub enum Stmt {
     Block(Block),
@@ -592,7 +598,7 @@ pub enum ForInit {
 /// for 的 step 部分：支持 `i++` / `i--` 以及普通表达式（如 `i = i + 1`）。
 #[derive(Clone, Debug)]
 pub enum ForStep {
-    IncDec { lhs: EPtr, op: String },
+    IncDec { lhs: EPtr, op: IncDecOp },
     Expr { expr: EPtr },
 }
 

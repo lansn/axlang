@@ -776,7 +776,8 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         let auto_drop = self.slot(s.id).map_or(false, |sl| sl.auto_drop);
         // 逐个处理每个 (name, init) 对
         for (i, name) in names.iter().enumerate() {
-            let init = inits.get(i).cloned().unwrap_or(None);
+            // parser 已强制每个变量都有初值，sema 兜底：不可达分支仅作类型检查器安抚
+            let init = inits.get(i).cloned().flatten().expect("internal: var decl without init");
             // 类型来源优先级：语句槽逐变量 varinfos（多变量声明精确）>
             // 语句槽 varinfo（单变量声明精确）> 符号表查找（fallback）>
             // 从初值推断（last resort）
@@ -787,10 +788,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 Some(v) => v.borrow().ty.clone(),
                 None => match self.cg.s.lookup_var(name) {
                     Some(v) => v.borrow().ty.clone(),
-                    None => match init {
-                        Some(i) => self.ty_or_int(i.id),
-                        None => t_int(),
-                    },
+                    None => self.ty_or_int(init.id),
                 },
             };
             // A4 局部变量 @volatile：从语句属性读取，volatile 是 C11 关键字无需宏守卫。
@@ -808,125 +806,19 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 // 且静态存储期初始化器须为常量表达式。sema 已校验初值必须常量，
                 // 这里用 folding 后的常量发成 C 字面量（INT64_C(0) 等），
                 // 语义=每线程首次执行到声明时初始化一次、各线程独立副本。
-                let const_init = init
-                    .as_ref()
-                    .and_then(|i| self.slot(i.id))
+                let const_init = self.slot(init.id)
                     .and_then(|sl| sl.folded.clone())
                     .map(|v| self.cg.const_c(&v, &ty))
-                    .unwrap_or_else(|| self.gen_to(init.as_ref().unwrap(), &ty));
+                    .unwrap_or_else(|| self.gen_to(init, &ty));
                 self.emit(format!("static {}{}{} {} = {};", tl, vol, ct, lv, const_init));
             } else {
-                // 方案 B：无初值局部变量，C11 零初始化 = {0}，并按类型注册自动释放
-                // （string/array/map/result/drop/object/class/interface/句柄等）。
-                // 无初值变量天然不持有外部缓冲，无需 init_is_param_view 豁免检查。
-                if init.is_none() {
-                    if self.async_mode {
-                        // 帧在 ax_future_create 中已 memset 为 0，无需额外代码；
-                        // 但仍需注册 drop defer（帧字段随 future 销毁，drop 由用户/运行时处理）。
-                    } else {
-                        self.emit(format!("{}{} {} = {{0}};", vol, ct, lv));
-                    }
-                    if tl.is_empty() {
-                        let is_builtin_handle =
-                            matches!(&*ty, TyS::Named(DefId::Name("Handle"), _));
-                        let need_drop = matches!(&*ty, TyS::Object | TyS::Error | TyS::Slice(_))
-                            || is_builtin_handle;
-                        match &*ty {
-                            TyS::Str => {
-                                if auto_drop {
-                                    self.defers
-                                        .last_mut()
-                                        .unwrap()
-                                        .push(DeferAction::StrFree(lv.clone()));
-                                }
-                            }
-                            TyS::Nullable(_) => {
-                                if let Some(h) = self.cg.drop_helper(&ty) {
-                                    self.defers
-                                        .last_mut()
-                                        .unwrap()
-                                        .push(DeferAction::DropHelper(h, lv.clone()));
-                                }
-                            }
-                            TyS::Array(..) if Self::array_drop_safe(&ty) => {
-                                if let Some(h) = self.cg.drop_helper(&ty) {
-                                    self.defers
-                                        .last_mut()
-                                        .unwrap()
-                                        .push(DeferAction::DropHelper(h, lv.clone()));
-                                }
-                            }
-                            TyS::Map(kt, vt) => {
-                                if let Some(h) = self.cg.drop_helper(&ty) {
-                                    self.defers
-                                        .last_mut()
-                                        .unwrap()
-                                        .push(DeferAction::DropHelper(h, lv.clone()));
-                                }
-                                // 零初始化的 map entries 为 NULL，首次写入前须调用
-                                // ax_map_init 分配 entries/idx，否则 m["k"]=v 会读写空指针。
-                                let khash = match &**kt {
-                                    TyS::Str => 1u32,
-                                    TyS::Bool => 2,
-                                    TyS::Decimal => 3,
-                                    TyS::Enum(_) => 4,
-                                    TyS::Object => 5,
-                                    TyS::Named(did, _) => {
-                                        let is_class = self
-                                            .cg
-                                            .def_of(did)
-                                            .map_or(false, |d| d.kind == "class");
-                                        if is_class {
-                                            5
-                                        } else {
-                                            0
-                                        }
-                                    }
-                                    _ => 0,
-                                };
-                                let ktc = self.cg.ct(&kt);
-                                let vtc = self.cg.ct(&vt);
-                                self.emit(format!(
-                                    "ax_map_init(&{}, {}, (int64_t)sizeof({}), (int64_t)sizeof({}));",
-                                    lv, khash, ktc, vtc
-                                ));
-                            }
-                            TyS::Result(..) => {
-                                if let Some(h) = self.cg.drop_helper(&ty) {
-                                    self.defers
-                                        .last_mut()
-                                        .unwrap()
-                                        .push(DeferAction::DropHelper(h, lv.clone()));
-                                }
-                            }
-                            TyS::Drop(_) => {
-                                if let Some(h) = self.cg.drop_helper(&ty) {
-                                    self.defers
-                                        .last_mut()
-                                        .unwrap()
-                                        .push(DeferAction::DropHelper(h, lv.clone()));
-                                }
-                            }
-                            _ if need_drop => {
-                                if let Some(h) = self.cg.drop_helper(&ty) {
-                                    self.defers
-                                        .last_mut()
-                                        .unwrap()
-                                        .push(DeferAction::DropHelper(h, lv.clone()));
-                                }
-                            }
-                            _ => {}
-                        }
-                    }
-                    continue;
-                }
-
-                let expr = self.gen_to(init.as_ref().unwrap(), &ty);
+                // 无初值分支已移除（parser 已强制每个变量都有初值）
+                let expr = self.gen_to(init, &ty);
                 // copy 语义落实：string/数组声明初值为活变量的视图（路径/索引/字段）时
                 // 深拷贝，目标独占缓冲——作用域 drop 互不影响。字面量（AX_S 静态
                 // 存储，free 空操作）与调用/拼接产生的堆临时（所有权随值转移）直取。
-                let expr = if !self.is_move(init.as_ref().unwrap().id)
-                    && Self::str_view_src(init.as_ref().unwrap())
+                let expr = if !self.is_move(init.id)
+                    && Self::str_view_src(init)
                 {
                     match &*ty {
                         TyS::Str => format!("ax_str_dup({})", expr),
@@ -963,18 +855,17 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 // 字段读取赋值给新变量：若目标可释放且初值是字段访问，零化源字段
                 // 转移所有权，避免目标变量与原字段双重释放同一堆块
                 //（generic_mono_test.ax Node<int>? t = n1.next → v_t 与 v_n1->f_next 共享指针）。
-                if let Some(i) = init {
-                    if matches!(&i.k, Expr::FieldAccess { .. }) {
-                        let i_ty = self.ty_or_int(i.id);
-                        let is_ref_inner = match &*i_ty {
-                            TyS::Nullable(inner) => matches!(&**inner, TyS::Named(DefId::Id(_), _) | TyS::Object),
-                            TyS::Named(DefId::Id(_), _) | TyS::Object => true,
-                            _ => false,
-                        };
-                        if is_ref_inner {
-                            let ct_inner = self.cg.ct(&i_ty);
-                            self.emit(format!("{} = ({}){{0}};", expr, ct_inner));
-                        }
+                let i = init;
+                if matches!(&i.k, Expr::FieldAccess { .. }) {
+                    let i_ty = self.ty_or_int(i.id);
+                    let is_ref_inner = match &*i_ty {
+                        TyS::Nullable(inner) => matches!(&**inner, TyS::Named(DefId::Id(_), _) | TyS::Object),
+                        TyS::Named(DefId::Id(_), _) | TyS::Object => true,
+                        _ => false,
+                    };
+                    if is_ref_inner {
+                        let ct_inner = self.cg.ct(&i_ty);
+                        self.emit(format!("{} = ({}){{0}};", expr, ct_inner));
                     }
                 }
                 // 别名空指针化：若本次 var_decl 的初值是调用，call() 期间 hoisted
@@ -1001,12 +892,13 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             // 若初值是参数路径（非 move），本地变量仅为对调用方数据的别名，
             // 不拥有底层缓冲，不得 drop（否则会与调用方的 drop 双重释放）。
             // 形参不经过 var_decl，但从形参初值的局部副本会走这里，需豁免。
-            let init_is_param_view = init.map_or(false, |i| {
+            let init_is_param_view = {
+                let i = init;
                 matches!(
                     self.res_of(i.id),
                     Some(crate::sema::Res::Local(v)) if v.borrow().is_param
                 )
-            });
+            };
             if tl.is_empty() {
                 match &*ty {
                     TyS::Str => {
@@ -1118,9 +1010,8 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                                 // 双重释放同一 ax_box（c_field_test.ax RC=-1073740940 根因）。
                                 // 判据：初值表达式类型若已是 Object，gen 不会额外装箱，
                                 // 需由 var_decl 登记；否则 gen 已登记，此处跳过。
-                                let init_is_object = init
-                                    .as_ref()
-                                    .and_then(|i| self.ty_opt(i.id))
+                                let init_is_object = self
+                                    .ty_opt(init.id)
                                     .map_or(false, |t| matches!(&*t, TyS::Object));
                                 if matches!(&*ty, TyS::Object) && !init_is_object {
                                     // gen 已为装箱临时量登记 drop，跳过，避免 double free
@@ -1136,16 +1027,15 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 }
             }
             // 初值为 Path 时，对可释放引用类型置零源变量，转移所有权
-            if let Some(i) = init {
-                if self.is_move(i.id) && matches!(&i.k, Expr::Path { .. }) {
-                    self.emit_zero(i, &ty);
-                } else if matches!(&i.k, Expr::Path { .. }) {
-                    // 变量声明初值为另一个变量的 Path（如 `object o = t3`），
-                    // 两者别指同一堆对象。对可释放引用类型（Object/class/interface/句柄）
-                    // 无条件置零源变量，转移所有权，避免作用域退出时双重释放
-                    // （switch_type.ax / generic_mono_test.ax 同类根因）。
-                    self.emit_zero(i, &ty);
-                }
+            let i = init;
+            if self.is_move(i.id) && matches!(&i.k, Expr::Path { .. }) {
+                self.emit_zero(i, &ty);
+            } else if matches!(&i.k, Expr::Path { .. }) {
+                // 变量声明初值为另一个变量的 Path（如 `object o = t3`），
+                // 两者别指同一堆对象。对可释放引用类型（Object/class/interface/句柄）
+                // 无条件置零源变量，转移所有权，避免作用域退出时双重释放
+                // （switch_type.ax / generic_mono_test.ax 同类根因）。
+                self.emit_zero(i, &ty);
             }
         }
     }
@@ -3315,7 +3205,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         ast::ForStep::IncDec { lhs, op } => {
                             // i++ → i = i + 1；i-- → i = i - 1
                             let lhs_c = self.gen(lhs, None, false, false);
-                            let delta = if op == "++" { " + 1" } else { " - 1" };
+                            let delta = if op.is_inc() { " + 1" } else { " - 1" };
                             self.emit(format!("{} = {} {};", lhs_c, lhs_c, delta));
                         }
                         ast::ForStep::Expr { expr } => {

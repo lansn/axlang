@@ -2885,7 +2885,7 @@ fn is_static_const_init(e: &Expr) -> bool {
             let step_name = self.expect_ident("循环变量")?.text().to_string();
             let op_tok = self.advance(); // ++ 或 --
             let lhs = self.ne(op_tok.clone(), Expr::Path { segs: vec![step_name], args: Vec::new() })?;
-            let op = op_tok.kind.clone();
+            let op = IncDecOp::from_str(&op_tok.kind).unwrap_or(IncDecOp::PostInc);
             return Ok(ForStep::IncDec { lhs, op });
         }
         // 赋值表达式：`IDENT = expr`（如 `k = k + 2`）
@@ -4017,6 +4017,29 @@ fn is_static_const_init(e: &Expr) -> bool {
         // 原来的 `is(...)` 形式
         self.expect("(", None)?; // consume `(`
         self.nl();
+        // `is(typeof(expr) == Type)`：编译期类型查询（typeof 形式）
+        if self.at("IDENT") && self.tok(0).text() == "typeof" {
+            self.advance(); // consume `typeof`
+            self.nl();
+            self.expect("(", None)?; // consume inner `(`
+            self.nl();
+            let inner = self.parse_expr()?;
+            self.nl();
+            self.expect(")", None)?; // consume inner `)`
+            self.nl();
+            self.expect("==", None)?;
+            self.nl();
+            let target = self.parse_type()?;
+            self.nl();
+            self.expect(")", None)?; // consume outer `)`
+            return self.ne(t, Expr::IsType {
+                kind: IsTypeKind::TypeofEq,
+                ty: Some(target),
+                target: None,
+                expr: Some(inner),
+                interface: None,
+            });
+        }
         let left_ty = self.parse_type()?;
         self.nl();
         if self.at("==") {

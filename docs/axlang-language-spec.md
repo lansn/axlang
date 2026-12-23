@@ -229,10 +229,10 @@ defer ax_arena_free(arena)
 | Group | Keywords |
 |-------|----------|
 | Declaration | `var` `const` `class` `struct` `union` `interface` `override` `this` `enum` `type` |
-| Control flow | `if` `else` `for` `in` `match` `switch` `case` `default` `return` `try` `catch` `finally` `throw` `defer` `import` |
+| Control flow | `if` `else` `for` `in` `match` `case` `default` `return` `try` `catch` `finally` `throw` `defer` `import` |
 | Visibility | `private` `static` `as` `break` `continue` |
-| FFI / Special | `extern` `unsafe` `macro` `with` `abstract` `export` `final` `ref` `is` `async` `await` |
-| Concurrency | `go` |
+| FFI / Special | `extern` `unsafe` `macro` `with` `abstract` `export` `final` `ref` `is` `fn` `async` `await` |
+| Concurrency | `go` `select` |
 
 `true` / `false` / `null` are **not keywords**: lexically `IDENT`, preset by the compiler as built-in literals (boolean / null, see §3.3), semantically equivalent to built-in constants, but cannot be used as declaration names (`E2001` G-7). This follows the same pattern as §2.4 reserved type names: no keyword slot, preset by the compiler at parser / sema level. `alignof` / `sizeof` are likewise preset built-in functions (lexically `IDENT`, handled as built-in functions semantically), no longer occupying keyword slots.
 

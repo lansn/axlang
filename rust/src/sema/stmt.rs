@@ -1579,10 +1579,10 @@ impl<'a> Sema<'a> {
                             // 操作数必须是简单变量路径
                             if let ast::Expr::Path { segs, .. } = &lhs.k {
                                 if segs.len() != 1 {
-                                    self.err("E4001", &lhs.tok, "文稿 3.3", "`{0}` 只能作用于简单变量", &[op]);
+                                    self.err("E4001", &lhs.tok, "文稿 3.3", "`{0}` 只能作用于简单变量", &[&op.as_str()]);
                                 }
                             } else {
-                                self.err("E4001", &lhs.tok, "文稿 3.3", "`{0}` 只能作用于简单变量", &[op]);
+                                self.err("E4001", &lhs.tok, "文稿 3.3", "`{0}` 只能作用于简单变量", &[&op.as_str()]);
                             }
                         }
                         ast::ForStep::Expr { expr } => {

@@ -168,12 +168,17 @@ axlang 是系统级编程语言，**不引入运行时垃圾回收（Runtime GC�
 
 - **无 GC 线程**：运行时不包含任何后台垃圾回收线程，无 STW（Stop-The-World）暂停。
 - **无引用计数**：对象生命周期由程序显式控制，不自动插入 retain/release。
-- **手动内存管理**：分配使用 `malloc` / arena，释放使用 `free` / `ax_arena_free` / `defer`，全部由程序显式完成。
+- **常规内存全自动**：`string`、`数组`、`map`、`result`、`object`、`drop T*` 等常规局部变量在离开作用域时由编译器自动释放，用户无需手动调用 `free`（`free()` 已废除，调用会报 `W2001`）。
+- **Arena 是高级可选特性**：`Arena` / `ArenaRef<T>` 为区域分配器（一次性 bump 分配、批量释放），面向需要手动控制内存生命周期的高级用户（如批量临时对象分配、嵌入式场景），普通用户无需使用，如有特殊需求可嵌入 C 代码处理（见 §5.5.4）。
 - **编译期所有权**：`move` 语义在编译期将源变量置零（数组 `len=0,data=NULL`，对象 `NULL`），防止 double free，运行时零开销。
 - **链接时无用代码消除**：编译使用 `-ffunction-sections -fdata-sections -Wl,--gc-sections`，仅删除从未被调用的函数段，属于编译链优化，**不影响运行时行为**。
 
 ```ax
-// 示例：显式 arena 管理，defer 保证释放
+// 常规用法：自动释放，无需手动管理
+var s = "hello"
+var arr = [1, 2, 3]
+
+// 高级用法：Arena（可选，普通用户无需使用）
 arena = ax_arena_create()
 defer ax_arena_free(arena)
 ```
@@ -219,15 +224,15 @@ defer ax_arena_free(arena)
 - 行注释：`//` 到行尾。
 - 块注释：`/* ... */`，支持嵌套。块注释内的换行仍产生 `NEWLINE`。
 
-### 2.3 关键字（共 43 个）
+### 2.3 关键字（共 42 个）
 
 | 分组 | 关键字 |
 |------|--------|
 | 声明 | `var` `const` `class` `struct` `union` `interface` `override` `this` `enum` `type` |
-| 控制流 | `if` `else` `for` `while` `in` `match` `switch` `case` `default` `return` `try` `catch` `finally` `throw` `defer` `import` |
+| 控制流 | `if` `else` `for` `in` `match` `case` `default` `return` `try` `catch` `finally` `throw` `defer` `import` |
 | 可见性 | `private` `static` `as` `break` `continue` |
-| FFI/特殊 | `extern` `unsafe` `macro` `with` `abstract` `export` `final` `ref` `is` `async` `await` |
-| 并发 | `go` |
+| FFI/特殊 | `extern` `unsafe` `macro` `with` `abstract` `export` `final` `ref` `is` `fn` `async` `await` |
+| 并发 | `go` `select` |
 
 `true` / `false` / `null` **不是关键字**：词法上是 `IDENT`，由编译器预设为内建字面量（布尔 / 空值，见 §3.3），语义等价于内建常量，但不能作为声明名（`E2001` G-7）。这与 §2.4 保留类型名是同一范式：不占关键字位，由编译器在解析 / 语义层预置。`alignof` / `sizeof` 同属预设内建函数（词法上 `IDENT`，语义层作为内建函数处理），不再占关键字位。
 
@@ -239,7 +244,7 @@ axlang 支持 `async` 函数与 `await` 表达式，用于异步操作。与 `go
 
 ```ax
 async int fetchData() {
-    int result := await loadRemote()
+    int result = await loadRemote()
     return result
 }
 ```
@@ -251,7 +256,7 @@ async int fetchData() {
 ##### `await` 表达式
 
 ```ax
-int value := await fetchData()
+int value = await fetchData()
 ```
 
 - `await` 只能出现在 `async` 函数体内（sema 层校验，否则报错）
@@ -298,7 +303,7 @@ func map Self range Rounding Arena ArenaRef
 | `+` `-` `*` `/` `%` `&` `\|` `^` `~` `!` `<` `>` | 算术/位/一元 |
 | `=` `?` `:` `.` `,` `;` `(` `)` `[` `]` `{` `}` `@` | 分隔与标记 |
 | `<-` | 通道发送/接收（`ch <- v` 发送，`v <- ch` 接收，表达式 `<-ch` 接收） |
-| `:=` | 短变量声明（`name := init`，声明 + 类型推断 + 赋值，详见 §3.2.1）；最长匹配优先于 `:` + `=` |
+| `:=` | ~~短变量声明（`name := init`）~~ **已废除**：请使用 `var name = init`（类型推断）或 `Type name = init`（C 风格显式类型，§3.2.1） |
 
 ### 2.7 字面量
 
@@ -424,18 +429,17 @@ int main() {
 
 ```ax
 var x = 42;           // 类型推断
-name := 42;           // 短变量声明：声明 + 类型推断 + 赋值（Go 风格）
-a, b := 1, "hi";      // 多变量，各变量类型独立推断
 int y = 10;           // 显式类型：类型 名 = 值（C 风格）
 int? z = null;        // 可空
+var arr = [];         // 从空数组字面量推断类型
+var mp = {1: "a"};    // 从 map 字面量推断类型
 ```
 
-- `:=` 仅用于语句级（函数体内；模块级用 `var` 或显式类型，否则 `E3024`），与 `var` 并存，二者走同一条类型推断路径。
-- `:=` 必须有初值（`E3002`）；支持续行，如 `name :=\n  42`。
-- 多变量写法 `a, b := v1, v2` 要求变量与初值个数一致（`E4027`）。
+- `:=` **已废除**：不再识别 `:=` 短变量声明。请使用 `var name = init`（类型推断）或 `Type name = init`（C 风格显式类型，§3.2.1）。
 - `var` 可用于局部变量与模块级（全局变量），语法统一：`var x = 1`。模块级 `var` 生成全局变量，见 §3.2.9。
 - 变量声明必须有初值（`E3002`）。
-- `var` / `:=` 不能从 `null` 推断类型（`E4007`）。
+- `var` 不能从 `null` 推断类型（`E4007`）。
+- C 风格显式类型声明 `Type name = init` 现已支持复合类型：`int[] arr = []`、`int* p = &a`、`int[][] m = [][]`、`map<int,string> mp = {1: "a"}`（§3.2.1）。
 - 未使用的局部变量报警告 `W1005`。
 
 #### 3.2.2 常量声明
@@ -565,17 +569,20 @@ extern "C" {
 
 #### 3.2.9 全局变量与全局数组
 
-模块级（文件顶层）用 `var`（类型推断）或 `const`（常量）声明全局变量/常量，语法与局部变量声明完全一致（`var x = 1` / `const x = 1`）。全局变量在 C 层生成为 `{module_prefix}__{变量名}`，读写时使用同一全局名，不会产生 `v_<name>` 这类局部变量名冲突。`global` 关键字已废除，不再使用。
+模块级（文件顶层）可用 `var`（类型推断）、`const`（常量），或 C 风格显式类型声明（`Type name = init`）声明全局变量/常量。全局变量在 C 层生成为 `{module_prefix}__{变量名}`，读写时使用同一全局名，不会产生 `v_<name>` 这类局部变量名冲突。`global` 关键字已废除，不再使用。
 
 ```ax
 var count = 0;              // 标量全局变量，类型推断为 int，C 层为 {prefix}__count
 const MAX = 100;            // 全局常量，编译期求值
 int buf[5];                 // 定长全局数组，显式类型，C 层为 {prefix}__buf[5]
 int buf2[sizeof(int)];      // 数组长度可用 sizeof 常量表达式（见 §5.3.1）
-string name = "ax";         // 引用类型全局变量
+string name = "ax";         // 引用类型全局变量，C 风格显式类型
+int* p = &a;                // 指针全局变量，C 风格显式类型
+map<int,string> mp = {1: "a"}; // 泛型 map 全局变量，C 风格显式类型
 ```
 
 - `var` 后可省略类型（推断），也可写显式类型（如 `int buf[5]`）
+- C 风格显式类型声明 `Type name = init` 同样支持（如 `string name = "ax"`、`int* p = &a`、`map<int,string> mp = {1: "a"}`），无需 `var` 关键字
 - `const` 初始化器必须是常量表达式（`E3003`），不可重赋值（`E3005`）
 - 数组后缀 `[expr]` 可写为固定长度 `int buf[5]`，或编译期常量表达式 `int buf[sizeof(int)]`
 - 全局数组下标访问 `buf[i]` 生成 `{prefix}__buf.v[i]`（与定长数组 C 层展开一致）
@@ -784,19 +791,18 @@ for i in arr { }             // 迭代数组
 for (k, v) in m { }          // 遍历 map（键值对）
 for i in (0..100).Step(2) { } // 带步长（Range.Step）
 for ok { }                    // 条件循环（等价于 `while ok { }`，条件不得加括号）
-for i := 0; i < 5; i++ { }    // Go 风格三段式：短变量声明 init
-for int i = 0; i < 5; i++ { } // C 风格三段式：显式类型 init
-for var i = 0; i < 5; i++ { } // ax 风格三段式：var 关键字 init
-for ; i < 5; i++ { }          // 空 init（i 需在外层已声明）
-for i := 0; i < 5; {}         // 无 step，循环体内手动控制 i
-for k := 0; k < 10; k = k + 2 {} // step 为任意赋值表达式
+for var i = 0; i < 5; i++ { }     // 三段式 init：var 关键字，类型推断（推荐）
+for int i = 0; i < 5; i++ { }     // 三段式 init：C 风格显式类型声明（int/string/[]/*/map<> 等）
+for ; i < 5; i++ { }              // 空 init（i 需在外层已声明）
+for var i = 0; i < 5; {}          // 无 step，循环体内手动控制 i
+for var k = 0; k < 10; k = k + 2 {} // step 为任意赋值表达式
 ```
 
 - `for` 循环有三种形态：
   - **遍历循环**：`for v in iter { }` / `for k, v in m { }`，只支持数组、map、string、range（`E4025`）。
   - **条件循环**：`for cond { }` 与 `while cond { }` 等价，条件表达式为布尔值，不得加括号（`E2016`）。
   - **三段式 C/Go 风格循环**：`for [init]; [cond]; [step] { }`。
-    - **init**：可为空（`for ; cond; step { }`）、表达式（`for i = 0; ...`）、Go 风格短变量声明（`for i := 0; ...`）、或带类型的变量声明（`for int i = 0; ...` / `for var i = 0; ...`）。init 声明的变量作用域限于整个 for 语句。
+    - **init**：可为空（`for ; cond; step { }`）、`var` 变量声明（`for var i = 0; ...`）、C 风格显式类型声明（`for int i = 0; ...`，支持 `int[]`/`int*`/`int[][]`/`map<K,V>` 等复合类型）、或表达式（`for i = 0; ...`，i 需在外层已声明）。init 声明的变量作用域限于整个 for 语句。
     - **cond**：布尔条件表达式，可为空（`for ;; { }` 为死循环，配合 `break` 退出）。
     - **step**：可为空（循环体内手动控制变量）、后缀自增/自减（`i++` / `i--`）、或任意赋值表达式（`k = k + 2`）。step 在每次循环体执行**后**求值。
     - `break`/`continue` 正常工作；`continue` 会直接跳到 step 求值。
