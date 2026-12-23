@@ -2366,7 +2366,7 @@ fn is_static_const_init(e: &Expr) -> bool {
                 "E2001",
                 Some(&tk),
                 "文稿 3.3",
-                "`:=` 短变量声明已废除，请使用 `var name = init` 或 `int name = init`",
+                "不支持 `:=` 语法，请使用 `var name = init` 或 `int name = init`",
                 &[],
             );
             // 消费 `:` 和可能的 `=`，避免级联错误
@@ -2782,7 +2782,7 @@ fn is_static_const_init(e: &Expr) -> bool {
                 "E2001",
                 Some(&tk),
                 "文稿 3.3",
-                "`:=` 短变量声明已废除，请使用 `var name = init` 或 `int name = init`",
+                "不支持 `:=` 语法，请使用 `var name = init` 或 `int name = init`",
                 &[],
             );
             // 消费 `:` 和可能的 `=`，同步到表达式结束
