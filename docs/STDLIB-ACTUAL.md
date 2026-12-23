@@ -2,7 +2,7 @@
 
 > **生成依据**：`axc/std/*.ax` 实际源码（v0.0.31），与编译器源码 `rust/src/sema/mod.rs` 的 `STDLIB_MODULES` 同步核对。
 > **修订日期**：2026-12-24
-> **本次更新**：标准局部 `var` 声明已全部替换为显式类型声明；对 compress/zip、crypto/md5、os/exec、os/user、db/sqlite 等 stub 模块进行实质性重写，补全 isZip/readAndClose、sumHex/sumStringHex/sumFileHex、start/runAndOutput、homeDir/uid/gid/username 等函数；base64/base32/utf16 输出改为先积累 string[] 再 std.string.join，避免循环内 O(n²) 字符串拼接；flag.ax 模块级常量由 var 改为 const（const AX_FLAG_BOOL/INT/STRING/MAX），局部变量统一 C 风格显式类型，新增 usage() 返回帮助文本；net/http.ax、os/user.ax 适配新编译器移动检查与 int32 显式转换；新增 std.unicode.utf32（encode/decode/runeCount）；按 O-21 语义清除标准库全部已废除的 free() 调用（资源随作用域自动释放）。模块总数由 53 增至 61。
+> **本次更新**：核心字符串模块性能重写——`std.string.join` 直连 C 层 `ax_str_join`、`trimPrefix/trimSuffix/trimLeft/trimRight/fields` 改用 `ax_str_slice_cp` 单次切片、`codepointAt` 直连 `ax_str_codepoint_at`，新增 `slice`；`std.strconv` 整数格式化改为高位优先单次 join、解析/转义改用 `codepointAt`，修复 `unquote` 末尾 `\xNN` 与 `option<int>` 解包，补全 `formatHex/formatOct/formatBin/quoteRune/isValidInt`；`std.hex` 重写为缓冲 + join，补全 `encodeByte/decodeToString/isValid`。同步修复 C 层 `ax_str_join/ax_str_join_arena` 的 SSO 短字符串分隔符悬垂指针问题（纯 C11）。标准局部 `var` 声明已全部替换为显式类型声明；对 compress/zip、crypto/md5、os/exec、os/user、db/sqlite 等 stub 模块进行实质性重写，补全 isZip/readAndClose、sumHex/sumStringHex/sumFileHex、start/runAndOutput、homeDir/uid/gid/username 等函数；base64/base32/utf16 输出改为先积累 string[] 再 std.string.join，避免循环内 O(n²) 字符串拼接；flag.ax 模块级常量由 var 改为 const（const AX_FLAG_BOOL/INT/STRING/MAX），局部变量统一 C 风格显式类型，新增 usage() 返回帮助文本；net/http.ax、os/user.ax 适配新编译器移动检查与 int32 显式转换；新增 std.unicode.utf32（encode/decode/runeCount）；按 O-21 语义清除标准库全部已废除的 free() 调用（资源随作用域自动释放）。模块总数由 53 增至 61。
 > **跨项目铁律**：所有涉及及生成的 C 代码 / GCC 源码，均必须使用标准 C（C11），不得使用任何 GNU/Clang 扩展。
 
 ---
@@ -254,6 +254,9 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 | `itoa` | `itoa(v: int) -> string` | 把 int 转成十进制字符串（integer to ASCII，如 42 → "42"） | `v` (int) - 要转换的整数 | `string` - 十进制字符串表示 |
 | `formatUint` | `formatUint(v: int, base: int) -> string` | 将整数 v 转换为指定进制的字符串表示（无符号） | `v` (int) - 要转换的整数；`base` (int) - 进制基数 | `string` - 指定进制的字符串表示 |
 | `formatInt` | `formatInt(v: int, base: int) -> string` | 将整数 v 转换为指定进制的字符串表示（有符号） | `v` (int) - 要转换的整数；`base` (int) - 进制基数 | `string` - 指定进制的字符串表示 |
+| `formatHex` | `formatHex(v: int) -> string` | 将整数 v 转换为小写十六进制字符串 | `v` (int) - 要转换的整数 | `string` - 十六进制字符串 |
+| `formatOct` | `formatOct(v: int) -> string` | 将整数 v 转换为八进制字符串 | `v` (int) - 要转换的整数 | `string` - 八进制字符串 |
+| `formatBin` | `formatBin(v: int) -> string` | 将整数 v 转换为二进制字符串 | `v` (int) - 要转换的整数 | `string` - 二进制字符串 |
 | `formatBool` | `formatBool(v: bool) -> string` | 将布尔值 v 转换为字符串 "true" 或 "false" | `v` (bool) - 要转换的布尔值 | `string` - "true" 或 "false" |
 | `formatFloat` | `formatFloat(v: float) -> string` | 将浮点数 v 转换为字符串表示 | `v` (float) - 要转换的浮点数 | `string` - 浮点数的字符串表示 |
 | `parseBool` | `parseBool(s: string) -> int` | 将字符串 s 解析为布尔值 | `s` (string) - 待解析的字符串 | `int` - 1 表示 true，0 表示 false，-1 表示非法 |
@@ -261,7 +264,9 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 | `parseUint` | `parseUint(s: string, base: int) -> int` | 将字符串 s 按指定进制解析为无符号整数 | `s` (string) - 待解析的字符串；`base` (int) - 进制基数 | `int` - 解析后的无符号整数值 |
 | `canBackquote` | `canBackquote(s: string) -> int` | 判断字符串 s 是否可以用反引号直接表示（不含特殊字符） | `s` (string) - 待判断的字符串 | `int` - 1 表示可以，0 表示不可以 |
 | `quote` | `quote(s: string) -> string` | 将字符串 s 加上 Go 风格的双引号和转义 | `s` (string) - 要加引号的字符串 | `string` - 加引号后的字符串 |
-| `unquote` | `unquote(s: string) -> string` | 去除字符串 s 的 Go 风格双引号和转义 | `s` (string) - 要去引号的字符串 | `string` - 去引号后的字符串 |
+| `unquote` | `unquote(s: string) -> string` | 去除字符串 s 的 Go 风格双引号和转义（支持 \" \\ \n \r \t \xNN） | `s` (string) - 要去引号的字符串 | `string` - 去引号后的字符串 |
+| `quoteRune` | `quoteRune(cp: int) -> string` | 将单个码点转义为带单引号的字符字面量 | `cp` (int) - Unicode 码点 | `string` - 单引号包围的转义表示 |
+| `isValidInt` | `isValidInt(s: string, base: int) -> int` | 校验字符串 s 是否为指定进制下的合法整数表示 | `s` (string) - 待校验字符串；`base` (int) - 进制基数 | `int` - 1 表示合法，0 表示非法 |
 
 ---
 
@@ -299,6 +304,7 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 | `equalFold` | `equalFold(a: string, b: string) -> int` | 忽略大小写比较两个字符串是否相等（仅处理 ASCII 大小写） | `a` (string) - 第一个字符串；`b` (string) - 第二个字符串 | `int` - 1 表示相等，0 表示不相等 |
 | `toUpperRune` | `toUpperRune(c: int) -> int` | 将单个字符 c 转换为大写（仅处理 ASCII a-z<->A-Z，非 ASCII 原样返回） | `c` (int) - 待转换的字符（Unicode 码点） | `int` - 转换后的字符码点 |
 | `toLowerRune` | `toLowerRune(c: int) -> int` | 将单个字符 c 转换为小写（仅处理 ASCII A-Z<->a-z，非 ASCII 原样返回） | `c` (int) - 待转换的字符（Unicode 码点） | `int` - 转换后的字符码点 |
+| `slice` | `slice(s: string, from: int, to: int) -> string` | 按码点区间 [from, to) 截取子串，单次分配 O(n) | `s` (string) - 主字符串；`from` (int) - 起始索引；`to` (int) - 结束索引（不含） | `string` - 截取的子串 |
 
 ---
 
@@ -636,12 +642,15 @@ sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`
 
 源文件：`axc/std/hex.ax`
 
-> 对标 Go encoding/hex（小写十六进制）。纯 ax 实现，模仿 base32.ax 模式。
+> 对标 Go encoding/hex（小写十六进制）。纯 ax 实现，模仿 base32.ax 模式。encode 使用 string[] 缓冲 + std.string.join（O(n)）。
 
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
 | `encode` | `encode(input: int[]) -> string` | 对字节数组进行十六进制编码（小写） | `input` (int[]) - 待编码的字节数组 | `string` - 十六进制编码后的字符串 |
+| `encodeByte` | `encodeByte(b: int) -> string` | 将单个字节编码为 2 位小写十六进制字符串 | `b` (int) - 字节值 | `string` - 2 位小写十六进制字符串 |
 | `decode` | `decode(input: string) -> int[]` | 对十六进制字符串进行解码，返回原始字节数组 | `input` (string) - 十六进制编码的字符串 | `int[]` - 解码后的字节数组，解码失败返回空数组 |
+| `decodeToString` | `decodeToString(input: string) -> string` | 将十六进制字符串按码点解码为 UTF-8 字符串 | `input` (string) - 十六进制字符串 | `string` - 解码后的字符串 |
+| `isValid` | `isValid(input: string) -> int` | 判断是否为合法十六进制串（偶数长度且全为十六进制字符） | `input` (string) - 待校验字符串 | `int` - 1 表示合法，0 表示非法 |
 
 ---
 
