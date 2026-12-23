@@ -232,7 +232,7 @@ string unquote(string s) {
     string last= s.at(n - 1) ?? ""
     if first != "\"" || last != "\"" { return s }
     string result= ""
-    for var i = 1; i < n - 1; i++ {
+    for int i= 1; i < n - 1; i++ {
         string ch= s.at(i) ?? ""
         int cp= int(ch.codepointAt(0) ?? 0)
         if cp == 0x5C && i + 1 < n - 1 {  // \
