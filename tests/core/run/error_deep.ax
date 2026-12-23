@@ -23,7 +23,7 @@ result<int> sqrt_int(int v) {
 int main() {
     // ---------- 1. 基础 try/catch ----------
     try {
-        var r = divide(10, 2)
+        var r: int = divide(10, 2)
         println("div10_2=")
         println(r)   // 5
     } catch error e {

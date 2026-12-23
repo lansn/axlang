@@ -1,3 +1,8 @@
 div10_2=
 5
+caught invalid
+inner caught invalid
+outer caught invalid
+caught invalid div0
+caught div by zero again
 after catch ok
