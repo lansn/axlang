@@ -310,14 +310,17 @@ static inline int64_t ax_str_len(ax_str s) {
     if (ax_str_is_heap(s)) return (int64_t)(s.tag & ~AX_STR_HEAP_FLAG);
     return (int64_t)(s.tag & 0x3F);
 }
-static inline const uint8_t* ax_str_data(ax_str s) {
-    /* GCC -O2 会误算按值传递的 ax_str 中 s.buf 的字段偏移（把 heap
-     * 指针当成 buf 起始），导致短字符串（SSO）数据被读错。通过对象
-     * 首地址 + offsetof 定位 buf，绕过字段访问的 SRA 优化缺陷。heap
-     * 指针为标量字段不受影响。纯标准 C11，无 GNU/Clang 扩展。 */
-    return ax_str_is_heap(s) ? s.heap
-        : (const uint8_t*)((const char*)(&s) + offsetof(ax_str, buf));
+/* ax_str_data：取 ax_str 字节数据指针（s 可为变量、形参、*p、a[i]、结构体字段等左值）。
+ * 必须以宏实现（取实参自身地址），不能写成按值传参的 inline 函数：
+ * -O0 下该函数不内联时，形参副本位于被调函数栈帧，其 buf 在返回后失效，
+ * 并会被同栈区的后续调用覆盖（曾导致 containsAny/indexAny 等多字符集误判、
+ * 同一函数内先后取两个 ax_str 数据指针时后者覆盖前者）。
+ * 纯标准 C11，不使用 GNU/Clang 扩展。 */
+static inline const uint8_t* ax_str_data_ptr(const ax_str* sp) {
+    if (sp->tag & AX_STR_HEAP_FLAG) return sp->heap;
+    return (const uint8_t*)((const char*)sp + offsetof(ax_str, buf));
 }
+#define ax_str_data(s) ax_str_data_ptr(&(s))
 static inline ax_str ax_str_make_heap(const uint8_t* p, int64_t len) {
     ax_str s; s.tag = AX_STR_HEAP_FLAG | (uint64_t)len; s.heap = p; return s;
 }

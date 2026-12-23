@@ -68,7 +68,8 @@ int64_t ax_str_byte_len(ax_str s) { return ax_str_len(s); }
 
 int64_t ax_str_byte_at(ax_str s, int64_t i) {
     if (i < 0 || i >= ax_str_len(s)) return -1;
-    return (int64_t)ax_str_data(s)[i];
+    if (s.tag & (1ULL << 63)) return (int64_t)s.heap[i];
+    return (int64_t)((const uint8_t*)((const char*)(&s) + offsetof(ax_str, buf)))[i];
 }
 
 int ax_str_eq(ax_str a, ax_str b) {
