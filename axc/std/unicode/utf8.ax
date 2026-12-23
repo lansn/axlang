@@ -1,13 +1,15 @@
-// axc/std/unicode/utf8.ax —— axlang 标准库 unicode.utf8 子模块（纯 ax 实现，无 extern "C"）
-// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
-//
-// 对标 Go unicode/utf8，以及 C 字符处理（ctype.h）。
-// 纯 ax 实现：仅依赖 string.codepointAt()、string.fromCodepoint()、string.at()、
-// string.chars()、string.containsRune()、string.len()、string.byteLen() 等内建方法，
-// 无需 C 原语包装，无需修改编译器 Rust 源码。
-//
-// 导出函数命名采用 camelCase 风格，如 valid / runeCount / encodeRune。
-// ax 代码中通过 std.unicode.utf8.valid(...) 调用模块级函数。
+/**
+ * axc/std/unicode/utf8.ax —— axlang 标准库 unicode.utf8 子模块（纯 ax 实现，无 extern "C"）
+ * [EXT] 扩展标准库：基本可用，冻结，不追加新特性
+ *
+ * 对标 Go unicode/utf8，以及 C 字符处理（ctype.h）。
+ * 纯 ax 实现：仅依赖 string.codepointAt()、string.fromCodepoint()、string.at()、
+ * string.chars()、string.containsRune()、string.len()、string.byteLen() 等内建方法，
+ * 无需 C 原语包装，无需修改编译器 Rust 源码。
+ *
+ * 导出函数命名采用 camelCase 风格，如 valid / runeCount / encodeRune。
+ * ax 代码中通过 std.unicode.utf8.valid(...) 调用模块级函数。
+ */
 
 // ---------- 模块级函数（camelCase 命名） ----------
 
@@ -20,7 +22,7 @@
  */
 bool valid(string s) {
     for i in 0..s.len() {
-        int cp= s.codepointAt(i) ?? 0
+        int cp = s.codepointAt(i) ?? 0
         if cp == 0xFFFD {
             return false
         }
@@ -70,7 +72,7 @@ bool runeStart(string s, int i) {
  */
 string encodeRune(int rune) {
     try {
-        string s= string.fromCodepoint(rune)
+        string s = string.fromCodepoint(rune)
         return s
     } catch error e {
         return ""
