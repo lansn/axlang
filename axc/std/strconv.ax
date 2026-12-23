@@ -1,18 +1,29 @@
-// axc/std/strconv.ax —— axlang 标准库 strconv 模块（大部分纯 ax 实现）
-// [CORE] 核心标准库：必须扎实，E7013 零泄漏
-//
-// 对标 Go strconv。绝大多数函数纯 ax 实现，仅 formatFloat 保留 extern "C"
-// 调用 axrt C 原语（浮点转字符串算法较复杂，后续可考虑纯 ax 重写）。
-//
-// 导出函数命名采用 camelCase 风格，如 itoa / parseInt。
-// ax 代码中通过 std.strconv.itoa(...) 调用模块级函数。
+/**
+ * axc/std/strconv.ax —— axlang 标准库 strconv 模块（大部分纯 ax 实现）
+ * [CORE] 核心标准库：必须扎实，E7013 零泄漏
+ *
+ * 对标 Go strconv。绝大多数函数纯 ax 实现，仅 formatFloat 保留 extern "C"
+ * 调用 axrt C 原语（浮点转字符串算法较复杂）。
+ *
+ * 导出函数命名采用 camelCase 风格，如 itoa / parseInt。
+ * ax 代码中通过 std.strconv.itoa(...) 调用模块级函数。
+ *
+ * 修订日期：2026-12-24 —— 重写：formatUint/formatInt 改为高位优先生成 + 单次 join，
+ * 消除逐位前插的 O(n²) 拼接；parseInt/parseUint/quote/unquote 改用 codepointAt
+ * 直取码点，消除临时单字符字符串；修复 unquote 末尾 \xNN 的边界判断；
+ * 补全 formatHex/formatOct/formatBin/quoteRune/isValidInt。
+ */
 
 // formatFloat 仍需 C 原语（浮点数转字符串）
 extern "C" {
     string ax_str_of_f64(float v);
 }
 
+import std.string
 import std.unicode.utf8
+
+const digitChars = "0123456789abcdefghijklmnopqrstuvwxyz"
+const hexDigits = "0123456789abcdef"
 
 // ---------- 模块级函数（camelCase 命名） ----------
 
@@ -28,48 +39,78 @@ string itoa(int v) {
 
 /**
  * 函数名：formatUint
- * 功能：将整数 v 转换为指定进制的字符串表示（无符号）
- * 输入参数：v (int) - 要转换的整数；base (int) - 进制基数
- * 输出参数：string - 指定进制的字符串表示
+ * 功能：将整数 v 转换为指定进制的字符串表示（无符号，负值前保留 "-" 以便兼容 int 语义）
+ * 输入参数：v (int) - 要转换的整数；base (int) - 进制基数（2..36）
+ * 输出参数：string - 指定进制的字符串表示；base 越界返回 ""
  */
 string formatUint(int v, int base) {
-    if base < 2 || base > 36 { return "" }
-    if v == 0 { return "0" }
-    string digits= "0123456789abcdefghijklmnopqrstuvwxyz"
-    bool neg= v < 0
-    int val= v
-    if neg { val = -val }
-    string result= ""
-    for val > 0 {
-        int d= val % base
-        result = (digits.at(d) ?? "") + result
-        val = val / base
+    if base < 2 || base > 36 {
+        return ""
     }
-    if neg { result = "-" + result }
-    return result
+    if v == 0 {
+        return "0"
+    }
+    bool neg = v < 0
+    int val = v
+    if neg {
+        val = -val
+    }
+    string[] out = [""]
+    out.resize(0)
+    if neg {
+        out.push("-")
+    }
+    // 先求最高位权值，再自高位向低位输出，避免逐位前插导致的 O(n²) 拼接
+    int div = 1
+    for val / div >= base {
+        div = div * base
+    }
+    for div > 0 {
+        int d = (val / div) % base
+        out.push(digitChars.at(d) ?? "")
+        div = div / base
+    }
+    return std.string.join(out, "")
 }
 
 /**
  * 函数名：formatInt
  * 功能：将整数 v 转换为指定进制的字符串表示（有符号）
- * 输入参数：v (int) - 要转换的整数；base (int) - 进制基数
- * 输出参数：string - 指定进制的字符串表示
+ * 输入参数：v (int) - 要转换的整数；base (int) - 进制基数（2..36）
+ * 输出参数：string - 指定进制的字符串表示；base 越界返回 ""
  */
 string formatInt(int v, int base) {
-    if base < 2 || base > 36 { return "" }
-    if v == 0 { return "0" }
-    string digits= "0123456789abcdefghijklmnopqrstuvwxyz"
-    bool neg= v < 0
-    int val= v
-    if neg { val = -val }
-    string result= ""
-    for val > 0 {
-        int d= val % base
-        result = (digits.at(d) ?? "") + result
-        val = val / base
-    }
-    if neg { result = "-" + result }
-    return result
+    return formatUint(v, base)
+}
+
+/**
+ * 函数名：formatHex
+ * 功能：将整数 v 转换为小写十六进制字符串
+ * 输入参数：v (int) - 要转换的整数
+ * 输出参数：string - 十六进制字符串
+ */
+string formatHex(int v) {
+    return formatUint(v, 16)
+}
+
+/**
+ * 函数名：formatOct
+ * 功能：将整数 v 转换为八进制字符串
+ * 输入参数：v (int) - 要转换的整数
+ * 输出参数：string - 八进制字符串
+ */
+string formatOct(int v) {
+    return formatUint(v, 8)
+}
+
+/**
+ * 函数名：formatBin
+ * 功能：将整数 v 转换为二进制字符串
+ * 输入参数：v (int) - 要转换的整数
+ * 输出参数：string - 二进制字符串
+ */
+string formatBin(int v) {
+    return formatUint(v, 2)
 }
 
 /**
@@ -79,7 +120,9 @@ string formatInt(int v, int base) {
  * 输出参数：string - "true" 或 "false"
  */
 string formatBool(bool v) {
-    if v { return "true" }
+    if v {
+        return "true"
+    }
     return "false"
 }
 
@@ -102,78 +145,129 @@ string formatFloat(float v) {
  * 输出参数：int - 1 表示 true，0 表示 false，-1 表示非法
  */
 int parseBool(string s) {
-    if s == "true" || s == "1" { return 1 }
-    if s == "false" || s == "0" { return 0 }
+    if s == "true" || s == "1" {
+        return 1
+    }
+    if s == "false" || s == "0" {
+        return 0
+    }
+    return -1
+}
+
+/**
+ * 函数名：digitVal
+ * 功能：将单个字符码点映射为 0..35 的进制位值
+ * 输入参数：cp (int) - Unicode 码点
+ * 输出参数：int - 0..35；非法字符返回 -1
+ */
+int digitVal(int cp) {
+    if cp >= 48 && cp <= 57 {
+        return cp - 48
+    }
+    if cp >= 97 && cp <= 122 {
+        return cp - 97 + 10
+    }
+    if cp >= 65 && cp <= 90 {
+        return cp - 65 + 10
+    }
     return -1
 }
 
 /**
  * 函数名：parseInt
- * 功能：将字符串 s 按指定进制解析为整数
- * 输入参数：s (string) - 待解析的字符串；base (int) - 进制基数
- * 输出参数：int - 解析后的整数值
+ * 功能：将字符串 s 按指定进制解析为整数，支持可选前导 '-'
+ * 输入参数：s (string) - 待解析的字符串；base (int) - 进制基数（2..36）
+ * 输出参数：int - 解析后的整数值；base 越界或首字符非法返回 0
  */
 int parseInt(string s, int base) {
-    if base < 2 || base > 36 { return 0 }
-    int n= s.len()
-    int i= 0
-    bool neg= false
-    int val= 0
-    if n > 0 && (s.at(i) ?? "") == "-" {
+    if base < 2 || base > 36 {
+        return 0
+    }
+    int n = s.len()
+    int i = 0
+    bool neg = false
+    int val = 0
+    if n > 0 && (s.codepointAt(0) ?? 0) == 0x2D {
         neg = true
-        i = i + 1
+        i = 1
     }
     for ; i < n; i++ {
-        string ch= s.at(i) ?? ""
-        int cp= int(ch.codepointAt(0) ?? 0)
-        int d= 0
-        if cp >= 48 && cp <= 57 { d = cp - 48 }           // 0-9
-        else if cp >= 97 && cp <= 122 { d = cp - 97 + 10 } // a-z
-        else if cp >= 65 && cp <= 90 { d = cp - 65 + 10 }  // A-Z
-        else { break }
-        if d >= base { break }
+        int d = digitVal(s.codepointAt(i) ?? 0)
+        if d < 0 || d >= base {
+            break
+        }
         val = val * base + d
     }
-    if neg { val = -val }
+    if neg {
+        val = -val
+    }
     return val
 }
 
 /**
  * 函数名：parseUint
- * 功能：将字符串 s 按指定进制解析为无符号整数
- * 输入参数：s (string) - 待解析的字符串；base (int) - 进制基数
- * 输出参数：int - 解析后的无符号整数值
+ * 功能：将字符串 s 按指定进制解析为无符号整数（不识别符号）
+ * 输入参数：s (string) - 待解析的字符串；base (int) - 进制基数（2..36）
+ * 输出参数：int - 解析后的整数值；base 越界或首字符非法返回 0
  */
 int parseUint(string s, int base) {
-    if base < 2 || base > 36 { return 0 }
-    int n= s.len()
-    int val= 0
+    if base < 2 || base > 36 {
+        return 0
+    }
+    int n = s.len()
+    int val = 0
     for i in 0..n {
-        string ch= s.at(i) ?? ""
-        int cp= int(ch.codepointAt(0) ?? 0)
-        int d= 0
-        if cp >= 48 && cp <= 57 { d = cp - 48 }
-        else if cp >= 97 && cp <= 122 { d = cp - 97 + 10 }
-        else if cp >= 65 && cp <= 90 { d = cp - 65 + 10 }
-        else { break }
-        if d >= base { break }
+        int d = digitVal(s.codepointAt(i) ?? 0)
+        if d < 0 || d >= base {
+            break
+        }
         val = val * base + d
     }
     return val
 }
 
 /**
+ * 函数名：isValidInt
+ * 功能：校验字符串 s 是否为指定进制下的合法整数表示（可选单个前导 +/-，至少一位数字）
+ * 输入参数：s (string) - 待校验的字符串；base (int) - 进制基数（2..36）
+ * 输出参数：int - 1 表示合法，0 表示非法
+ */
+int isValidInt(string s, int base) {
+    if base < 2 || base > 36 {
+        return 0
+    }
+    int n = s.len()
+    int i = 0
+    if n == 0 {
+        return 0
+    }
+    int first = s.codepointAt(0) ?? 0
+    if first == 0x2B || first == 0x2D {
+        i = 1
+    }
+    if i >= n {
+        return 0
+    }
+    for ; i < n; i++ {
+        int d = digitVal(s.codepointAt(i) ?? 0)
+        if d < 0 || d >= base {
+            return 0
+        }
+    }
+    return 1
+}
+
+/**
  * 函数名：canBackquote
- * 功能：判断字符串 s 是否可以用反引号直接表示（不含特殊字符）
+ * 功能：判断字符串 s 是否可以用反引号直接表示（不含反引号、LF、CR）
  * 输入参数：s (string) - 待判断的字符串
  * 输出参数：int - 1 表示可以，0 表示不可以
  */
 int canBackquote(string s) {
-    int n= s.len()
+    int n = s.len()
     for i in 0..n {
-        string ch= s.at(i) ?? ""
-        int cp= int(ch.codepointAt(0) ?? 0)
-        if cp == 0x60 || cp == 0x0A || cp == 0x0D {  // backquote, LF, CR
+        int cp = s.codepointAt(i) ?? 0
+        if cp == 0x60 || cp == 0x0A || cp == 0x0D {
             return 0
         }
     }
@@ -187,96 +281,134 @@ int canBackquote(string s) {
  * 输出参数：string - 加引号后的字符串
  */
 string quote(string s) {
-    string result= "\""
-    int n= s.len()
+    string[] out = [""]
+    out.resize(0)
+    out.push("\"")
+    int n = s.len()
     for i in 0..n {
-        string ch= s.at(i) ?? ""
-        int cp= int(ch.codepointAt(0) ?? 0)
-        if cp == 0x22 {           // "
-            result = result + "\\\""
-        } else if cp == 0x5C {    // \
-            result = result + "\\\\"
-        } else if cp == 0x0A {    // \n
-            result = result + "\\n"
-        } else if cp == 0x0D {    // \r
-            result = result + "\\r"
-        } else if cp == 0x09 {    // \t
-            result = result + "\\t"
+        int cp = s.codepointAt(i) ?? 0
+        if cp == 0x22 {
+            out.push("\\\"")
+        } else if cp == 0x5C {
+            out.push("\\\\")
+        } else if cp == 0x0A {
+            out.push("\\n")
+        } else if cp == 0x0D {
+            out.push("\\r")
+        } else if cp == 0x09 {
+            out.push("\\t")
         } else if cp < 0x20 || cp == 0x7F {
-            // 不可打印字符，用十六进制转义 \xNN
-            result = result + "\\x"
-            int hi= (cp >> 4) & 0x0F
-            int lo= cp & 0x0F
-            string hexChars= "0123456789abcdef"
-            result = result + (hexChars.at(hi) ?? "")
-            result = result + (hexChars.at(lo) ?? "")
+            out.push("\\x")
+            out.push(hexDigits.at((cp >> 4) & 0x0F) ?? "")
+            out.push(hexDigits.at(cp & 0x0F) ?? "")
         } else {
-            result = result + ch
+            out.push(s.at(i) ?? "")
         }
     }
-    result = result + "\""
-    return result
+    out.push("\"")
+    return std.string.join(out, "")
+}
+
+/**
+ * 函数名：quoteRune
+ * 功能：将单个码点 cp 转义为带单引号的字符字面量（对标 Go strconv.QuoteRune）
+ * 输入参数：cp (int) - Unicode 码点
+ * 输出参数：string - 单引号包围的转义表示，如 'a'、'\n'、'\x7f'
+ */
+string quoteRune(int cp) {
+    string[] out = [""]
+    out.resize(0)
+    out.push("'")
+    if cp == 0x27 {
+        out.push("\\'")
+    } else if cp == 0x5C {
+        out.push("\\\\")
+    } else if cp == 0x0A {
+        out.push("\\n")
+    } else if cp == 0x0D {
+        out.push("\\r")
+    } else if cp == 0x09 {
+        out.push("\\t")
+    } else if cp < 0x20 || cp == 0x7F {
+        out.push("\\x")
+        out.push(hexDigits.at((cp >> 4) & 0x0F) ?? "")
+        out.push(hexDigits.at(cp & 0x0F) ?? "")
+    } else {
+        out.push(std.unicode.utf8.encodeRune(cp))
+    }
+    out.push("'")
+    return std.string.join(out, "")
+}
+
+/**
+ * 函数名：hexVal
+ * 功能：将单个十六进制字符转换为 0..15 的值
+ * 输入参数：c (string) - 单字符十六进制字符串
+ * 输出参数：int - 0..15；非法字符返回 0
+ */
+int hexVal(string c) {
+    int d = digitVal(c.codepointAt(0) ?? 0)
+    if d >= 0 && d <= 15 {
+        return d
+    }
+    return 0
 }
 
 /**
  * 函数名：unquote
- * 功能：去除字符串 s 的 Go 风格双引号和转义
+ * 功能：去除字符串 s 的 Go 风格双引号和转义（支持 \" \\ \n \r \t \xNN）
  * 输入参数：s (string) - 要去引号的字符串
- * 输出参数：string - 去引号后的字符串
+ * 输出参数：string - 去引号后的字符串；首尾非双引号时原样返回
  */
 string unquote(string s) {
-    int n= s.len()
-    if n < 2 { return s }
-    // 检查首尾是否为双引号
-    string first= s.at(0) ?? ""
-    string last= s.at(n - 1) ?? ""
-    if first != "\"" || last != "\"" { return s }
-    string result= ""
-    for int i= 1; i < n - 1; i++ {
-        string ch= s.at(i) ?? ""
-        int cp= int(ch.codepointAt(0) ?? 0)
-        if cp == 0x5C && i + 1 < n - 1 {  // \
+    int n = s.len()
+    if n < 2 {
+        return s
+    }
+    if (s.codepointAt(0) ?? 0) != 0x22 || (s.codepointAt(n - 1) ?? 0) != 0x22 {
+        return s
+    }
+    string[] out = [""]
+    out.resize(0)
+    for int i = 1; i < n - 1; i++ {
+        int cp = s.codepointAt(i) ?? 0
+        if cp == 0x5C && i + 1 < n - 1 {
             i = i + 1
-            string esc= s.at(i) ?? ""
-            int ecp= int(esc.codepointAt(0) ?? 0)
-            if ecp == 0x22 { result = result + "\"" }
-            else if ecp == 0x5C { result = result + "\\" }
-            else if ecp == 0x6E { result = result + "\n" }  // n
-            else if ecp == 0x72 { result = result + "\r" }  // r
-            else if ecp == 0x74 { result = result + "\t" }  // t
-            else if ecp == 0x78 {  // xNN
-                if i + 3 < n - 1 {
-                    string h1= s.at(i + 1) ?? ""
-                    string h2= s.at(i + 2) ?? ""
-                    int d1= hexVal(h1)
-                    int d2= hexVal(h2)
-                    result = result + std.unicode.utf8.encodeRune(d1 * 16 + d2)
+            int ecp = s.codepointAt(i) ?? 0
+            if ecp == 0x22 {
+                out.push("\"")
+            } else if ecp == 0x5C {
+                out.push("\\")
+            } else if ecp == 0x6E {
+                out.push("\n")
+            } else if ecp == 0x72 {
+                out.push("\r")
+            } else if ecp == 0x74 {
+                out.push("\t")
+            } else if ecp == 0x78 {
+                // \xNN：i 指向 'x'，两个十六进制位需位于 i+1 与 i+2（均 < n-1）
+                if i + 2 < n - 1 {
+                    int d1 = hexVal(s.at(i + 1) ?? "")
+                    int d2 = hexVal(s.at(i + 2) ?? "")
+                    out.push(std.unicode.utf8.encodeRune(d1 * 16 + d2))
                     i = i + 2
                 } else {
-                    result = result + esc
+                    out.push("\\x")
                 }
             } else {
-                result = result + esc
+                out.push(std.unicode.utf8.encodeRune(ecp))
             }
         } else {
-            result = result + ch
+            out.push(s.at(i) ?? "")
         }
     }
-    return result
-}
-
-int hexVal(string c) {
-    int cp= int(c.codepointAt(0) ?? 0)
-    if cp >= 48 && cp <= 57 { return cp - 48 }
-    if cp >= 97 && cp <= 102 { return cp - 97 + 10 }
-    if cp >= 65 && cp <= 70 { return cp - 65 + 10 }
-    return 0
+    return std.string.join(out, "")
 }
 
 /**
  * 函数名：atoi
  * 功能：将字符串 s 按十进制解析为整数（对标 Go strconv.Atoi）
- *       解析失败返回 0（无法区分“解析为 0”与“失败”，如需区分请使用 parseInt）
+ *       解析失败返回 0（无法区分“解析为 0”与“失败”，如需区分请使用 isValidInt）
  * 输入参数：s (string) - 待解析的字符串
  * 输出参数：int - 解析后的整数值
  * 修订日期：2026-12-20
@@ -293,7 +425,9 @@ int atoi(string s) {
  * 修订日期：2026-12-20
  */
 int isPrint(int c) {
-    if c >= 0x20 && c <= 0x7E { return 1 }
+    if c >= 0x20 && c <= 0x7E {
+        return 1
+    }
     return 0
 }
 
@@ -305,6 +439,8 @@ int isPrint(int c) {
  * 修订日期：2026-12-20
  */
 int isGraphic(int c) {
-    if c >= 0x21 && c <= 0x7E { return 1 }
+    if c >= 0x21 && c <= 0x7E {
+        return 1
+    }
     return 0
 }
