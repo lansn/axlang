@@ -23,13 +23,13 @@
  * 修订日期：2026-12-21
  */
 void ints(ref int[] s) {
-    var n= s.len()
-    var i= 0
+    int n= s.len()
+    int i= 0
     for i < n {
-        var j= i + 1
+        int j= i + 1
         for j < n {
             if s[j] < s[i] {
-                var t= s[i]
+                int t= s[i]
                 s[i] = s[j]
                 s[j] = t
             }
@@ -47,13 +47,13 @@ void ints(ref int[] s) {
  * 修订日期：2026-12-21
  */
 void strings(ref string[] s) {
-    var n= s.len()
-    var i= 0
+    int n= s.len()
+    int i= 0
     for i < n {
-        var j= i + 1
+        int j= i + 1
         for j < n {
             if s[j] < s[i] {
-                var t= s[i]
+                string t= s[i]
                 s[i] = s[j]
                 s[j] = t
             }
@@ -73,13 +73,13 @@ void strings(ref string[] s) {
  * 修订日期：2026-12-21
  */
 void float64s(ref float64[] s) {
-    var n= s.len()
-    var i= 0
+    int n= s.len()
+    int i= 0
     for i < n {
-        var j= i + 1
+        int j= i + 1
         for j < n {
             if s[j] < s[i] {
-                var t= s[i]
+                float64 t= s[i]
                 s[i] = s[j]
                 s[j] = t
             }
@@ -97,8 +97,8 @@ void float64s(ref float64[] s) {
  * 修订日期：2026-12-21
  */
 bool intsAreSorted(int[] s) {
-    var n= s.len()
-    var i= 1
+    int n= s.len()
+    int i= 1
     for i < n {
         if s[i] < s[i - 1] {
             return false
@@ -116,8 +116,8 @@ bool intsAreSorted(int[] s) {
  * 修订日期：2026-12-21
  */
 bool stringsAreSorted(string[] s) {
-    var n= s.len()
-    var i= 1
+    int n= s.len()
+    int i= 1
     for i < n {
         if s[i] < s[i - 1] {
             return false
@@ -136,10 +136,10 @@ bool stringsAreSorted(string[] s) {
  * 修订日期：2026-12-21
  */
 int searchInts(int[] s, int x) {
-    var lo= 0
-    var hi= s.len()
+    int lo= 0
+    int hi= s.len()
     for lo < hi {
-        var mid= (lo + hi) / 2
+        int mid= (lo + hi) / 2
         if s[mid] < x {
             lo = mid + 1
         } else {
@@ -158,10 +158,10 @@ int searchInts(int[] s, int x) {
  * 修订日期：2026-12-21
  */
 int searchStrings(string[] s, string x) {
-    var lo= 0
-    var hi= s.len()
+    int lo= 0
+    int hi= s.len()
     for lo < hi {
-        var mid= (lo + hi) / 2
+        int mid= (lo + hi) / 2
         if s[mid] < x {
             lo = mid + 1
         } else {
