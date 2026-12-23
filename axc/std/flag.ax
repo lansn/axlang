@@ -1,38 +1,39 @@
-// axc/std/flag.ax —— axlang 标准库 flag 模块（纯 ax 实现，无 extern "C"，无 unsafe）
-//
-// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
-//
-// 对标 Go flag。在 ax 层实现标志注册表和命令行参数解析逻辑，命令行参数通过
-// import std.os 获取（std.os.args() 返回 argv[1..]）。纯 ax 实现，无 extern "C",
-// 无 unsafe，无需在编译器 Rust 源码中注册。
-//
-// 导出函数命名采用 camelCase 风格，如 defineBool / defineInt / defineString /
-// parse / getBool / getInt / getString / nFlag / arg / nArg / args / cleanup / usage。
-// ax 代码中通过 std.flag.defineBool(...) 调用模块级函数。
-//
-// 模块级常量使用 const（不带类型，如 const AX_FLAG_BOOL = 1）；模块级可变状态
-// flagN/posN 保持 var；唯一的模块级数组 flagStore 必须置于文件末尾（否则会
-// 毒化后续解析）。每个标志占 5 个连续条目：[name, kind, defVal, curVal, isSet]
-// kind: "1"=bool, "2"=int, "3"=string；isSet: "0"/"1"。
-//
-// 修订日期：2026-12-24 —— 重写：模块级常量由 var 改为 const；局部变量统一使用
-// C 风格显式类型（int i = 0 / string s = "..." 等）；新增 usage() 返回帮助文本。
+/** axc/std/flag.ax —— axlang 标准库 flag 模块（纯 ax 实现，无 extern "C"，无 unsafe）
+ *
+ * [EXT] 扩展标准库：基本可用，冻结，不追加新特性
+ *
+ * 对标 Go flag。在 ax 层实现标志注册表和命令行参数解析逻辑，命令行参数通过
+ * import std.os 获取（std.os.args() 返回 argv[1..]）。纯 ax 实现，无 extern "C",
+ * 无 unsafe，无需在编译器 Rust 源码中注册。
+ *
+ * 导出函数命名采用 camelCase 风格，如 defineBool / defineInt / defineString /
+ * parse / getBool / getInt / getString / nFlag / arg / nArg / args / cleanup / usage。
+ * ax 代码中通过 std.flag.defineBool(...) 调用模块级函数。
+ *
+ * 模块级常量使用 const（不带类型，如 const AX_FLAG_BOOL = 1）；模块级可变状态
+ * flagN/posN 保持 var；唯一的模块级数组 flagStore 必须置于文件末尾（否则会
+ * 毒化后续解析）。每个标志占 5 个连续条目：[name, kind, defVal, curVal, isSet]
+ * kind: "1"=bool, "2"=int, "3"=string；isSet: "0"/"1"。
+ *
+ * 修订日期：2026-12-24 —— 重写：模块级常量由 var 改为 const；局部变量统一使用
+ * C 风格显式类型（int i = 0 / string s = "..." 等）；新增 usage() 返回帮助文本。
+ */
 
 import std.os
 import std.string
 import std.strconv
 
-// ---------- 标志类型常量（const 不带类型）----------
+/** ---------- 标志类型常量（const 不带类型）---------- */
 const AX_FLAG_BOOL = 1
 const AX_FLAG_INT = 2
 const AX_FLAG_STRING = 3
 const AX_FLAG_MAX = 64
 
-// ---------- 模块级标量状态（可变，保持 var）----------
+/** ---------- 模块级标量状态（可变，保持 var）---------- */
 var flagN = 0
 var posN = 0
 
-// ---------- 查找标志在 flagStore 中的起始索引（每个标志 5 条），未找到返回 -1 ----------
+/** ---------- 查找标志在 flagStore 中的起始索引（每个标志 5 条），未找到返回 -1 ---------- */
 int findFlagIdx(string name) {
     int i = 0
     for i < flagN * 5 {
@@ -44,10 +45,11 @@ int findFlagIdx(string name) {
     return -1
 }
 
-// 函数名：defineBool
-// 功能：注册一个 bool 类型命令行标志
-// 输入参数：name (string) - 标志名；def_val (int) - 默认值（1=true, 0=false）；usage (string) - 用法说明
-// 输出参数：int - 0 表示注册成功，非 0 表示失败（如重复注册或超出上限）
+/** 函数名：defineBool
+ * 功能：注册一个 bool 类型命令行标志
+ * 输入参数：name (string) - 标志名；def_val (int) - 默认值（1=true, 0=false）；usage (string) - 用法说明
+ * 输出参数：int - 0 表示注册成功，非 0 表示失败（如重复注册或超出上限）
+ */
 int defineBool(string name, int def_val, string usage) {
     if flagN >= AX_FLAG_MAX {
         return 1
@@ -64,10 +66,11 @@ int defineBool(string name, int def_val, string usage) {
     return 0
 }
 
-// 函数名：defineInt
-// 功能：注册一个 int 类型命令行标志
-// 输入参数：name (string) - 标志名；def_val (int) - 默认值；usage (string) - 用法说明
-// 输出参数：int - 0 表示注册成功，非 0 表示失败
+/** 函数名：defineInt
+ * 功能：注册一个 int 类型命令行标志
+ * 输入参数：name (string) - 标志名；def_val (int) - 默认值；usage (string) - 用法说明
+ * 输出参数：int - 0 表示注册成功，非 0 表示失败
+ */
 int defineInt(string name, int def_val, string usage) {
     if flagN >= AX_FLAG_MAX {
         return 1
@@ -84,10 +87,11 @@ int defineInt(string name, int def_val, string usage) {
     return 0
 }
 
-// 函数名：defineString
-// 功能：注册一个 string 类型命令行标志
-// 输入参数：name (string) - 标志名；def_val (string) - 默认值；usage (string) - 用法说明
-// 输出参数：int - 0 表示注册成功，非 0 表示失败
+/** 函数名：defineString
+ * 功能：注册一个 string 类型命令行标志
+ * 输入参数：name (string) - 标志名；def_val (string) - 默认值；usage (string) - 用法说明
+ * 输出参数：int - 0 表示注册成功，非 0 表示失败
+ */
 int defineString(string name, string def_val, string usage) {
     if flagN >= AX_FLAG_MAX {
         return 1
@@ -104,10 +108,11 @@ int defineString(string name, string def_val, string usage) {
     return 0
 }
 
-// 函数名：usage
-// 功能：返回所有已注册标志的帮助文本，每行 "-name (default value)"
-// 输入参数：无
-// 输出参数：string - 帮助文本，调用方可自行打印
+/** 函数名：usage
+ * 功能：返回所有已注册标志的帮助文本，每行 "-name (default value)"
+ * 输入参数：无
+ * 输出参数：string - 帮助文本，调用方可自行打印
+ */
 string usage() {
     string[] lines = [""]
     lines.resize(0)
@@ -123,11 +128,12 @@ string usage() {
     return std.string.join(lines, "\n")
 }
 
-// 函数名：parse
-// 功能：解析命令行参数，设置已注册标志的值
-// 支持 -name=value 和 -name value 两种形式
-// 输入参数：无
-// 输出参数：int - 0 表示解析成功，非 0 表示解析失败（如未知标志或缺少值）
+/** 函数名：parse
+ * 功能：解析命令行参数，设置已注册标志的值
+ * 支持 -name=value 和 -name value 两种形式
+ * 输入参数：无
+ * 输出参数：int - 0 表示解析成功，非 0 表示解析失败（如未知标志或缺少值）
+ */
 int parse() {
     string[] args = std.os.args()
     int i = 0
@@ -183,10 +189,11 @@ int parse() {
     return 0
 }
 
-// 函数名：getBool
-// 功能：获取已注册 bool 标志的当前值
-// 输入参数：name (string) - 标志名
-// 输出参数：int - 标志的当前 bool 值（1=true, 0=false）
+/** 函数名：getBool
+ * 功能：获取已注册 bool 标志的当前值
+ * 输入参数：name (string) - 标志名
+ * 输出参数：int - 标志的当前 bool 值（1=true, 0=false）
+ */
 int getBool(string name) {
     int idx = findFlagIdx(name)
     if idx < 0 {
@@ -195,10 +202,11 @@ int getBool(string name) {
     return strconv.parseInt(flagStore[idx + 3], 10)
 }
 
-// 函数名：getInt
-// 功能：获取已注册 int 标志的当前值
-// 输入参数：name (string) - 标志名
-// 输出参数：int - 标志的当前 int 值
+/** 函数名：getInt
+ * 功能：获取已注册 int 标志的当前值
+ * 输入参数：name (string) - 标志名
+ * 输出参数：int - 标志的当前 int 值
+ */
 int getInt(string name) {
     int idx = findFlagIdx(name)
     if idx < 0 {
@@ -207,10 +215,11 @@ int getInt(string name) {
     return strconv.parseInt(flagStore[idx + 3], 10)
 }
 
-// 函数名：getString
-// 功能：获取已注册 string 标志的当前值
-// 输入参数：name (string) - 标志名
-// 输出参数：string - 标志的当前 string 值
+/** 函数名：getString
+ * 功能：获取已注册 string 标志的当前值
+ * 输入参数：name (string) - 标志名
+ * 输出参数：string - 标志的当前 string 值
+ */
 string getString(string name) {
     int idx = findFlagIdx(name)
     if idx < 0 {
@@ -219,10 +228,11 @@ string getString(string name) {
     return flagStore[idx + 3]
 }
 
-// 函数名：nFlag
-// 功能：返回已通过命令行设置的标志数量
-// 输入参数：无
-// 输出参数：int - 已设置的标志数量
+/** 函数名：nFlag
+ * 功能：返回已通过命令行设置的标志数量
+ * 输入参数：无
+ * 输出参数：int - 已设置的标志数量
+ */
 int nFlag() {
     int count = 0
     int i = 0
@@ -236,10 +246,11 @@ int nFlag() {
     return count
 }
 
-// 函数名：arg
-// 功能：返回第 i 个非标志位置参数
-// 输入参数：i (int) - 位置参数索引（从 0 开始）
-// 输出参数：string - 位置参数值，索引越界返回空字符串
+/** 函数名：arg
+ * 功能：返回第 i 个非标志位置参数
+ * 输入参数：i (int) - 位置参数索引（从 0 开始）
+ * 输出参数：string - 位置参数值，索引越界返回空字符串
+ */
 string arg(int i) {
     if i < 0 || i >= posN {
         return ""
@@ -247,18 +258,20 @@ string arg(int i) {
     return flagStore[flagN * 5 + i]
 }
 
-// 函数名：nArg
-// 功能：返回非标志位置参数的数量
-// 输入参数：无
-// 输出参数：int - 位置参数数量
+/** 函数名：nArg
+ * 功能：返回非标志位置参数的数量
+ * 输入参数：无
+ * 输出参数：int - 位置参数数量
+ */
 int nArg() {
     return posN
 }
 
-// 函数名：args
-// 功能：返回所有非标志位置参数
-// 输入参数：无
-// 输出参数：string[] - 所有位置参数
+/** 函数名：args
+ * 功能：返回所有非标志位置参数
+ * 输入参数：无
+ * 输出参数：string[] - 所有位置参数
+ */
 string[] args() {
     string[] result = [""]
     result.resize(0)
@@ -270,13 +283,14 @@ string[] args() {
     return result
 }
 
-// 函数名：cleanup
-// 功能：重置 flag 模块的模块级状态（标志计数与位置参数计数）
-// 供程序退出时调用，避免多次进入后残留状态
+/** 函数名：cleanup
+ * 功能：重置 flag 模块的模块级状态（标志计数与位置参数计数）
+ * 供程序退出时调用，避免多次进入后残留状态
+ */
 void cleanup() {
     flagN = 0
     posN = 0
 }
 
-// 模块级标志存储（唯一数组，必须在文件末尾，否则会毒化后续解析）
+/** 模块级标志存储（唯一数组，必须在文件末尾，否则会毒化后续解析） */
 var flagStore: string[]
