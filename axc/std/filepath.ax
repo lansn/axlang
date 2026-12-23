@@ -1,14 +1,23 @@
-// axc/std/filepath.ax —— axlang 标准库 filepath 模块（混合实现）
-// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
-//
-// 字符串操作函数（join/dir/base/ext/clean/isAbs/split）为纯 ax 实现，
-// OS 相关函数（rel/abs/evalSymlinks/glob/walk）通过 extern "C" 调用 axrt C 原语。
-//
-// 对标 Go path/filepath。
-//
-// 导出函数命名采用 camelCase 风格，如 rel / abs / clean。
-// ax 代码中通过 std.filepath.rel(...) 调用模块级函数。
+/**
+ * axc/std/filepath.ax —— axlang 标准库 filepath 模块（混合实现）
+ * [EXT] 扩展标准库：基本可用，冻结，不追加新特性
+ *
+ * 字符串操作函数（join/dir/base/ext/split/clean/isAbs）为纯 ax 实现，
+ * 其中与 std.path 语义一致的 6 个函数直接委托 std.path，消除重复实现；
+ * OS 相关函数（rel/abs/evalSymlinks/glob/walk）通过 extern "C" 调用 axrt C 原语。
+ *
+ * 对标 Go path/filepath。
+ *
+ * 导出函数命名采用 camelCase 风格，如 rel / abs / clean。
+ * ax 代码中通过 std.filepath.rel(...) 调用模块级函数。
+ *
+ * 修订日期：2026-12-24 —— 重写：
+ *   纯字符串函数统一委托 std.path（线性 join + 单次切片 + resize 原地缩尾），
+ *   split 改用 lastIndexOf + 两次单次切片替代全量 split 与循环拼接；
+ *   统一 /** ... */ 文档注释与 C 风格显式类型。
+ */
 
+import std.path
 import std.string
 
 extern "C" {
@@ -19,177 +28,93 @@ extern "C" {
     string[] ax_filepath_walk(string root);
 }
 
-// ---------- 纯 ax 实现的字符串操作函数 ----------
+// ---------- 纯 ax 实现的字符串操作函数（委托 std.path） ----------
 
 /**
  * 函数名：join
- * 功能：将多个路径片段连接为单一路径，用斜杠分隔
+ * 功能：将多个路径片段连接为单一路径，用斜杠分隔（委托 std.path.join）
  * 输入参数：parts (string[]) - 路径片段数组
  * 输出参数：string - 连接后的路径字符串
+ * 修订日期：2026-12-24
  */
 string join(string[] parts) {
-    string result= ""
-    for i in 0..parts.len() {
-        string part= parts[i]
-        if part.len() > 0 {
-            if result.len() > 0 {
-                if !std.string.endsWith(result, "/") && !std.string.startsWith(part, "/") {
-                    result = result + "/"
-                }
-            }
-            result = result + part
-        }
-    }
-    return result
+    return std.path.join(parts)
 }
 
 /**
  * 函数名：dir
- * 功能：返回路径的目录部分
+ * 功能：返回路径的目录部分（委托 std.path.dir）
  * 输入参数：path (string) - 文件路径
  * 输出参数：string - 目录部分字符串
+ * 修订日期：2026-12-24
  */
 string dir(string path) {
-    string[] parts= path.split("/")
-    int n= parts.len()
-    if n <= 1 {
-        return "."
-    }
-    string result= ""
-    for i in (0..n - 1) {
-        if i > 0 {
-            result = result + "/"
-        }
-        result = result + parts[i]
-    }
-    return result
+    return std.path.dir(path)
 }
 
 /**
  * 函数名：base
- * 功能：返回路径的文件名部分
+ * 功能：返回路径的文件名部分（委托 std.path.base）
  * 输入参数：path (string) - 文件路径
  * 输出参数：string - 文件名部分字符串
+ * 修订日期：2026-12-24
  */
 string base(string path) {
-    string[] parts= path.split("/")
-    int n= parts.len()
-    if n <= 1 {
-        return path
-    }
-    string r= parts[n - 1]
-    return r
+    return std.path.base(path)
 }
 
 /**
  * 函数名：ext
- * 功能：返回路径的扩展名（含点）
+ * 功能：返回路径的扩展名（含点，委托 std.path.ext）
  * 输入参数：path (string) - 文件路径
  * 输出参数：string - 扩展名字符串（含点），无扩展名返回空字符串
+ * 修订日期：2026-12-24
  */
 string ext(string path) {
-    string b= base(path)
-    int dotIdx= std.string.lastIndexOf(b, ".")
-    if dotIdx < 0 {
-        return ""
-    }
-    string[] dotParts= b.split(".")
-    int m= dotParts.len()
-    if m <= 1 {
-        return ""
-    }
-    string r= "." + dotParts[m - 1]
-    return r
+    return std.path.ext(path)
+}
+
+/**
+ * 函数名：clean
+ * 功能：规范化路径，删除冗余斜杠并解析 . 和 ..（委托 std.path.clean）
+ * 输入参数：path (string) - 待规范化的路径
+ * 输出参数：string - 规范化后的路径字符串
+ * 修订日期：2026-12-24
+ */
+string clean(string path) {
+    return std.path.clean(path)
+}
+
+/**
+ * 函数名：isAbs
+ * 功能：判断路径是否为绝对路径（以斜杠开头，委托 std.path.isAbs）
+ * 输入参数：path (string) - 待判断的路径
+ * 输出参数：bool - true 表示绝对路径，false 表示相对路径
+ * 修订日期：2026-12-24
+ */
+bool isAbs(string path) {
+    return std.path.isAbs(path)
 }
 
 /**
  * 函数名：split
- * 功能：将路径分割为目录和文件名两部分
+ * 功能：将路径分割为目录和文件名两部分（单次定位最后一个斜杠，两次切片）
  * 输入参数：path (string) - 文件路径
  * 输出参数：string[] - 分割后的字符串数组 [dir, base]
+ * 修订日期：2026-12-24
  */
 string[] split(string path) {
-    string[] result = [""]
-    result.resize(0)
-    int idx= std.string.lastIndexOf(path, "/")
+    string[] result = []
+    int idx = path.lastIndexOf("/")
     if idx < 0 {
         result.push("")
         result.push(path)
         return result
     }
-    string[] parts= path.split("/")
-    int n= parts.len()
-    string dirPart= ""
-    for i in (0..n - 1) {
-        if i > 0 {
-            dirPart = dirPart + "/"
-        }
-        dirPart = dirPart + parts[i]
-    }
-    string basePart= parts[n - 1]
-    result.push(dirPart)
-    result.push(basePart)
+    int n = path.len()
+    result.push(std.string.slice(path, 0, idx))
+    result.push(std.string.slice(path + "", idx + 1, n))
     return result
-}
-
-/**
- * 函数名：clean
- * 功能：规范化路径，删除冗余的斜杠并解析 . 和 ..
- * 输入参数：path (string) - 待规范化的路径
- * 输出参数：string - 规范化后的路径字符串
- */
-string clean(string path) {
-    string[] parts= path.split("/")
-    int n= parts.len()
-    string[] result = [""]
-    result.resize(0)
-    for int i= 0; i < n; {
-        string p= parts[i]
-        if p.len() == 0 || p == "." {
-            i = i + 1
-            continue
-        }
-        if p == ".." {
-            if result.len() > 0 && result[result.len() - 1] != ".." {
-            string[] newResult = [""]
-            newResult.resize(0)
-            for j in (0..result.len() - 1) {
-                    newResult.push(result[j])
-                }
-                result = newResult
-            } else {
-                result.push(p)
-            }
-            i = i + 1
-            continue
-        }
-        result.push(p)
-        i = i + 1
-    }
-    string joined= ""
-    for j in 0..result.len() {
-        if j > 0 {
-            joined = joined + "/"
-        }
-        joined = joined + result[j]
-    }
-    if std.string.startsWith(path, "/") && joined.len() > 0 {
-        joined = "/" + joined
-    }
-    if joined.len() == 0 {
-        return "."
-    }
-    return joined
-}
-
-/**
- * 函数名：isAbs
- * 功能：判断路径是否为绝对路径（以斜杠开头）
- * 输入参数：path (string) - 待判断的路径
- * 输出参数：bool - true 表示绝对路径，false 表示相对路径
- */
-bool isAbs(string path) {
-    return std.string.startsWith(path, "/")
 }
 
 // ---------- OS 相关函数（通过 extern "C" 调用 axrt C 原语） ----------
