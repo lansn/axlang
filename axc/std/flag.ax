@@ -1,41 +1,40 @@
 // axc/std/flag.ax —— axlang 标准库 flag 模块（纯 ax 实现，无 extern "C"，无 unsafe）
 //
-// [实现说明] ax 编译器当前不支持多个模块级可变数组：
-//   - 多个模块级 `var X: type[]` 会触发解析器错误（E2002，且会毒化后续声明）；
-//   - 带表达式初始化器的模块级 `var` 在被 import 时被视为顶层语句（E3024）。
-// 因此标志状态统一存放在单一模块级字符串数组 flagStore 中（置于文件末尾，
-// 作为唯一的顶层数组声明），每个标志占 5 个连续条目：
-//   [name, kind, defVal, curVal, isSet]
-// kind: "1"=bool, "2"=int, "3"=string；isSet: "0"/"1"。
-// 标志条目之后紧跟 posN 条位置参数。
+// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
 //
-// 对标 Go flag。命令行参数通过 import std.os 获取（std.os.args() 返回 argv[1..]）。
-// 无需在 module_sig()、codegen_expr.rs、compile.rs、axc_stdlib.h、axrt 中注册。
+// 对标 Go flag。在 ax 层实现标志注册表和命令行参数解析逻辑，命令行参数通过
+// import std.os 获取（std.os.args() 返回 argv[1..]）。纯 ax 实现，无 extern "C",
+// 无 unsafe，无需在编译器 Rust 源码中注册。
 //
 // 导出函数命名采用 camelCase 风格，如 defineBool / defineInt / defineString /
-// parse / getBool / getInt / getString / nFlag / arg / nArg / args / cleanup。
+// parse / getBool / getInt / getString / nFlag / arg / nArg / args / cleanup / usage。
 // ax 代码中通过 std.flag.defineBool(...) 调用模块级函数。
+//
+// 模块级常量使用 const（不带类型，如 const AX_FLAG_BOOL = 1）；模块级可变状态
+// flagN/posN 保持 var；唯一的模块级数组 flagStore 必须置于文件末尾（否则会
+// 毒化后续解析）。每个标志占 5 个连续条目：[name, kind, defVal, curVal, isSet]
+// kind: "1"=bool, "2"=int, "3"=string；isSet: "0"/"1"。
+//
+// 修订日期：2026-12-24 —— 重写：模块级常量由 var 改为 const；局部变量统一使用
+// C 风格显式类型（int i = 0 / string s = "..." 等）；新增 usage() 返回帮助文本。
 
 import std.os
 import std.string
 import std.strconv
 
-// ---------- 标志类型常量（模块级标量，可在 import 中使用） ----------
-var AX_FLAG_BOOL= 1
-var AX_FLAG_INT= 2
-var AX_FLAG_STRING= 3
-var AX_FLAG_MAX= 64
+// ---------- 标志类型常量（const 不带类型）----------
+const AX_FLAG_BOOL = 1
+const AX_FLAG_INT = 2
+const AX_FLAG_STRING = 3
+const AX_FLAG_MAX = 64
 
-// ---------- 模块级标量状态 ----------
-var flagN= 0
-var posN= 0
+// ---------- 模块级标量状态（可变，保持 var）----------
+var flagN = 0
+var posN = 0
 
-// ---------- 模块级标志存储（唯一数组，必须在文件末尾） ----------
-// 前 flagN*5 条为标志数据，之后 posN 条为位置参数。
-
-// 查找标志在 flagStore 中的起始索引（每个标志 5 条），未找到返回 -1
+// ---------- 查找标志在 flagStore 中的起始索引（每个标志 5 条），未找到返回 -1 ----------
 int findFlagIdx(string name) {
-    int i= 0
+    int i = 0
     for i < flagN * 5 {
         if flagStore[i] == name {
             return i
@@ -105,32 +104,51 @@ int defineString(string name, string def_val, string usage) {
     return 0
 }
 
+// 函数名：usage
+// 功能：返回所有已注册标志的帮助文本，每行 "-name (default value)"
+// 输入参数：无
+// 输出参数：string - 帮助文本，调用方可自行打印
+string usage() {
+    string[] lines = [""]
+    lines.resize(0)
+    int i = 0
+    for i < flagN {
+        int base = i * 5
+        string name = flagStore[base]
+        string defVal = flagStore[base + 2]
+        string line = "-" + name + " (default " + defVal + ")"
+        lines.push(line)
+        i = i + 1
+    }
+    return std.string.join(lines, "\n")
+}
+
 // 函数名：parse
 // 功能：解析命令行参数，设置已注册标志的值
 // 支持 -name=value 和 -name value 两种形式
 // 输入参数：无
 // 输出参数：int - 0 表示解析成功，非 0 表示解析失败（如未知标志或缺少值）
 int parse() {
-    string[] args= std.os.args()
-    int i= 0
-    int n= args.len()
+    string[] args = std.os.args()
+    int i = 0
+    int n = args.len()
     for i < n {
-        string arg= args[i]
+        string arg = args[i]
         if std.string.startsWith(arg, "-") && arg != "-" {
-            int found= 0
-            int j= 0
+            int found = 0
+            int j = 0
             for j < flagN {
-                int base= j * 5
-                string flagName= flagStore[base]
-                string kind= flagStore[base + 1]
-                string dashName= "-" + flagName
+                int base = j * 5
+                string flagName = flagStore[base]
+                string kind = flagStore[base + 1]
+                string dashName = "-" + flagName
                 if arg == dashName {
                     found = 1
                     if kind == "1" {
                         flagStore[base + 3] = "1"
                         flagStore[base + 4] = "1"
                     } else if i + 1 < n {
-                        string value= args[i + 1]
+                        string value = args[i + 1]
                         flagStore[base + 3] = value
                         flagStore[base + 4] = "1"
                         i = i + 1
@@ -140,12 +158,12 @@ int parse() {
                     }
                     break
                 }
-                string dashEqName= "-" + flagName + "="
+                string dashEqName = "-" + flagName + "="
                 if std.string.startsWith(arg, dashEqName) {
                     found = 1
-                    string[] eqParts= arg.split("=")
-                    string value= eqParts[1]
-                    int base2= j * 5
+                    string[] eqParts = arg.split("=")
+                    string value = eqParts[1]
+                    int base2 = j * 5
                     flagStore[base2 + 3] = value
                     flagStore[base2 + 4] = "1"
                     break
@@ -170,7 +188,7 @@ int parse() {
 // 输入参数：name (string) - 标志名
 // 输出参数：int - 标志的当前 bool 值（1=true, 0=false）
 int getBool(string name) {
-    int idx= findFlagIdx(name)
+    int idx = findFlagIdx(name)
     if idx < 0 {
         return 0
     }
@@ -182,7 +200,7 @@ int getBool(string name) {
 // 输入参数：name (string) - 标志名
 // 输出参数：int - 标志的当前 int 值
 int getInt(string name) {
-    int idx= findFlagIdx(name)
+    int idx = findFlagIdx(name)
     if idx < 0 {
         return 0
     }
@@ -194,7 +212,7 @@ int getInt(string name) {
 // 输入参数：name (string) - 标志名
 // 输出参数：string - 标志的当前 string 值
 string getString(string name) {
-    int idx= findFlagIdx(name)
+    int idx = findFlagIdx(name)
     if idx < 0 {
         return ""
     }
@@ -206,10 +224,10 @@ string getString(string name) {
 // 输入参数：无
 // 输出参数：int - 已设置的标志数量
 int nFlag() {
-    int count= 0
-    int i= 0
+    int count = 0
+    int i = 0
     for i < flagN {
-        int base= i * 5
+        int base = i * 5
         if flagStore[base + 4] == "1" {
             count = count + 1
         }
@@ -244,7 +262,7 @@ int nArg() {
 string[] args() {
     string[] result = [""]
     result.resize(0)
-    int i= 0
+    int i = 0
     for i < posN {
         result.push(flagStore[flagN * 5 + i])
         i = i + 1
