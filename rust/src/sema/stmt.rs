@@ -762,7 +762,7 @@ impl<'a> Sema<'a> {
             self.sl(s.id).varinfo = Some(v.clone());
             self.sl(s.id).varinfos.push(v.clone());
             if let Some(init) = Some(&init) {
-                if self.moves(&final_ty) {
+                if self.moves(&final_ty) && !self.skip_array_move(&final_ty, init) {
                     self.take(init);
                 }
                 // 数组字面量初始化动态数组：记录已知长度，供编译期常量下标越界检查（E4005）
@@ -1004,7 +1004,7 @@ impl<'a> Sema<'a> {
         self.check_expr(rhs, rhs_exp.as_ref());
         if matches!(op, AssignOp::Assign) {
             self.coerce(rhs, &t, "赋值");
-            if self.moves(&t) {
+            if self.moves(&t) && !self.skip_array_move(&t, rhs) {
                 self.take(rhs);
             }
             // 写入也是独占使用（O-7：`f(&x, x = 1)` 一类冲突由语句扫描覆盖）
@@ -1090,7 +1090,7 @@ impl<'a> Sema<'a> {
         self.check_expr(rhs, Some(&t));
         // 类型兼容性检查 + coerce
         self.coerce(rhs, &t, "元组赋值");
-        if self.moves(&t) {
+        if self.moves(&t) && !self.skip_array_move(&t, rhs) {
             self.take(rhs);
         }
         // 标记写入
@@ -1834,13 +1834,7 @@ impl<'a> Sema<'a> {
         // 返回数组形参/全局时不能按 move 置零源：形参与调用方共享底层缓冲，
         // 调用方仍持有所有权。跳过 take 让后端走 container_elem_dup 深拷贝，
         // 返回独立缓冲，避免调用方变量与返回值双重释放。
-        let ret_is_borrowed_array = matches!(&*actual_ret_ty, TyS::Array(..))
-            && matches!(&value.k, Expr::Path { .. })
-            && match self.res_of(value.id) {
-                Some(Res::Local(vi)) => vi.borrow().is_param,
-                Some(Res::Global(_)) => true,
-                _ => false,
-            };
+        let ret_is_borrowed_array = self.skip_array_move(&actual_ret_ty, value);
         if self.moves(&actual_ret_ty) && !ret_is_borrowed_array {
             self.take(value);
         }
@@ -2294,6 +2288,27 @@ impl<'a> Sema<'a> {
                 tok: node.tok.clone(),
             });
         }
+    }
+
+    /// 该表达式是否为「借用视图数组源」：形参数组或全局数组的路径。
+    ///
+    /// 形参数组按借用视图传递，与调用方共享底层缓冲、不拥有所有权；全局数组
+    /// 由程序终点统一回收。二者作为赋值/声明初值/返回源时都不能按 move 置零
+    /// （否则源被置空或出现共享缓冲悬垂），应跳过 take 让后端
+    /// container_elem_dup / dup_helper 深拷贝出独立缓冲。
+    /// 调用方需自行确认目标类型是 TyS::Array。
+    fn is_borrowed_array_view(&self, e: &ast::EPtr) -> bool {
+        matches!(&e.k, ast::Expr::Path { .. })
+            && match self.res_of(e.id) {
+                Some(Res::Local(vi)) => vi.borrow().is_param,
+                Some(Res::Global(_)) => true,
+                _ => false,
+            }
+    }
+
+    /// 数组赋值/初始化是否应跳过 move（源为借用视图时走后端深拷贝）。
+    fn skip_array_move(&self, t: &Ty, src: &ast::EPtr) -> bool {
+        matches!(&**t, TyS::Array(..)) && self.is_borrowed_array_view(src)
     }
 
     pub fn moves(&self, t: &Ty) -> bool {

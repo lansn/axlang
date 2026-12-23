@@ -1121,14 +1121,18 @@ After variable declaration and initialization, it owns its memory. Ownership tra
 |-----------|---------|--------|
 | Variable assignment | `var b = a;` | `a`'s ownership transfers to `b`, `a` zeroed |
 | Function argument (non-array) | `foo(a);` | `a`'s ownership transfers to parameter, `a` zeroed |
-| Function argument (array) | `sort.ints(arr);` | Passed as a borrowed view, no move; caller retains ownership, `arr` remains usable |
+| Function/method/constructor argument (array) | `sort.ints(arr);` / `Bag(arr);` | Passed as a borrowed view, no move; caller retains ownership, `arr` remains usable |
 | Function return | `return a;` | `a`'s ownership transfers to caller, `a` zeroed |
 
 **Zeroing rule**: After being moved, arrays become `len=0, data=NULL`, objects become `NULL`, scalar types (int/float/bool etc.) copy by value, not affected by move.
 
 **Prohibited use of moved variables**: Zeroed variables cannot be read, address-taken, or used as arguments, otherwise `E7001` (moved value cannot be used).
 
-**Array argument exception**: Arrays (`T[]` / `T[N]`) passed as function arguments use borrowed-view semantics and do not move. The parameter does not own the underlying buffer and never frees it; the caller retains ownership, so the source variable stays readable and can be passed repeatedly. Element mutations through the parameter are visible to the caller; rebinding the parameter to a new array does not affect the caller; returning an array parameter inserts a deep copy so the returned value owns an independent buffer and cannot double-free. Variable assignment (`var b = a`) and returning a local array (`return a`) still follow move semantics.
+**Array argument exception**: Arrays (`T[]` / `T[N]`) passed as function arguments (including method and constructor arguments) use borrowed-view semantics and do not move. The parameter does not own the underlying buffer and never frees it; the caller retains ownership, so the source variable stays readable and can be passed repeatedly. Element mutations through the parameter are visible to the caller; rebinding the parameter to a new array does not affect the caller.
+
+**Copying borrowed-view sources**: Array parameters and global arrays do not exclusively own their buffers (the former shares it with the caller, the latter is reclaimed at program exit). Therefore, when used as a declaration initializer, assignment RHS, or return value, the compiler does not zero them via move; it inserts a deep copy producing an independent buffer. Otherwise the source would be zeroed or the shared buffer would dangle / be double-freed. Typical paths: `this.data = d` (a constructor storing an array parameter into a heap field), `int[] y = xs; return y;`, and returning an array parameter.
+
+Variable assignment (`var b = a` where `a` is a local array) and returning a local array (`return a`) still follow move semantics.
 
 ```ax
 var arr = [1, 2, 3];

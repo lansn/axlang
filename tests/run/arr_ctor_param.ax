@@ -1,0 +1,104 @@
+// tests/run/arr_ctor_param.ax —— 数组作为函数/方法/构造函数参数不再触发 move
+// 覆盖：构造后源变量仍可反复使用、形参数组入字段深拷贝（与调用方独立）、
+//       构造函数内形参数组可多次读取、数组字面量/定长数组/string[] 构造实参、
+//       数组形参赋局部变量再返回、方法参数、标准库 sort 原地排序。
+
+class Bag {
+    int[] data
+    Bag(int[] d) {
+        this.data = d
+        println(d.len())          // 形参数组入字段后仍可读取（未被置 Moved）
+        println(d[0])
+    }
+    int total() {
+        int s = 0
+        var i = 0
+        for i < this.data.len() {
+            s = s + this.data[i]
+            i = i + 1
+        }
+        return s
+    }
+}
+
+class Fix {
+    int[3] v
+    Fix(int[3] x) { this.v = x }
+    int first() { return this.v[0] }
+}
+
+class Names {
+    string[] v
+    Names(string[] x) { this.v = x }
+    int count() { return this.v.len() }
+}
+
+class Calc {
+    int k
+    Calc(int x) { this.k = x }
+    int sum(int[] xs) {
+        int s = 0
+        var i = 0
+        for i < xs.len() { s = s + xs[i]; i = i + 1 }
+        return this.k + s
+    }
+}
+
+int sum(int[] xs) {
+    int s = 0
+    var i = 0
+    for i < xs.len() { s = s + xs[i]; i = i + 1 }
+    return s
+}
+
+int[] copyOf(int[] xs) {
+    int[] y = xs            // 借用视图源 → 后端深拷贝
+    return y
+}
+
+int[] identity(int[] xs) {
+    return xs               // 返回数组形参 → 深拷贝
+}
+
+int main() {
+    int[] a = [1, 2, 3]
+    var b = Bag(a)
+    println(b.total())
+    println(a.len())        // 构造后源变量仍可用
+    println(a[0])
+    a[0] = 99
+    println(b.total())      // 深拷贝：调用方修改不影响对象字段
+    println(a[0])
+
+    var c = Bag([7, 8])     // 数组字面量作为构造实参
+    println(c.total())
+    println(sum(a))         // 构造后源变量仍可继续传参
+
+    int[3] f = [4, 5, 6]
+    var fx = Fix(f)
+    println(fx.first())
+    println(f[0])
+
+    string[] ns = ["a", "b"]
+    var nm = Names(ns)
+    println(nm.count())
+    println(ns.len())
+
+    var calc = Calc(10)
+    println(calc.sum(a))    // 方法以数组为参数
+    println(a.len())
+
+    int[] d = copyOf(a)     // 形参赋局部再返回
+    println(sum(d))
+    println(sum(a))
+    d[0] = 100
+    println(a[0])
+    println(sum(d))
+
+    int[] e = identity(a)   // 返回数组形参
+    println(sum(e))
+    println(sum(a))
+
+    println("arr_ctor_param_ok")
+    return 0
+}

@@ -4580,11 +4580,15 @@ impl<'a> Sema<'a> {
                 self.check_expr(&a.k.expr, exp.as_ref());
                 if let Some(ex) = &exp {
                     self.coerce(&a.k.expr, ex, "构造实参");
-                    // 与普通函数调用一致：引用型构造实参按值传入即 move，
-                    // 源变量置 Moved 并登记 is_move，供后端 emit_zero 置空，
-                    // 避免构造函数把指针存入堆字段后与源变量双重释放
-                    //（nullsafe_test.ax 的 User(Profile? p) double free 根因）。
-                    if !a.k.borrow && self.moves(ex) {
+                    // 与普通函数调用一致：数组实参按「借用视图」传入（不 move），
+                    // 调用方保留所有权，源变量构造后仍可继续使用；其余引用型
+                    // （Map / Object / class / Nullable(引用)）维持 move，避免构造
+                    // 函数把指针存入堆字段后与源变量双重释放（nullsafe_test.ax
+                    // 的 User(Profile? p) double free 根因）。数组入字段时后端
+                    // assign_ast 走 container_elem_dup 深拷贝，独占堆缓冲。
+                    let is_borrow = a.k.borrow
+                        || params.get(i).map(|p| p.2.is_some()).unwrap_or(false);
+                    if self.arg_moves(ex, is_borrow) {
                         self.take(&a.k.expr);
                     }
                 }
