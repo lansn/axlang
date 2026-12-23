@@ -17,9 +17,9 @@
  * 修订日期：2026-12-02
  */
 int seq(func(int)int f) {
-    var i= 0
+    int i= 0
     for true {
-        var v= f(i)
+        int v= f(i)
         if v == 0 {
             break
         }
@@ -36,8 +36,8 @@ int seq(func(int)int f) {
  * 修订日期：2026-12-02
  */
 int[] rangeSeq(int start, int end) {
-    var result: int[] = [0]
-    var n= end - start
+    int[] result = [0]
+    int n= end - start
     if n < 0 {
         n = 0
     }
@@ -56,9 +56,9 @@ int[] rangeSeq(int start, int end) {
  * 修订日期：2026-12-02
  */
 int[] mapIter(int[] it, func(int)int f) {
-    var result: int[] = [0]
+    int[] result = [0]
     result.resize(0)
-    var n= it.len()
+    int n= it.len()
     for i in 0..n {
         result.push(f(it[i]))
     }
@@ -73,11 +73,11 @@ int[] mapIter(int[] it, func(int)int f) {
  * 修订日期：2026-12-02
  */
 int[] filter(int[] it, func(int)int f) {
-    var result: int[] = [0]
+    int[] result = [0]
     result.resize(0)
-    var n= it.len()
+    int n= it.len()
     for i in 0..n {
-        var v= it[i]
+        int v= it[i]
         if f(v) != 0 {
             result.push(v)
         }
