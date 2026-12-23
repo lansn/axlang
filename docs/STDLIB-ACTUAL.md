@@ -2,7 +2,7 @@
 
 > **生成依据**：`axc/std/*.ax` 实际源码（v0.0.31），与编译器源码 `rust/src/sema/mod.rs` 的 `STDLIB_MODULES` 同步核对。
 > **修订日期**：2026-12-24
-> **本次更新**：`std.slices` 重写——统一 `/** ... */` 文档注释与 C 风格显式类型，新建数组先 resize 到目标长度再一次直写，`insertInt/insertStr/deleteRangeInt/deleteRangeStr/sliceInt/sliceStr` 增加索引与区间越界钳制（区间统一为半开 [from, to)），补全 `lastIndexInt/lastIndexString/countInt/countString/equalInt/equalStr/sliceInt/sliceStr/copyInt/copyStr` 共 10 个函数（模块函数数 22→32）；`std.bytes`/`std.path`/`std.filepath` 重写——bytes 新增 `sliceBytes` 内部辅助统一单次 resize + 直写，`join` 参数由 `bytes[][]` 修正为 `bytes[]` 并预计算总长一次 resize，`split` 改用条件循环并支持空分隔符与末尾空段（Go bytes.Split 语义），补全 `lastIndex/clone/compare`；path 的 `join/clean` 改用 `string[]` 缓冲 + 线性 join、`clean` 的 `..` 回退改用 `resize(len-1)` 原地缩尾、`dir/base/ext` 改用 `lastIndexOf` + 单次切片；filepath 纯字符串函数委托 `std.path`，`split` 改用两次单次切片。`std.math.big` 性能重写——内部数值统一为低位在前 `int[]`，输入字符串仅解析一次；`divAbs/modAbs` 由逐位减法循环（O(10ⁿ)）改为竖式长除试商 0..9（O(n·m)），消除所有逐字符前置拼接与过时的 `+ ""` 副本 hack；核心字符串模块性能重写——`std.string.join` 直连 C 层 `ax_str_join`、`trimPrefix/trimSuffix/trimLeft/trimRight/fields` 改用 `ax_str_slice_cp` 单次切片、`codepointAt` 直连 `ax_str_codepoint_at`，新增 `slice`；`std.strconv` 整数格式化改为高位优先单次 join、解析/转义改用 `codepointAt`，修复 `unquote` 末尾 `\xNN` 与 `option<int>` 解包，补全 `formatHex/formatOct/formatBin/quoteRune/isValidInt`；`std.hex` 重写为缓冲 + join，补全 `encodeByte/decodeToString/isValid`。同步修复 C 层 `ax_str_join/ax_str_join_arena` 的 SSO 短字符串分隔符悬垂指针问题（纯 C11）。标准局部 `var` 声明已全部替换为显式类型声明；对 compress/zip、crypto/md5、os/exec、os/user、db/sqlite 等 stub 模块进行实质性重写，补全 isZip/readAndClose、sumHex/sumStringHex/sumFileHex、start/runAndOutput、homeDir/uid/gid/username 等函数；base64/base32/utf16 输出改为先积累 string[] 再 std.string.join，避免循环内 O(n²) 字符串拼接；flag.ax 模块级常量由 var 改为 const（const AX_FLAG_BOOL/INT/STRING/MAX），局部变量统一 C 风格显式类型，新增 usage() 返回帮助文本；net/http.ax、os/user.ax 适配新编译器移动检查与 int32 显式转换；新增 std.unicode.utf32（encode/decode/runeCount）；按 O-21 语义清除标准库全部已废除的 free() 调用（资源随作用域自动释放）。模块总数由 53 增至 61。
+> **本次更新**：`std.sort` 重写为 O(n log n) 原地堆排序并补全 `float64sAreSorted`/`searchFloat64s`（新增 2.57 节）；`std.bufio` 重写并补全 `readAll`/`readLines`/`writeLines`；`std.csv` 重写为引号感知解析与按需转义写出（支持引号内逗号/换行/`""`/CRLF），补全 `parseLine`/`parseAll`/`formatLine`/`writeAll`；`std.slices` 重写——统一 `/** ... */` 文档注释与 C 风格显式类型，新建数组先 resize 到目标长度再一次直写，`insertInt/insertStr/deleteRangeInt/deleteRangeStr/sliceInt/sliceStr` 增加索引与区间越界钳制（区间统一为半开 [from, to)），补全 `lastIndexInt/lastIndexString/countInt/countString/equalInt/equalStr/sliceInt/sliceStr/copyInt/copyStr` 共 10 个函数（模块函数数 22→32）；`std.bytes`/`std.path`/`std.filepath` 重写——bytes 新增 `sliceBytes` 内部辅助统一单次 resize + 直写，`join` 参数由 `bytes[][]` 修正为 `bytes[]` 并预计算总长一次 resize，`split` 改用条件循环并支持空分隔符与末尾空段（Go bytes.Split 语义），补全 `lastIndex/clone/compare`；path 的 `join/clean` 改用 `string[]` 缓冲 + 线性 join、`clean` 的 `..` 回退改用 `resize(len-1)` 原地缩尾、`dir/base/ext` 改用 `lastIndexOf` + 单次切片；filepath 纯字符串函数委托 `std.path`，`split` 改用两次单次切片。`std.math.big` 性能重写——内部数值统一为低位在前 `int[]`，输入字符串仅解析一次；`divAbs/modAbs` 由逐位减法循环（O(10ⁿ)）改为竖式长除试商 0..9（O(n·m)），消除所有逐字符前置拼接与过时的 `+ ""` 副本 hack；核心字符串模块性能重写——`std.string.join` 直连 C 层 `ax_str_join`、`trimPrefix/trimSuffix/trimLeft/trimRight/fields` 改用 `ax_str_slice_cp` 单次切片、`codepointAt` 直连 `ax_str_codepoint_at`，新增 `slice`；`std.strconv` 整数格式化改为高位优先单次 join、解析/转义改用 `codepointAt`，修复 `unquote` 末尾 `\xNN` 与 `option<int>` 解包，补全 `formatHex/formatOct/formatBin/quoteRune/isValidInt`；`std.hex` 重写为缓冲 + join，补全 `encodeByte/decodeToString/isValid`。同步修复 C 层 `ax_str_join/ax_str_join_arena` 的 SSO 短字符串分隔符悬垂指针问题（纯 C11）。标准局部 `var` 声明已全部替换为显式类型声明；对 compress/zip、crypto/md5、os/exec、os/user、db/sqlite 等 stub 模块进行实质性重写，补全 isZip/readAndClose、sumHex/sumStringHex/sumFileHex、start/runAndOutput、homeDir/uid/gid/username 等函数；base64/base32/utf16 输出改为先积累 string[] 再 std.string.join，避免循环内 O(n²) 字符串拼接；flag.ax 模块级常量由 var 改为 const（const AX_FLAG_BOOL/INT/STRING/MAX），局部变量统一 C 风格显式类型，新增 usage() 返回帮助文本；net/http.ax、os/user.ax 适配新编译器移动检查与 int32 显式转换；新增 std.unicode.utf32（encode/decode/runeCount）；按 O-21 语义清除标准库全部已废除的 free() 调用（资源随作用域自动释放）。模块总数由 53 增至 61。
 > **跨项目铁律**：所有涉及及生成的 C 代码 / GCC 源码，均必须使用标准 C（C11），不得使用任何 GNU/Clang 扩展。
 
 ---
@@ -27,8 +27,9 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 | `std.sync` | `axc/std/sync.ax` | 10 | 同步原语（mutexLock/rwmutexLock/waitgroupAdd 等） |
 | `std.time` | `axc/std/time.ax` | 14 | 时间处理（nowMs/now/sleep/unix/date/toString/round/truncate 等） |
 | `std.bytes` | `axc/std/bytes.ax` | 21 | 字节数组操作（contains/equal/compare/index/lastIndex/clone/split/join 等，含内部 sliceBytes） |
-| `std.bufio` | `axc/std/bufio.ax` | 3 | 缓冲 I/O（newReader/newWriter/scanner） |
-| `std.csv` | `axc/std/csv.ax` | 2 | CSV 读写（readAll/write） |
+| `std.bufio` | `axc/std/bufio.ax` | 11 | 缓冲 I/O（newReader/newWriter/scanner/readLine/readAll/readLines/write/writeLine/writeLines/scan/close） |
+| `std.csv` | `axc/std/csv.ax` | 8 | CSV 读写（readAll/write/parseLine/parseAll/formatLine/writeAll，引号感知解析） |
+| `std.sort` | `axc/std/sort.ax` | 9 | 原地堆排序 O(n log n)（ints/strings/float64s/intsAreSorted/stringsAreSorted/float64sAreSorted/searchInts/searchStrings/searchFloat64s，纯 ax） |
 | `std.filepath` | `axc/std/filepath.ax` | 12 | 路径操作（rel/join/dir/base/ext/split/clean/abs 等） |
 | `std.atomic` | `axc/std/atomic.ax` | 4 | 原子操作（addInt/loadInt/storeInt/compareAndSwapInt） |
 | `std.alloc` | `axc/std/alloc.ax` | 3 | 自定义分配器（use/reset/release：bump 静态池切换全局分配后端） |
@@ -398,11 +399,21 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 
 源文件：`axc/std/bufio.ax`
 
+> 2026-12-23 重写：统一 `/** ... */` 文档注释与 C 风格显式类型；补全 readAll/readLines/writeLines。缓冲由底层 FILE* 的 stdio 缓冲提供，`ax_file_buf_*` 建立 API 并透传句柄。
+
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
-| `newReader` | `newReader(r: File) -> File` | 为文件 r 创建带缓冲的读取器 | `r` (File) - 要包装的文件句柄 | `File` - 带缓冲的读取器句柄 |
-| `newWriter` | `newWriter(w: File) -> File` | 为文件 w 创建带缓冲的写入器 | `w` (File) - 要包装的文件句柄 | `File` - 带缓冲的写入器句柄 |
-| `scanner` | `scanner(r: File) -> File` | 为文件 r 创建扫描器 | `r` (File) - 要扫描的文件句柄 | `File` - 扫描器句柄 |
+| `newReader` | `newReader(r: File) -> File` | 为文件 r 创建带缓冲的读取器（对标 Go bufio.NewReader） | `r` (File) - 要包装的文件句柄 | `File` - 带缓冲的读取器句柄 |
+| `newWriter` | `newWriter(w: File) -> File` | 为文件 w 创建带缓冲的写入器（对标 Go bufio.NewWriter） | `w` (File) - 要包装的文件句柄 | `File` - 带缓冲的写入器句柄 |
+| `scanner` | `scanner(r: File) -> File` | 为文件 r 创建扫描器（对标 Go bufio.NewScanner） | `r` (File) - 要扫描的文件句柄 | `File` - 扫描器句柄 |
+| `readLine` | `readLine(f: File) -> string` | 读取一行（不含换行符及行尾 `\r`） | `f` (File) - 文件句柄 | `string` - 一行内容；EOF 或失败返回空串 |
+| `readAll` | `readAll(f: File) -> string` | 一次性读取文件 f 的全部剩余内容 | `f` (File) - 文件句柄 | `string` - 剩余全部内容；失败返回空串 |
+| `readLines` | `readLines(f: File) -> string[]` | 读取全部内容并按 `\n` 切分为行数组（末尾换行保留空行元素） | `f` (File) - 文件句柄 | `string[]` - 行数组 |
+| `write` | `write(f: File, s: string) -> int` | 写入字符串 s | `f` (File) - 文件句柄；`s` (string) - 待写内容 | `int` - 写入字节数，<0 失败 |
+| `writeLine` | `writeLine(f: File, s: string) -> int` | 写入字符串 s 并追加 `\n` | `f` (File) - 文件句柄；`s` (string) - 待写内容 | `int` - 写入字节数（含换行），<0 失败 |
+| `writeLines` | `writeLines(f: File, lines: string[]) -> int` | 逐行写入数组，每行末尾补 `\n` | `f` (File) - 文件句柄；`lines` (string[]) - 行数组 | `int` - 累计写入字节数；任一行失败返回 -1 |
+| `scan` | `scan(f: File) -> string` | 扫描读取一行（对标 Go bufio.Scanner.Scan()+Text()） | `f` (File) - 文件句柄 | `string` - 一行内容；EOF 返回空串 |
+| `close` | `close(f: File) -> void` | 关闭文件句柄 | `f` (File) - 文件句柄 | 无 |
 
 ---
 
@@ -410,10 +421,16 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 
 源文件：`axc/std/csv.ax`
 
+> 2026-12-23 重写：RFC 4180 简化子集——记录以 `\n` 分隔并自动去行尾 `\r`（CRLF 兼容）；字段以 `,` 分隔，`"` 开头且 `"` 结尾的字段支持引号内逗号、换行与 `""` 转义；内容以 `\n` 结尾时保留末尾空记录（与 `split("\n")` 语义一致）。写出时字段含 `,`/`"`/`\n`/`\r` 自动加引号并把内部 `"` 双写。全流程只用 C 层线性原语（split/count/replace/join），无逐字符拼接。内部辅助 `unquoteField`/`escapeField` 不对外罗列。
+
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
-| `readAll` | `readAll(r: File) -> string[][]` | 读取 CSV 文件 r 的全部记录 | `r` (File) - CSV 文件句柄 | `string[][]` - 二维字符串数组，每行一个记录，每列一个字段 |
-| `write` | `write(w: File, record: string[]) -> int` | 将一条记录写入 CSV 文件 w | `w` (File) - CSV 文件句柄；`record` (string[]) - 要写入的一条记录 | `int` - 0 表示成功，非 0 表示失败 |
+| `parseLine` | `parseLine(line: string) -> string[]` | 解析单条记录文本（含引号内逗号） | `line` (string) - 单条记录文本 | `string[]` - 字段数组 |
+| `parseAll` | `parseAll(content: string) -> string[][]` | 解析整段 CSV 文本（支持引号内换行、CRLF） | `content` (string) - CSV 全文 | `string[][]` - 记录数组 |
+| `readAll` | `readAll(r: File) -> string[][]` | 读取 CSV 文件 r 的全部记录 | `r` (File) - CSV 文件句柄 | `string[][]` - 二维字符串数组 |
+| `formatLine` | `formatLine(record: string[]) -> string` | 将一条记录格式化为 CSV 行文本（按需加引号转义，不含换行） | `record` (string[]) - 记录 | `string` - CSV 行文本 |
+| `write` | `write(w: File, record: string[]) -> int` | 将一条记录写入 CSV 文件 w | `w` (File) - CSV 文件句柄；`record` (string[]) - 记录 | `int` - 写入字节数，<0 失败 |
+| `writeAll` | `writeAll(w: File, records: string[][]) -> int` | 批量写入多条记录 | `w` (File) - CSV 文件句柄；`records` (string[][]) - 记录数组 | `int` - 累计写入字节数；失败返回 -1 |
 
 ---
 
@@ -1222,6 +1239,27 @@ sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`
 | `columnCount` | `columnCount(stmt: int) -> int` | 获取当前结果集的列数 | `stmt` (int) - prepare 返回的句柄 | `int` - 列数 |
 | `finalize` | `finalize(stmt: int) -> int` | 最终化准备好的语句，释放资源 | `stmt` (int) - prepare 返回的句柄 | `int` - 0 表示成功，-1 表示失败 |
 | `close` | `close(db: int) -> int` | 关闭数据库连接，释放 db 句柄 | `db` (int) - open 返回的句柄 | `int` - 0 表示成功，-1 表示失败 |
+
+---
+
+### 2.57 std.sort —— 排序与二分查找
+
+源文件：`axc/std/sort.ax`
+
+> 2026-12-23 重写：选择排序（O(n²)）全部改为原地堆排序 Heapsort（O(n log n) 最坏成立、O(1) 额外空间、迭代实现不依赖递归栈）；补全 `float64sAreSorted` 与 `searchFloat64s`；float64 比较改用 `std.math.compare` 保证 NaN 语义可控；二分中点改用 `lo + (hi - lo) / 2` 避免溢出。
+> 注意：与编译器内建 `sort` 模块（裸名 `sort.ints(arr)`）不同，本模块通过 `import std.sort` 使用，排序函数为 `ref` 参数，调用写 `std.sort.ints(&mut arr)`。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `ints` | `ints(s: ref int[]) -> void` | int[] 原地升序排序（堆排序 O(n log n)） | `s` (ref int[]) - 待排序数组（左值，调用后移走） | 无 |
+| `strings` | `strings(s: ref string[]) -> void` | string[] 原地升序排序（字典序，堆排序） | `s` (ref string[]) - 待排序数组（左值） | 无 |
+| `float64s` | `float64s(s: ref float64[]) -> void` | float64[] 原地升序排序（堆排序） | `s` (ref float64[]) - 待排序数组（左值） | 无 |
+| `intsAreSorted` | `intsAreSorted(s: int[]) -> bool` | 判断 int[] 是否升序有序 | `s` (int[]) - 整数数组 | `bool` - true 表示已排序 |
+| `stringsAreSorted` | `stringsAreSorted(s: string[]) -> bool` | 判断 string[] 是否升序有序 | `s` (string[]) - 字符串数组 | `bool` - true 表示已排序 |
+| `float64sAreSorted` | `float64sAreSorted(s: float64[]) -> bool` | 判断 float64[] 是否升序有序（NaN 视为乱序） | `s` (float64[]) - 浮点数组 | `bool` - true 表示已排序 |
+| `searchInts` | `searchInts(s: int[], x: int) -> int` | 有序 int[] 二分查找，未命中返回插入位置 | `s` (int[]) - 已排序数组；`x` (int) - 待查找值 | `int` - 索引或插入位置 |
+| `searchStrings` | `searchStrings(s: string[], x: string) -> int` | 有序 string[] 二分查找，未命中返回插入位置 | `s` (string[]) - 已排序数组；`x` (string) - 待查找值 | `int` - 索引或插入位置 |
+| `searchFloat64s` | `searchFloat64s(s: float64[], x: float64) -> int` | 有序 float64[] 二分查找，未命中返回插入位置 | `s` (float64[]) - 已排序数组；`x` (float64) - 待查找值 | `int` - 索引或插入位置 |
 
 ---
 
