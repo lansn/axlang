@@ -1,26 +1,39 @@
-// axc/std/encoding/xml.ax —— axlang 标准库 encoding.xml 子模块（ax 层薄包装，调用 axrt C 原语）
-// [EXT] 扩展标准库：基本可用，按需 import。
-//
-// 对标 Go encoding/xml，XML 解析与生成。
-// 底层通过 axrt_encoding_xml.c 的 C 原语实现：ax_std_encoding_xml_marshal / ax_std_encoding_xml_unmarshal。
-// 通过 extern "C" 声明 + unsafe 块调用，无需修改编译器 Rust 源码。
-//
-// 导出函数命名采用 camelCase 风格，如 marshal / unmarshal。
-// ax 代码中通过 std.encoding.xml.marshal(...) 调用模块级函数。
+/**
+ * axc/std/encoding/xml.ax —— axlang 标准库 encoding.xml 子模块
+ * [EXT] 扩展标准库：基本可用，按需 import。
+ *
+ * 对标 Go encoding/xml：XML 序列化、反序列化、实体转义与良构性校验。
+ *
+ * 分层：
+ *   1. 对象级（object <-> XML）：由 axrt_core.c 的 C 原语承担，
+ *      ax 层通过 extern "C" + unsafe 调用 ax_std_encoding_xml_marshal /
+ *      ax_std_encoding_xml_unmarshal；
+ *   2. 文本级（escape / unescape / cdata / wrap / parseAttrs / stripTags /
+ *      valid）：全部为纯 ax 实现，仅依赖 C 层线性字符串原语
+ *      （split / replace / join / indexOf / count），不做逐字符拼接，整体 O(n)。
+ *
+ * 导出函数命名采用 camelCase 风格，如 marshal / unmarshal / escape / unescape / valid。
+ * ax 代码中通过 std.encoding.xml.marshal(...) 调用模块级函数。
+ *
+ * 修订日期：2026-12-23 —— 重写：补全 escape / escapeText / unescape / valid /
+ * cdata / wrap / parseAttrs / stripTags，统一函数文档注释与 C 风格显式类型，
+ * 去除 free() 调用（作用域退出自动释放）。
+ */
 
 extern "C" {
-    /* axrt_encoding_xml.c 原语 */
+    /* axrt_core.c 对象级 XML 原语 */
     string ax_std_encoding_xml_marshal(object v);
     int    ax_std_encoding_xml_unmarshal(string s, ref object v);
 }
 
-// ---------- 模块级函数（camelCase 命名） ----------
+// ---------- 对象级序列化 ----------
 
 /**
  * 函数名：marshal
- * 功能：将对象序列化为 XML 字符串
- * 输入参数：v (object) - 待序列化的对象
+ * 功能：将对象序列化为 XML 字符串（文本节点中的 & < > " ' 与控制字符转义为实体）
+ * 输入参数：v (object) - 待序列化的对象（标量 / 数组 / map）
  * 输出参数：string - XML 字符串
+ * 修订日期：2026-12-23
  */
 string marshal(object v) {
     unsafe {
@@ -30,12 +43,541 @@ string marshal(object v) {
 
 /**
  * 函数名：unmarshal
- * 功能：将 XML 字符串反序列化为对象
+ * 功能：将 XML 字符串反序列化为对象（元素名作为 map 键，文本内容作为值）
  * 输入参数：s (string) - XML 字符串；v (ref object) - 输出对象引用
  * 输出参数：int - 0 表示成功，非 0 表示失败
+ * 修订日期：2026-12-23
  */
 int unmarshal(string s, ref object v) {
     unsafe {
         return ax_std_encoding_xml_unmarshal(s, &mut v)
     }
+}
+
+// ---------- 文本转义 / 反转义 ----------
+
+/**
+ * 函数名：escape
+ * 功能：转义 XML 五个预定义实体（& < > " '），适用于文本节点与属性值
+ * 输入参数：s (string) - 原始字符串
+ * 输出参数：string - 转义后的字符串；不含特殊字符时直接返回原串（零分配）
+ * 修订日期：2026-12-23
+ */
+string escape(string s) {
+    if !s.containsAny("&<>\"'") {
+        return s
+    }
+    string r = s.replace("&", "&amp;")
+    r = r.replace("<", "&lt;")
+    r = r.replace(">", "&gt;")
+    r = r.replace("\"", "&quot;")
+    r = r.replace("'", "&apos;")
+    return r
+}
+
+/**
+ * 函数名：escapeText
+ * 功能：转义文本节点必需的三个字符（& < >），不转义引号
+ * 输入参数：s (string) - 原始文本
+ * 输出参数：string - 转义后的文本；不含特殊字符时直接返回原串（零分配）
+ * 修订日期：2026-12-23
+ */
+string escapeText(string s) {
+    if !s.containsAny("&<>") {
+        return s
+    }
+    string r = s.replace("&", "&amp;")
+    r = r.replace("<", "&lt;")
+    r = r.replace(">", "&gt;")
+    return r
+}
+
+/**
+ * 函数名：digitVal
+ * 功能：将单个字符解析为数字值（十进制 / 十六进制通用，内部辅助）
+ * 输入参数：ch (string) - 单个字符
+ * 输出参数：int - 0..15 的数字值，非法字符返回 -1
+ * 修订日期：2026-12-23
+ */
+int digitVal(string ch) {
+    if ch.len() != 1 {
+        return -1
+    }
+    int c = ch.codepointAt(0) ?? -1
+    if c >= 48 && c <= 57 {
+        return c - 48
+    }
+    if c >= 65 && c <= 70 {
+        return c - 55
+    }
+    if c >= 97 && c <= 102 {
+        return c - 87
+    }
+    return -1
+}
+
+/**
+ * 函数名：decodeEntity
+ * 功能：解码单个实体名（不含 & 与 ;），支持五个预定义实体与 &#十进制; / &#x十六进制;（内部辅助）
+ * 输入参数：name (string) - 实体名，如 amp / lt / #65 / #x4E2D
+ * 输出参数：string - 解码后的文本；无法识别时原样返回 "&name;"
+ * 修订日期：2026-12-23
+ */
+string decodeEntity(string name) {
+    if name == "amp" {
+        return "&"
+    }
+    if name == "lt" {
+        return "<"
+    }
+    if name == "gt" {
+        return ">"
+    }
+    if name == "quot" {
+        return "\""
+    }
+    if name == "apos" {
+        return "'"
+    }
+    if name.len() >= 2 && name.startsWith("#") {
+        int base = 10
+        int start = 1
+        if name.startsWith("#x") || name.startsWith("#X") {
+            base = 16
+            start = 2
+        }
+        int len = name.len() - start
+        if len <= 0 || len > 10 {
+            return "&" + name + ";"
+        }
+        int cp = 0
+        for i in 0..len {
+            string ch = name.at(start + i) ?? ""
+            int d = digitVal(ch)
+            if d < 0 || d >= base {
+                return "&" + name + ";"
+            }
+            cp = cp * base + d
+            if cp > 0x10FFFF {
+                return "&" + name + ";"
+            }
+        }
+        if cp >= 0xD800 && cp <= 0xDFFF {
+            return "&" + name + ";"
+        }
+        try {
+            string out = string.fromCodepoint(cp)
+            return out
+        } catch error e {
+            return "&" + name + ";"
+        }
+    }
+    return "&" + name + ";"
+}
+
+/**
+ * 函数名：unescape
+ * 功能：反转义 XML 实体（&amp; &lt; &gt; &quot; &apos; 及 &#NN; / &#xHH;），未知实体原样保留
+ * 输入参数：s (string) - 含实体的字符串
+ * 输出参数：string - 反转义后的字符串；不含 '&' 时直接返回原串（零分配）
+ * 修订日期：2026-12-23
+ */
+string unescape(string s) {
+    if !s.contains("&") {
+        return s
+    }
+    string[] parts = s.split("&")
+    int n = parts.len()
+    if n <= 1 {
+        return s
+    }
+    string[] out = [""]
+    out.resize(0)
+    out.push(parts[0])
+    for i in 1..n {
+        string seg = parts[i]
+        int semi = seg.indexOf(";")
+        if semi <= 0 || semi > 12 {
+            out.push("&")
+            out.push(seg)
+            continue
+        }
+        string name = seg.left(semi)
+        out.push(decodeEntity(name))
+        int restLen = seg.len() - semi - 1
+        if restLen > 0 {
+            out.push(seg.right(restLen))
+        }
+    }
+    return "".join(out)
+}
+
+/**
+ * 函数名：cdata
+ * 功能：将文本包裹为 CDATA 段（内部出现的 "]]>" 自动拆分为两段，保证合法）
+ * 输入参数：s (string) - 原始文本
+ * 输出参数：string - 形如 <![CDATA[...]]> 的片段
+ * 修订日期：2026-12-23
+ */
+string cdata(string s) {
+    if s.contains("]]>") {
+        s = s.replace("]]>", "]]]]><![CDATA[>")
+    }
+    return "<![CDATA[" + s + "]]>"
+}
+
+/**
+ * 函数名：wrap
+ * 功能：用指定标签名包裹文本（文本自动按 escapeText 转义）
+ * 输入参数：name (string) - 元素标签名；text (string) - 元素文本内容
+ * 输出参数：string - 形如 <name>text</name> 的 XML 片段
+ * 修订日期：2026-12-23
+ */
+string wrap(string name, string text) {
+    return "<" + name + ">" + escapeText(text) + "</" + name + ">"
+}
+
+// ---------- 标签 / 属性 / 文本抽取 ----------
+
+/**
+ * 函数名：isNameStart
+ * 功能：判断码点是否为 XML 标签名首字符（ASCII 字母、下划线、冒号，内部辅助）
+ * 输入参数：c (int) - 码点值
+ * 输出参数：bool - true 表示合法首字符
+ * 修订日期：2026-12-23
+ */
+bool isNameStart(int c) {
+    if (c >= 65 && c <= 90) {
+        return true
+    }
+    if (c >= 97 && c <= 122) {
+        return true
+    }
+    if c == 95 || c == 58 {
+        return true
+    }
+    return false
+}
+
+/**
+ * 函数名：isNameChar
+ * 功能：判断码点是否为 XML 标签名后续字符（首字符集 + 数字 + 连字符 + 点，内部辅助）
+ * 输入参数：c (int) - 码点值
+ * 输出参数：bool - true 表示合法名称字符
+ * 修订日期：2026-12-23
+ */
+bool isNameChar(int c) {
+    if isNameStart(c) {
+        return true
+    }
+    if c >= 48 && c <= 57 {
+        return true
+    }
+    if c == 45 || c == 46 {
+        return true
+    }
+    return false
+}
+
+/**
+ * 函数名：findTagEnd
+ * 功能：在 '<' 之后的片段中查找标签结束符 '>'，跳过属性引号内的 '>'（内部辅助）
+ * 输入参数：chunk (string) - 从 '<' 之后起始的片段
+ * 输出参数：int - '>' 的码点索引，未找到返回 -1
+ * 修订日期：2026-12-23
+ */
+int findTagEnd(string chunk) {
+    int quote = 0
+    int n = chunk.len()
+    for i in 0..n {
+        int c = chunk.codepointAt(i) ?? -1
+        if quote != 0 {
+            if c == quote {
+                quote = 0
+            }
+            continue
+        }
+        if c == 34 || c == 39 {
+            quote = c
+        } else if c == 62 {
+            return i
+        }
+    }
+    return -1
+}
+
+/**
+ * 函数名：parseAttrs
+ * 功能：解析开始标签（或纯属性文本）中的属性键值对，属性值自动反转义实体
+ * 输入参数：tag (string) - 标签文本（如 <a href="x" id='y'>）或属性文本（如 href="x" id='y'）
+ * 输出参数：map<string, string> - 属性名到属性值的映射；无属性时返回空 map
+ * 修订日期：2026-12-23
+ */
+map<string, string> parseAttrs(string tag) {
+    map<string, string> attrs = {}
+    string t = tag.trim()
+    bool hasTag = t.startsWith("<")
+    if hasTag {
+        t = t.mid(1, t.len() - 1)
+    }
+    if t.endsWith("/>") {
+        t = t.left(t.len() - 2)
+    } else if t.endsWith(">") {
+        t = t.left(t.len() - 1)
+    }
+    t = t.trim()
+    if hasTag {
+        /* 去掉标签名（第一个非空白记号），其后才是属性区 */
+        int sp = t.indexAny(" \t\n\r")
+        if sp < 0 {
+            return attrs
+        }
+        t = t.mid(sp, t.len() - sp)
+    }
+    for t.len() > 0 {
+        t = t.trim()
+        if t.len() == 0 {
+            break
+        }
+        int eq = t.indexOf("=")
+        if eq <= 0 {
+            break
+        }
+        string name = t.left(eq).trim()
+        t = t.mid(eq + 1, t.len() - eq - 1).trim()
+        if t.len() == 0 || name.len() == 0 {
+            break
+        }
+        string val = ""
+        string q = t.left(1)
+        if q == "\"" || q == "'" {
+            string rest = t.mid(1, t.len() - 1)
+            int endq = rest.indexOf(q)
+            if endq < 0 {
+                val = rest
+                t = ""
+            } else {
+                val = rest.left(endq)
+                t = rest.mid(endq + 1, rest.len() - endq - 1)
+            }
+        } else {
+            int nextSp = t.indexAny(" \t\n\r")
+            if nextSp < 0 {
+                val = t
+                t = ""
+            } else {
+                val = t.left(nextSp)
+                t = t.mid(nextSp, t.len() - nextSp)
+            }
+        }
+        if name.len() > 0 {
+            attrs[name] = unescape(val)
+        }
+    }
+    return attrs
+}
+
+/**
+ * 函数名：stripTags
+ * 功能：移除 XML 标记，仅保留文本节点内容（不解码实体，需要时再调用 unescape）
+ * 输入参数：s (string) - XML 片段
+ * 输出参数：string - 去除标签后的文本
+ * 修订日期：2026-12-23
+ */
+string stripTags(string s) {
+    if !s.contains("<") {
+        return s
+    }
+    string[] parts = s.split("<")
+    string[] out = [""]
+    out.resize(0)
+    out.push(parts[0])
+    int n = parts.len()
+    for i in 1..n {
+        string chunk = parts[i]
+        int gt = findTagEnd(chunk)
+        if gt >= 0 && gt + 1 < chunk.len() {
+            out.push(chunk.mid(gt + 1, chunk.len() - gt - 1))
+        }
+    }
+    return "".join(out)
+}
+
+// ---------- 良构性校验 ----------
+
+/**
+ * 函数名：valid
+ * 功能：检查 XML 文本是否为良构文档（单根元素、标签正确配对、引号成对、
+ *       声明/注释/CDATA 正确闭合；XML 声明与 DOCTYPE 仅在根元素前允许）
+ * 输入参数：s (string) - 待检查的 XML 文本
+ * 输出参数：int - 1 表示良构，0 表示不合法
+ * 修订日期：2026-12-23
+ */
+int valid(string s) {
+    int n = s.len()
+    if n == 0 {
+        return 0
+    }
+    /* 跳过 UTF-8 BOM */
+    if (s.codepointAt(0) ?? 0) == 0xFEFF {
+        s = s.mid(1, n - 1)
+        n = n - 1
+    }
+    string[] parts = s.split("<")
+    int np = parts.len()
+    if np < 2 {
+        return 0
+    }
+    if parts[0].trim().len() != 0 {
+        return 0
+    }
+    string[] stack = [""]
+    stack.resize(0)
+    int roots = 0
+    int idx = 1
+    for idx < np {
+        string chunk = parts[idx]
+        int nextIdx = idx + 1
+        if chunk.len() == 0 {
+            return 0
+        }
+        if chunk.startsWith("?") {
+            int gt = findTagEnd(chunk)
+            if gt < 1 || !chunk.left(gt + 1).endsWith("?>") {
+                return 0
+            }
+            string tail = chunk.mid(gt + 1, chunk.len() - gt - 1)
+            if stack.len() == 0 && tail.trim().len() != 0 {
+                return 0
+            }
+        } else if chunk.startsWith("!--") {
+            int endc = chunk.indexOf("-->")
+            int j = idx
+            string last = chunk
+            for endc < 0 && j + 1 < np {
+                j = j + 1
+                last = parts[j]
+                endc = last.indexOf("-->")
+            }
+            if endc < 0 {
+                return 0
+            }
+            string tail = last.mid(endc + 3, last.len() - endc - 3)
+            if stack.len() == 0 && tail.trim().len() != 0 {
+                return 0
+            }
+            nextIdx = j + 1
+        } else if chunk.startsWith("![CDATA[") {
+            if stack.len() == 0 {
+                return 0
+            }
+            int endc = chunk.indexOf("]]>")
+            int j = idx
+            string last = chunk
+            for endc < 0 && j + 1 < np {
+                j = j + 1
+                last = parts[j]
+                endc = last.indexOf("]]>")
+            }
+            if endc < 0 {
+                return 0
+            }
+            nextIdx = j + 1
+        } else if chunk.startsWith("!") {
+            if stack.len() != 0 || roots != 0 {
+                return 0
+            }
+            int gt = findTagEnd(chunk)
+            int j = idx
+            string last = chunk
+            for gt < 0 && j + 1 < np {
+                j = j + 1
+                last = parts[j]
+                gt = findTagEnd(last)
+            }
+            if gt < 0 {
+                return 0
+            }
+            string tail = last.mid(gt + 1, last.len() - gt - 1)
+            if tail.trim().len() != 0 {
+                return 0
+            }
+            nextIdx = j + 1
+        } else if chunk.startsWith("/") {
+            int gt = chunk.indexOf(">")
+            if gt < 0 {
+                return 0
+            }
+            string name = chunk.left(gt).trimPrefix("/").trim()
+            int d = stack.len()
+            if d == 0 || name.len() == 0 || stack[d - 1] != name {
+                return 0
+            }
+            stack.resize(d - 1)
+            string tail = chunk.mid(gt + 1, chunk.len() - gt - 1)
+            if stack.len() == 0 && tail.trim().len() != 0 {
+                return 0
+            }
+        } else {
+            int gt = findTagEnd(chunk)
+            if gt < 0 {
+                return 0
+            }
+            string body = chunk.left(gt).trim()
+            bool selfClose = false
+            if body.endsWith("/") {
+                selfClose = true
+                body = body.trimSuffix("/").trim()
+            }
+            int blen = body.len()
+            if blen == 0 {
+                return 0
+            }
+            int nameEnd = 0
+            for k in 0..blen {
+                int c = body.codepointAt(k) ?? -1
+                if k == 0 {
+                    if !isNameStart(c) {
+                        return 0
+                    }
+                    nameEnd = 1
+                    continue
+                }
+                if isNameChar(c) {
+                    nameEnd = k + 1
+                } else {
+                    break
+                }
+            }
+            string name = body.left(nameEnd)
+            string rest = body.mid(nameEnd, blen - nameEnd).trim()
+            if rest.len() > 0 {
+                /* 属性区：引号必须成对出现 */
+                if rest.count("\"") % 2 != 0 || rest.count("'") % 2 != 0 {
+                    return 0
+                }
+            }
+            if stack.len() == 0 {
+                if roots != 0 {
+                    return 0
+                }
+                roots = 1
+            }
+            if !selfClose {
+                stack.push(name)
+            }
+            string tail = chunk.mid(gt + 1, chunk.len() - gt - 1)
+            if stack.len() == 0 && tail.trim().len() != 0 {
+                return 0
+            }
+        }
+        idx = nextIdx
+    }
+    if stack.len() != 0 {
+        return 0
+    }
+    if roots != 1 {
+        return 0
+    }
+    return 1
 }
