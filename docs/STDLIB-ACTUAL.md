@@ -2,14 +2,14 @@
 
 > **生成依据**：`axc/std/*.ax` 实际源码（v0.0.31），与编译器源码 `rust/src/sema/mod.rs` 的 `STDLIB_MODULES` 同步核对。
 > **修订日期**：2026-12-24
-> **本次更新**：标准局部 `var` 声明已全部替换为显式类型声明；对 compress/zip、crypto/md5、os/exec、os/user、db/sqlite 等 stub 模块进行实质性重写，补全 isZip/readAndClose、sumHex/sumStringHex/sumFileHex、start/runAndOutput、homeDir/uid/gid/username 等函数；base64 encode 改为先积累 string[] 再 std.string.join，避免循环内 O(n²) 字符串拼接；flag.ax 模块级常量由 var 改为 const（const AX_FLAG_BOOL/INT/STRING/MAX），局部变量统一 C 风格显式类型，新增 usage() 返回帮助文本。未变更模块数量。
+> **本次更新**：标准局部 `var` 声明已全部替换为显式类型声明；对 compress/zip、crypto/md5、os/exec、os/user、db/sqlite 等 stub 模块进行实质性重写，补全 isZip/readAndClose、sumHex/sumStringHex/sumFileHex、start/runAndOutput、homeDir/uid/gid/username 等函数；base64/base32/utf16 输出改为先积累 string[] 再 std.string.join，避免循环内 O(n²) 字符串拼接；flag.ax 模块级常量由 var 改为 const（const AX_FLAG_BOOL/INT/STRING/MAX），局部变量统一 C 风格显式类型，新增 usage() 返回帮助文本；net/http.ax、os/user.ax 适配新编译器移动检查与 int32 显式转换；新增 std.unicode.utf32（encode/decode/runeCount）；按 O-21 语义清除标准库全部已废除的 free() 调用（资源随作用域自动释放）。模块总数由 53 增至 61。
 > **跨项目铁律**：所有涉及及生成的 C 代码 / GCC 源码，均必须使用标准 C（C11），不得使用任何 GNU/Clang 扩展。
 
 ---
 
 ## 一、模块概览
 
-axlang 标准库共 **53 个模块**，全部位于 `axc/std/` 目录及其子目录，通过 `import std.xxx` 导入。成员名统一使用 camelCase（如 `std.io.readLine`）。
+axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子目录，通过 `import std.xxx` 导入。成员名统一使用 camelCase（如 `std.io.readLine`）。
 
 与编译器内建模块（`INTERNAL_BUILTINS`：db/fmt/log/maps/reflect/sort/unique）严格互斥，不得并存。
 
@@ -56,6 +56,7 @@ axlang 标准库共 **53 个模块**，全部位于 `axc/std/` 目录及其子�
 | `std.locale` | `axc/std/locale.ax` | 2 | 本地化（setlocale/localeconv，C 原语包装） |
 | `std.unicode.utf8` | `axc/std/unicode/utf8.ax` | 14 | UTF-8 处理（valid/runeCount/decodeRune/runeStart/encodeRune/runeLen/isDigit/isAlpha/isSpace/isLower/isUpper/isAlnum/toUpper/toLower，纯 ax） |
 | `std.unicode.utf16` | `axc/std/unicode/utf16.ax` | 3 | UTF-16 编解码（encode/decode/runeCount，纯 ax） |
+| `std.unicode.utf32` | `axc/std/unicode/utf32.ax` | 3 | UTF-32 编解码（encode/decode/runeCount，纯 ax） |
 | `std.regexp` | `axc/std/regexp.ax` | 7 | 正则表达式（compile/isMatch/find/findIndex/replace/split/free，C 原语包装） |
 | `std.compress.gzip` | `axc/std/compress/gzip.ax` | 4 | gzip 压缩（compress/decompress/compressFile/decompressFile，C 原语包装，需 zlib） |
 | `std.compress.zlib` | `axc/std/compress/zlib.ax` | 5 | zlib 压缩（compress/decompress/compressLevel/compressFile/decompressFile，C 原语包装，需 zlib） |
@@ -903,6 +904,18 @@ sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`
 | `encode` | `encode(s: string) -> int[]` | 将字符串 s 编码为 UTF-16 码单元数组（int[]，每个元素为一个码单元） | `s` (string) - 待编码的字符串 | `int[]` - UTF-16 码单元数组 |
 | `decode` | `decode(s: int[]) -> string` | 将 UTF-16 码单元数组解码为字符串 | `s` (int[]) - UTF-16 码单元数组 | `string` - 解码后的字符串 |
 | `runeCount` | `runeCount(s: string) -> int` | 返回字符串 s 编码为 UTF-16 后的码单元数量 | `s` (string) - 待计算的字符串 | `int` - UTF-16 码单元数量 |
+
+### 2.41.1 std.unicode.utf32 —— UTF-32 编解码
+
+源文件：`axc/std/unicode/utf32.ax`
+
+> 对标 Go unicode/utf32。UTF-32 中每个 Unicode 码点直接对应一个 32 位码单元，无需代理对。纯 ax 实现：仅依赖 string.codepointAt()、std.unicode.utf8.encodeRune()、string.len()、int[] 数组，已在 `rust/src/sema/mod.rs` 的 `STDLIB_MODULES` 中注册。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `encode` | `encode(s: string) -> int[]` | 将字符串 s 编码为 UTF-32 码单元数组（每个元素为一个 Unicode 码点） | `s` (string) - 待编码的字符串 | `int[]` - UTF-32 码单元数组 |
+| `decode` | `decode(s: int[]) -> string` | 将 UTF-32 码单元数组解码为字符串 | `s` (int[]) - UTF-32 码单元数组 | `string` - 解码后的字符串 |
+| `runeCount` | `runeCount(s: string) -> int` | 返回字符串 s 中的 Unicode 码点数量（等同于 UTF-32 码单元数量） | `s` (string) - 待计算的字符串 | `int` - 码点数量 |
 
 ---
 
