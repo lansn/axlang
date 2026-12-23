@@ -2,7 +2,7 @@
 
 > **生成依据**：`axc/std/*.ax` 实际源码（v0.0.31），与编译器源码 `rust/src/sema/mod.rs` 的 `STDLIB_MODULES` 同步核对。
 > **修订日期**：2026-12-24
-> **本次更新**：`std.bytes`/`std.path`/`std.filepath` 重写——bytes 新增 `sliceBytes` 内部辅助统一单次 resize + 直写，`join` 参数由 `bytes[][]` 修正为 `bytes[]` 并预计算总长一次 resize，`split` 改用条件循环并支持空分隔符与末尾空段（Go bytes.Split 语义），补全 `lastIndex/clone/compare`；path 的 `join/clean` 改用 `string[]` 缓冲 + 线性 join、`clean` 的 `..` 回退改用 `resize(len-1)` 原地缩尾、`dir/base/ext` 改用 `lastIndexOf` + 单次切片；filepath 纯字符串函数委托 `std.path`，`split` 改用两次单次切片。`std.math.big` 性能重写——内部数值统一为低位在前 `int[]`，输入字符串仅解析一次；`divAbs/modAbs` 由逐位减法循环（O(10ⁿ)）改为竖式长除试商 0..9（O(n·m)），消除所有逐字符前置拼接与过时的 `+ ""` 副本 hack；核心字符串模块性能重写——`std.string.join` 直连 C 层 `ax_str_join`、`trimPrefix/trimSuffix/trimLeft/trimRight/fields` 改用 `ax_str_slice_cp` 单次切片、`codepointAt` 直连 `ax_str_codepoint_at`，新增 `slice`；`std.strconv` 整数格式化改为高位优先单次 join、解析/转义改用 `codepointAt`，修复 `unquote` 末尾 `\xNN` 与 `option<int>` 解包，补全 `formatHex/formatOct/formatBin/quoteRune/isValidInt`；`std.hex` 重写为缓冲 + join，补全 `encodeByte/decodeToString/isValid`。同步修复 C 层 `ax_str_join/ax_str_join_arena` 的 SSO 短字符串分隔符悬垂指针问题（纯 C11）。标准局部 `var` 声明已全部替换为显式类型声明；对 compress/zip、crypto/md5、os/exec、os/user、db/sqlite 等 stub 模块进行实质性重写，补全 isZip/readAndClose、sumHex/sumStringHex/sumFileHex、start/runAndOutput、homeDir/uid/gid/username 等函数；base64/base32/utf16 输出改为先积累 string[] 再 std.string.join，避免循环内 O(n²) 字符串拼接；flag.ax 模块级常量由 var 改为 const（const AX_FLAG_BOOL/INT/STRING/MAX），局部变量统一 C 风格显式类型，新增 usage() 返回帮助文本；net/http.ax、os/user.ax 适配新编译器移动检查与 int32 显式转换；新增 std.unicode.utf32（encode/decode/runeCount）；按 O-21 语义清除标准库全部已废除的 free() 调用（资源随作用域自动释放）。模块总数由 53 增至 61。
+> **本次更新**：`std.slices` 重写——统一 `/** ... */` 文档注释与 C 风格显式类型，新建数组先 resize 到目标长度再一次直写，`insertInt/insertStr/deleteRangeInt/deleteRangeStr/sliceInt/sliceStr` 增加索引与区间越界钳制（区间统一为半开 [from, to)），补全 `lastIndexInt/lastIndexString/countInt/countString/equalInt/equalStr/sliceInt/sliceStr/copyInt/copyStr` 共 10 个函数（模块函数数 22→32）；`std.bytes`/`std.path`/`std.filepath` 重写——bytes 新增 `sliceBytes` 内部辅助统一单次 resize + 直写，`join` 参数由 `bytes[][]` 修正为 `bytes[]` 并预计算总长一次 resize，`split` 改用条件循环并支持空分隔符与末尾空段（Go bytes.Split 语义），补全 `lastIndex/clone/compare`；path 的 `join/clean` 改用 `string[]` 缓冲 + 线性 join、`clean` 的 `..` 回退改用 `resize(len-1)` 原地缩尾、`dir/base/ext` 改用 `lastIndexOf` + 单次切片；filepath 纯字符串函数委托 `std.path`，`split` 改用两次单次切片。`std.math.big` 性能重写——内部数值统一为低位在前 `int[]`，输入字符串仅解析一次；`divAbs/modAbs` 由逐位减法循环（O(10ⁿ)）改为竖式长除试商 0..9（O(n·m)），消除所有逐字符前置拼接与过时的 `+ ""` 副本 hack；核心字符串模块性能重写——`std.string.join` 直连 C 层 `ax_str_join`、`trimPrefix/trimSuffix/trimLeft/trimRight/fields` 改用 `ax_str_slice_cp` 单次切片、`codepointAt` 直连 `ax_str_codepoint_at`，新增 `slice`；`std.strconv` 整数格式化改为高位优先单次 join、解析/转义改用 `codepointAt`，修复 `unquote` 末尾 `\xNN` 与 `option<int>` 解包，补全 `formatHex/formatOct/formatBin/quoteRune/isValidInt`；`std.hex` 重写为缓冲 + join，补全 `encodeByte/decodeToString/isValid`。同步修复 C 层 `ax_str_join/ax_str_join_arena` 的 SSO 短字符串分隔符悬垂指针问题（纯 C11）。标准局部 `var` 声明已全部替换为显式类型声明；对 compress/zip、crypto/md5、os/exec、os/user、db/sqlite 等 stub 模块进行实质性重写，补全 isZip/readAndClose、sumHex/sumStringHex/sumFileHex、start/runAndOutput、homeDir/uid/gid/username 等函数；base64/base32/utf16 输出改为先积累 string[] 再 std.string.join，避免循环内 O(n²) 字符串拼接；flag.ax 模块级常量由 var 改为 const（const AX_FLAG_BOOL/INT/STRING/MAX），局部变量统一 C 风格显式类型，新增 usage() 返回帮助文本；net/http.ax、os/user.ax 适配新编译器移动检查与 int32 显式转换；新增 std.unicode.utf32（encode/decode/runeCount）；按 O-21 语义清除标准库全部已废除的 free() 调用（资源随作用域自动释放）。模块总数由 53 增至 61。
 > **跨项目铁律**：所有涉及及生成的 C 代码 / GCC 源码，均必须使用标准 C（C11），不得使用任何 GNU/Clang 扩展。
 
 ---
@@ -37,7 +37,7 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 | `std.env` | `axc/std/env.ax` | 4 | 环境变量增值（expand/clearenv/exists/all，C 原语包装） |
 | `std.log` | `axc/std/log.ax` | 10 | 日志输出（print/println/printf/fatal/fatalf/panic/panicf/setPrefix/setFlags/setOutput，C 原语包装） |
 | `std.signal` | `axc/std/signal.ax` | 6 | 信号处理（signal/ignore/reset/raise/kill/sigprocmask，C 原语包装） |
-| `std.slices` | `axc/std/slices.ax` | 19 | 切片操作（containsInt/indexInt/reverse/cloneInt/fillInt/insertInt/deleteRangeInt/minInt/maxInt/sumInt/minFloat/maxFloat/sumFloat 等，纯 ax） |
+| `std.slices` | `axc/std/slices.ax` | 32 | 切片操作（contains/index/lastIndex/count/equal/reverse/clone/slice/copy/fill/insert/deleteRange/min/max/sum/concat 的 int/string/float 变体，纯 ax） |
 | `std.base64` | `axc/std/base64.ax` | 2 | Base64 编解码（encode/decode，纯 ax） |
 | `std.hex` | `axc/std/hex.ax` | 2 | 十六进制编解码（encode/decode，纯 ax） |
 | `std.crypto.sha1` | `axc/std/crypto/sha1.ax` | 3 | SHA-1 哈希（sum/sumString/sumFile，C 原语包装） |
@@ -624,17 +624,28 @@ sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`
 
 > 对标 Go slices。本模块为纯 ax 实现，无 extern "C"，无 unsafe，所有函数仅依赖 ax 层的数组方法（len/push/resize/索引）和元素比较，不依赖 axrt C 原语，无需在编译器 Rust 源码中注册。
 > int[] 在 ax 层表现为 int[]，C 层对应 ax_arr（元素为 int64_t）。string[] 在 ax 层表现为 string[]，C 层对应 ax_arr（元素为 ax_str）。float[] 在 ax 层表现为 float[]，C 层对应 ax_arr（元素为 double）。
+> 本次重写：新建数组一律先 resize 到目标长度再一次直写；insert/deleteRange/slice 对索引与区间做越界钳制（区间统一为半开区间 [from, to)）；补全 lastIndex/count/equal/slice/copy 系列共 10 个函数。
 
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
-| `containsInt` | `containsInt(s: int[], x: int) -> int` | 判断 int[] 是否包含指定值 | `s` (int[]) - 整数数组；`x` (int) - 待查找的值 | `int` - 1 表示包含，0 表示不包含 |
-| `containsString` | `containsString(s: string[], x: string) -> int` | 判断 string[] 是否包含指定值 | `s` (string[]) - 字符串数组；`x` (string) - 待查找的值 | `int` - 1 表示包含，0 表示不包含 |
-| `indexInt` | `indexInt(s: int[], x: int) -> int` | 在 int[] 中查找指定值的下标 | `s` (int[]) - 整数数组；`x` (int) - 待查找的值 | `int` - 找到返回下标，未找到返回 -1 |
-| `indexString` | `indexString(s: string[], x: string) -> int` | 在 string[] 中查找指定值的下标 | `s` (string[]) - 字符串数组；`x` (string) - 待查找的值 | `int` - 找到返回下标，未找到返回 -1 |
+| `containsInt` | `containsInt(s: int[], x: int) -> bool` | 判断 int[] 是否包含指定值 | `s` (int[]) - 整数数组；`x` (int) - 待查找的值 | `bool` - true 表示包含，false 表示不包含 |
+| `containsString` | `containsString(s: string[], x: string) -> bool` | 判断 string[] 是否包含指定值 | `s` (string[]) - 字符串数组；`x` (string) - 待查找的值 | `bool` - true 表示包含，false 表示不包含 |
+| `indexInt` | `indexInt(s: int[], x: int) -> int` | 在 int[] 中查找指定值首次出现的下标 | `s` (int[]) - 整数数组；`x` (int) - 待查找的值 | `int` - 找到返回下标，未找到返回 -1 |
+| `indexString` | `indexString(s: string[], x: string) -> int` | 在 string[] 中查找指定值首次出现的下标 | `s` (string[]) - 字符串数组；`x` (string) - 待查找的值 | `int` - 找到返回下标，未找到返回 -1 |
+| `lastIndexInt` | `lastIndexInt(s: int[], x: int) -> int` | 在 int[] 中查找指定值最后一次出现的下标 | `s` (int[]) - 整数数组；`x` (int) - 待查找的值 | `int` - 找到返回下标，未找到返回 -1 |
+| `lastIndexString` | `lastIndexString(s: string[], x: string) -> int` | 在 string[] 中查找指定值最后一次出现的下标 | `s` (string[]) - 字符串数组；`x` (string) - 待查找的值 | `int` - 找到返回下标，未找到返回 -1 |
+| `countInt` | `countInt(s: int[], x: int) -> int` | 统计 int[] 中指定值出现次数 | `s` (int[]) - 整数数组；`x` (int) - 待统计的值 | `int` - 出现次数 |
+| `countString` | `countString(s: string[], x: string) -> int` | 统计 string[] 中指定值出现次数 | `s` (string[]) - 字符串数组；`x` (string) - 待统计的值 | `int` - 出现次数 |
+| `equalInt` | `equalInt(a: int[], b: int[]) -> bool` | 判断两个 int[] 长度与元素是否完全相等 | `a` (int[]) - 第一个数组；`b` (int[]) - 第二个数组 | `bool` - true 表示相等 |
+| `equalStr` | `equalStr(a: string[], b: string[]) -> bool` | 判断两个 string[] 长度与元素是否完全相等 | `a` (string[]) - 第一个数组；`b` (string[]) - 第二个数组 | `bool` - true 表示相等 |
 | `reverse` | `reverse(s: ref int[]) -> void` | 原地反转 int[] 数组 | `s` (ref int[]) - 待反转的数组（必须是左值） | 无 |
 | `reverseStr` | `reverseStr(s: ref string[]) -> void` | 原地反转 string[] 数组 | `s` (ref string[]) - 待反转的数组（必须是左值） | 无 |
 | `cloneInt` | `cloneInt(s: int[]) -> int[]` | 返回 int[] 的独立副本 | `s` (int[]) - 整数数组 | `int[]` - 数组副本 |
 | `cloneStr` | `cloneStr(s: string[]) -> string[]` | 返回 string[] 的独立副本 | `s` (string[]) - 字符串数组 | `string[]` - 数组副本 |
+| `sliceInt` | `sliceInt(s: int[], from: int, to: int) -> int[]` | 截取 int[] 的半开区间 [from, to) 为新数组（越界钳制） | `s` (int[]) - 源数组；`from` (int) - 起始下标（含）；`to` (int) - 结束下标（不含） | `int[]` - 新数组，区间非法时为空 |
+| `sliceStr` | `sliceStr(s: string[], from: int, to: int) -> string[]` | 截取 string[] 的半开区间 [from, to) 为新数组（越界钳制） | `s` (string[]) - 源数组；`from` (int) - 起始下标（含）；`to` (int) - 结束下标（不含） | `string[]` - 新数组，区间非法时为空 |
+| `copyInt` | `copyInt(dst: ref int[], src: int[]) -> int` | 将 src 复制到 dst，长度取较短者 | `dst` (ref int[]) - 目标数组；`src` (int[]) - 源数组 | `int` - 实际复制元素个数 |
+| `copyStr` | `copyStr(dst: ref string[], src: string[]) -> int` | 将 src 复制到 dst，长度取较短者 | `dst` (ref string[]) - 目标数组；`src` (string[]) - 源数组 | `int` - 实际复制元素个数 |
 | `fillInt` | `fillInt(s: ref int[], v: int) -> void` | 将 int[] 的所有元素设为指定值 | `s` (ref int[]) - 待填充的数组（必须是左值）；`v` (int) - 填充值 | 无 |
 | `fillStr` | `fillStr(s: ref string[], v: string) -> void` | 将 string[] 的所有元素设为指定值 | `s` (ref string[]) - 待填充的数组（必须是左值）；`v` (string) - 填充值 | 无 |
 | `insertInt` | `insertInt(s: ref int[], i: int, v: int) -> void` | 在 int[] 指定索引处插入元素，后续元素后移 | `s` (ref int[]) - 待插入的数组（必须是左值）；`i` (int) - 索引；`v` (int) - 插入值 | 无 |
