@@ -5,105 +5,197 @@
 // 有序性判断与二分查找。
 //
 // 纯 ax 实现：仅依赖 ax 层的数组元素访问与比较，
-// 无 extern "C"，无 unsafe，无需在 module_sg()、codegen_expr.rs 中注册。
+// 无 extern "C"，无 unsafe，无需在 module_sig()、codegen_expr.rs 中注册。
 //
-// 注意：axlang 数组参数按值传递时会发生 move。排序函数使用 ref 参数，
-// 调用时需写 &mut arr，调用后 arr 即被移走，不可再使用。
-//
-// 导出函数命名采用 camelCase 风格，如 ints / strings / searchInts。
-// ax 代码中通过 std.sort.ints(&mut arr) 调用模块级函数。
+// 排序算法：原地堆排序（Heapsort），时间 O(n log n) 最坏也成立，空间 O(1)，
+// 迭代实现不依赖递归栈。排序本身不稳定（与 Go sort.Slice 一致）。
 
-// ---------- 模块级函数 ----------
+import std.math
+
+// ---------- 内部下沉函数 ----------
+
+/**
+ * 函数名：siftDownInt
+ * 功能：int[] 最大堆下沉调整（内部辅助，区间为闭区间 [root, end]）
+ * 输入参数：s (int[]) - 堆数组；root (int) - 起始下沉节点；end (int) - 堆的最后一个下标
+ * 输出参数：无（原地修改 s）
+ * 修订日期：2026-12-23
+ */
+void siftDownInt(int[] s, int root, int end) {
+    int r = root
+    for r * 2 + 1 <= end {
+        int child = r * 2 + 1
+        int pick = r
+        if s[child] > s[pick] {
+            pick = child
+        }
+        if child + 1 <= end && s[child + 1] > s[pick] {
+            pick = child + 1
+        }
+        if pick == r {
+            return
+        }
+        int t = s[r]
+        s[r] = s[pick]
+        s[pick] = t
+        r = pick
+    }
+}
+
+/**
+ * 函数名：siftDownStr
+ * 功能：string[] 最大堆下沉调整（内部辅助，字典序比较，区间 [root, end]）
+ * 输入参数：s (string[]) - 堆数组；root (int) - 起始下沉节点；end (int) - 堆的最后一个下标
+ * 输出参数：无（原地修改 s）
+ * 修订日期：2026-12-23
+ */
+void siftDownStr(string[] s, int root, int end) {
+    int r = root
+    for r * 2 + 1 <= end {
+        int child = r * 2 + 1
+        int pick = r
+        if s[child] > s[pick] {
+            pick = child
+        }
+        if child + 1 <= end && s[child + 1] > s[pick] {
+            pick = child + 1
+        }
+        if pick == r {
+            return
+        }
+        string t = s[r]
+        s[r] = s[pick]
+        s[pick] = t
+        r = pick
+    }
+}
+
+/**
+ * 函数名：siftDownFloat64
+ * 功能：float64[] 最大堆下沉调整（内部辅助，用 std.math.compare 保证 NaN 语义可控）
+ * 输入参数：s (float64[]) - 堆数组；root (int) - 起始下沉节点；end (int) - 堆的最后一个下标
+ * 输出参数：无（原地修改 s）
+ * 修订日期：2026-12-23
+ */
+void siftDownFloat64(float64[] s, int root, int end) {
+    int r = root
+    for r * 2 + 1 <= end {
+        int child = r * 2 + 1
+        int pick = r
+        if std.math.compare(s[child], s[pick]) > int32(0) {
+            pick = child
+        }
+        if child + 1 <= end && std.math.compare(s[child + 1], s[pick]) > int32(0) {
+            pick = child + 1
+        }
+        if pick == r {
+            return
+        }
+        float64 t = s[r]
+        s[r] = s[pick]
+        s[pick] = t
+        r = pick
+    }
+}
+
+// ---------- 排序 ----------
 
 /**
  * 函数名：ints
- * 功能：对 int[] 原地升序排序（选择排序）
- * 输入参数：s (ref int[]) - 待排序的数组（必须是左值，调用后移走）
+ * 功能：对 int[] 原地升序排序（堆排序，O(n log n)）
+ * 输入参数：s (ref int[]) - 待排序的数组（必须是左值，调用时写 &mut arr）
  * 输出参数：无
- * 修订日期：2026-12-21
+ * 修订日期：2026-12-23
  */
 void ints(ref int[] s) {
-    int n= s.len()
-    int i= 0
-    for i < n {
-        int j= i + 1
-        for j < n {
-            if s[j] < s[i] {
-                int t= s[i]
-                s[i] = s[j]
-                s[j] = t
-            }
-            j = j + 1
-        }
-        i = i + 1
+    int n = s.len()
+    if n <= 1 {
+        return
+    }
+    int start = n / 2 - 1
+    for start >= 0 {
+        siftDownInt(s, start, n - 1)
+        start = start - 1
+    }
+    int end = n - 1
+    for end > 0 {
+        int t = s[0]
+        s[0] = s[end]
+        s[end] = t
+        siftDownInt(s, 0, end - 1)
+        end = end - 1
     }
 }
 
 /**
  * 函数名：strings
- * 功能：对 string[] 原地升序排序（选择排序，按字典序）
- * 输入参数：s (ref string[]) - 待排序的数组（必须是左值，调用后移走）
+ * 功能：对 string[] 原地升序排序（堆排序，O(n log n)，按字典序）
+ * 输入参数：s (ref string[]) - 待排序的数组（必须是左值，调用时写 &mut arr）
  * 输出参数：无
- * 修订日期：2026-12-21
+ * 修订日期：2026-12-23
  */
 void strings(ref string[] s) {
-    int n= s.len()
-    int i= 0
-    for i < n {
-        int j= i + 1
-        for j < n {
-            if s[j] < s[i] {
-                string t= s[i]
-                s[i] = s[j]
-                s[j] = t
-            }
-            j = j + 1
-        }
-        i = i + 1
+    int n = s.len()
+    if n <= 1 {
+        return
+    }
+    int start = n / 2 - 1
+    for start >= 0 {
+        siftDownStr(s, start, n - 1)
+        start = start - 1
+    }
+    int end = n - 1
+    for end > 0 {
+        string t = s[0]
+        s[0] = s[end]
+        s[end] = t
+        siftDownStr(s, 0, end - 1)
+        end = end - 1
     }
 }
 
 /**
  * 函数名：float64s
- * 功能：对 float64[] 原地升序排序（选择排序）
- * 注：当前 axlang 浮点比较（<）在 codegen 层对 float64 有已知问题，
- *     本函数保留接口但排序结果可能不正确，建议优先使用 ints/strings。
- * 输入参数：s (ref float64[]) - 待排序的数组（必须是左值，调用后移走）
+ * 功能：对 float64[] 原地升序排序（堆排序，O(n log n)）
+ * 输入参数：s (ref float64[]) - 待排序的数组（必须是左值，调用时写 &mut arr）
  * 输出参数：无
- * 修订日期：2026-12-21
+ * 修订日期：2026-12-23
  */
 void float64s(ref float64[] s) {
-    int n= s.len()
-    int i= 0
-    for i < n {
-        int j= i + 1
-        for j < n {
-            if s[j] < s[i] {
-                float64 t= s[i]
-                s[i] = s[j]
-                s[j] = t
-            }
-            j = j + 1
-        }
-        i = i + 1
+    int n = s.len()
+    if n <= 1 {
+        return
+    }
+    int start = n / 2 - 1
+    for start >= 0 {
+        siftDownFloat64(s, start, n - 1)
+        start = start - 1
+    }
+    int end = n - 1
+    for end > 0 {
+        float64 t = s[0]
+        s[0] = s[end]
+        s[end] = t
+        siftDownFloat64(s, 0, end - 1)
+        end = end - 1
     }
 }
+
+// ---------- 有序性判断 ----------
 
 /**
  * 函数名：intsAreSorted
  * 功能：判断 int[] 是否已按升序排序
  * 输入参数：s (int[]) - 整数数组
  * 输出参数：bool - true 表示已排序，false 表示未排序
- * 修订日期：2026-12-21
+ * 修订日期：2026-12-23
  */
 bool intsAreSorted(int[] s) {
-    int n= s.len()
-    int i= 1
-    for i < n {
+    int n = s.len()
+    for i in 1..n {
         if s[i] < s[i - 1] {
             return false
         }
-        i = i + 1
     }
     return true
 }
@@ -113,19 +205,36 @@ bool intsAreSorted(int[] s) {
  * 功能：判断 string[] 是否已按升序排序（字典序）
  * 输入参数：s (string[]) - 字符串数组
  * 输出参数：bool - true 表示已排序，false 表示未排序
- * 修订日期：2026-12-21
+ * 修订日期：2026-12-23
  */
 bool stringsAreSorted(string[] s) {
-    int n= s.len()
-    int i= 1
-    for i < n {
+    int n = s.len()
+    for i in 1..n {
         if s[i] < s[i - 1] {
             return false
         }
-        i = i + 1
     }
     return true
 }
+
+/**
+ * 函数名：float64sAreSorted
+ * 功能：判断 float64[] 是否已按升序排序（NaN 视为乱序）
+ * 输入参数：s (float64[]) - 浮点数组
+ * 输出参数：bool - true 表示已排序，false 表示未排序
+ * 修订日期：2026-12-23
+ */
+bool float64sAreSorted(float64[] s) {
+    int n = s.len()
+    for i in 1..n {
+        if std.math.compare(s[i], s[i - 1]) < int32(0) {
+            return false
+        }
+    }
+    return true
+}
+
+// ---------- 二分查找 ----------
 
 /**
  * 函数名：searchInts
@@ -133,13 +242,13 @@ bool stringsAreSorted(string[] s) {
  *       若未找到，返回 x 应插入的位置以保持有序（对标 Go sort.SearchInts）
  * 输入参数：s (int[]) - 已排序的整数数组；x (int) - 待查找的值
  * 输出参数：int - 找到返回索引，未找到返回插入位置
- * 修订日期：2026-12-21
+ * 修订日期：2026-12-23
  */
 int searchInts(int[] s, int x) {
-    int lo= 0
-    int hi= s.len()
+    int lo = 0
+    int hi = s.len()
     for lo < hi {
-        int mid= (lo + hi) / 2
+        int mid = lo + (hi - lo) / 2
         if s[mid] < x {
             lo = mid + 1
         } else {
@@ -155,14 +264,36 @@ int searchInts(int[] s, int x) {
  *       若未找到，返回 x 应插入的位置以保持有序（对标 Go sort.SearchStrings）
  * 输入参数：s (string[]) - 已排序的字符串数组；x (string) - 待查找的值
  * 输出参数：int - 找到返回索引，未找到返回插入位置
- * 修订日期：2026-12-21
+ * 修订日期：2026-12-23
  */
 int searchStrings(string[] s, string x) {
-    int lo= 0
-    int hi= s.len()
+    int lo = 0
+    int hi = s.len()
     for lo < hi {
-        int mid= (lo + hi) / 2
+        int mid = lo + (hi - lo) / 2
         if s[mid] < x {
+            lo = mid + 1
+        } else {
+            hi = mid
+        }
+    }
+    return lo
+}
+
+/**
+ * 函数名：searchFloat64s
+ * 功能：在已排序的 float64[] 中二分查找，返回 x 的索引；
+ *       若未找到，返回 x 应插入的位置以保持有序（对标 Go sort.SearchFloat64s）
+ * 输入参数：s (float64[]) - 已排序的浮点数组；x (float64) - 待查找的值
+ * 输出参数：int - 找到返回索引，未找到返回插入位置
+ * 修订日期：2026-12-23
+ */
+int searchFloat64s(float64[] s, float64 x) {
+    int lo = 0
+    int hi = s.len()
+    for lo < hi {
+        int mid = lo + (hi - lo) / 2
+        if std.math.compare(s[mid], x) < int32(0) {
             lo = mid + 1
         } else {
             hi = mid
