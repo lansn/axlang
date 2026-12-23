@@ -21,9 +21,9 @@ import std.string
  * 输出参数：string - 连接后的路径字符串
  */
 string join(string[] parts) {
-    var result= ""
+    string result= ""
     for i in 0..parts.len() {
-        var part= parts[i]
+        string part= parts[i]
         if part.len() > 0 {
             if result.len() > 0 {
                 // 避免双斜杠：只有当 result 不以 / 结尾且 part 不以 / 开头时才加 /
@@ -44,12 +44,12 @@ string join(string[] parts) {
  * 输出参数：string - 目录部分字符串
  */
 string dir(string path) {
-    var parts= path.split("/")
-    var n= parts.len()
+    string[] parts= path.split("/")
+    int n= parts.len()
     if n <= 1 {
         return "."
     }
-    var result= ""
+    string result= ""
     for i in (0..n - 1) {
         if i > 0 {
             result = result + "/"
@@ -67,13 +67,13 @@ string dir(string path) {
  * 输出参数：string - 文件名部分字符串
  */
 string base(string path) {
-    var parts= path.split("/")
-    var n= parts.len()
+    string[] parts= path.split("/")
+    int n= parts.len()
     if n <= 1 {
         free(parts)
         return path
     }
-    var r= parts[n - 1]
+    string r= parts[n - 1]
     free(parts)
     return r
 }
@@ -85,17 +85,17 @@ string base(string path) {
  * 输出参数：string - 扩展名字符串（含点），无扩展名返回空字符串
  */
 string ext(string path) {
-    var b= base(path)
-    var dotIdx= std.string.lastIndexOf(b, ".")
+    string b= base(path)
+    int dotIdx= std.string.lastIndexOf(b, ".")
     if dotIdx < 0 {
         return ""
     }
-    var dotParts= b.split(".")
-    var m= dotParts.len()
+    string[] dotParts= b.split(".")
+    int m= dotParts.len()
     if m <= 1 {
         return ""
     }
-    var r= "." + dotParts[m - 1]
+    string r= "." + dotParts[m - 1]
     free(dotParts)
     return r
 }
@@ -107,19 +107,19 @@ string ext(string path) {
  * 输出参数：string - 规范化后的路径字符串
  */
 string clean(string path) {
-    var parts= path.split("/")
-    var n= parts.len()
-    var result: string[] = [""]
+    string[] parts= path.split("/")
+    int n= parts.len()
+    string[] result = [""]
     result.resize(0)
-    for var i= 0; i < n; {
-        var p= parts[i]
+    for int i= 0; i < n; {
+        string p= parts[i]
         if p.len() == 0 || p == "." {
             i = i + 1
             continue
         }
         if p == ".." {
             if result.len() > 0 && result[result.len() - 1] != ".." {
-            var newResult: string[] = [""]
+            string[] newResult = [""]
             newResult.resize(0)
             for j in (0..result.len() - 1) {
                     newResult.push(result[j])
@@ -136,7 +136,7 @@ string clean(string path) {
     }
     free(parts)
 
-    var joined= ""
+    string joined= ""
     for j in 0..result.len() {
         if j > 0 {
             joined = joined + "/"
