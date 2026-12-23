@@ -1,8 +1,8 @@
 # axlang 标准库参考（基于实际 ax 源码）
 
 > **生成依据**：`axc/std/*.ax` 实际源码（v0.0.31），与编译器源码 `rust/src/sema/mod.rs` 的 `STDLIB_MODULES` 同步核对。
-> **修订日期**：2026-12-23
-> **本次更新**：标准库局部 `var` 声明已全部替换为显式类型声明（如 `string result=""`、`int i=0`、`int[] result=[0]` 等），模块级 `var`（如 flag.ax 的 `flagStore`）保留不变。未变更任何函数签名或模块数量。
+> **修订日期**：2026-12-24
+> **本次更新**：标准局部 `var` 声明已全部替换为显式类型声明；对 compress/zip、crypto/md5、os/exec、os/user、db/sqlite 等 stub 模块进行实质性重写，补全 isZip/readAndClose、sumHex/sumStringHex/sumFileHex、start/runAndOutput、homeDir/uid/gid/username 等函数；base64 encode 改为先积累 string[] 再 std.string.join，避免循环内 O(n²) 字符串拼接；flag.ax 模块级常量由 var 改为 const（const AX_FLAG_BOOL/INT/STRING/MAX），局部变量统一 C 风格显式类型，新增 usage() 返回帮助文本。未变更模块数量。
 > **跨项目铁律**：所有涉及及生成的 C 代码 / GCC 源码，均必须使用标准 C（C11），不得使用任何 GNU/Clang 扩展。
 
 ---
@@ -467,6 +467,7 @@ axlang 标准库共 **53 个模块**，全部位于 `axc/std/` 目录及其子�
 源文件：`axc/std/flag.ax`
 
 > 对标 Go flag。在 ax 层实现标志注册表和命令行参数解析逻辑，命令行参数通过 `import std.os` 获取（`std.os.args()` 返回 argv[1..]）。纯 ax 实现，无 extern "C"，无 unsafe，无需在编译器 Rust 源码中注册。
+> 模块级常量使用 const（不带类型）；唯一模块级数组 flagStore 置于文件末尾。
 
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
@@ -482,6 +483,7 @@ axlang 标准库共 **53 个模块**，全部位于 `axc/std/` 目录及其子�
 | `nArg` | `nArg() -> int` | 返回非标志位置参数的数量 | 无 | `int` - 位置参数数量 |
 | `args` | `args() -> string[]` | 返回所有非标志位置参数 | 无 | `string[]` - 所有位置参数 |
 | `cleanup` | `cleanup() -> void` | 释放 flag 模块所有全局注册表占用的内存（字符串元素与数组缓冲区） | 无 | 无 |
+| `usage` | `usage() -> string` | 返回所有已注册标志的帮助文本，每行 "-name (default value)" | 无 | `string` - 帮助文本，调用方可自行打印 |
 
 ---
 
