@@ -2,7 +2,7 @@
 
 > **生成依据**：`axc/std/*.ax` 实际源码（v0.0.31），与编译器源码 `rust/src/sema/mod.rs` 的 `STDLIB_MODULES` 同步核对。
 > **修订日期**：2026-12-24
-> **本次更新**：`std.sort` 重写为 O(n log n) 原地堆排序并补全 `float64sAreSorted`/`searchFloat64s`（新增 2.57 节）；`std.bufio` 重写并补全 `readAll`/`readLines`/`writeLines`；`std.csv` 重写为引号感知解析与按需转义写出（支持引号内逗号/换行/`""`/CRLF），补全 `parseLine`/`parseAll`/`formatLine`/`writeAll`；`std.slices` 重写——统一 `/** ... */` 文档注释与 C 风格显式类型，新建数组先 resize 到目标长度再一次直写，`insertInt/insertStr/deleteRangeInt/deleteRangeStr/sliceInt/sliceStr` 增加索引与区间越界钳制（区间统一为半开 [from, to)），补全 `lastIndexInt/lastIndexString/countInt/countString/equalInt/equalStr/sliceInt/sliceStr/copyInt/copyStr` 共 10 个函数（模块函数数 22→32）；`std.bytes`/`std.path`/`std.filepath` 重写——bytes 新增 `sliceBytes` 内部辅助统一单次 resize + 直写，`join` 参数由 `bytes[][]` 修正为 `bytes[]` 并预计算总长一次 resize，`split` 改用条件循环并支持空分隔符与末尾空段（Go bytes.Split 语义），补全 `lastIndex/clone/compare`；path 的 `join/clean` 改用 `string[]` 缓冲 + 线性 join、`clean` 的 `..` 回退改用 `resize(len-1)` 原地缩尾、`dir/base/ext` 改用 `lastIndexOf` + 单次切片；filepath 纯字符串函数委托 `std.path`，`split` 改用两次单次切片。`std.math.big` 性能重写——内部数值统一为低位在前 `int[]`，输入字符串仅解析一次；`divAbs/modAbs` 由逐位减法循环（O(10ⁿ)）改为竖式长除试商 0..9（O(n·m)），消除所有逐字符前置拼接与过时的 `+ ""` 副本 hack；核心字符串模块性能重写——`std.string.join` 直连 C 层 `ax_str_join`、`trimPrefix/trimSuffix/trimLeft/trimRight/fields` 改用 `ax_str_slice_cp` 单次切片、`codepointAt` 直连 `ax_str_codepoint_at`，新增 `slice`；`std.strconv` 整数格式化改为高位优先单次 join、解析/转义改用 `codepointAt`，修复 `unquote` 末尾 `\xNN` 与 `option<int>` 解包，补全 `formatHex/formatOct/formatBin/quoteRune/isValidInt`；`std.hex` 重写为缓冲 + join，补全 `encodeByte/decodeToString/isValid`。同步修复 C 层 `ax_str_join/ax_str_join_arena` 的 SSO 短字符串分隔符悬垂指针问题（纯 C11）。标准局部 `var` 声明已全部替换为显式类型声明；对 compress/zip、crypto/md5、os/exec、os/user、db/sqlite 等 stub 模块进行实质性重写，补全 isZip/readAndClose、sumHex/sumStringHex/sumFileHex、start/runAndOutput、homeDir/uid/gid/username 等函数；base64/base32/utf16 输出改为先积累 string[] 再 std.string.join，避免循环内 O(n²) 字符串拼接；flag.ax 模块级常量由 var 改为 const（const AX_FLAG_BOOL/INT/STRING/MAX），局部变量统一 C 风格显式类型，新增 usage() 返回帮助文本；net/http.ax、os/user.ax 适配新编译器移动检查与 int32 显式转换；新增 std.unicode.utf32（encode/decode/runeCount）；按 O-21 语义清除标准库全部已废除的 free() 调用（资源随作用域自动释放）。模块总数由 53 增至 61。
+> **本次更新**：`std.encoding.xml` 重写——补全文本级 XML 工具 `escape/escapeText/unescape/valid/cdata/wrap/parseAttrs/stripTags`（函数数 2→15，纯 ax 线性实现），对象级保留 C 原语桥接；同步修复运行时 `ax_str_data` 在 -O0 未内联时返回已失效形参副本栈地址的问题（改为取实参地址的 C11 宏 `ax_str_data_ptr(&(s))`，修复 `containsAny`/`indexAny`/`lastIndexAny` 多字符集误判，纯标准 C11）。此前更新：`std.sort` 重写为 O(n log n) 原地堆排序并补全 `float64sAreSorted`/`searchFloat64s`（新增 2.57 节）；`std.bufio` 重写并补全 `readAll`/`readLines`/`writeLines`；`std.csv` 重写为引号感知解析与按需转义写出（支持引号内逗号/换行/`""`/CRLF），补全 `parseLine`/`parseAll`/`formatLine`/`writeAll`；`std.slices` 重写——统一 `/** ... */` 文档注释与 C 风格显式类型，新建数组先 resize 到目标长度再一次直写，`insertInt/insertStr/deleteRangeInt/deleteRangeStr/sliceInt/sliceStr` 增加索引与区间越界钳制（区间统一为半开 [from, to)），补全 `lastIndexInt/lastIndexString/countInt/countString/equalInt/equalStr/sliceInt/sliceStr/copyInt/copyStr` 共 10 个函数（模块函数数 22→32）；`std.bytes`/`std.path`/`std.filepath` 重写——bytes 新增 `sliceBytes` 内部辅助统一单次 resize + 直写，`join` 参数由 `bytes[][]` 修正为 `bytes[]` 并预计算总长一次 resize，`split` 改用条件循环并支持空分隔符与末尾空段（Go bytes.Split 语义），补全 `lastIndex/clone/compare`；path 的 `join/clean` 改用 `string[]` 缓冲 + 线性 join、`clean` 的 `..` 回退改用 `resize(len-1)` 原地缩尾、`dir/base/ext` 改用 `lastIndexOf` + 单次切片；filepath 纯字符串函数委托 `std.path`，`split` 改用两次单次切片。`std.math.big` 性能重写——内部数值统一为低位在前 `int[]`，输入字符串仅解析一次；`divAbs/modAbs` 由逐位减法循环（O(10ⁿ)）改为竖式长除试商 0..9（O(n·m)），消除所有逐字符前置拼接与过时的 `+ ""` 副本 hack；核心字符串模块性能重写——`std.string.join` 直连 C 层 `ax_str_join`、`trimPrefix/trimSuffix/trimLeft/trimRight/fields` 改用 `ax_str_slice_cp` 单次切片、`codepointAt` 直连 `ax_str_codepoint_at`，新增 `slice`；`std.strconv` 整数格式化改为高位优先单次 join、解析/转义改用 `codepointAt`，修复 `unquote` 末尾 `\xNN` 与 `option<int>` 解包，补全 `formatHex/formatOct/formatBin/quoteRune/isValidInt`；`std.hex` 重写为缓冲 + join，补全 `encodeByte/decodeToString/isValid`。同步修复 C 层 `ax_str_join/ax_str_join_arena` 的 SSO 短字符串分隔符悬垂指针问题（纯 C11）。标准局部 `var` 声明已全部替换为显式类型声明；对 compress/zip、crypto/md5、os/exec、os/user、db/sqlite 等 stub 模块进行实质性重写，补全 isZip/readAndClose、sumHex/sumStringHex/sumFileHex、start/runAndOutput、homeDir/uid/gid/username 等函数；base64/base32/utf16 输出改为先积累 string[] 再 std.string.join，避免循环内 O(n²) 字符串拼接；flag.ax 模块级常量由 var 改为 const（const AX_FLAG_BOOL/INT/STRING/MAX），局部变量统一 C 风格显式类型，新增 usage() 返回帮助文本；net/http.ax、os/user.ax 适配新编译器移动检查与 int32 显式转换；新增 std.unicode.utf32（encode/decode/runeCount）；按 O-21 语义清除标准库全部已废除的 free() 调用（资源随作用域自动释放）。模块总数由 53 增至 61。
 > **跨项目铁律**：所有涉及及生成的 C 代码 / GCC 源码，均必须使用标准 C（C11），不得使用任何 GNU/Clang 扩展。
 
 ---
@@ -52,7 +52,7 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 | `std.hash` | `axc/std/hash.ax` | 10 | 哈希算法（adler32/crc32/crc64/fnv32/fnv64 及其 Update/String 变体，纯 ax） |
 | `std.math.cmp` | `axc/std/math/cmp.ax` | 2 | 有序值比较（compare/less，C 原语包装） |
 | `std.encoding.base32` | `axc/std/encoding/base32.ax` | 2 | Base32 编解码（encode/decode，纯 ax） |
-| `std.encoding.xml` | `axc/std/encoding/xml.ax` | 2 | XML 序列化（marshal/unmarshal，纯 ax stub） |
+| `std.encoding.xml` | `axc/std/encoding/xml.ax` | 15 | XML 序列化与文本工具（marshal/unmarshal/escape/escapeText/unescape/valid/cdata/wrap/parseAttrs/stripTags + 内部辅助，纯 ax + 对象级 C 原语） |
 | `std.path` | `axc/std/path.ax` | 6 | 斜杠分隔路径操作（join/dir/base/ext/clean/isAbs，纯 ax） |
 | `std.locale` | `axc/std/locale.ax` | 2 | 本地化（setlocale/localeconv，C 原语包装） |
 | `std.unicode.utf8` | `axc/std/unicode/utf8.ax` | 14 | UTF-8 处理（valid/runeCount/decodeRune/runeStart/encodeRune/runeLen/isDigit/isAlpha/isSpace/isLower/isUpper/isAlnum/toUpper/toLower，纯 ax） |
@@ -890,12 +890,26 @@ sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`
 
 源文件：`axc/std/encoding/xml.ax`
 
-> 对标 Go encoding/xml，XML 解析与生成。当前为 stub 实现：marshal 返回空字符串，unmarshal 返回 0（失败）。纯 ax 语法，无 C 原语包装，无需修改编译器 Rust 源码。
+> 对标 Go encoding/xml，XML 解析与生成。分两层：对象级（object ↔ XML）由 axrt_core.c 的 C 原语 `ax_std_encoding_xml_marshal` / `ax_std_encoding_xml_unmarshal` 承担，ax 层通过 extern "C" + unsafe 调用；文本级（转义/反转义/CDATA/属性解析/去标签/良构校验）全部为纯 ax 实现，仅依赖 C 层线性字符串原语（split/replace/join/indexOf/indexAny/count），不做逐字符拼接，整体 O(n)。
+> 2026-12-23 重写：补全 escape/escapeText/unescape/valid/cdata/wrap/parseAttrs/stripTags，函数数 2→15；同步修复运行时 `ax_str_data` 在 -O0 未内联时返回已失效形参副本地址的问题（改为取实参地址的宏实现，并修正 `axrt_syms.c` 内部同类用法）。
 
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
-| `marshal` | `marshal(v: object) -> string` | 将对象序列化为 XML 字符串 | `v` (object) - 待序列化的对象 | `string` - XML 字符串（stub 始终返回空字符串） |
-| `unmarshal` | `unmarshal(s: string, v: ref object) -> int` | 将 XML 字符串反序列化为对象 | `s` (string) - XML 字符串；`v` (ref object) - 输出对象引用 | `int` - 0 表示成功，非 0 表示失败（stub 始终返回 0，表示失败） |
+| `marshal` | `marshal(v: object) -> string` | 将对象序列化为 XML 字符串 | `v` (object) - 待序列化的对象（标量/数组/map） | `string` - XML 字符串 |
+| `unmarshal` | `unmarshal(s: string, v: ref object) -> int` | 将 XML 字符串反序列化为对象（元素名为 map 键） | `s` (string) - XML 字符串；`v` (ref object) - 输出对象引用 | `int` - 0 表示成功，非 0 表示失败 |
+| `escape` | `escape(s: string) -> string` | 转义五个预定义实体（`& < > " '`），用于文本节点与属性值 | `s` (string) - 原始字符串 | `string` - 转义结果；不含特殊字符时直接返回原串（零分配） |
+| `escapeText` | `escapeText(s: string) -> string` | 仅转义文本节点必需的 `& < >` | `s` (string) - 原始文本 | `string` - 转义结果；不含特殊字符时零分配 |
+| `unescape` | `unescape(s: string) -> string` | 反转义命名实体与 `&#NN;` / `&#xHH;` 数字实体，未知实体原样保留 | `s` (string) - 含实体的字符串 | `string` - 反转义结果；不含 `&` 时零分配 |
+| `valid` | `valid(s: string) -> int` | 良构性校验：单根元素、标签配对、引号成对、声明/注释/CDATA 闭合（支持嵌套与属性值内 `>`；XML 声明与 DOCTYPE 仅允许在根元素前） | `s` (string) - 待检查的 XML 文本 | `int` - 1 表示良构，0 表示不合法 |
+| `cdata` | `cdata(s: string) -> string` | 将文本包裹为 CDATA 段，内部 `]]>` 自动拆分以保证合法 | `s` (string) - 原始文本 | `string` - `<![CDATA[...]]>` 片段 |
+| `wrap` | `wrap(name: string, text: string) -> string` | 用指定标签名包裹文本（文本自动按 escapeText 转义） | `name` (string) - 标签名；`text` (string) - 文本内容 | `string` - `<name>text</name>` 片段 |
+| `parseAttrs` | `parseAttrs(tag: string) -> map<string, string>` | 解析开始标签或属性文本中的键值对（支持双引号/单引号/无引号值），属性值自动反转义 | `tag` (string) - 如 `<a href="x" id='y'>` 或 `href="x" id='y'` | `map<string, string>` - 属性名到值的映射 |
+| `stripTags` | `stripTags(s: string) -> string` | 移除标记只保留文本节点内容（不解码实体，需要时再 unescape） | `s` (string) - XML 片段 | `string` - 去除标签后的文本 |
+| `digitVal` | `digitVal(ch: string) -> int` | （内部辅助）单字符解析为 0..15 数字值 | `ch` (string) - 单个字符 | `int` - 数字值，非法返回 -1 |
+| `decodeEntity` | `decodeEntity(name: string) -> string` | （内部辅助）解码单个实体名 | `name` (string) - 不含 `&` 与 `;` 的实体名 | `string` - 解码结果；无法识别返回 `&name;` |
+| `isNameStart` | `isNameStart(c: int) -> bool` | （内部辅助）判断码点是否为标签名首字符 | `c` (int) - 码点 | `bool` - 是否合法 |
+| `isNameChar` | `isNameChar(c: int) -> bool` | （内部辅助）判断码点是否为标签名后续字符 | `c` (int) - 码点 | `bool` - 是否合法 |
+| `findTagEnd` | `findTagEnd(chunk: string) -> int` | （内部辅助）查找标签结束 `>`，跳过引号内的 `>` | `chunk` (string) - `<` 之后的片段 | `int` - `>` 的索引，未找到返回 -1 |
 
 ---
 
