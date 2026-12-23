@@ -1,114 +1,1741 @@
-// axc/std/regexp/regexp.ax —— axlang 标准库 regexp 模块（ax 语法源码）
-// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
-// 对标 Go regexp / C regex.h（POSIX 正则表达式）。
-// ax 层仅包装 axrt C 原语，通过 extern "C" 声明 + unsafe 块调用。
-//
-// 导出函数命名采用 camelCase 风格，如 compile / match / find / replace / split。
-// ax 代码中通过 std.regexp.compile(...) 调用模块级函数。
-//
-// 正则表达式对象在 ax 层表现为 int[]（句柄数组，底层对应 C 侧 regex_t 封装）。
+/**
+ * axc/std/regexp.ax —— axlang 标准库 regexp 模块（纯 ax 正则引擎）
+ * [EXT] 扩展标准库：基本可用，按需 import。
+ *
+ * 对标 Go regexp（RE2 语法子集）与 POSIX ERE 常用语法。
+ * 修订日期：2026-12-23 —— 重写：
+ *   旧实现仅包装 C regex.h（Windows 无 regex.h 全部为存根，且静态 8KB
+ *   缓冲会截断结果、parts[64] 非线程安全）。本次改为纯 ax 实现：
+ *   1. 解析：递归下降把模式解析为 AST（int[] 扁平节点表）；
+ *   2. 编译：Thompson NFA 字节码（SPLIT/JMP/CHAR/CLASS/ANY/BOL/EOL/MATCH），
+ *      任意量词 {n,m} 展开为 NFA，无回溯爆炸；
+ *   3. 执行：有序 Pike VM（线程优先级 = 左分支优先），线性时间 O(n*m)，
+ *      语义为 leftmost-first（与 Go 一致，支持贪婪 * + ? {n,m}
+ *      与惰性 *? +? ?? {n,m}?）；
+ *   4. 码点索引：模式与主题串均按 Unicode 码点处理，`.` 匹配单个码点，
+ *      返回的索引均为码点索引（与 std.string 各函数一致，可直接配合
+ *      string.mid/left 等使用）。
+ *
+ * 与 C 层仅保留 3 个 UTF-8 线性辅助原语（codepoints/offsets/slice_bytes），
+ * 消除 ax 字符串逐码点访问 O(n) 带来的 O(n²)；引擎本体不含 extern 逻辑。
+ * 所有 int[] 句柄（编译后的 NFA 程序）由作用域自动释放，无需手工 free。
+ *
+ * 支持语法：
+ *   字面量、`.`（任意码点，默认不匹配 \n）、`^` `$` 锚点、
+ *   `[...]` `[^...]` 字符类（区间 a-z、转义、`\d \D \w \W \s \S`）、
+ *   `|` 选择、`(...)` 分组、`(?:...)` 非捕获分组、
+ *   内联标志 `(?i)` 忽略大小写（ASCII）、`(?m)` 多行锚点、`(?s)` dotall、
+ *   可作用域的 `(?i:...)` 与 `(?-i)`、
+ *   量词 `* + ? {n} {n,} {n,m}` 及惰性后缀 `?`、
+ *   转义 `\n \r \t \f \v \a \\ \. \* ...`、`\xHH`、`\uHHHH`。
+ * 不支持（当前版本）：捕获组提取（`(...)` 仅分组）、`\b`/`\B` 词边界、
+ *   反向引用、Unicode 属性类（`\p{...}`）。
+ *
+ * 导出函数命名采用 camelCase 风格，如 compile / isMatch / find / replace。
+ * ax 代码中通过 std.regexp.compile(...) 调用模块级函数。
+ */
 
+// 与 C 层运行时 axrt_regexp.c 对接的 UTF-8 线性辅助原语
 extern "C" {
-    /* 正则表达式编译与匹配（POSIX regex.h，Go regexp） */
-    int[] ax_regexp_compile(string pattern);
-    int ax_regexp_match(int[] re, string s);
-    int ax_regexp_find(int[] re, string s);
-    int[] ax_regexp_find_index(int[] re, string s);
-    string ax_regexp_replace(int[] re, string s, string replacement);
-    string[] ax_regexp_split(int[] re, string s);
-    void ax_regexp_free(int[] re);
+    int[] ax_regexp_utf8_codepoints(string s);
+    int[] ax_regexp_utf8_offsets(string s);
+    string ax_regexp_slice_bytes(string s, int from, int to);
 }
 
-// ---------- 模块级函数（camelCase 命名） ----------
+// ---------- 程序/字节码常量 ----------
+
+/** 编译产物头部魔数 "AXRE"，用于校验句柄有效性 */
+const RE_MAGIC = 0x41585245
+/** 程序头部长度（4 个 int：MAGIC / 指令数 / 保留 / 保留） */
+const RE_HDR = 4
+/** 每条指令占用的 int 数：[op, a, b, c] */
+const RE_STRIDE = 4
+
+/** 指令：匹配指定码点（a=码点，b=flags） */
+const OP_CHAR = 0
+/** 指令：匹配任意码点（a=0，b=flags，dotall 见 FLAG_DOTALL） */
+const OP_ANY = 1
+/** 指令：匹配字符类（a=字符类表相对偏移，b=flags） */
+const OP_CLASS = 2
+/** 指令：epsilon 分支（a=第一优先目标，b=第二目标） */
+const OP_SPLIT = 3
+/** 指令：无条件跳转（a=目标 pc） */
+const OP_JMP = 4
+/** 指令：行首/串首断言（a=1 表示多行模式） */
+const OP_BOL = 5
+/** 指令：行尾/串尾断言（a=1 表示多行模式） */
+const OP_EOL = 6
+/** 指令：匹配成功 */
+const OP_MATCH = 7
+
+/** 模式标志：忽略大小写（仅 ASCII） */
+const FLAG_FOLD = 1
+/** 模式标志：多行模式（^ $ 匹配行边界） */
+const FLAG_MULTI = 2
+/** 模式标志：dotall（`.` 也匹配换行） */
+const FLAG_DOTALL = 4
+
+/** AST 节点：空（匹配 ε） */
+const N_EMPTY = 0
+/** AST 节点：字面量码点（a=码点，b=flags） */
+const N_LIT = 1
+/** AST 节点：任意字符（b=flags） */
+const N_ANY = 2
+/** AST 节点：字符类（a=字符类表偏移，b=flags） */
+const N_CLASS = 3
+/** AST 节点：行首断言（b=flags） */
+const N_BOL = 4
+/** AST 节点：行尾断言（b=flags） */
+const N_EOL = 5
+/** AST 节点：连接（a=左，b=右） */
+const N_CONCAT = 6
+/** AST 节点：选择（a=左，b=右） */
+const N_ALT = 7
+/** AST 节点：量词 *（a=子节点，b=是否贪婪） */
+const N_STAR = 8
+/** AST 节点：量词 +（a=子节点，b=是否贪婪） */
+const N_PLUS = 9
+/** AST 节点：量词 ?（a=子节点，b=是否贪婪） */
+const N_QUEST = 10
+/** AST 节点：量词 {n,m}（a=子节点，b=最小次数，c=编码后的上界与贪婪位） */
+const N_REPEAT = 11
+
+/** 单次编译允许的最大字节码 int 数（超出判为非法模式，防模式指数膨胀） */
+const RE_MAX_CODE_INTS = 400000
+/** 重复次数上界（{n,m} 中 n/m 上限，见 parseNumber） */
+const RE_MAX_COUNT = 99999
+
+// ================================================================
+// 一、C 层 UTF-8 线性辅助桥接（internal）
+// ================================================================
+
+/**
+ * 函数名：toCodepoints
+ * 功能：把字符串按 UTF-8 线性解码为码点数组（内部辅助，O(n)）
+ * 输入参数：s (string) - 待解码字符串
+ * 输出参数：int[] - 每个元素为一个 Unicode 码点
+ * 修订日期：2026-12-23
+ */
+int[] toCodepoints(string s) {
+    unsafe {
+        return ax_regexp_utf8_codepoints(s)
+    }
+}
+
+/**
+ * 函数名：toOffsets
+ * 功能：计算每个码点对应的字节起始偏移（内部辅助，O(n)）
+ * 输入参数：s (string) - 字符串
+ * 输出参数：int[] - 长度 = 码点数 + 1，末项为字符串字节长度
+ * 修订日期：2026-12-23
+ */
+int[] toOffsets(string s) {
+    unsafe {
+        return ax_regexp_utf8_offsets(s)
+    }
+}
+
+/**
+ * 函数名：sliceBytes
+ * 功能：按字节偏移截取子串（内部辅助，O(切片长度)）
+ * 输入参数：s (string) - 原字符串；from (int) - 起始字节偏移；to (int) - 结束字节偏移（不含）
+ * 输出参数：string - 截取的子串，越界自动钳制
+ * 修订日期：2026-12-23
+ */
+string sliceBytes(string s, int from, int to) {
+    unsafe {
+        return ax_regexp_slice_bytes(s, from, to)
+    }
+}
+
+// ================================================================
+// 二、基础字符工具（internal）
+// ================================================================
+
+/**
+ * 函数名：hexVal
+ * 功能：把 ASCII 十六进制字符转换为数值（内部辅助）
+ * 输入参数：cp (int) - 码点
+ * 输出参数：int - 0..15，非十六进制字符返回 -1
+ * 修订日期：2026-12-23
+ */
+int hexVal(int cp) {
+    if cp >= 48 && cp <= 57 {
+        return cp - 48
+    }
+    if cp >= 65 && cp <= 70 {
+        return cp - 55
+    }
+    if cp >= 97 && cp <= 102 {
+        return cp - 87
+    }
+    return -1
+}
+
+/**
+ * 函数名：foldCp
+ * 功能：ASCII 大小写翻转（内部辅助，只处理 A-Z/a-z）
+ * 输入参数：cp (int) - 码点
+ * 输出参数：int - 翻转大小写后的码点，非 ASCII 字母原样返回
+ * 修订日期：2026-12-23
+ */
+int foldCp(int cp) {
+    if cp >= 65 && cp <= 90 {
+        return cp + 32
+    }
+    if cp >= 97 && cp <= 122 {
+        return cp - 32
+    }
+    return cp
+}
+
+/**
+ * 函数名：isMeta
+ * 功能：判断码点是否为正则元字符（内部辅助，用于 quoteMeta）
+ * 输入参数：cp (int) - 码点
+ * 输出参数：int - 1 表示元字符，0 表示普通字符
+ * 修订日期：2026-12-23
+ */
+int isMeta(int cp) {
+    if cp == 92 || cp == 46 || cp == 43 || cp == 42 || cp == 63 {
+        return 1
+    }
+    if cp == 40 || cp == 41 || cp == 124 || cp == 123 || cp == 125 {
+        return 1
+    }
+    if cp == 91 || cp == 93 || cp == 94 || cp == 36 {
+        return 1
+    }
+    return 0
+}
+
+/**
+ * 函数名：nodeNew
+ * 功能：向扁平 AST 节点表追加一个 4 元节点（内部辅助）
+ * 输入参数：nodes (int[]) - 节点表；ntype (int) - 节点类型；a/b/c (int) - 节点字段
+ * 输出参数：int - 新节点的偏移下标（nodes 下标，4 的倍数）
+ * 修订日期：2026-12-23
+ */
+int nodeNew(ref int[] nodes, int ntype, int a, int b, int c) {
+    int idx = nodes.len()
+    nodes.push(ntype)
+    nodes.push(a)
+    nodes.push(b)
+    nodes.push(c)
+    return idx
+}
+
+/**
+ * 函数名：pushClass
+ * 功能：把字符类区间表追加进字符类表，返回记录偏移（内部辅助）
+ * 输入参数：cls (int[]) - 字符类表；ranges (int[]) - 扁平的 lo,hi 区间对；neg (int) - 是否取反
+ * 输出参数：int - 字符类记录在 cls 中的起始偏移
+ * 修订日期：2026-12-23
+ */
+int pushClass(ref int[] cls, int[] ranges, int neg) {
+    int idx = cls.len()
+    cls.push(neg)
+    cls.push(ranges.len() / 2)
+    int k = 0
+    for k < ranges.len() {
+        cls.push(ranges[k])
+        k = k + 1
+    }
+    return idx
+}
+
+/**
+ * 函数名：shorthandKind
+ * 功能：识别转义缩写字母对应的字符类种别（内部辅助）
+ * 输入参数：d (int) - 反斜杠后的码点
+ * 输出参数：int - 0=\d 1=\D 2=\w 3=\W 4=\s 5=\S，非缩写返回 -1
+ * 修订日期：2026-12-23
+ */
+int shorthandKind(int d) {
+    if d == 100 {
+        return 0
+    }
+    if d == 68 {
+        return 1
+    }
+    if d == 119 {
+        return 2
+    }
+    if d == 87 {
+        return 3
+    }
+    if d == 115 {
+        return 4
+    }
+    if d == 83 {
+        return 5
+    }
+    return -1
+}
+
+/**
+ * 函数名：addShorthand
+ * 功能：把字符类缩写展开为区间对追加到 ranges（内部辅助）
+ * 输入参数：ranges (int[]) - 扁平区间对数组；which (int) - 种别 0..5
+ * 输出参数：无（原地修改 ranges）
+ * 修订日期：2026-12-23
+ */
+void addShorthand(ref int[] ranges, int which) {
+    if which == 0 {
+        // \d: 0-9
+        ranges.push(48)
+        ranges.push(57)
+    } else if which == 1 {
+        // \D: 除 0-9 之外的全部码点
+        ranges.push(0)
+        ranges.push(47)
+        ranges.push(58)
+        ranges.push(1114111)
+    } else if which == 2 {
+        // \w: 0-9 A-Z _ a-z
+        ranges.push(48)
+        ranges.push(57)
+        ranges.push(65)
+        ranges.push(90)
+        ranges.push(95)
+        ranges.push(95)
+        ranges.push(97)
+        ranges.push(122)
+    } else if which == 3 {
+        // \W: 除单词字符之外的全部码点
+        ranges.push(0)
+        ranges.push(47)
+        ranges.push(58)
+        ranges.push(64)
+        ranges.push(91)
+        ranges.push(94)
+        ranges.push(96)
+        ranges.push(96)
+        ranges.push(123)
+        ranges.push(1114111)
+    } else if which == 4 {
+        // \s: \t \n \v \f \r 与空格
+        ranges.push(9)
+        ranges.push(13)
+        ranges.push(32)
+        ranges.push(32)
+    } else if which == 5 {
+        // \S: 除空白之外的全部码点
+        ranges.push(0)
+        ranges.push(8)
+        ranges.push(14)
+        ranges.push(31)
+        ranges.push(33)
+        ranges.push(1114111)
+    }
+}
+
+// ================================================================
+// 三、模式解析（递归下降 → AST）
+// ================================================================
+
+/**
+ * 函数名：peek
+ * 功能：查看模式串当前码点但不前进（内部辅助）
+ * 输入参数：pat (int[]) - 模式码点数组；st (int[]) - 解析状态
+ * 输出参数：int - 当前码点，到达末尾返回 -1
+ * 修订日期：2026-12-23
+ */
+int peek(int[] pat, int[] st) {
+    if st[0] >= pat.len() {
+        return -1
+    }
+    return pat[st[0]]
+}
+
+/**
+ * 函数名：readHex
+ * 功能：读取固定个十六进制数字（内部辅助）
+ * 输入参数：pat (int[]) - 模式码点数组；st (int[]) - 解析状态；count (int) - 位数
+ * 输出参数：int - 解析出的数值，失败返回 -1
+ * 修订日期：2026-12-23
+ */
+int readHex(int[] pat, int[] st, int count) {
+    int v = 0
+    int k = 0
+    for k < count {
+        int c = peek(pat, st)
+        if c < 0 {
+            return -1
+        }
+        int d = hexVal(c)
+        if d < 0 {
+            return -1
+        }
+        v = v * 16 + d
+        st[0] = st[0] + 1
+        k = k + 1
+    }
+    return v
+}
+
+/**
+ * 函数名：decodeEscape
+ * 功能：解码反斜杠后的单字符转义（\n \r \t \f \v \a \xHH \uHHHH 或标点字面量）（内部辅助）
+ * 输入参数：d (int) - 反斜杠后的码点；pat (int[]) - 模式码点数组；st (int[]) - 解析状态
+ * 输出参数：int - 解码出的码点，非法转义返回 -1
+ * 修订日期：2026-12-23
+ */
+int decodeEscape(int d, int[] pat, int[] st) {
+    if d == 110 {
+        return 10
+    }
+    if d == 114 {
+        return 13
+    }
+    if d == 116 {
+        return 9
+    }
+    if d == 102 {
+        return 12
+    }
+    if d == 118 {
+        return 11
+    }
+    if d == 97 {
+        return 7
+    }
+    if d == 120 {
+        return readHex(pat, st, 2)
+    }
+    if d == 117 {
+        return readHex(pat, st, 4)
+    }
+    if (d >= 48 && d <= 57) || (d >= 65 && d <= 90) || (d >= 97 && d <= 122) {
+        // 未识别的字母/数字转义按 Go 语义判为非法
+        return -1
+    }
+    return d
+}
+
+/**
+ * 函数名：parseNumber
+ * 功能：解析量词中的十进制数字（内部辅助）
+ * 输入参数：pat (int[]) - 模式码点数组；st (int[]) - 解析状态
+ * 输出参数：int - 数字值，无数字返回 -1，超上限置错误标志
+ * 修订日期：2026-12-23
+ */
+int parseNumber(int[] pat, int[] st) {
+    int c = peek(pat, st)
+    if c < 48 || c > 57 {
+        return -1
+    }
+    int v = 0
+    int digits = 0
+    int more = 1
+    for more == 1 {
+        c = peek(pat, st)
+        if c < 48 || c > 57 {
+            more = 0
+        } else {
+            if digits < 5 {
+                v = v * 10 + (c - 48)
+            }
+            digits = digits + 1
+            st[0] = st[0] + 1
+        }
+    }
+    if digits > 5 {
+        st[1] = 1
+        return RE_MAX_COUNT
+    }
+    return v
+}
+
+/**
+ * 函数名：parseGreedy
+ * 功能：解析量词后的惰性标记 `?`（内部辅助）
+ * 输入参数：pat (int[]) - 模式码点数组；st (int[]) - 解析状态
+ * 输出参数：int - 1 表示贪婪，0 表示惰性
+ * 修订日期：2026-12-23
+ */
+int parseGreedy(int[] pat, int[] st) {
+    if peek(pat, st) == 63 {
+        st[0] = st[0] + 1
+        return 0
+    }
+    return 1
+}
+
+/**
+ * 函数名：parseClass
+ * 功能：解析字符类 [...]（内部辅助）
+ * 输入参数：pat (int[]) - 模式码点数组；st (int[]) - 解析状态；
+ *          nodes (int[]) - AST 节点表；cls (int[]) - 字符类表
+ * 输出参数：int - N_CLASS 节点下标，语法错误时置 st[1]
+ * 修订日期：2026-12-23
+ */
+int parseClass(int[] pat, int[] st, ref int[] nodes, ref int[] cls) {
+    int flags = st[2]
+    st[0] = st[0] + 1
+    int neg = 0
+    if peek(pat, st) == 94 {
+        neg = 1
+        st[0] = st[0] + 1
+    }
+    int[] ranges = []
+    int first = 1
+    int closed = 0
+    for st[1] == 0 {
+        int c = peek(pat, st)
+        if c < 0 {
+            break
+        }
+        if c == 93 && first == 0 {
+            st[0] = st[0] + 1
+            closed = 1
+            break
+        }
+        int lo = 0
+        int which = -1
+        if c == 92 {
+            st[0] = st[0] + 1
+            int d = peek(pat, st)
+            if d < 0 {
+                st[1] = 1
+                break
+            }
+            st[0] = st[0] + 1
+            which = shorthandKind(d)
+            if which < 0 {
+                lo = decodeEscape(d, pat, st)
+                if lo < 0 {
+                    st[1] = 1
+                    break
+                }
+            }
+        } else {
+            lo = c
+            st[0] = st[0] + 1
+        }
+        first = 0
+        if which >= 0 {
+            addShorthand(&mut ranges, which)
+            continue
+        }
+        // 检查区间 a-z：'-' 后不是 ']' 也不是末尾
+        if peek(pat, st) == 45 {
+            int savePos = st[0]
+            st[0] = st[0] + 1
+            int nc = peek(pat, st)
+            if nc >= 0 && nc != 93 {
+                int hi = 0
+                int bad = 0
+                if nc == 92 {
+                    st[0] = st[0] + 1
+                    int d2 = peek(pat, st)
+                    if d2 < 0 {
+                        st[1] = 1
+                        break
+                    }
+                    st[0] = st[0] + 1
+                    if shorthandKind(d2) >= 0 {
+                        bad = 1
+                    } else {
+                        hi = decodeEscape(d2, pat, st)
+                        if hi < 0 {
+                            bad = 1
+                        }
+                    }
+                } else {
+                    hi = nc
+                    st[0] = st[0] + 1
+                }
+                if bad == 1 || hi < lo {
+                    st[1] = 1
+                    break
+                }
+                ranges.push(lo)
+                ranges.push(hi)
+                continue
+            }
+            // '-' 为字面量：回退到 '-' 本身，下次循环按普通字符处理
+            st[0] = savePos
+            ranges.push(lo)
+            ranges.push(lo)
+            continue
+        }
+        ranges.push(lo)
+        ranges.push(lo)
+    }
+    if closed == 0 && st[1] == 0 {
+        st[1] = 1
+    }
+    int idx = pushClass(&mut cls, ranges, neg)
+    return nodeNew(&mut nodes, N_CLASS, idx, flags, 0)
+}
+
+/**
+ * 函数名：parseAtom
+ * 功能：解析单个原子（字面量、字符类、分组、锚点、转义）（内部辅助）
+ * 输入参数：pat (int[]) - 模式码点数组；st (int[]) - 解析状态；
+ *          nodes (int[]) - AST 节点表；cls (int[]) - 字符类表
+ * 输出参数：int - 原子 AST 节点下标
+ * 修订日期：2026-12-23
+ */
+int parseAtom(int[] pat, int[] st, ref int[] nodes, ref int[] cls) {
+    int c = peek(pat, st)
+    int flags = st[2]
+    if c < 0 {
+        st[1] = 1
+        return nodeNew(&mut nodes, N_EMPTY, 0, 0, 0)
+    }
+    if c == 40 {
+        // 分组 / 内联标志
+        st[0] = st[0] + 1
+        if peek(pat, st) == 63 {
+            st[0] = st[0] + 1
+            int add = 0
+            int rem = 0
+            int negFlag = 0
+            int closed = 0
+            int scoped = 0
+            for st[1] == 0 {
+                int d = peek(pat, st)
+                if d < 0 {
+                    st[1] = 1
+                    break
+                }
+                if d == 41 {
+                    st[0] = st[0] + 1
+                    closed = 1
+                    break
+                }
+                if d == 58 {
+                    st[0] = st[0] + 1
+                    scoped = 1
+                    break
+                }
+                if d == 45 {
+                    negFlag = 1
+                    st[0] = st[0] + 1
+                } else if d == 105 {
+                    if negFlag == 1 {
+                        rem = rem | FLAG_FOLD
+                    } else {
+                        add = add | FLAG_FOLD
+                    }
+                    st[0] = st[0] + 1
+                } else if d == 109 {
+                    if negFlag == 1 {
+                        rem = rem | FLAG_MULTI
+                    } else {
+                        add = add | FLAG_MULTI
+                    }
+                    st[0] = st[0] + 1
+                } else if d == 115 {
+                    if negFlag == 1 {
+                        rem = rem | FLAG_DOTALL
+                    } else {
+                        add = add | FLAG_DOTALL
+                    }
+                    st[0] = st[0] + 1
+                } else {
+                    st[1] = 1
+                    break
+                }
+            }
+            if st[1] != 0 {
+                return nodeNew(&mut nodes, N_EMPTY, 0, 0, 0)
+            }
+            int newFlags = (st[2] | add) & (7 ^ (rem & 7))
+            if closed == 1 {
+                // 全局标志指令 (?ims)
+                st[2] = newFlags
+                return nodeNew(&mut nodes, N_EMPTY, 0, 0, 0)
+            }
+            if scoped == 0 {
+                st[1] = 1
+                return nodeNew(&mut nodes, N_EMPTY, 0, 0, 0)
+            }
+            // 作用域标志 (?ims:...) 或 (?:...)
+            int saved = st[2]
+            st[2] = newFlags
+            int inner = parseAlt(pat, st, &mut nodes, &mut cls)
+            st[2] = saved
+            if peek(pat, st) != 41 {
+                st[1] = 1
+            } else {
+                st[0] = st[0] + 1
+            }
+            return inner
+        }
+        int inner2 = parseAlt(pat, st, &mut nodes, &mut cls)
+        if peek(pat, st) != 41 {
+            st[1] = 1
+        } else {
+            st[0] = st[0] + 1
+        }
+        return inner2
+    }
+    if c == 91 {
+        return parseClass(pat, st, &mut nodes, &mut cls)
+    }
+    if c == 46 {
+        st[0] = st[0] + 1
+        return nodeNew(&mut nodes, N_ANY, 0, flags, 0)
+    }
+    if c == 94 {
+        st[0] = st[0] + 1
+        return nodeNew(&mut nodes, N_BOL, 0, flags, 0)
+    }
+    if c == 36 {
+        st[0] = st[0] + 1
+        return nodeNew(&mut nodes, N_EOL, 0, flags, 0)
+    }
+    if c == 92 {
+        st[0] = st[0] + 1
+        int d = peek(pat, st)
+        if d < 0 {
+            st[1] = 1
+            return nodeNew(&mut nodes, N_EMPTY, 0, 0, 0)
+        }
+        st[0] = st[0] + 1
+        int which = shorthandKind(d)
+        if which >= 0 {
+            int[] ranges = []
+            addShorthand(&mut ranges, which)
+            int idx = pushClass(&mut cls, ranges, 0)
+            return nodeNew(&mut nodes, N_CLASS, idx, flags, 0)
+        }
+        int cp = decodeEscape(d, pat, st)
+        if cp < 0 {
+            st[1] = 1
+            return nodeNew(&mut nodes, N_EMPTY, 0, 0, 0)
+        }
+        return nodeNew(&mut nodes, N_LIT, cp, flags, 0)
+    }
+    if c == 42 || c == 43 || c == 63 {
+        // 量词前没有可重复的对象
+        st[1] = 1
+        st[0] = st[0] + 1
+        return nodeNew(&mut nodes, N_EMPTY, 0, 0, 0)
+    }
+    st[0] = st[0] + 1
+    return nodeNew(&mut nodes, N_LIT, c, flags, 0)
+}
+
+/**
+ * 函数名：parseRepeat
+ * 功能：解析原子及其后的量词（* + ? {n,m} 与惰性 ?）（内部辅助）
+ * 输入参数：pat (int[]) - 模式码点数组；st (int[]) - 解析状态；
+ *          nodes (int[]) - AST 节点表；cls (int[]) - 字符类表
+ * 输出参数：int - 量词 AST 节点下标
+ * 修订日期：2026-12-23
+ */
+int parseRepeat(int[] pat, int[] st, ref int[] nodes, ref int[] cls) {
+    int atom = parseAtom(pat, st, &mut nodes, &mut cls)
+    if st[1] != 0 {
+        return atom
+    }
+    int c = peek(pat, st)
+    if c == 42 {
+        st[0] = st[0] + 1
+        int greedy = parseGreedy(pat, st)
+        return nodeNew(&mut nodes, N_STAR, atom, greedy, 0)
+    }
+    if c == 43 {
+        st[0] = st[0] + 1
+        int greedy = parseGreedy(pat, st)
+        return nodeNew(&mut nodes, N_PLUS, atom, greedy, 0)
+    }
+    if c == 63 {
+        st[0] = st[0] + 1
+        int greedy = parseGreedy(pat, st)
+        return nodeNew(&mut nodes, N_QUEST, atom, greedy, 0)
+    }
+    if c == 123 {
+        int save = st[0]
+        st[0] = st[0] + 1
+        int lo = parseNumber(pat, st)
+        if lo >= 0 && st[1] == 0 {
+            int hi = lo
+            int ok = 1
+            if peek(pat, st) == 44 {
+                st[0] = st[0] + 1
+                if peek(pat, st) == 125 {
+                    hi = -1
+                } else {
+                    hi = parseNumber(pat, st)
+                    if hi < 0 {
+                        ok = 0
+                    }
+                }
+            }
+            if ok == 1 && st[1] == 0 && peek(pat, st) == 125 {
+                st[0] = st[0] + 1
+                if hi >= 0 && hi < lo {
+                    st[1] = 1
+                    return atom
+                }
+                int greedy = parseGreedy(pat, st)
+                // c 编码：t = (hi < 0 ? 0 : hi + 1)，c = t * 2 + greedy
+                int t = 0
+                if hi >= 0 {
+                    t = hi + 1
+                }
+                return nodeNew(&mut nodes, N_REPEAT, atom, lo, t * 2 + greedy)
+            }
+        }
+        // 不是合法量词：回退，把 '{' 留给后续原子按字面量解析
+        st[0] = save
+        st[1] = 0
+        return atom
+    }
+    return atom
+}
+
+/**
+ * 函数名：parseConcat
+ * 功能：解析连接序列（直到 ) | 或末尾）（内部辅助）
+ * 输入参数：pat (int[]) - 模式码点数组；st (int[]) - 解析状态；
+ *          nodes (int[]) - AST 节点表；cls (int[]) - 字符类表
+ * 输出参数：int - 连接 AST 节点下标
+ * 修订日期：2026-12-23
+ */
+int parseConcat(int[] pat, int[] st, ref int[] nodes, ref int[] cls) {
+    int node = nodeNew(&mut nodes, N_EMPTY, 0, 0, 0)
+    int first = 1
+    for st[1] == 0 {
+        int c = peek(pat, st)
+        if c < 0 || c == 41 || c == 124 {
+            break
+        }
+        int item = parseRepeat(pat, st, &mut nodes, &mut cls)
+        if st[1] != 0 {
+            return node
+        }
+        if first == 1 {
+            node = item
+            first = 0
+        } else {
+            node = nodeNew(&mut nodes, N_CONCAT, node, item, 0)
+        }
+    }
+    return node
+}
+
+/**
+ * 函数名：parseAlt
+ * 功能：解析选择表达式 a|b|c（内部辅助）
+ * 输入参数：pat (int[]) - 模式码点数组；st (int[]) - 解析状态；
+ *          nodes (int[]) - AST 节点表；cls (int[]) - 字符类表
+ * 输出参数：int - 选择 AST 节点下标
+ * 修订日期：2026-12-23
+ */
+int parseAlt(int[] pat, int[] st, ref int[] nodes, ref int[] cls) {
+    int left = parseConcat(pat, st, &mut nodes, &mut cls)
+    if st[1] != 0 {
+        return left
+    }
+    int c = peek(pat, st)
+    for c == 124 {
+        st[0] = st[0] + 1
+        int right = parseConcat(pat, st, &mut nodes, &mut cls)
+        left = nodeNew(&mut nodes, N_ALT, left, right, 0)
+        if st[1] != 0 {
+            return left
+        }
+        c = peek(pat, st)
+    }
+    return left
+}
+
+// ================================================================
+// 四、NFA 字节码编译（AST → int[] 指令序列）
+// ================================================================
+
+/**
+ * 函数名：emit
+ * 功能：追加一条 4 槽指令，返回其 pc（内部辅助）
+ * 输入参数：code (int[]) - 指令缓冲；op/a/b (int) - 操作码与操作数
+ * 输出参数：int - 新指令的 pc（指令序号）
+ * 修订日期：2026-12-23
+ */
+int emit(ref int[] code, int op, int a, int b) {
+    int pc = code.len() / RE_STRIDE
+    code.push(op)
+    code.push(a)
+    code.push(b)
+    code.push(0)
+    return pc
+}
+
+/**
+ * 函数名：patch
+ * 功能：回填指定指令的操作数（内部辅助）
+ * 输入参数：code (int[]) - 指令缓冲；pc (int) - 指令序号；
+ *          which (int) - 1 回填 a，2 回填 b；val (int) - 目标值
+ * 输出参数：无（原地修改 code）
+ * 修订日期：2026-12-23
+ */
+void patch(int[] code, int pc, int which, int val) {
+    code[pc * RE_STRIDE + which] = val
+}
+
+/**
+ * 函数名：compileNode
+ * 功能：把 AST 节点递归编译为 NFA 指令（Thompson 构造）（内部辅助）
+ * 输入参数：nodes (int[]) - AST 节点表；idx (int) - 节点下标；
+ *          code (int[]) - 指令缓冲；st (int[]) - 编译状态（st[1]=1 表示超限）
+ * 输出参数：无（指令追加到 code）
+ * 修订日期：2026-12-23
+ */
+void compileNode(int[] nodes, int idx, ref int[] code, int[] st) {
+    if st[1] != 0 {
+        return
+    }
+    if code.len() > RE_MAX_CODE_INTS {
+        st[1] = 1
+        return
+    }
+    int ntype = nodes[idx]
+    int a = nodes[idx + 1]
+    int b = nodes[idx + 2]
+    int c = nodes[idx + 3]
+    if ntype == N_EMPTY {
+        return
+    }
+    if ntype == N_LIT {
+        emit(&mut code, OP_CHAR, a, b)
+        return
+    }
+    if ntype == N_ANY {
+        emit(&mut code, OP_ANY, 0, b)
+        return
+    }
+    if ntype == N_CLASS {
+        emit(&mut code, OP_CLASS, a, b)
+        return
+    }
+    if ntype == N_BOL {
+        int multi = 0
+        if (b & FLAG_MULTI) != 0 {
+            multi = 1
+        }
+        emit(&mut code, OP_BOL, multi, 0)
+        return
+    }
+    if ntype == N_EOL {
+        int multi = 0
+        if (b & FLAG_MULTI) != 0 {
+            multi = 1
+        }
+        emit(&mut code, OP_EOL, multi, 0)
+        return
+    }
+    if ntype == N_CONCAT {
+        compileNode(nodes, a, &mut code, st)
+        compileNode(nodes, b, &mut code, st)
+        return
+    }
+    if ntype == N_ALT {
+        int splitPc = emit(&mut code, OP_SPLIT, 0, 0)
+        int aStart = code.len() / RE_STRIDE
+        compileNode(nodes, a, &mut code, st)
+        int jmpPc = emit(&mut code, OP_JMP, 0, 0)
+        int bStart = code.len() / RE_STRIDE
+        compileNode(nodes, b, &mut code, st)
+        int after = code.len() / RE_STRIDE
+        patch(code, splitPc, 1, aStart)
+        patch(code, splitPc, 2, bStart)
+        patch(code, jmpPc, 1, after)
+        return
+    }
+    if ntype == N_STAR {
+        int splitPc = emit(&mut code, OP_SPLIT, 0, 0)
+        int bodyStart = code.len() / RE_STRIDE
+        compileNode(nodes, a, &mut code, st)
+        emit(&mut code, OP_JMP, splitPc, 0)
+        int after = code.len() / RE_STRIDE
+        if b != 0 {
+            patch(code, splitPc, 1, bodyStart)
+            patch(code, splitPc, 2, after)
+        } else {
+            patch(code, splitPc, 1, after)
+            patch(code, splitPc, 2, bodyStart)
+        }
+        return
+    }
+    if ntype == N_PLUS {
+        int bodyStart = code.len() / RE_STRIDE
+        compileNode(nodes, a, &mut code, st)
+        int splitPc = emit(&mut code, OP_SPLIT, 0, 0)
+        int after = code.len() / RE_STRIDE
+        if b != 0 {
+            patch(code, splitPc, 1, bodyStart)
+            patch(code, splitPc, 2, after)
+        } else {
+            patch(code, splitPc, 1, after)
+            patch(code, splitPc, 2, bodyStart)
+        }
+        return
+    }
+    if ntype == N_QUEST {
+        int splitPc = emit(&mut code, OP_SPLIT, 0, 0)
+        int bodyStart = code.len() / RE_STRIDE
+        compileNode(nodes, a, &mut code, st)
+        int after = code.len() / RE_STRIDE
+        if b != 0 {
+            patch(code, splitPc, 1, bodyStart)
+            patch(code, splitPc, 2, after)
+        } else {
+            patch(code, splitPc, 1, after)
+            patch(code, splitPc, 2, bodyStart)
+        }
+        return
+    }
+    if ntype == N_REPEAT {
+        // a=子节点 b=min c=t*2+greedy（t=0 表示无上界，否则 max=t-1）
+        int greedy = c % 2
+        int t = c / 2
+        int maxN = -1
+        if t > 0 {
+            maxN = t - 1
+        }
+        int minN = b
+        int k = 0
+        for k < minN {
+            compileNode(nodes, a, &mut code, st)
+            if st[1] != 0 {
+                return
+            }
+            k = k + 1
+        }
+        if maxN < 0 {
+            int splitPc = emit(&mut code, OP_SPLIT, 0, 0)
+            int bodyStart = code.len() / RE_STRIDE
+            compileNode(nodes, a, &mut code, st)
+            emit(&mut code, OP_JMP, splitPc, 0)
+            int after = code.len() / RE_STRIDE
+            if greedy != 0 {
+                patch(code, splitPc, 1, bodyStart)
+                patch(code, splitPc, 2, after)
+            } else {
+                patch(code, splitPc, 1, after)
+                patch(code, splitPc, 2, bodyStart)
+            }
+        } else {
+            int extra = maxN - minN
+            int e = 0
+            for e < extra {
+                int splitPc = emit(&mut code, OP_SPLIT, 0, 0)
+                int bodyStart = code.len() / RE_STRIDE
+                compileNode(nodes, a, &mut code, st)
+                if st[1] != 0 {
+                    return
+                }
+                int after = code.len() / RE_STRIDE
+                if greedy != 0 {
+                    patch(code, splitPc, 1, bodyStart)
+                    patch(code, splitPc, 2, after)
+                } else {
+                    patch(code, splitPc, 1, after)
+                    patch(code, splitPc, 2, bodyStart)
+                }
+                e = e + 1
+            }
+        }
+        return
+    }
+}
+
+// ================================================================
+// 五、NFA 执行（有序 Pike VM，leftmost-first）
+// ================================================================
+
+/**
+ * 函数名：programValid
+ * 功能：校验 int[] 句柄是否为合法的编译后 NFA 程序（内部辅助）
+ * 输入参数：re (int[]) - 句柄
+ * 输出参数：bool - true 表示合法程序
+ * 修订日期：2026-12-23
+ */
+bool programValid(int[] re) {
+    if re.len() < RE_HDR + RE_STRIDE {
+        return false
+    }
+    if re[0] != RE_MAGIC {
+        return false
+    }
+    int nInstr = re[1]
+    if nInstr <= 0 {
+        return false
+    }
+    if re.len() < RE_HDR + nInstr * RE_STRIDE {
+        return false
+    }
+    return true
+}
+
+/**
+ * 函数名：classMatch
+ * 功能：判断码点是否命中字符类（内部辅助，支持取反与 ASCII 忽略大小写）
+ * 输入参数：prog (int[]) - NFA 程序；clsIdx (int) - 字符类在类表中的相对偏移；
+ *          cp (int) - 待匹配码点；fold (int) - 是否忽略 ASCII 大小写
+ * 输出参数：int - 1 表示命中，0 表示未命中
+ * 修订日期：2026-12-23
+ */
+int classMatch(int[] prog, int clsIdx, int cp, int fold) {
+    int base = RE_HDR + prog[1] * RE_STRIDE + clsIdx
+    int neg = prog[base]
+    int nRanges = prog[base + 1]
+    int hit = 0
+    int k = 0
+    for k < nRanges && hit == 0 {
+        int lo = prog[base + 2 + k * 2]
+        int hi = prog[base + 3 + k * 2]
+        if cp >= lo && cp <= hi {
+            hit = 1
+        }
+        k = k + 1
+    }
+    if hit == 0 && fold != 0 {
+        int fp = foldCp(cp)
+        if fp != cp {
+            k = 0
+            for k < nRanges && hit == 0 {
+                int lo = prog[base + 2 + k * 2]
+                int hi = prog[base + 3 + k * 2]
+                if fp >= lo && fp <= hi {
+                    hit = 1
+                }
+                k = k + 1
+            }
+        }
+    }
+    if neg != 0 {
+        hit = 1 - hit
+    }
+    return hit
+}
+
+/**
+ * 函数名：addThread
+ * 功能：把线程按 epsilon 闭包展开并加入有序线程表（内部辅助，DFS 保优先级）
+ * 输入参数：prog (int[]) - NFA 程序；cps (int[]) - 主题码点；pos (int) - 当前码点位置；
+ *          pc (int) - 起始 pc；start (int) - 匹配起始码点位置；gen (int) - 去重代数；
+ *          seen (int[]) - 去重标记（按 pc）；listPc/listSt (int[]) - 目标线程表；
+ *          cnt (int[]) - 目标线程数（cnt[0]）；stkPc/stkSt (int[]) - 显式 DFS 栈
+ * 输出参数：无（追加到 listPc/listSt 并更新 cnt[0]）
+ * 修订日期：2026-12-23
+ */
+void addThread(int[] prog, int[] cps, int pos, int pc, int start, int gen, int[] seen,
+               int[] listPc, int[] listSt, int[] cnt, int[] stkPc, int[] stkSt) {
+    int n = cps.len()
+    int top = 1
+    stkPc[0] = pc
+    stkSt[0] = start
+    for top > 0 {
+        top = top - 1
+        int p = stkPc[top]
+        int s0 = stkSt[top]
+        int running = 1
+        for running == 1 {
+            if seen[p] == gen {
+                running = 0
+            } else {
+                seen[p] = gen
+                int base = RE_HDR + p * RE_STRIDE
+                int op = prog[base]
+                if op == OP_JMP {
+                    p = prog[base + 1]
+                } else if op == OP_SPLIT {
+                    int x = prog[base + 1]
+                    int y = prog[base + 2]
+                    stkPc[top] = y
+                    stkSt[top] = s0
+                    top = top + 1
+                    p = x
+                } else if op == OP_BOL {
+                    int ok = 0
+                    if pos == 0 {
+                        ok = 1
+                    } else if prog[base + 1] != 0 && cps[pos - 1] == 10 {
+                        ok = 1
+                    }
+                    if ok == 1 {
+                        p = p + 1
+                    } else {
+                        running = 0
+                    }
+                } else if op == OP_EOL {
+                    int ok = 0
+                    if pos == n {
+                        ok = 1
+                    } else if prog[base + 1] != 0 && cps[pos] == 10 {
+                        ok = 1
+                    }
+                    if ok == 1 {
+                        p = p + 1
+                    } else {
+                        running = 0
+                    }
+                } else {
+                    int idx = cnt[0]
+                    listPc[idx] = p
+                    listSt[idx] = s0
+                    cnt[0] = idx + 1
+                    running = 0
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 函数名：search
+ * 功能：在码点数组上执行有序 Pike VM 搜索（内部辅助，核心匹配器）
+ * 输入参数：prog (int[]) - NFA 程序；cps (int[]) - 主题码点数组；
+ *          from (int) - 起始搜索位置（码点索引）；
+ *          anchored (int) - 0=普通搜索；1=仅在 from 处启动；2=整串匹配（仅 from 处启动且只接受串尾匹配）
+ * 输出参数：int[] - 两元数组 [start, end]（码点索引，end 不含），无匹配返回 [-1, -1]
+ * 修订日期：2026-12-23
+ */
+int[] search(int[] prog, int[] cps, int from, int anchored) {
+    int m = prog[1]
+    int n = cps.len()
+
+    int[] curPc = [0]
+    curPc.resize(m)
+    int[] curSt = [0]
+    curSt.resize(m)
+    int[] nxtPc = [0]
+    nxtPc.resize(m)
+    int[] nxtSt = [0]
+    nxtSt.resize(m)
+    int[] seen = [0]
+    seen.resize(m)
+    int[] stkPc = [0]
+    stkPc.resize(m)
+    int[] stkSt = [0]
+    stkSt.resize(m)
+    int[] curCnt = [0]
+    int[] nxtCnt = [0]
+
+    int bestS = -1
+    int bestE = -1
+
+    if from < 0 {
+        from = 0
+    }
+    int pos = from
+    int genCur = 1
+
+    addThread(prog, cps, pos, 0, pos, genCur, seen, curPc, curSt, curCnt, stkPc, stkSt)
+    int curCount = curCnt[0]
+
+    for true {
+        if curCount == 0 {
+            if bestS >= 0 {
+                break
+            }
+            if anchored != 0 {
+                break
+            }
+            if pos >= n {
+                break
+            }
+            pos = pos + 1
+            genCur = genCur + 1
+            curCnt[0] = 0
+            addThread(prog, cps, pos, 0, pos, genCur, seen, curPc, curSt, curCnt, stkPc, stkSt)
+            curCount = curCnt[0]
+            continue
+        }
+
+        nxtCnt[0] = 0
+        int genNxt = genCur + 1
+        int i = 0
+        int cut = 0
+        for i < curCount && cut == 0 {
+            int p = curPc[i]
+            int s0 = curSt[i]
+            int base = RE_HDR + p * RE_STRIDE
+            int op = prog[base]
+            if op == OP_MATCH {
+                if anchored == 2 && pos != n {
+                    // 整串匹配模式：非末尾的 MATCH 不算成功，继续尝试低优先级线程
+                } else {
+                    if bestS < 0 || s0 < bestS || (s0 == bestS && pos > bestE) {
+                        bestS = s0
+                        bestE = pos
+                    }
+                    // 遇到匹配：保留更高优先级线程（已进入下一表），丢弃更低优先级线程
+                    cut = 1
+                }
+            } else if pos < n {
+                int cp = cps[pos]
+                int ok = 0
+                if op == OP_CHAR {
+                    int want = prog[base + 1]
+                    if cp == want {
+                        ok = 1
+                    } else if (prog[base + 2] & FLAG_FOLD) != 0 && foldCp(cp) == want {
+                        ok = 1
+                    }
+                } else if op == OP_ANY {
+                    if (prog[base + 2] & FLAG_DOTALL) != 0 || cp != 10 {
+                        ok = 1
+                    }
+                } else if op == OP_CLASS {
+                    int fold = 0
+                    if (prog[base + 2] & FLAG_FOLD) != 0 {
+                        fold = 1
+                    }
+                    if classMatch(prog, prog[base + 1], cp, fold) == 1 {
+                        ok = 1
+                    }
+                }
+                if ok == 1 {
+                    addThread(prog, cps, pos + 1, p + 1, s0, genNxt, seen,
+                              nxtPc, nxtSt, nxtCnt, stkPc, stkSt)
+                }
+            }
+            i = i + 1
+        }
+
+        // 进入下一位置：nxt → cur
+        pos = pos + 1
+        genCur = genNxt
+        int nc = nxtCnt[0]
+        int k = 0
+        for k < nc {
+            curPc[k] = nxtPc[k]
+            curSt[k] = nxtSt[k]
+            k = k + 1
+        }
+        curCnt[0] = nc
+        curCount = nc
+
+        // 未找到匹配、且非锚定时，在 pos 处追加新起点线程（最低优先级）
+        if bestS < 0 && anchored == 0 && pos <= n {
+            addThread(prog, cps, pos, 0, pos, genCur, seen, curPc, curSt, curCnt, stkPc, stkSt)
+            curCount = curCnt[0]
+        }
+        if pos > n {
+            break
+        }
+    }
+
+    int[] res = [-1, -1]
+    if bestS >= 0 {
+        res[0] = bestS
+        res[1] = bestE
+    }
+    return res
+}
+
+// ================================================================
+// 六、导出 API
+// ================================================================
 
 /**
  * 函数名：compile
- * 功能：编译正则表达式模式，返回正则表达式句柄
+ * 功能：编译正则表达式模式，返回 NFA 程序句柄（int[]，可被作用域自动释放）
  * 输入参数：pattern (string) - 正则表达式模式字符串
- * 输出参数：int[] - 正则表达式句柄，编译失败返回空数组
- * 修订日期：2026-12-01
+ * 输出参数：int[] - 编译后的程序句柄；模式非法时返回空数组
+ * 修订日期：2026-12-23
  */
 int[] compile(string pattern) {
-    unsafe {
-        return ax_regexp_compile(pattern)
+    int[] pat = toCodepoints(pattern)
+    int[] st = [0, 0, 0, 0]
+    int[] nodes = []
+    int[] cls = []
+    int root = parseAlt(pat, st, &mut nodes, &mut cls)
+    if st[1] != 0 || st[0] != pat.len() {
+        int[] bad = []
+        return bad
     }
+    int[] code = []
+    st[1] = 0
+    compileNode(nodes, root, &mut code, st)
+    if st[1] != 0 {
+        int[] bad2 = []
+        return bad2
+    }
+    emit(&mut code, OP_MATCH, 0, 0)
+
+    int[] p = []
+    p.push(RE_MAGIC)
+    p.push(code.len() / RE_STRIDE)
+    p.push(0)
+    p.push(0)
+    int i = 0
+    for i < code.len() {
+        p.push(code[i])
+        i = i + 1
+    }
+    i = 0
+    for i < cls.len() {
+        p.push(cls[i])
+        i = i + 1
+    }
+    return p
+}
+
+/**
+ * 函数名：isValid
+ * 功能：判断正则表达式模式是否合法
+ * 输入参数：pattern (string) - 正则表达式模式字符串
+ * 输出参数：bool - true 表示合法，false 表示语法错误
+ * 修订日期：2026-12-23
+ */
+bool isValid(string pattern) {
+    int[] re = compile(pattern)
+    return re.len() > 0
 }
 
 /**
  * 函数名：isMatch
- * 功能：判断字符串 s 是否完全匹配正则表达式 re
- * 输入参数：re (int[]) - 正则表达式句柄；s (string) - 待匹配的字符串
- * 输出参数：int - 1 表示匹配，0 表示不匹配
- * 修订日期：2026-12-01
+ * 功能：判断字符串 s 中是否存在匹配正则 re 的子串（部分匹配，对标 Go regexp.MatchString）
+ * 输入参数：re (int[]) - 正则句柄；s (string) - 待匹配的字符串
+ * 输出参数：int - 1 表示存在匹配，0 表示不匹配或句柄非法
+ * 修订日期：2026-12-23
  */
 int isMatch(int[] re, string s) {
-    unsafe {
-        return ax_regexp_match(re, s)
+    if !programValid(re) {
+        return 0
     }
+    int[] cps = toCodepoints(s)
+    int[] m = search(re, cps, 0, 0)
+    if m[0] >= 0 {
+        return 1
+    }
+    return 0
+}
+
+/**
+ * 函数名：fullMatch
+ * 功能：判断正则 re 是否完整匹配整个字符串 s（等价于 ^(?:re)$）
+ * 输入参数：re (int[]) - 正则句柄；s (string) - 待匹配的字符串
+ * 输出参数：int - 1 表示整串匹配，0 表示不匹配或句柄非法
+ * 修订日期：2026-12-23
+ */
+int fullMatch(int[] re, string s) {
+    if !programValid(re) {
+        return 0
+    }
+    int[] cps = toCodepoints(s)
+    int[] m = search(re, cps, 0, 2)
+    if m[0] == 0 && m[1] == cps.len() {
+        return 1
+    }
+    return 0
+}
+
+/**
+ * 函数名：matches
+ * 功能：一次性便捷匹配：编译模式并判断 s 中是否存在匹配（对标 Go regexp.MatchString）
+ * 输入参数：pattern (string) - 正则表达式模式；s (string) - 待匹配的字符串
+ * 输出参数：int - 1 表示匹配，0 表示不匹配或模式非法
+ * 修订日期：2026-12-23
+ */
+int matches(string pattern, string s) {
+    int[] re = compile(pattern)
+    if re.len() == 0 {
+        return 0
+    }
+    return isMatch(re, s)
 }
 
 /**
  * 函数名：find
- * 功能：在字符串 s 中查找正则表达式 re 的首次匹配位置
- * 输入参数：re (int[]) - 正则表达式句柄；s (string) - 待搜索的字符串
- * 输出参数：int - 匹配起始索引，未找到返回 -1
- * 修订日期：2026-12-01
+ * 功能：查找字符串 s 中正则 re 首次匹配的起始位置（码点索引）
+ * 输入参数：re (int[]) - 正则句柄；s (string) - 待搜索的字符串
+ * 输出参数：int - 匹配起始码点索引，未找到返回 -1
+ * 修订日期：2026-12-23
  */
 int find(int[] re, string s) {
-    unsafe {
-        return ax_regexp_find(re, s)
+    if !programValid(re) {
+        return -1
     }
+    int[] cps = toCodepoints(s)
+    int[] m = search(re, cps, 0, 0)
+    return m[0]
 }
 
 /**
  * 函数名：findIndex
- * 功能：在字符串 s 中查找正则表达式 re 的首次匹配范围 [start, end)
- * 输入参数：re (int[]) - 正则表达式句柄；s (string) - 待搜索的字符串
- * 输出参数：int[] - [start, end) 两个元素，未找到返回 [-1, -1]
- * 修订日期：2026-12-01
+ * 功能：查找字符串 s 中正则 re 首次匹配的范围 [start, end)（码点索引）
+ * 输入参数：re (int[]) - 正则句柄；s (string) - 待搜索的字符串
+ * 输出参数：int[] - 两元数组 [start, end)，未找到或句柄非法返回 [-1, -1]
+ * 修订日期：2026-12-23
  */
 int[] findIndex(int[] re, string s) {
-    unsafe {
-        return ax_regexp_find_index(re, s)
+    if !programValid(re) {
+        int[] none = [-1, -1]
+        return none
     }
+    int[] cps = toCodepoints(s)
+    return search(re, cps, 0, 0)
+}
+
+/**
+ * 函数名：findString
+ * 功能：返回字符串 s 中正则 re 首次匹配到的子串（对标 Go regexp.FindString）
+ * 输入参数：re (int[]) - 正则句柄；s (string) - 待搜索的字符串
+ * 输出参数：string - 匹配到的子串，未找到返回 ""
+ * 修订日期：2026-12-23
+ */
+string findString(int[] re, string s) {
+    if !programValid(re) {
+        return ""
+    }
+    int[] cps = toCodepoints(s)
+    int[] m = search(re, cps, 0, 0)
+    if m[0] < 0 {
+        return ""
+    }
+    int[] off = toOffsets(s)
+    return sliceBytes(s, off[m[0]], off[m[1]])
+}
+
+/**
+ * 函数名：findAllIndex
+ * 功能：查找所有不重叠匹配的码点范围（扁平数组，每两个元素为一组 [start, end)）
+ * 输入参数：re (int[]) - 正则句柄；s (string) - 待搜索的字符串
+ * 输出参数：int[] - 扁平范围数组 [s0, e0, s1, e1, ...]，无匹配返回空数组
+ * 注：与 Go regexp 一致，紧邻前一匹配的空匹配会被忽略
+ * 修订日期：2026-12-23
+ */
+int[] findAllIndex(int[] re, string s) {
+    int[] out = []
+    if !programValid(re) {
+        return out
+    }
+    int[] cps = toCodepoints(s)
+    int n = cps.len()
+    int pos = 0
+    int prevEnd = -1
+    for pos <= n {
+        int[] m = search(re, cps, pos, 0)
+        if m[0] < 0 {
+            break
+        }
+        int a = m[0]
+        int b = m[1]
+        int accept = 1
+        if a == b {
+            if a == prevEnd {
+                accept = 0
+            }
+            pos = a + 1
+        } else {
+            pos = b
+        }
+        prevEnd = b
+        if accept == 1 {
+            out.push(a)
+            out.push(b)
+        }
+    }
+    return out
+}
+
+/**
+ * 函数名：findAll
+ * 功能：返回所有不重叠匹配到的子串（对标 Go regexp.FindAllString）
+ * 输入参数：re (int[]) - 正则句柄；s (string) - 待搜索的字符串
+ * 输出参数：string[] - 匹配子串数组，无匹配返回空数组
+ * 修订日期：2026-12-23
+ */
+string[] findAll(int[] re, string s) {
+    string[] out = []
+    int[] ranges = findAllIndex(re, s)
+    if ranges.len() == 0 {
+        return out
+    }
+    int[] off = toOffsets(s)
+    int i = 0
+    for i < ranges.len() {
+        int a = ranges[i]
+        int b = ranges[i + 1]
+        out.push(sliceBytes(s, off[a], off[b]))
+        i = i + 2
+    }
+    return out
 }
 
 /**
  * 函数名：replace
- * 功能：将字符串 s 中所有匹配 re 的部分替换为 replacement
- * 输入参数：re (int[]) - 正则表达式句柄；s (string) - 原字符串；
- *          replacement (string) - 替换字符串
- * 输出参数：string - 替换后的字符串
- * 修订日期：2026-12-01
+ * 功能：把所有不重叠匹配替换为 replacement（字面量替换，不解析 $ 引用）
+ * 输入参数：re (int[]) - 正则句柄；s (string) - 原字符串；
+ *          replacement (string) - 替换文本（按字面量插入）
+ * 输出参数：string - 替换后的字符串；无匹配时返回 s 的副本
+ * 修订日期：2026-12-23
  */
 string replace(int[] re, string s, string replacement) {
-    unsafe {
-        return ax_regexp_replace(re, s, replacement)
+    int[] ranges = findAllIndex(re, s)
+    if ranges.len() == 0 {
+        return s + ""
     }
+    int[] off = toOffsets(s)
+    int total = off.len() - 1
+    string[] parts = []
+    int prev = 0
+    int i = 0
+    for i < ranges.len() {
+        int a = ranges[i]
+        int b = ranges[i + 1]
+        if a > prev {
+            parts.push(sliceBytes(s, off[prev], off[a]))
+        }
+        parts.push(replacement)
+        prev = b
+        i = i + 2
+    }
+    if prev < total {
+        parts.push(sliceBytes(s, off[prev], off[total]))
+    }
+    if parts.len() == 0 {
+        return ""
+    }
+    return "".join(parts)
+}
+
+/**
+ * 函数名：replaceFirst
+ * 功能：仅把首个匹配替换为 replacement（字面量替换）
+ * 输入参数：re (int[]) - 正则句柄；s (string) - 原字符串；
+ *          replacement (string) - 替换文本
+ * 输出参数：string - 替换后的字符串；无匹配时返回 s 的副本
+ * 修订日期：2026-12-23
+ */
+string replaceFirst(int[] re, string s, string replacement) {
+    if !programValid(re) {
+        return s + ""
+    }
+    int[] cps = toCodepoints(s)
+    int[] m = search(re, cps, 0, 0)
+    if m[0] < 0 {
+        return s + ""
+    }
+    int[] off = toOffsets(s)
+    int total = cps.len()
+    string[] parts = []
+    if m[0] > 0 {
+        parts.push(sliceBytes(s, 0, off[m[0]]))
+    }
+    parts.push(replacement)
+    if m[1] < total {
+        parts.push(sliceBytes(s, off[m[1]], off[total]))
+    }
+    return "".join(parts)
 }
 
 /**
  * 函数名：split
- * 功能：按正则表达式 re 分割字符串 s
- * 输入参数：re (int[]) - 正则表达式句柄；s (string) - 待分割的字符串
+ * 功能：按正则 re 的所有匹配分割字符串 s（等价于 splitN(re, s, -1)）
+ * 输入参数：re (int[]) - 正则句柄；s (string) - 待分割的字符串
  * 输出参数：string[] - 分割后的片段数组
- * 修订日期：2026-12-01
+ * 修订日期：2026-12-23
  */
 string[] split(int[] re, string s) {
-    unsafe {
-        return ax_regexp_split(re, s)
+    return splitN(re, s, -1)
+}
+
+/**
+ * 函数名：splitN
+ * 功能：按正则 re 分割字符串 s，最多返回 n 个片段（对标 Go regexp.Split）
+ * 输入参数：re (int[]) - 正则句柄；s (string) - 待分割的字符串；
+ *          n (int) - 片段数上限：n<0 返回全部；n==0 返回空数组；n>0 至多 n 段
+ * 输出参数：string[] - 分割后的片段数组
+ * 修订日期：2026-12-23
+ */
+string[] splitN(int[] re, string s, int n) {
+    string[] out = []
+    if n == 0 {
+        return out
     }
+    int[] ranges = findAllIndex(re, s)
+    if s.byteLen() == 0 {
+        // 空主题：非空模式（无匹配）按 Go 语义返回 [""]，空模式返回 []
+        if ranges.len() == 0 {
+            out.push("")
+        }
+        return out
+    }
+    int[] off = toOffsets(s)
+    int total = off.len() - 1
+    int beg = 0
+    int end = 0
+    int i = 0
+    for i < ranges.len() {
+        if n > 0 && out.len() >= n - 1 {
+            break
+        }
+        int a = ranges[i]
+        int b = ranges[i + 1]
+        end = a
+        // 与 Go regexp.Split 一致：位于串首的空匹配（match[1]==0）不产生前导空串
+        if b != 0 {
+            out.push(sliceBytes(s, off[beg], off[a]))
+        }
+        beg = b
+        i = i + 2
+    }
+    if end != total {
+        out.push(sliceBytes(s, off[beg], off[total]))
+    }
+    return out
+}
+
+/**
+ * 函数名：quoteMeta
+ * 功能：转义字符串 s 中的全部正则元字符，使结果可被 compile 当作字面量模式
+ * 输入参数：s (string) - 原始字符串
+ * 输出参数：string - 转义后的模式字符串
+ * 修订日期：2026-12-23
+ */
+string quoteMeta(string s) {
+    int[] cps = toCodepoints(s)
+    int n = cps.len()
+    int has = 0
+    int i = 0
+    for i < n {
+        if isMeta(cps[i]) == 1 {
+            has = 1
+            break
+        }
+        i = i + 1
+    }
+    if has == 0 {
+        return s + ""
+    }
+    int[] off = toOffsets(s)
+    string[] parts = []
+    int prev = 0
+    i = 0
+    for i < n {
+        if isMeta(cps[i]) == 1 {
+            if i > prev {
+                parts.push(sliceBytes(s, off[prev], off[i]))
+            }
+            parts.push("\\")
+            parts.push(sliceBytes(s, off[i], off[i + 1]))
+            prev = i + 1
+        }
+        i = i + 1
+    }
+    if prev < n {
+        parts.push(sliceBytes(s, off[prev], off[n]))
+    }
+    return "".join(parts)
 }
 
 /**
  * 函数名：regexp_free
- * 功能：释放正则表达式句柄 re 占用的资源
- * 输入参数：re (int[]) - 正则表达式句柄
+ * 功能：兼容旧 API 的释放函数；当前句柄为纯 ax int[] 由作用域自动释放，本函数为空操作
+ * 输入参数：re (int[]) - 正则句柄（可忽略）
  * 输出参数：无
- * 修订日期：2026-12-01
+ * 修订日期：2026-12-23
  */
 void regexp_free(int[] re) {
-    unsafe {
-        ax_regexp_free(re)
-    }
+    re.len()
 }
