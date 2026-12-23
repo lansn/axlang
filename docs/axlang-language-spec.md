@@ -398,7 +398,7 @@ int? z = null;        // nullable
 - `:=` is statement-level only (inside a function body; use `var` or an explicit type at module level, otherwise `E3024`). It coexists with `var`; both use the same type-inference path.
 - `:=` requires an initializer (`E3002`); line continuation is supported, e.g. `name :=\n  42`.
 - Multiple variables `a, b := v1, v2` require matching counts (`E4027`).
-- `var` can only be used for local variables (`E3006`).
+- `var` can be used for local variables and module-level (global variables), syntax unified: `var x = 1`. Module-level `var` generates a global variable, see §3.2.9.
 - Variable declaration must have an initializer (`E3002`).
 - `var` / `:=` cannot infer type from `null` (`E4007`).
 - Unused local variables report warning `W1005`.
@@ -412,7 +412,7 @@ const float PI = 3.14;
 
 - `const` initializer must be a constant expression (`E3003`).
 - Cannot assign to `const` (`E3005`).
-- Module-level `const` is usable; statement-level `const` is isomorphic to module-level.
+- `const` can be used for local constants and module-level (global constants), syntax unified: `const x = 1`. Module-level `const` is isomorphic to statement-level `const`.
 
 #### 3.2.3 Type Alias
 
@@ -530,19 +530,20 @@ extern "C" {
 
 #### 3.2.9 Global Variables and Global Arrays
 
-Module-level (file top-level) declares global variables using `var` (type inference) or explicit type. The `global` keyword is abolished and no longer used. Global variables are generated at the C layer as `{module_prefix}__{variable name}`, read/written using the same global name, and do not produce `v_<name>` style local variable name conflicts.
+Module-level (file top-level) declares global variables/constants using `var` (type inference) or `const` (constant), with syntax identical to local variable declaration (`var x = 1` / `const x = 1`). The `global` keyword is abolished and no longer used. Global variables are generated at the C layer as `{module_prefix}__{variable name}`, read/written using the same global name, and do not produce `v_<name>` style local variable name conflicts.
 
 ```ax
 var count = 0;              // scalar global variable, type inferred as int, C layer {prefix}__count
+const MAX = 100;            // global constant, compile-time evaluated
 int buf[5];                 // fixed-length global array, explicit type, C layer {prefix}__buf[5]
 int buf2[sizeof(int)];      // array length can use sizeof constant expression (see §5.3.1)
 string name = "ax";         // reference-type global variable
 ```
 
 - `var` may omit the type (inferred), or write an explicit type (e.g. `int buf[5]`)
+- `const` initializer must be a constant expression (`E3003`); cannot be reassigned (`E3005`)
 - Array suffix `[expr]` can be written as fixed length `int buf[5]`, or compile-time constant expression `int buf[sizeof(int)]`
 - Global array index access `buf[i]` generates `{prefix}__buf.v[i]` (consistent with fixed-length array C layer expansion)
-- Global variables cannot be declared outside module level (`var` is local-only, `E3006`)
 - Cross-module access to global variables requires the symbol marked `public`, otherwise `E3013`
 
 ### 3.3 Expressions
