@@ -1,0 +1,120 @@
+// tests/core/run/var_decl_all_types_test.ax
+// 覆盖 axlang 所有基本类型的变量声明语法
+// 类型列表：bool, byte, int, int64, int8, int16, int32, uint, uint64, uint8, uint16, uint32, float, float64, float32, decimal, string
+// （object 类型因不支持 null 初始化，此处不作变量声明测试）
+
+int main() {
+    // --- 带类型注解的 var 声明（窄类型需显式转换）---
+    var a_bool: bool = true
+    var a_byte: byte = uint8(255)
+    var a_int: int = 42
+    var a_int64: int64 = 9223372036854775807
+    var a_int8: int8 = int8(-128)
+    var a_int16: int16 = int16(32767)
+    var a_int32: int32 = int32(2147483647)
+    var a_uint: uint = uint(4294967295)
+    var a_uint64: uint64 = 18446744073709551615
+    var a_uint8: uint8 = uint8(255)
+    var a_uint16: uint16 = uint16(65535)
+    var a_uint32: uint32 = uint32(4294967295)
+    var a_float: float64 = 3.14
+    var a_float64: float64 = 3.141592653589793
+    var a_float32: float32 = float32(1.5)
+    var a_decimal: decimal = 123.456d
+    var a_string: string = "hello"
+
+    // --- 类型推断的 var 声明（无显式类型）---
+    var b_bool = true
+    var b_byte = uint8(255)
+    var b_int = 42
+    var b_int64 = 9223372036854775807
+    var b_int8 = int8(-128)
+    var b_int16 = int16(32767)
+    var b_int32 = int32(2147483647)
+    var b_uint = uint(4294967295)
+    var b_uint64 = 18446744073709551615
+    var b_uint8 = uint8(255)
+    var b_uint16 = uint16(65535)
+    var b_uint32 = uint32(4294967295)
+    var b_float = 3.14
+    var b_float64 = 3.141592653589793
+    var b_float32 = float32(1.5)
+    var b_decimal = 123.456d
+    var b_string = "hello"
+
+    // --- 常量声明（bool=false 会触发编译期断言，故用 true）---
+    const c_bool: bool = true
+    const c_byte: byte = 0
+    const c_int: int = 0
+    const c_int64: int64 = 0
+    const c_int8: int8 = 0
+    const c_int16: int16 = 0
+    const c_int32: int32 = 0
+    const c_uint: uint = 0
+    const c_uint64: uint64 = 0
+    const c_uint8: uint8 = 0
+    const c_uint16: uint16 = 0
+    const c_uint32: uint32 = 0
+    const c_float: float = 0.0
+    const c_float64: float64 = 0.0
+    const c_float32: float32 = 0.0
+    const c_decimal: decimal = 0.0d
+    const c_string: string = ""
+
+    // 使用所有变量，避免未使用
+    println(a_bool)
+    println(a_byte)
+    println(a_int)
+    println(a_int64)
+    println(a_int8)
+    println(a_int16)
+    println(a_int32)
+    println(a_uint)
+    println(a_uint64)
+    println(a_uint8)
+    println(a_uint16)
+    println(a_uint32)
+    println(a_float)
+    println(a_float64)
+    println(a_float32)
+    println(a_decimal)
+    println(a_string)
+
+    println(b_bool)
+    println(b_byte)
+    println(b_int)
+    println(b_int64)
+    println(b_int8)
+    println(b_int16)
+    println(b_int32)
+    println(b_uint)
+    println(b_uint64)
+    println(b_uint8)
+    println(b_uint16)
+    println(b_uint32)
+    println(b_float)
+    println(b_float64)
+    println(b_float32)
+    println(b_decimal)
+    println(b_string)
+
+    println(c_bool)
+    println(c_byte)
+    println(c_int)
+    println(c_int64)
+    println(c_int8)
+    println(c_int16)
+    println(c_int32)
+    println(c_uint)
+    println(c_uint64)
+    println(c_uint8)
+    println(c_uint16)
+    println(c_uint32)
+    println(c_float)
+    println(c_float64)
+    println(c_float32)
+    println(c_decimal)
+    println(c_string)
+
+    return 0
+}

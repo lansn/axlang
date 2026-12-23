@@ -70,31 +70,19 @@ pub fn complete(content: &str, byte_offset: usize, path: &str) -> Vec<serde_json
                     items.push(completion_item_to_json(kw, 1, None, None));
                 }
             }
-            // 从文档中提取已定义的标识符（简化：扫描 var/fn/class/struct 声明）
-            for (line_idx, l) in content.lines().enumerate() {
-                let trimmed = l.trim();
-                if let Some(rest) = trimmed.strip_prefix("var ") {
-                    let name = rest.split_whitespace().next().unwrap_or("");
+            // 从文档中提取已定义的标识符（使用 axlang 声明语法）
+            for l in content.lines() {
+                if let Some((name, kind, _col)) = find_declaration(l) {
                     if name.starts_with(prefix) && !name.is_empty() {
-                        items.push(completion_item_to_json(name, 6, Some("变量"), None)); // Variable = 6
-                    }
-                }
-                if let Some(rest) = trimmed.strip_prefix("fn ") {
-                    let name = rest.split_whitespace().next().unwrap_or("");
-                    if name.starts_with(prefix) && !name.is_empty() {
-                        items.push(completion_item_to_json(name, 12, Some("函数"), None)); // Function = 12
-                    }
-                }
-                if let Some(rest) = trimmed.strip_prefix("class ") {
-                    let name = rest.split_whitespace().next().unwrap_or("");
-                    if name.starts_with(prefix) && !name.is_empty() {
-                        items.push(completion_item_to_json(name, 5, Some("类"), None)); // Class = 5
-                    }
-                }
-                if let Some(rest) = trimmed.strip_prefix("struct ") {
-                    let name = rest.split_whitespace().next().unwrap_or("");
-                    if name.starts_with(prefix) && !name.is_empty() {
-                        items.push(completion_item_to_json(name, 15, Some("结构体"), None)); // Struct = 15
+                        let (item_kind, detail) = match kind {
+                            "变量" => (6, Some("变量")),      // Variable = 6
+                            "函数" => (12, Some("函数")),      // Function = 12
+                            "结构体" => (15, Some("结构体")),  // Struct = 15
+                            "枚举" => (5, Some("枚举")),       // Class/Enum ≈ 5
+                            "类" => (5, Some("类")),           // Class = 5
+                            _ => (1, None),
+                        };
+                        items.push(completion_item_to_json(name, item_kind, detail, None));
                     }
                 }
             }
@@ -319,32 +307,141 @@ pub fn signature_help(content: &str, byte_offset: usize, path: &str) -> Vec<serd
     vec![]
 }
 
-/// 查找光标下标识符的定义位置（简化：同文件内查找 var/fn/class/struct 声明）。
+/// 在一行中查找声明模式，返回 (名称, 类型描述, 名称在原始行中的列偏移)。
+/// 支持 axlang 语法：
+///   - `var name` / `var name:type` / `var name = expr` / `var name;`
+///   - `[fn] ret_type name(params) {`  （fn 关键字可选）
+///   - `struct name {` / `enum name {` / `class name {`
+fn find_declaration(line: &str) -> Option<(&str, &str, usize)> {
+    let trimmed = line.trim();
+    let line_start = line.len() - trimmed.len(); // 缩进列数
+
+    // ---- var name ... ----
+    if let Some(rest) = trimmed.strip_prefix("var ") {
+        // 名称截止于 =、:、;、空白或行尾
+        let name_len = rest
+            .find(|c: char| c == '=' || c == ':' || c == ';' || c.is_whitespace())
+            .unwrap_or(rest.len());
+        let name = rest[..name_len].trim();
+        if !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+            let col = line_start + 4 + rest[..name_len].chars().count(); // "var " = 4 chars
+            return Some((name, "变量", col));
+        }
+    }
+
+    // ---- [fn] ret_type name(params) { ----
+    // 先处理显式 fn 关键字
+    if let Some(rest) = trimmed.strip_prefix("fn ") {
+        // 跳过可选的返回类型（fn foo() 或 fn int foo()）
+        let after_fn = rest.trim_start();
+        let name = extract_ident_before_paren(after_fn)?;
+        let col = line_start + 3 + (rest.len() - after_fn.len()) + name_start_col(after_fn, name);
+        return Some((name, "函数", col));
+    }
+
+    // 无 fn 关键字：ret_type name(params) {
+    // 找到第一个 '('，其前一个空白分隔的词为函数名
+    if let Some(paren_pos) = trimmed.find('(') {
+        let before_paren = trimmed[..paren_pos].trim_end();
+        if let Some((_, name)) = before_paren.rsplit_once(char::is_whitespace) {
+            let name_start = before_paren.len() - name.len();
+            // 确保 name 是合法标识符，且前面有类型部分（避免把表达式行误判）
+            if !name.is_empty()
+                && name.chars().all(|c| c.is_alphanumeric() || c == '_')
+                && name_start > 0
+            {
+                let col = line_start + name_start;
+                return Some((name, "函数", col));
+            }
+        }
+    }
+
+    // ---- struct name { ----
+    if let Some(rest) = trimmed.strip_prefix("struct ") {
+        let name = extract_ident_before_brace_or_space(rest)?;
+        let col = line_start + 8 + rest.find(name).unwrap_or(0); // "struct " = 8 chars
+        return Some((name, "结构体", col));
+    }
+
+    // ---- enum name { ----
+    if let Some(rest) = trimmed.strip_prefix("enum ") {
+        let name = extract_ident_before_brace_or_space(rest)?;
+        let col = line_start + 6 + rest.find(name).unwrap_or(0); // "enum " = 6 chars
+        return Some((name, "枚举", col));
+    }
+
+    // ---- class name { ----
+    if let Some(rest) = trimmed.strip_prefix("class ") {
+        let name = extract_ident_before_brace_or_space(rest)?;
+        let col = line_start + 7 + rest.find(name).unwrap_or(0); // "class " = 7 chars
+        return Some((name, "类", col));
+    }
+
+    None
+}
+
+/// 从字符串中提取紧跟在 '(' 之前的标识符名（用于 fn/函数声明）。
+fn extract_ident_before_paren(s: &str) -> Option<&str> {
+    let paren_pos = s.find('(')?;
+    let before = s[..paren_pos].trim_end();
+    let (_, name) = before.rsplit_once(char::is_whitespace)?;
+    if name.is_empty() || !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+        return None;
+    }
+    Some(name)
+}
+
+/// 计算 s 中 name 首次出现的列偏移（相对于 s 开始）。
+fn name_start_col(s: &str, name: &str) -> usize {
+    s.find(name).unwrap_or(0)
+}
+
+/// 从 rest 中提取紧跟关键字后的标识符名（截止于空白、{ 或行尾）。
+fn extract_ident_before_brace_or_space(rest: &str) -> Option<&str> {
+    let name_len = rest
+        .find(|c: char| c.is_whitespace() || c == '{')
+        .unwrap_or(rest.len());
+    let name = rest[..name_len].trim();
+    if name.is_empty() || !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+        return None;
+    }
+    Some(name)
+}
+
+/// 提取光标下的标识符文本。
+fn ident_at(content: &str, line: usize, col: usize) -> Option<String> {
+    let line_content = content.lines().nth(line).unwrap_or("");
+    let col = col.min(line_content.len());
+    let before = &line_content[..col];
+    let after = &line_content[col..];
+    let ident_start = before
+        .rfind(|c: char| !c.is_alphanumeric() && c != '_')
+        .map_or(0, |p| p + 1);
+    // ident_end 是 after 子串内的偏移，需加 col 转为 line_content 中的绝对位置
+    let ident_end_offset = after
+        .find(|c: char| !c.is_alphanumeric() && c != '_')
+        .unwrap_or(after.len());
+    let ident_end = col + ident_end_offset;
+    let ident = &line_content[ident_start..ident_end];
+    if ident.is_empty() {
+        None
+    } else {
+        Some(ident.to_string())
+    }
+}
+
+/// 查找光标下标识符的定义位置（同文件内查找 var/fn/struct/enum/class 声明）。
 pub fn find_definition(content: &str, byte_offset: usize, path: &str) -> Option<(u32, u32)> {
     let _ = path; // 占位
     let (line, col) = byte_offset_to_line_col(content, byte_offset);
-    let line_content = content.lines().nth(line).unwrap_or("");
+    let ident = ident_at(content, line, col)?;
 
-    // 提取光标下的标识符
-    let before = &line_content[..col.min(line_content.len())];
-    let after = &line_content[col.min(line_content.len())..];
-    let ident_start = before.rfind(|c: char| !c.is_alphanumeric() && c != '_').map_or(0, |p| p + 1);
-    let ident_end = after.find(|c: char| !c.is_alphanumeric() && c != '_').unwrap_or(after.len());
-    let ident = &line_content[ident_start..ident_end];
-
-    if ident.is_empty() {
-        return None;
-    }
-
-    // 在文档中查找该标识符的定义
     for (line_idx, l) in content.lines().enumerate() {
-        let trimmed = l.trim();
-        if trimmed.starts_with(&format!("var {ident} ")) ||
-           trimmed.starts_with(&format!("fn {ident} ")) ||
-           trimmed.starts_with(&format!("class {ident} ")) ||
-           trimmed.starts_with(&format!("struct {ident} ")) {
-            let col_pos = l.find(ident).unwrap_or(0);
-            return Some((line_idx as u32, col_pos as u32));
+        if let Some((name, _, _)) = find_declaration(l) {
+            if name == ident {
+                let col_pos = l.find(name).unwrap_or(0);
+                return Some((line_idx as u32, col_pos as u32));
+            }
         }
     }
 
@@ -355,30 +452,40 @@ pub fn find_definition(content: &str, byte_offset: usize, path: &str) -> Option<
 pub fn hover_info(content: &str, byte_offset: usize, path: &str) -> Option<(String, (u32, u32))> {
     let _ = path; // 占位
     let (line, col) = byte_offset_to_line_col(content, byte_offset);
-    let line_content = content.lines().nth(line).unwrap_or("");
+    let ident = ident_at(content, line, col)?;
 
-    let before = &line_content[..col.min(line_content.len())];
-    let after = &line_content[col.min(line_content.len())..];
-    let ident_start = before.rfind(|c: char| !c.is_alphanumeric() && c != '_').map_or(0, |p| p + 1);
-    let ident_end = after.find(|c: char| !c.is_alphanumeric() && c != '_').unwrap_or(after.len());
-    let ident = &line_content[ident_start..ident_end];
-
-    if ident.is_empty() {
-        return None;
-    }
-
-    // 查找声明并推断类型
     for (line_idx, l) in content.lines().enumerate() {
         let trimmed = l.trim();
-        if let Some(rest) = trimmed.strip_prefix(&format!("var {ident} ")) {
-            let ty = rest.split_whitespace().next().unwrap_or("未知");
-            let info = format!("`{ident}`: {ty}\n局部变量声明");
-            let col_pos = l.find(ident).unwrap_or(0);
-            return Some((info, (line_idx as u32, col_pos as u32)));
-        }
-        if let Some(rest) = trimmed.strip_prefix(&format!("fn {ident} ")) {
-            let info = format!("`{ident}`: 函数\n函数声明");
-            let col_pos = l.find(ident).unwrap_or(0);
+        if let Some((name, kind, _col)) = find_declaration(l) {
+            if name != ident {
+                continue;
+            }
+            let info = match kind {
+                "变量" => {
+                    // 尝试推断类型：var name:type 或 var name = expr
+                    let ty = if let Some(rest) = trimmed.strip_prefix(&format!("var {name}")) {
+                        let rest = rest.trim_start();
+                        if let Some(colon_pos) = rest.find(':') {
+                            let after_colon = rest[colon_pos + 1..].trim();
+                            let end = after_colon
+                                .find(|c: char| c.is_whitespace() || c == '=' || c == ';')
+                                .unwrap_or(after_colon.len());
+                            after_colon[..end].trim().to_string()
+                        } else {
+                            "未知".to_string()
+                        }
+                    } else {
+                        "未知".to_string()
+                    };
+                    format!("`{name}`: {ty}\n局部变量声明")
+                }
+                "函数" => format!("`{name}`: 函数\n函数声明"),
+                "结构体" => format!("`{name}`: 结构体\n结构体声明"),
+                "枚举" => format!("`{name}`: 枚举\n枚举声明"),
+                "类" => format!("`{name}`: 类\n类声明"),
+                _ => format!("`{name}`: {kind}"),
+            };
+            let col_pos = l.find(name).unwrap_or(0);
             return Some((info, (line_idx as u32, col_pos as u32)));
         }
     }
