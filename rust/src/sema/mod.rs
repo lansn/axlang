@@ -496,6 +496,9 @@ pub struct TypeDef {
     pub bit_widths: Vec<Option<u32>>,
     /// A4：`@volatile` 字段标志，与 fields 按下标对齐（true 表示 C 层生成 volatile 限定符）
     pub field_volatile: Vec<bool>,
+    /// 字段定义时的初始值（如 `class Foo { int x = 10; }`），与 fields 按下标对齐。
+    /// None 表示无定义时初始值，需在构造函数中显式赋值。
+    pub field_inits: Vec<Option<EPtr>>,
     pub alias_target: Option<Ty>,
     pub alias_node: Option<ast::TPtr>,
     pub nested: BTreeMap<String, u32>,
@@ -903,6 +906,7 @@ impl<'a> Sema<'a> {
                 is_union: false,
                 bit_widths: Vec::new(),
                 field_volatile: Vec::new(),
+                field_inits: Vec::new(),
                 alias_target: None,
                 alias_node: None,
                 nested: BTreeMap::new(),
@@ -1326,6 +1330,7 @@ impl<'a> Sema<'a> {
                 is_union: false,
                 bit_widths: Vec::new(),
                 field_volatile: Vec::new(),
+                field_inits: Vec::new(),
             alias_target: None,
             alias_node: None,
             nested: BTreeMap::new(),
@@ -2717,7 +2722,7 @@ impl<'a> Sema<'a> {
                 let mut idx = 0u32;
                 for m in members {
                     match &m.k {
-                        ast::Member::Field { vis, ty, name, bit_width, volatile } => {
+                        ast::Member::Field { vis, ty, name, init, bit_width, volatile } => {
                             // 字段是值位置：void（含 void[] / Box<void>）在 C 层无表示
                             let (ft, _) = self.resolve_value_type(ty, &m.tok, "字段");
                             // P0-8：位域校验——class 字段禁止；宽度 ≥ 1；仅整数类型
@@ -2732,6 +2737,16 @@ impl<'a> Sema<'a> {
                                     self.err("E3053", &m.tok, "文稿 6.5", "位域字段必须是整数类型，`{0}` 是 {1}", &[&name, &self.ts(&ft)]);
                                 }
                             }
+                            // 解析字段定义时的初始值（如 `int x = 10;`）
+                            let init_stored = match init {
+                                Some(e) => {
+                                    // 类型检查：确保初始值与字段类型兼容
+                                    let _checked_ty = self.check_expr(e, Some(&ft));
+                                    // 保存原始表达式节点，供 codegen 生成初始化代码
+                                    Some(e.clone())
+                                }
+                                None => None,
+                            };
                             let dup = self.typedefs[d as usize]
                                 .fields
                                 .iter()
@@ -2747,6 +2762,7 @@ impl<'a> Sema<'a> {
                             ));
                             self.typedefs[d as usize].bit_widths.push(*bit_width);
                             self.typedefs[d as usize].field_volatile.push(*volatile);
+                            self.typedefs[d as usize].field_inits.push(init_stored);
                             self.sl(m.id).field_idx = idx;
                             idx += 1;
                             if kind == "struct" && self.contains_class(&ft) {
@@ -3871,9 +3887,19 @@ impl<'a> Sema<'a> {
                     self.collect_this_assign(b, &mut assigned);
                 }
                 let fields = self.typedefs[d as usize].fields.clone();
+                // 先拷贝 field_inits，避免在 self.err 可变借用时持有不可变借用
+                let field_inits: Vec<Option<EPtr>> = self.typedefs[d as usize]
+                    .field_inits
+                    .iter()
+                    .cloned()
+                    .collect();
                 let ctor_tok = self.funcs[cf].tok.clone();
-                for (fn_, fty, _, _) in &fields {
+                for (idx, (fn_, fty, _, _)) in fields.iter().enumerate() {
                     if assigned.contains(fn_) {
+                        continue;
+                    }
+                    // 字段有定义时初始值（如 `int x = 10;`），无需在构造函数中再次赋值
+                    if field_inits.get(idx).is_some_and(|i| i.is_some()) {
                         continue;
                     }
                     // ArenaRef 字段豁免：构造期还没有区域可借（arena 在使用点

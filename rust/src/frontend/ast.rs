@@ -216,6 +216,9 @@ pub enum Member {
         vis: Option<String>,
         ty: TPtr,
         name: String,
+        /// 字段定义时的初始值（如 `class Foo { int x = 10; }` 的 `10`）。
+        /// None 表示无定义时初始值，需在构造函数中显式赋值。
+        init: Option<EPtr>,
         /// P0-8：位域宽度（`int x : 3`）；None 表示普通字段
         bit_width: Option<u32>,
         /// A4：`@volatile` 字段，C 层生成 `volatile` 类型限定符，禁止编译器优化该字段的读写
@@ -1104,14 +1107,15 @@ fn dump_item(it: &Item, tok: &Tok, ind: usize, out: &mut Vec<String>) {
 
 fn dump_member(m: &Member, ind: usize, out: &mut Vec<String>) {
     match m {
-        Member::Field { vis, ty, name, bit_width, volatile } => w(
+        Member::Field { vis, ty, name, init, bit_width, volatile } => w(
             out,
             ind,
             format!(
-                "FIELD {} vis={} ty={}{}{}",
+                "FIELD {} vis={} ty={}{}{}{}",
                 name,
                 vis_s(vis),
                 ex_ty(ty),
+                init.as_ref().map(|i| format!(" = {}", ex(i))).unwrap_or_default(),
                 if *volatile { " volatile" } else { "" },
                 bit_width.map(|b| format!(" : {}", b)).unwrap_or_default()
             ),

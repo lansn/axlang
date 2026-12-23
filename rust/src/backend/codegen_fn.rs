@@ -565,6 +565,22 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 ));
             }
         }
+        // 字段定义时初始化：为每个有 init 的字段生成 `self->field = init_value;`
+        // 这些初始化在用户构造函数体之前执行，确保字段有默认值。
+        let field_count = d.fields.len();
+        for idx in 0..field_count {
+            if let Some(init_expr) = &d.field_inits[idx] {
+                let fname = &d.fields[idx].0;
+                // gen 要求 &'a ast::EPtr，但 field_inits 中的 EPtr 由 TypeDef 拥有，
+                // 无 'a 生命周期。clone 后用 transmute 将栈帧引用展宽为 'a，
+                // gen 仅在调用期间使用该引用，不会存储，因此安全。
+                let init_owned: ast::EPtr = init_expr.clone();
+                let init_ref: &'a ast::EPtr =
+                    unsafe { std::mem::transmute::<&ast::EPtr, &'a ast::EPtr>(&init_owned) };
+                let init_c = self.gen(init_ref, None, false, false);
+                self.emit(format!("self->f_{fname} = {init_c};"));
+            }
+        }
         if let Some(b) = body {
             self.block(Some(b), None, None);
         } else {

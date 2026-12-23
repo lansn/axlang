@@ -1,0 +1,96 @@
+// tests/core/run/issue_class_field_init_test.ax —— 类成员定义时初始化回归测试
+// 验证点：
+//   1. 字段定义时可带初始值：int x = 10;
+//   2. 构造函数中若未显式赋值，不再报 E3009（字段未初始化）
+//   3. 构造函数体执行前，会生成 self->field = init_value; 的默认初始化代码
+//   4. 显式赋值会覆盖定义时初值
+//   5. 多种类型字段定义时初值：int, float, string, bool
+//   6. 带构造函数参数的类，字段定义时初值仍生效（未覆盖的字段使用 init 值）
+
+import std.strconv
+
+// ---------- 类 A：无参构造，所有字段使用定义时初值 ----------
+class PointA {
+    int x = 10
+    int y = 20
+    PointA() {
+    }
+    int sum() {
+        return this.x + this.y
+    }
+}
+
+// ---------- 类 B：带参构造，部分字段显式赋值覆盖定义时初值 ----------
+class PointB {
+    int x = 10
+    int y = 20
+    PointB(int a, int b) {
+        this.x = a
+        // this.y 未赋值，应使用定义时初值 20
+    }
+    int sum() {
+        return this.x + this.y
+    }
+}
+
+// ---------- 类 C：string + bool + int 字段定义时初值 ----------
+class LabelC {
+    string name = "default"
+    int id = 0
+    bool active = true
+    LabelC() {
+    }
+    void show() {
+        println(this.name + ":" + strconv.itoa(this.id) + ":" + strconv.formatBool(this.active))
+    }
+}
+
+// ---------- 类 D：带参构造，显式覆盖 string 和 int ----------
+class LabelD {
+    string name = "default"
+    int id = 0
+    LabelD(string n, int i) {
+        this.name = n
+        this.id = i
+    }
+    void show() {
+        println(this.name + ":" + strconv.itoa(this.id))
+    }
+}
+
+// ---------- 类 E：float 字段定义时初值 ----------
+class ScaleE {
+    float factor = 1.5
+    ScaleE() {
+    }
+    float apply(float v) {
+        return v * this.factor
+    }
+}
+
+int main() {
+    // ---------- 1. 无参构造，字段使用定义时初值 ----------
+    PointA pa = PointA()
+    println("pa_sum=")
+    println(strconv.itoa(pa.sum()))   // 30 (10+20)
+
+    // ---------- 2. 带参构造，x 显式覆盖，y 使用定义时初值 ----------
+    PointB pb = PointB(3, 0)
+    println("pb_sum=")
+    println(strconv.itoa(pb.sum()))   // 23 (3+20)
+
+    // ---------- 3. LabelC 无参构造，使用定义时初值 ----------
+    LabelC lc = LabelC()
+    lc.show()                               // default:0:true
+
+    // ---------- 4. LabelD 带参构造，覆盖定义时初值 ----------
+    LabelD ld = LabelD("custom", 42)
+    ld.show()                               // custom:42
+
+    // ---------- 5. ScaleE 浮点字段定义时初值 ----------
+    ScaleE se = ScaleE()
+    println("scale_apply=")
+    println(strconv.formatFloat(se.apply(10.0)))   // 15.0
+
+    return 0
+}

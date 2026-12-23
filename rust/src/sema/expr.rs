@@ -4003,6 +4003,7 @@ impl<'a> Sema<'a> {
             is_union: false,
             bit_widths: Vec::new(),
             field_volatile: Vec::new(),
+            field_inits: Vec::new(),
             alias_target: None,
             alias_node: None,
             nested: std::collections::BTreeMap::new(),

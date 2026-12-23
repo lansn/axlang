@@ -1305,15 +1305,19 @@ fn is_static_const_init(e: &Expr) -> bool {
             self.err("E3036", Some(&t), "文稿 6.1", "`static`/`override` 不能用于字段", &[]);
         }
         if self.at("=") {
-            self.err("E3007", None, "文稿 3.3", "字段不能有初值（在构造函数里赋值）", &[]);
-            self.advance();
+            self.advance(); // 吃掉 "="
             self.nl();
-            self.parse_expr()?;
+            let init = self.parse_expr()?;
+            self.expect_term();
+            return Ok(Some(self.nn(
+                name.clone(),
+                Member::Field { vis, ty, name: name.text().to_string(), init: Some(init), bit_width: None, volatile: false },
+            )));
         }
         self.expect_term();
         Ok(Some(self.nn(
             name.clone(),
-            Member::Field { vis, ty, name: name.text().to_string(), bit_width: None, volatile: false },
+            Member::Field { vis, ty, name: name.text().to_string(), init: None, bit_width: None, volatile: false },
         )))
     }
 
@@ -1465,7 +1469,7 @@ fn is_static_const_init(e: &Expr) -> bool {
         self.expect_term();
         Ok(Some(self.nn(
             nm.clone(),
-            Member::Field { vis: None, ty, name: nm.text().to_string(), bit_width, volatile },
+            Member::Field { vis: None, ty, name: nm.text().to_string(), init: None, bit_width, volatile },
         )))
     }
 
