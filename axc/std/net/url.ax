@@ -15,18 +15,18 @@ import std.strconv
 
 // 将单个字符按百分比编码（%HH），保留字母、数字及 -_.~ 等不编码字符。
 string pctEncodeChar(string ch) {
-    var unreserved= "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~"
+    string unreserved= "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~"
     for i in 0..unreserved.len() {
-        var c= unreserved.at(i) ?? ""
+        string c= unreserved.at(i) ?? ""
         if c == ch {
             return ch
         }
     }
     // 非保留字符：获取字符码点并 %HH 编码
-    var code= int(ch.codepointAt(0) ?? 0)
-    var hex= "0123456789ABCDEF"
-    var hi= hex.at(code / 16) ?? "0"
-    var lo= hex.at(code % 16) ?? "0"
+    int code= int(ch.codepointAt(0) ?? 0)
+    string hex= "0123456789ABCDEF"
+    string hi= hex.at(code / 16) ?? "0"
+    string lo= hex.at(code % 16) ?? "0"
     return "%" + hi + lo
 }
 
@@ -41,17 +41,17 @@ string pctEncodeChar(string ch) {
  */
 string[] parseUrl(string url) {
     // 分离 scheme 和其余部分：url.split("://") -> ["http", "host:port/path"]
-    var schemeParts= url.split("://")
-    var rest= schemeParts[1]
+    string[] schemeParts= url.split("://")
+    string rest= schemeParts[1]
     free(schemeParts)
 
     // 分离 host:port 和 path：rest.split("/") -> ["host:port", "path1", "path2", ...]
-    var pathParts= rest.split("/")
-    var hostPort= pathParts[0]
+    string[] pathParts= rest.split("/")
+    string hostPort= pathParts[0]
 
     // 重建 path（确保以 "/" 开头，无路径时默认 "/")
-    var path= ""
-    var n= pathParts.len()
+    string path= ""
+    int n= pathParts.len()
     for i in 1..n {
         path = path + "/"
         path = path + pathParts[i]
@@ -62,15 +62,15 @@ string[] parseUrl(string url) {
     free(pathParts)
 
     // 分离 host 和 port：hostPort.split(":") -> ["host", "port"] 或 ["host"]
-    var hostParts= hostPort.split(":")
-    var host= hostParts[0]
-    var portStr= "80"
+    string[] hostParts= hostPort.split(":")
+    string host= hostParts[0]
+    string portStr= "80"
     if hostParts.len() > 1 {
         portStr = hostParts[1]
     }
     free(hostParts)
 
-    var result= [host, portStr, path]
+    string[] result = [host, portStr, path]
     return result
 }
 
@@ -82,9 +82,9 @@ string[] parseUrl(string url) {
  * 修订日期：2026-12-03
  */
 string urlEncode(string s) {
-    var result= ""
+    string result= ""
     for i in 0..s.len() {
-        var ch= s.at(i) ?? ""
+        string ch= s.at(i) ?? ""
         if ch == " " {
             result = result + "%20"
         } else {
