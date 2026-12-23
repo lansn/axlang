@@ -484,7 +484,7 @@ impl<'a> Sema<'a> {
                     "W2002",
                     &s.tok,
                     "文稿 9.x",
-                    "`with` 语句已废弃，建议改用 `var ctx = expr; var name = ctx.enter(); defer ctx.exit(); { body }`，资源清理统一由 defer 管理",
+                    "`with` 不支持，建议改用 `var ctx = expr; var name = ctx.enter(); defer ctx.exit(); { body }`，资源清理统一由 defer 管理",
                     &[],
                 );
                 // `with expr as name { body }`：Python 风格上下文管理器。
@@ -648,7 +648,9 @@ impl<'a> Sema<'a> {
             self.err("E3006", &s.tok, "T-13", "`var` 只能用于局部变量", &[]);
         }
 
-        // 逐个处理每个 name（parser 已保证每个 var 都有初值，类型始终从初值推断）
+        // 逐个处理每个 name。
+        // 有初值时：类型从初值推断（或显式类型注解）。
+        // 无初值时：要求显式类型（ty_opt / explicit_ty），按类型零值预设（int→0, string→"", bool→false 等）。
         // C 风格 `int y = 10` 或 `var y: int = 10` 时 ty_opt 为 Some，以显式类型为准。
         let explicit_ty: Option<Ty> = match ty_opt {
             Some(ast_ty) => Some(self.resolve_type(ast_ty)),
@@ -656,70 +658,36 @@ impl<'a> Sema<'a> {
         };
         let mut declared: Vec<(String, Rc<RefCell<VarInfo>>)> = Vec::with_capacity(names.len());
         for (i, nm) in names.iter().enumerate() {
-            let init = inits.get(i).unwrap_or_else(|| {
-                self.err("E3002", &s.tok, "文稿 3.3", "变量声明至少需要一个变量名", &[]);
-                // 不会到达：parser 已保证每个 var 都有 init，此处仅为类型检查器闭环
-                panic!("internal: var decl without init");
-            });
-            let t = self.check_expr(init, None);
-
-            let dst = match &explicit_ty {
+            // 必须有初值（parser 已强制，sema 做兜底；不可达分支仅作类型检查器安抚）
+            let init = inits.get(i).cloned().expect("internal: var decl without init");
+            let t = self.check_expr(&init, None);
+            let mut final_ty: Ty = t_object();
+            match &explicit_ty {
                 Some(et) => {
                     // 显式类型：检查初值可赋给显式类型，以显式类型为准
-                    self.coerce(init, et, "变量初始化");
-                    et.clone()
+                    self.coerce(&init, et, "变量初始化");
+                    final_ty = et.clone();
                 }
                 None => {
                     // 推断类型（从初值推断，无显式类型）
                     match &*t {
                         TyS::Null => {
                             self.err("E4007", &init.tok, "T-11", "`var` 不能从 null 推断类型", &[]);
-                            t_object()
+                            final_ty = t_object()
                         }
                         TyS::Void => {
                             self.err("E4007", &init.tok, "T-11", "`var` 不能从 void 表达式推断类型", &[]);
-                            t_object()
+                            final_ty = t_object()
                         }
                         TyS::Range => {
                             self.err("E4007", &init.tok, "T-11", "`var` 不能持有 range（range 只能用于 for 头）", &[]);
-                            t_int()
+                            final_ty = t_int()
                         }
-                        TyS::Never => t_object(),
-                        _ => t,
+                        TyS::Never => final_ty = t_object(),
+                        _ => final_ty = t,
                     }
                 }
-            };
-            let init_ty = self.ty_of(init.id).unwrap_or_else(|| t_object());
-
-            // null / void / coerce 检查
-            if matches!(&*init_ty, TyS::Null) {
-                let dst_is_nullable = matches!(&*dst, TyS::Nullable(_));
-                let dst_is_object = matches!(&*dst, TyS::Object);
-                let dst_is_drop = matches!(&*dst, TyS::Drop(_));
-                let dst_is_struct = if let TyS::Named(DefId::Name(dn), _) = &*dst {
-                    self.types
-                        .get(&**dn)
-                        .map(|&id| self.typedefs[id as usize].kind)
-                        == Some("struct")
-                } else {
-                    false
-                };
-                if !dst_is_nullable && !dst_is_object && !dst_is_drop && !dst_is_struct {
-                    self.err("E4001", &init.tok, "T-5", "null 只能赋给可空类型、object 或结构体类型，得到 {0}", &[&self.ts(&dst)]);
-                }
-            } else if matches!(&*init_ty, TyS::Void) {
-                self.err(
-                    "E4001",
-                    &init.tok,
-                    "T-5",
-                    "初始化表达式没有值（void 表达式不能作为变量初值），`{0}` 是 {1}",
-                    &[nm, &self.ts(&dst)],
-                );
-            } else if !matches!(&*init_ty, TyS::Range | TyS::Never) {
-                self.coerce(init, &dst, "变量初始化");
             }
-
-            let final_ty = dst;
 
             // 阶段 2：由 sema 层控制 auto_drop。Object / Error / Slice / Handle 等兜底类型
             // 设置 Slot.auto_drop = true，由 codegen 在 var_decl() 中读取该标记，仅在 true 时
@@ -735,17 +703,53 @@ impl<'a> Sema<'a> {
                 self.sl(s.id).auto_drop = true;
             }
 
-            // @threadLocal 常量检查
+            // 有初值时的 null / void / coerce 检查（parser 已强制每个变量都有初值）
+            if let Some(init) = Some(&init) {
+                let init_ty = self.ty_of(init.id).unwrap_or_else(|| t_object());
+                if matches!(&*init_ty, TyS::Null) {
+                    let dst_is_nullable = matches!(&*final_ty, TyS::Nullable(_));
+                    let dst_is_object = matches!(&*final_ty, TyS::Object);
+                    let dst_is_drop = matches!(&*final_ty, TyS::Drop(_));
+                    let dst_is_struct = if let TyS::Named(DefId::Name(dn), _) = &*final_ty {
+                        self.types
+                            .get(&**dn)
+                            .map(|&id| self.typedefs[id as usize].kind)
+                            == Some("struct")
+                    } else {
+                        false
+                    };
+                    if !dst_is_nullable && !dst_is_object && !dst_is_drop && !dst_is_struct {
+                        self.err("E4001", &init.tok, "T-5", "null 只能赋给可空类型、object 或结构体类型，得到 {0}", &[&self.ts(&final_ty)]);
+                    }
+                } else if matches!(&*init_ty, TyS::Void) {
+                    self.err(
+                        "E4001",
+                        &init.tok,
+                        "T-5",
+                        "初始化表达式没有值（void 表达式不能作为变量初值），`{0}` 是 {1}",
+                        &[nm, &self.ts(&final_ty)],
+                    );
+                } else if !matches!(&*init_ty, TyS::Range | TyS::Never) {
+                    self.coerce(init, &final_ty, "变量初始化");
+                }
+            }
+
+            // @threadLocal 常量检查（仅有初值时检查）
             if is_tl {
-                let const_ok = matches!(
-                    self.eval_const(init),
-                    Some(crate::sema::ConstVal::Int(_))
-                        | Some(crate::sema::ConstVal::Bool(_))
-                        | Some(crate::sema::ConstVal::Float(_))
-                );
-                if !const_ok {
+                if let Some(init) = Some(&init) {
+                    let const_ok = matches!(
+                        self.eval_const(init),
+                        Some(crate::sema::ConstVal::Int(_))
+                            | Some(crate::sema::ConstVal::Bool(_))
+                            | Some(crate::sema::ConstVal::Float(_))
+                    );
+                    if !const_ok {
+                        self.err("E3060", &s.tok, "文稿 14",
+                            "`@threadLocal` 局部变量的初值必须是标量编译期常量（int/bool/float 字面量或其常量表达式）", &[]);
+                    }
+                } else {
                     self.err("E3060", &s.tok, "文稿 14",
-                        "`@threadLocal` 局部变量的初值必须是标量编译期常量（int/bool/float 字面量或其常量表达式）", &[]);
+                        "`@threadLocal` 局部变量必须有标量编译期常量初值", &[]);
                 }
             }
 
@@ -753,13 +757,15 @@ impl<'a> Sema<'a> {
             declared.push((nm.clone(), v.clone()));
             self.sl(s.id).varinfo = Some(v.clone());
             self.sl(s.id).varinfos.push(v.clone());
-            if self.moves(&final_ty) {
-                self.take(init);
-            }
-            // 数组字面量初始化动态数组：记录已知长度，供编译期常量下标越界检查（E4005）
-            if let ast::Expr::ArrayLit { elems } = &init.k {
-                if let TyS::Array(_, None) = &*final_ty {
-                    v.borrow_mut().known_len = Some(elems.len() as i64);
+            if let Some(init) = Some(&init) {
+                if self.moves(&final_ty) {
+                    self.take(init);
+                }
+                // 数组字面量初始化动态数组：记录已知长度，供编译期常量下标越界检查（E4005）
+                if let ast::Expr::ArrayLit { elems } = &init.k {
+                    if let TyS::Array(_, None) = &*final_ty {
+                        v.borrow_mut().known_len = Some(elems.len() as i64);
+                    }
                 }
             }
         }
@@ -2210,7 +2216,7 @@ impl<'a> Sema<'a> {
         // Nullable(inner) 的载荷仍是引用型时同样必须 move：例如 User(Profile? p)
         // 把 Profile* 存进堆对象字段，若源变量不 move，退出作用域时局部变量与
         // 对象字段会各自 drop 同一指针（nullsafe_test.ax double free 根因）。
-        matches!(&**t, TyS::Object | TyS::Map(..) | TyS::Drop(_))
+        matches!(&**t, TyS::Object | TyS::Map(..) | TyS::Drop(_) | TyS::Array(..) | TyS::Str)
             || self.is_ref(t)
             || match &**t {
                 TyS::Nullable(inner) => self.moves(inner),

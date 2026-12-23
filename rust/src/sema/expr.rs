@@ -401,6 +401,21 @@ impl<'a> Sema<'a> {
                             t_int()
                         }
                     },
+                    // 可空指针不能直接解引用，必须先判空
+                    TyS::Nullable(inner) => {
+                        if matches!(&**inner, TyS::Ptr(_)) {
+                            self.err(
+                                "E7012",
+                                &e.tok,
+                                "O-9",
+                                "不能直接解引用可空指针 `{0}`，请先用 `if p != null` 判空，或使用 `p?.` 安全访问",
+                                &[&self.ts(&t)],
+                            );
+                        } else {
+                            self.err("E7012", &e.tok, "O-9", "解引用操作数必须是指针类型，得到 {0}", &[&self.ts(&t)]);
+                        }
+                        t_int()
+                    }
                     _ => {
                         self.err("E7012", &e.tok, "O-9", "解引用操作数必须是指针类型，得到 {0}", &[&self.ts(&t)]);
                         t_int()
@@ -1362,7 +1377,7 @@ impl<'a> Sema<'a> {
             }
             self.sl(e.id).res = Some(Res::Func(f));
             if is_deprecated {
-                self.warn("W1004", &e.tok, "文稿 9.3", "符号 `{0}` 已弃用（`@deprecated`），建议不再使用", &[&name]);
+                self.warn("W1004", &e.tok, "文稿 9.3", "符号 `{0}` 不支持（@deprecated）", &[&name]);
             }
             return t_fn(params.iter().map(|p| p.1.clone()).collect(), ret);
         }
@@ -1386,7 +1401,7 @@ impl<'a> Sema<'a> {
                 }
                 self.sl(e.id).res = Some(Res::Func(f));
                 if is_deprecated {
-                    self.warn("W1004", &e.tok, "文稿 9.3", "符号 `{0}` 已弃用（`@deprecated`），建议不再使用", &[&name]);
+                    self.warn("W1004", &e.tok, "文稿 9.3", "符号 `{0}` 不支持（@deprecated）", &[&name]);
                 }
                 return t_fn(params.iter().map(|p| p.1.clone()).collect(), ret);
             }
@@ -2158,12 +2173,11 @@ impl<'a> Sema<'a> {
         self.register_borrow(place, mutable, tok);
     }
     /// O-10 判据：赋值即整份复制、不走 move 的类型（规格书 11.1 表）。
-    /// 堆对象（class / T[] / map / object / ArenaRef）不在其列。
+    /// 堆对象（Str / class / T[] / map / object / ArenaRef）不在其列。
     fn is_copy_ty(t: &Ty) -> bool {
         matches!(
             &**t,
             TyS::Bool
-                | TyS::Str
                 | TyS::Float
                 | TyS::Decimal
                 | TyS::Int(..)
@@ -2445,7 +2459,7 @@ impl<'a> Sema<'a> {
             "W2001",
             &arg.tok,
             "O-21",
-            "`free({0})` 已废除，资源随作用域自动释放，无需手动调用",
+            "`free({0})` 不支持，资源随作用域自动释放，无需手动调用",
             &[&name],
         );
         t_void()
@@ -4617,7 +4631,7 @@ impl<'a> Sema<'a> {
                 "E5006",
                 &e.tok,
                 "N-20",
-                "`new {0}<...>(...)` 已废除，请写成 `{0}<...>(...)`（省略 new 关键字）",
+                "`new {0}<...>(...)` 不支持，请写成 `{0}<...>(...)`（省略 new 关键字）",
                 &[&type_path],
             );
             return t_object();

@@ -513,7 +513,7 @@ impl<'a> Parser<'a> {
         // `while` 关键字已废除（模块级和函数内部均不支持），避免被误当作类型名解析
         if self.at("IDENT") && self.tok(0).text() == "while" {
             let t = self.advance();
-            self.err("E2011", Some(&t), "文稿 9.1", "`while` 不支持，请使用 `for ; cond; step { }`", &[]);
+            self.err("E2011", Some(&t), "文稿 9.1", "`while` 不支持，请使用 `for cond { }`", &[]);
             self.sync();
             return Ok(vec![]);
         }
@@ -1776,7 +1776,7 @@ fn is_static_const_init(e: &Expr) -> bool {
         // P0：`auto` 关键字已废除，类型推断统一使用 `var`
         if self.at("auto") || (self.at("IDENT") && self.tok(0).text() == "auto") {
             let t = self.advance();
-            return self.fail::<TPtr>("E4001", &t, "P0-1", "`auto` 关键字已废除，请使用 `var` 进行类型推断", &[]);
+            return self.fail::<TPtr>("E4001", &t, "P0-1", "`auto` 关键字不支持，请使用 `var` 进行类型推断", &[]);
         }
         // `drop T*`：带作用域自动释放的指针修饰符。离开作用域自动 ax_free。
         if self.at("drop") || (self.at("IDENT") && self.tok(0).text() == "drop") {
@@ -2017,7 +2017,7 @@ fn is_static_const_init(e: &Expr) -> bool {
         }
         // `while` 关键字已废除，模块级和函数内部均不支持
         if k == "while" {
-            self.err("E2011", Some(&t), "文稿 9.1", "`while` 不支持，请使用 `for ; cond; step { }`", &[]);
+            self.err("E2011", Some(&t), "文稿 9.1", "`while` 不支持，请使用 `for cond { }`", &[]);
             self.sync();
             return Ok(Some(self.nn(t.clone(), Stmt::Block(Block { tok: t.clone(), stmts: Vec::new() }))));
         }
@@ -3868,7 +3868,7 @@ fn is_static_const_init(e: &Expr) -> bool {
         if k == "new" {
             // `new` 关键字已废除，类型构造统一用 `T(args)` 写法，如 `Node(7)`、`Box<int>(100)`
             let tk = self.advance();
-            return self.fail("E5006", &tk, "N-20", "`new` 关键字已废除，请省略 new，直接写成 `{0}(args)`", &[&tk.text()]);
+            return self.fail("E5006", &tk, "N-20", "`new` 不支持，请省略 new，直接写成 `{0}(args)`", &[&tk.text()]);
         }
         if k == "(" {
             return self.parse_paren_or_anon();
