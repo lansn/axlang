@@ -1,14 +1,18 @@
-// axc/std/encoding/base32.ax —— axlang 标准库 encoding.base32 子模块（纯 ax 实现，无 extern "C"）
-// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
-//
-// 对标 Go encoding/base32（RFC 4648 标准 Base32 编码，无换行）。
-// Base32 字母表：A-Z2-7，输出长度始终为 8 的倍数，不足补 '='。
-//
-// 纯 ax 实现：仅依赖 string/int 类型、string.at()、string.indexOf()、
-// 字符串拼接、int[] 数组、位运算。无需 C 原语包装。
-//
-// 导出函数命名采用 camelCase 风格，如 encode / decode。
-// ax 代码中通过 std.encoding.base32.encode(...) 调用模块级函数。
+/**
+ * axc/std/encoding/base32.ax —— axlang 标准库 encoding.base32 子模块（纯 ax 实现，无 extern "C"）
+ * [EXT] 扩展标准库：基本可用，冻结，不追加新特性
+ *
+ * 对标 Go encoding/base32（RFC 4648 标准 Base32 编码，无换行）。
+ * Base32 字母表：A-Z2-7，输出长度始终为 8 的倍数，不足补 '='。
+ *
+ * 纯 ax 实现：仅依赖 string/int 类型、string.at()、string.indexOf()、
+ * 字符串拼接、int[] 数组、位运算。无需 C 原语包装。
+ *
+ * 导出函数命名采用 camelCase 风格，如 encode / decode。
+ * ax 代码中通过 std.encoding.base32.encode(...) 调用模块级函数。
+ */
+
+import std.string
 
 // Base32 字母表（RFC 4648）：A-Z2-7
 const base32Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
@@ -22,29 +26,33 @@ const base32Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
  * 输出参数：string - Base32 编码后的字符串（长度为 8 的倍数，不足补 '='）
  */
 string encode(int[] input) {
-    string result= ""
-    int buffer= 0
-    int bitsInBuffer= 0
-    for i in 0..input.len() {
+    string[] chars = [""]
+    chars.resize(0)
+    int buffer = 0
+    int bitsInBuffer = 0
+    int n = input.len()
+    for i in 0..n {
         buffer = (buffer << 8) | (input[i] & 0xFF)
         bitsInBuffer = bitsInBuffer + 8
         for bitsInBuffer >= 5 {
             bitsInBuffer = bitsInBuffer - 5
-            int index= (buffer >> bitsInBuffer) & 31
+            int index = (buffer >> bitsInBuffer) & 31
             buffer = buffer & ((1 << bitsInBuffer) - 1)
-            result = result + (base32Alphabet.at(index) ?? "")
+            string ch = base32Alphabet.at(index) ?? ""
+            chars.push(ch)
         }
     }
     if bitsInBuffer > 0 {
-        int index= (buffer << (5 - bitsInBuffer)) & 31
-        result = result + (base32Alphabet.at(index) ?? "")
+        int index = (buffer << (5 - bitsInBuffer)) & 31
+        string ch = base32Alphabet.at(index) ?? ""
+        chars.push(ch)
     }
     // 补齐填充字符，使总长度为 8 的倍数
-    int padding= (8 - (result.len() % 8)) % 8
+    int padding = (8 - (chars.len() % 8)) % 8
     for p in 0..padding {
-        result = result + "="
+        chars.push("=")
     }
-    return result
+    return std.string.join(chars, "")
 }
 
 /**
@@ -56,16 +64,16 @@ string encode(int[] input) {
 int[] decode(string input) {
     int[] result = [0]
     result.resize(0)
-    int buffer= 0
-    int bitsInBuffer= 0
+    int buffer = 0
+    int bitsInBuffer = 0
     // 去掉尾部填充字符 '='
-    int paddedLen= input.len()
+    int paddedLen = input.len()
     for paddedLen > 0 && (input.at(paddedLen - 1) ?? "") == "=" {
         paddedLen = paddedLen - 1
     }
     for i in 0..paddedLen {
-        string ch= input.at(i) ?? ""
-        int index= base32Alphabet.indexOf(ch)
+        string ch = input.at(i) ?? ""
+        int index = base32Alphabet.indexOf(ch)
         if index < 0 {
             index = 0
         }
@@ -73,7 +81,7 @@ int[] decode(string input) {
         bitsInBuffer = bitsInBuffer + 5
         for bitsInBuffer >= 8 {
             bitsInBuffer = bitsInBuffer - 8
-            int byteVal= (buffer >> bitsInBuffer) & 0xFF
+            int byteVal = (buffer >> bitsInBuffer) & 0xFF
             buffer = buffer & ((1 << bitsInBuffer) - 1)
             result.push(byteVal)
         }
