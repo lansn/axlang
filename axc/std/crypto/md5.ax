@@ -1,12 +1,14 @@
-// axc/std/crypto/md5.ax —— axlang 标准库 crypto.md5 子模块（ax 语法源码）
-// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
-//
-// 对标 Go crypto/md5（RFC 1321，摘要 16 字节）。
-// C 层 axrt_core.c 负责 MD5 哈希核心（ax_md5_sum / ax_md5_sum_string / ax_md5_sum_file）。
-// ax 层在此基础上补全十六进制输出与文件级便捷函数。
-//
-// 导出函数命名采用 camelCase 风格，如 sum / sumString / sumFile / sumHex / sumStringHex / sumFileHex。
-// ax 代码中通过 std.crypto.md5.sum(...) 调用模块级函数。
+/** axc/std/crypto/md5.ax —— axlang 标准库 crypto.md5 子模块（ax 语法源码）
+ *
+ * [EXT] 扩展标准库：基本可用，冻结，不追加新特性
+ *
+ * 对标 Go crypto/md5（RFC 1321，摘要 16 字节）。
+ * C 层 axrt_core.c 负责 MD5 哈希核心（ax_md5_sum / ax_md5_sum_string / ax_md5_sum_file）。
+ * ax 层在此基础上补全十六进制输出与文件级便捷函数。
+ *
+ * 导出函数命名采用 camelCase 风格，如 sum / sumString / sumFile / sumHex / sumStringHex / sumFileHex。
+ * ax 代码中通过 std.crypto.md5.sum(...) 调用模块级函数。
+ */
 
 extern "C" {
     /* MD5 哈希（RFC 1321，摘要 16 字节）（axrt_core.c） */
@@ -15,10 +17,9 @@ extern "C" {
     int[] ax_md5_sum_file(string path);
 }
 
-// ---------- 模块级私有辅助函数 ----------
+/** ---------- 模块级私有辅助函数 ---------- */
 
-/**
- * 函数名：hexEncode
+/** 函数名：hexEncode
  * 功能：将 MD5 摘要字节数组转换为小写十六进制字符串
  * 输入参数：digest (int[]) - MD5 摘要字节数组（长度应为 16）
  * 输出参数：string - 32 字符小写十六进制字符串
@@ -39,14 +40,12 @@ string hexEncode(int[] digest) {
     return result
 }
 
-// ---------- 模块级函数（camelCase 命名） ----------
+/** ---------- 模块级函数（camelCase 命名） ---------- */
 
-/**
- * 函数名：sum
+/** 函数名：sum
  * 功能：计算字节数组的 MD5 摘要
  * 输入参数：data (int[]) - 待计算的字节数组（每个元素取低 8 位）
  * 输出参数：int[] - MD5 摘要字节数组（16 字节）
- * 修订日期：2026-12-24
  */
 int[] sum(int[] data) {
     unsafe {
@@ -54,12 +53,10 @@ int[] sum(int[] data) {
     }
 }
 
-/**
- * 函数名：sumString
+/** 函数名：sumString
  * 功能：计算字符串的 MD5 摘要
  * 输入参数：s (string) - 待计算的字符串
  * 输出参数：int[] - MD5 摘要字节数组（16 字节）
- * 修订日期：2026-12-24
  */
 int[] sumString(string s) {
     unsafe {
@@ -67,12 +64,10 @@ int[] sumString(string s) {
     }
 }
 
-/**
- * 函数名：sumFile
+/** 函数名：sumFile
  * 功能：计算文件的 MD5 摘要
  * 输入参数：path (string) - 文件路径
  * 输出参数：int[] - MD5 摘要字节数组（16 字节）
- * 修订日期：2026-12-24
  */
 int[] sumFile(string path) {
     unsafe {
@@ -80,36 +75,30 @@ int[] sumFile(string path) {
     }
 }
 
-/**
- * 函数名：sumHex
+/** 函数名：sumHex
  * 功能：计算字节数组的 MD5 摘要，返回小写十六进制字符串
  * 输入参数：data (int[]) - 待计算的字节数组
  * 输出参数：string - 32 字符小写十六进制摘要字符串
- * 修订日期：2026-12-24
  */
 string sumHex(int[] data) {
     int[] digest = sum(data)
     return hexEncode(digest)
 }
 
-/**
- * 函数名：sumStringHex
+/** 函数名：sumStringHex
  * 功能：计算字符串的 MD5 摘要，返回小写十六进制字符串
  * 输入参数：s (string) - 待计算的字符串
  * 输出参数：string - 32 字符小写十六进制摘要字符串
- * 修订日期：2026-12-24
  */
 string sumStringHex(string s) {
     int[] digest = sumString(s)
     return hexEncode(digest)
 }
 
-/**
- * 函数名：sumFileHex
+/** 函数名：sumFileHex
  * 功能：计算文件的 MD5 摘要，返回小写十六进制字符串
  * 输入参数：path (string) - 文件路径
  * 输出参数：string - 32 字符小写十六进制摘要字符串
- * 修订日期：2026-12-24
  */
 string sumFileHex(string path) {
     int[] digest = sumFile(path)
