@@ -1,89 +1,891 @@
-// axc/std/net/url.ax —— axlang 标准库 net.url 子模块（纯 ax 实现，无 extern "C"，无 unsafe）
-// [CORE] 核心标准库：必须扎实，E7013 零泄漏
-//
-// 对标 Go net/url，提供 URL 解析与编码能力。
-// 纯 ax 实现：仅依赖 string/int 类型、strconv.itoa/parseInt、
-// 字符串 split/at/len、数组 push/[]/len，无需在 module_sig()、
-// codegen_expr.rs、compile.rs stdlib_prefixes、axc_stdlib.h、axrt 中注册。
-//
-// 导出函数命名采用 camelCase 风格，如 parseUrl / urlEncode / urlDecode。
-// ax 代码中通过 std.net.url.parseUrl(...) 调用模块级函数。
+/**
+ * axc/std/net/url.ax —— axlang 标准库 net.url 子模块（纯 ax 实现，无 extern "C"，无 unsafe）
+ * [CORE] 核心标准库：必须扎实，E7013 零泄漏
+ *
+ * 对标 Go net/url，提供 URL 解析、组装、相对引用解析、百分号编码（query / path）与查询串工具。
+ * 纯 ax 实现：仅依赖 string 内建方法（len / byteLen / codepointAt / mid / indexOf /
+ * lastIndexOf / split / lower / startsWith / endsWith / contains）、string.fromCodepoint
+ * 与 std.string.join、std.path.clean，无需在 module_sig()、codegen_expr.rs、compile.rs
+ * stdlib_prefixes、axc_stdlib.h、axrt 中注册。
+ *
+ * 修订日期：2026-12-24 —— 重写（函数数 2 → 13）：
+ *   1. parseUrl 改为复用 splitUrl：正确剥离 userinfo（user[:pass]@）、查询串与片段，
+ *      支持 IPv6 方括号主机 [::1]:8080，默认端口按 scheme 推断（http/ws→80、https/wss→443、ftp→21）；
+ *   2. urlEncode 改为按 UTF-8 字节编码（旧实现按单个码点取模编码，非 ASCII 字符结果错误），
+ *      连续保留字符按区间一次 mid 切片、编码结果先积累 string[] 再 std.string.join，
+ *      消除循环内逐字符拼接的 O(n²) 分配；
+ *   3. 新增 splitUrl / buildUrl / resolveUrl / urlDecode / queryEscape / queryUnescape /
+ *      pathEscape / pathUnescape / parseQuery / queryGet / encodeQuery。
+ *
+ * 约定：
+ *   - 所有索引均为码点索引（与 std.string 一致）；URL 文本本身是 ASCII 为主，非 ASCII 字符
+ *     进入字符串后由 codepointAt 逐码点取出，再按 UTF-8 字节做 %HH 编码；
+ *   - 百分号解码支持多字节 UTF-8 跨 %HH 序列重组，非法序列保留字面量（未闭合）或替换为
+ *     U+FFFD（字节序列非法），不抛出异常；
+ *   - 十六进制输出统一大写（%2F 而非 %2f，与 Go url.QueryEscape 一致）。
+ *
+ * 导出函数命名采用 camelCase 风格，如 parseUrl / splitUrl / urlEncode / resolveUrl。
+ * ax 代码中通过 std.net.url.parseUrl(...) 调用模块级函数。
+ */
 
-import std.strconv
+import std.string
+import std.path
 
-// ---------- 内部辅助函数 ----------
+// ---------- 模块级常量 ----------
 
-// 将单个字符按百分比编码（%HH），保留字母、数字及 -_.~ 等不编码字符。
-string pctEncodeChar(string ch) {
-    string unreserved= "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~"
-    for i in 0..unreserved.len() {
-        string c= unreserved.at(i) ?? ""
-        if c == ch {
-            return ch
+/** 大写十六进制字符表（百分号编码输出用） */
+const HEX_UPPER = "0123456789ABCDEF"
+/** 非法 UTF-8 字节序列的替换字符 U+FFFD */
+const REPLACEMENT = "\u{FFFD}"
+
+// ---------- 内部辅助函数（internal） ----------
+
+/**
+ * 函数名：isAlphaNum
+ * 功能：判断码点是否为 ASCII 字母或数字（RFC 3986 unreserved 的一部分）
+ * 输入参数：cp (int) - 码点值
+ * 输出参数：int - 1 表示是，0 表示否
+ * 修订日期：2026-12-24
+ */
+int isAlphaNum(int cp) {
+    if cp >= 48 && cp <= 57 {
+        return 1
+    }
+    if cp >= 65 && cp <= 90 {
+        return 1
+    }
+    if cp >= 97 && cp <= 122 {
+        return 1
+    }
+    return 0
+}
+
+/**
+ * 函数名：isUnreserved
+ * 功能：判断码点是否为 RFC 3986 unreserved 字符（字母 / 数字 / `-` `.` `_` `~`）
+ * 输入参数：cp (int) - 码点值
+ * 输出参数：int - 1 表示是，0 表示否
+ * 修订日期：2026-12-24
+ */
+int isUnreserved(int cp) {
+    if isAlphaNum(cp) == 1 {
+        return 1
+    }
+    if cp == 45 || cp == 46 || cp == 95 || cp == 126 {
+        return 1
+    }
+    return 0
+}
+
+/**
+ * 函数名：isPathSafe
+ * 功能：判断码点是否为路径段安全字符（unreserved + sub-delims `!$&'()*+,;=` + `:` `@`）
+ * 输入参数：cp (int) - 码点值
+ * 输出参数：int - 1 表示路径段内无需编码，0 表示需要编码
+ * 修订日期：2026-12-24
+ * 注：`/` `?` `#` `%` 空格等一律编码，保证结果可作为单个路径段拼接。
+ */
+int isPathSafe(int cp) {
+    if isUnreserved(cp) == 1 {
+        return 1
+    }
+    if cp == 33 || cp == 36 || cp == 38 || cp == 39 || cp == 40 || cp == 41 {
+        return 1
+    }
+    if cp == 42 || cp == 43 || cp == 44 || cp == 59 || cp == 61 || cp == 58 || cp == 64 {
+        return 1
+    }
+    return 0
+}
+
+/**
+ * 函数名：isSchemeStart
+ * 功能：判断码点是否可作为 URL scheme 的首字符（ASCII 字母）
+ * 输入参数：cp (int) - 码点值
+ * 输出参数：int - 1 表示合法，0 表示非法
+ * 修订日期：2026-12-24
+ */
+int isSchemeStart(int cp) {
+    if cp >= 65 && cp <= 90 {
+        return 1
+    }
+    if cp >= 97 && cp <= 122 {
+        return 1
+    }
+    return 0
+}
+
+/**
+ * 函数名：isSchemeChar
+ * 功能：判断码点是否可作为 URL scheme 的后续字符（字母 / 数字 / `+` `-` `.`）
+ * 输入参数：cp (int) - 码点值
+ * 输出参数：int - 1 表示合法，0 表示非法
+ * 修订日期：2026-12-24
+ */
+int isSchemeChar(int cp) {
+    if isAlphaNum(cp) == 1 {
+        return 1
+    }
+    if cp == 43 || cp == 45 || cp == 46 {
+        return 1
+    }
+    return 0
+}
+
+/**
+ * 函数名：hexVal
+ * 功能：把十六进制字符码点转为 0..15 的数值
+ * 输入参数：cp (int) - 码点值（0-9 / a-f / A-F）
+ * 输出参数：int - 0..15；非法字符返回 -1
+ * 修订日期：2026-12-24
+ */
+int hexVal(int cp) {
+    if cp >= 48 && cp <= 57 {
+        return cp - 48
+    }
+    if cp >= 97 && cp <= 102 {
+        return cp - 87
+    }
+    if cp >= 65 && cp <= 70 {
+        return cp - 55
+    }
+    return -1
+}
+
+/**
+ * 函数名：pctByte
+ * 功能：把单字节格式化为 `%HH`（大写十六进制）
+ * 输入参数：b (int) - 字节值（取低 8 位）
+ * 输出参数：string - 3 字符的百分号编码片段
+ * 修订日期：2026-12-24
+ */
+string pctByte(int b) {
+    int v = b & 0xFF
+    string hi = HEX_UPPER.mid((v >> 4) & 0x0F, 1)
+    string lo = HEX_UPPER.mid(v & 0x0F, 1)
+    return "%" + hi + lo
+}
+
+/**
+ * 函数名：appendPctCp
+ * 功能：把一个码点按 UTF-8 编码为 1-4 个 `%HH` 片段追加到输出缓冲
+ * 输入参数：out (string[]) - 输出缓冲（ref 追加）；cp (int) - 码点值
+ * 输出参数：无（原地追加到 out）
+ * 修订日期：2026-12-24
+ */
+void appendPctCp(ref string[] out, int cp) {
+    if cp < 0x80 {
+        out.push(pctByte(cp))
+        return
+    }
+    if cp < 0x800 {
+        out.push(pctByte(0xC0 | (cp >> 6)))
+        out.push(pctByte(0x80 | (cp & 0x3F)))
+        return
+    }
+    if cp < 0x10000 {
+        out.push(pctByte(0xE0 | (cp >> 12)))
+        out.push(pctByte(0x80 | ((cp >> 6) & 0x3F)))
+        out.push(pctByte(0x80 | (cp & 0x3F)))
+        return
+    }
+    out.push(pctByte(0xF0 | (cp >> 18)))
+    out.push(pctByte(0x80 | ((cp >> 12) & 0x3F)))
+    out.push(pctByte(0x80 | ((cp >> 6) & 0x3F)))
+    out.push(pctByte(0x80 | (cp & 0x3F)))
+}
+
+/**
+ * 函数名：appendUtf8
+ * 功能：把一个码点按 UTF-8 编码为 1-4 个字节追加到字节缓冲
+ * 输入参数：out (int[]) - 字节缓冲（ref 追加）；cp (int) - 码点值
+ * 输出参数：无（原地追加到 out）
+ * 修订日期：2026-12-24
+ */
+void appendUtf8(ref int[] out, int cp) {
+    if cp < 0x80 {
+        out.push(cp)
+        return
+    }
+    if cp < 0x800 {
+        out.push(0xC0 | (cp >> 6))
+        out.push(0x80 | (cp & 0x3F))
+        return
+    }
+    if cp < 0x10000 {
+        out.push(0xE0 | (cp >> 12))
+        out.push(0x80 | ((cp >> 6) & 0x3F))
+        out.push(0x80 | (cp & 0x3F))
+        return
+    }
+    out.push(0xF0 | (cp >> 18))
+    out.push(0x80 | ((cp >> 12) & 0x3F))
+    out.push(0x80 | ((cp >> 6) & 0x3F))
+    out.push(0x80 | (cp & 0x3F))
+}
+
+/**
+ * 函数名：fromCp
+ * 功能：把码点安全转换为 UTF-8 字符串（非法码点返回 U+FFFD）
+ * 输入参数：cp (int) - 码点值
+ * 输出参数：string - 编码后的字符串（非法码点为替换字符）
+ * 修订日期：2026-12-24
+ */
+string fromCp(int cp) {
+    if cp < 0 || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF) {
+        return REPLACEMENT
+    }
+    try {
+        string t = string.fromCodepoint(cp)
+        return t
+    } catch error e {
+        return REPLACEMENT
+    }
+}
+
+/**
+ * 函数名：utf8Decode
+ * 功能：把字节数组按 UTF-8 解码为字符串，非法或截断的字节序列替换为 U+FFFD
+ * 输入参数：bs (int[]) - 字节数组（每元素取低 8 位）
+ * 输出参数：string - 解码后的字符串
+ * 修订日期：2026-12-24
+ */
+string utf8Decode(int[] bs) {
+    string[] out = []
+    int n = bs.len()
+    int i = 0
+    for i < n {
+        int b = bs[i] & 0xFF
+        if b < 0x80 {
+            out.push(fromCp(b))
+            i = i + 1
+        } else if b >= 0xC2 && b <= 0xDF && i + 1 < n {
+            int b1 = bs[i + 1] & 0xFF
+            if b1 >= 0x80 && b1 <= 0xBF {
+                int cp = ((b & 0x1F) << 6) | (b1 & 0x3F)
+                out.push(fromCp(cp))
+                i = i + 2
+            } else {
+                out.push(REPLACEMENT)
+                i = i + 1
+            }
+        } else if b >= 0xE0 && b <= 0xEF && i + 2 < n {
+            int b1 = bs[i + 1] & 0xFF
+            int b2 = bs[i + 2] & 0xFF
+            if b1 >= 0x80 && b1 <= 0xBF && b2 >= 0x80 && b2 <= 0xBF {
+                int cp = ((b & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (b2 & 0x3F)
+                if cp < 0x800 || (cp >= 0xD800 && cp <= 0xDFFF) {
+                    out.push(REPLACEMENT)
+                } else {
+                    out.push(fromCp(cp))
+                }
+                i = i + 3
+            } else {
+                out.push(REPLACEMENT)
+                i = i + 1
+            }
+        } else if b >= 0xF0 && b <= 0xF4 && i + 3 < n {
+            int b1 = bs[i + 1] & 0xFF
+            int b2 = bs[i + 2] & 0xFF
+            int b3 = bs[i + 3] & 0xFF
+            if b1 >= 0x80 && b1 <= 0xBF && b2 >= 0x80 && b2 <= 0xBF && b3 >= 0x80 && b3 <= 0xBF {
+                int cp = ((b & 0x07) << 18) | ((b1 & 0x3F) << 12) | ((b2 & 0x3F) << 6) | (b3 & 0x3F)
+                if cp < 0x10000 || cp > 0x10FFFF {
+                    out.push(REPLACEMENT)
+                } else {
+                    out.push(fromCp(cp))
+                }
+                i = i + 4
+            } else {
+                out.push(REPLACEMENT)
+                i = i + 1
+            }
+        } else {
+            out.push(REPLACEMENT)
+            i = i + 1
         }
     }
-    // 非保留字符：获取字符码点并 %HH 编码
-    int code= int(ch.codepointAt(0) ?? 0)
-    string hex= "0123456789ABCDEF"
-    string hi= hex.at(code / 16) ?? "0"
-    string lo= hex.at(code % 16) ?? "0"
-    return "%" + hi + lo
+    if out.len() == 0 {
+        return ""
+    }
+    return std.string.join(out, "")
+}
+
+/**
+ * 函数名：percentEncode
+ * 功能：按模式对字符串做百分号编码（内部核心，单遍扫描 + 连续保留区间一次切片）
+ * 输入参数：s (string) - 待编码字符串；mode (int) - 0=query（空格→`+`，仅保留 unreserved）、
+ *          1=percent（空格→`%20`，仅保留 unreserved）、2=path 段（空格→`%20`，保留路径安全字符）
+ * 输出参数：string - 编码后的字符串
+ * 修订日期：2026-12-24
+ */
+string percentEncode(string s, int mode) {
+    string[] out = []
+    int n = s.len()
+    int runStart = -1
+    int i = 0
+    for i < n {
+        int cp = s.codepointAt(i) ?? 0
+        int keep = isUnreserved(cp)
+        if mode == 2 && isPathSafe(cp) == 1 {
+            keep = 1
+        }
+        if keep == 1 {
+            if runStart < 0 {
+                runStart = i
+            }
+        } else {
+            if runStart >= 0 {
+                out.push(s.mid(runStart, i - runStart))
+                runStart = -1
+            }
+            if cp == 32 {
+                if mode == 0 {
+                    out.push("+")
+                } else {
+                    out.push("%20")
+                }
+            } else {
+                appendPctCp(&mut out, cp)
+            }
+        }
+        i = i + 1
+    }
+    if runStart >= 0 {
+        out.push(s.mid(runStart, n - runStart))
+    }
+    if out.len() == 0 {
+        return ""
+    }
+    return std.string.join(out, "")
+}
+
+/**
+ * 函数名：percentDecode
+ * 功能：解码百分号编码（`%HH` 还原为字节并重组 UTF-8），可选把 `+` 视作空格
+ * 输入参数：s (string) - 待解码字符串；plusIsSpace (int) - 1 表示 `+`→空格（表单/查询语义），
+ *          0 表示 `+` 保留字面量（路径语义）
+ * 输出参数：string - 解码后的字符串；未闭合的 `%` 保留字面量，非法 UTF-8 字节序列替换为 U+FFFD
+ * 修订日期：2026-12-24
+ */
+string percentDecode(string s, int plusIsSpace) {
+    int[] bytes = []
+    int n = s.len()
+    int i = 0
+    for i < n {
+        int cp = s.codepointAt(i) ?? 0
+        int consumed = 0
+        if cp == 37 && i + 2 < n {
+            int h1 = hexVal(s.codepointAt(i + 1) ?? 0)
+            int h2 = hexVal(s.codepointAt(i + 2) ?? 0)
+            if h1 >= 0 && h2 >= 0 {
+                bytes.push((h1 << 4) | h2)
+                consumed = 3
+            }
+        }
+        if consumed == 0 {
+            if cp == 43 && plusIsSpace == 1 {
+                bytes.push(32)
+                consumed = 1
+            } else {
+                appendUtf8(&mut bytes, cp)
+                consumed = 1
+            }
+        }
+        i = i + consumed
+    }
+    return utf8Decode(bytes)
+}
+
+/**
+ * 函数名：cleanUrlPath
+ * 功能：规范化 URL 路径（合并冗余斜杠、解析 `.` 与 `..`），保留目录尾斜杠语义
+ * 输入参数：p (string) - 原始路径
+ * 输出参数：string - 规范化路径；空路径返回 ""
+ * 修订日期：2026-12-24
+ */
+string cleanUrlPath(string p) {
+    if p.len() == 0 {
+        return ""
+    }
+    int hadSlash = 0
+    if p.endsWith("/") {
+        hadSlash = 1
+    }
+    string c = std.path.clean(p)
+    if hadSlash == 1 && c != "/" && c.len() > 0 {
+        c = c + "/"
+    }
+    return c
 }
 
 // ---------- 模块级函数（camelCase 命名） ----------
 
 /**
- * 函数名：parseUrl
- * 功能：解析 URL，返回 [host, portStr, path]
- * 输入参数：url (string) - 目标 URL，如 "http://example.com:8080/api/data"
- * 输出参数：string[] - [host, portStr, path]，无路径时 path 默认 "/"
- * 修订日期：2026-12-03
+ * 函数名：splitUrl
+ * 功能：把 URL 拆分为 7 个原始分量（不做百分号解码）
+ * 输入参数：url (string) - 待解析的 URL
+ * 输出参数：string[] - 固定 7 元素 [scheme, user, host, port, path, query, fragment]：
+ *   scheme 小写（无 scheme 为 ""）；user 为 `user[:password]@` 中 `@` 前原文；host 不含端口，
+ *   IPv6 主机去掉方括号（`[::1]` → `::1`）；port 为纯数字串（缺省为 ""）；
+ *   path / query / fragment 为原始文本（不含 `?` `#`，缺省为 ""）
+ * 修订日期：2026-12-24
+ * 注：支持 `scheme://user@host:port/path?query#fragment`、`//host/path`（协议相对）、
+ *     `scheme:opaque`（如 mailto:，此时 host 为空、opaque 部分放入 path）、
+ *     以及无 scheme 的纯路径（全部放入 path）。
  */
-string[] parseUrl(string url) {
-    // 分离 scheme 和其余部分：url.split("://") -> ["http", "host:port/path"]
-    string[] schemeParts= url.split("://")
-    string rest= schemeParts[1]
-    // 分离 host:port 和 path：rest.split("/") -> ["host:port", "path1", "path2", ...]
-    string[] pathParts= rest.split("/")
-    string hostPort= pathParts[0]
+string[] splitUrl(string url) {
+    string scheme = ""
+    string user = ""
+    string host = ""
+    string port = ""
+    string path = ""
+    string query = ""
+    string fragment = ""
 
-    // 重建 path（确保以 "/" 开头，无路径时默认 "/")
-    string path= ""
-    int n= pathParts.len()
-    for i in 1..n {
-        path = path + "/"
-        path = path + pathParts[i]
+    int n = url.len()
+    // 显式复制一份：ax 中 string 赋值是移动语义，直接 `rest = url` 会把参数 url 置空
+    string rest = url.mid(0, n)
+    int hasAuthority = 0
+
+    // 1) 识别 scheme
+    int sp = url.indexOf("://")
+    int schemeEnd = -1
+    if sp > 0 && isSchemeStart(url.codepointAt(0) ?? 0) == 1 {
+        int ok = 1
+        int k = 1
+        for k < sp {
+            if isSchemeChar(url.codepointAt(k) ?? 0) == 0 {
+                ok = 0
+                break
+            }
+            k = k + 1
+        }
+        if ok == 1 {
+            scheme = url.mid(0, sp).lower()
+            rest = url.mid(sp + 3, n - sp - 3)
+            hasAuthority = 1
+        }
     }
-    if path == "" {
-        path = "/"
+    if hasAuthority == 0 && url.startsWith("//") {
+        rest = url.mid(2, n - 2)
+        hasAuthority = 1
     }
-    // 分离 host 和 port：hostPort.split(":") -> ["host", "port"] 或 ["host"]
-    string[] hostParts= hostPort.split(":")
-    string host= hostParts[0]
-    string portStr= "80"
-    if hostParts.len() > 1 {
-        portStr = hostParts[1]
+    if hasAuthority == 0 && scheme.len() == 0 {
+        // `scheme:opaque` 形式：冒号前为合法 scheme 且冒号前未出现 `/` `?` `#`
+        int k2 = 0
+        for k2 < n {
+            int cp = url.codepointAt(k2) ?? 0
+            if cp == 58 {
+                schemeEnd = k2
+                break
+            }
+            if cp == 47 || cp == 63 || cp == 35 {
+                break
+            }
+            if k2 == 0 {
+                if isSchemeStart(cp) == 0 {
+                    break
+                }
+            } else {
+                if isSchemeChar(cp) == 0 {
+                    break
+                }
+            }
+            k2 = k2 + 1
+        }
+        if schemeEnd > 0 {
+            scheme = url.mid(0, schemeEnd).lower()
+            rest = url.mid(schemeEnd + 1, n - schemeEnd - 1)
+        }
     }
-    string[] result = [host, portStr, path]
+
+    // 2) 解析 authority（user@host:port）
+    if hasAuthority == 1 {
+        int m = rest.len()
+        int aend = m
+        int k3 = 0
+        for k3 < m {
+            int cp = rest.codepointAt(k3) ?? 0
+            if cp == 47 || cp == 63 || cp == 35 {
+                aend = k3
+                break
+            }
+            k3 = k3 + 1
+        }
+        string auth = rest.mid(0, aend)
+        rest = rest.mid(aend, m - aend)
+
+        // mid 复制而非直接赋值：string 赋值是移动语义，会清空 auth
+        string hostport = auth.mid(0, auth.len())
+        int at = auth.lastIndexOf("@")
+        if at >= 0 {
+            user = auth.mid(0, at)
+            hostport = auth.mid(at + 1, auth.len() - at - 1)
+        }
+
+        int hp = hostport.len()
+        if hp > 0 && hostport.startsWith("[") {
+            int rb = hostport.indexOf("]")
+            if rb >= 0 {
+                host = hostport.mid(1, rb - 1)
+                int cnext = hostport.codepointAt(rb + 1) ?? -1
+                if cnext == 58 {
+                    port = hostport.mid(rb + 2, hp - rb - 2)
+                }
+            } else {
+                host = hostport.mid(1, hp - 1)
+            }
+        } else {
+            int c = hostport.lastIndexOf(":")
+            if c >= 0 {
+                host = hostport.mid(0, c)
+                port = hostport.mid(c + 1, hp - c - 1)
+            } else {
+                host = hostport
+            }
+        }
+    }
+
+    // 3) 解析 path / query / fragment
+    int m2 = rest.len()
+    int qpos = -1
+    int fpos = -1
+    int k4 = 0
+    for k4 < m2 {
+        int cp = rest.codepointAt(k4) ?? 0
+        if cp == 63 && qpos < 0 {
+            qpos = k4
+        }
+        if cp == 35 {
+            fpos = k4
+            break
+        }
+        k4 = k4 + 1
+    }
+    if fpos >= 0 && qpos > fpos {
+        qpos = -1
+    }
+    int pathEnd = m2
+    if qpos >= 0 && qpos < pathEnd {
+        pathEnd = qpos
+    }
+    if fpos >= 0 && fpos < pathEnd {
+        pathEnd = fpos
+    }
+    path = rest.mid(0, pathEnd)
+    if qpos >= 0 {
+        int qEnd = m2
+        if fpos >= 0 {
+            qEnd = fpos
+        }
+        query = rest.mid(qpos + 1, qEnd - qpos - 1)
+    }
+    if fpos >= 0 {
+        fragment = rest.mid(fpos + 1, m2 - fpos - 1)
+    }
+
+    string[] result = [scheme, user, host, port, path, query, fragment]
     return result
 }
 
 /**
- * 函数名：urlEncode
- * 功能：对字符串进行 URL 百分比编码（application/x-www-form-urlencoded 风格，空格编码为 %20）
- * 输入参数：s (string) - 待编码字符串
- * 输出参数：string - 百分比编码后的字符串
- * 修订日期：2026-12-03
+ * 函数名：parseUrl
+ * 功能：解析 URL，返回简化的 3 元素 [host, portStr, path]（兼容旧 API）
+ * 输入参数：url (string) - 目标 URL，如 "http://example.com:8080/api/data"
+ * 输出参数：string[] - [host, portStr, path]：host 不含端口；portStr 缺省时按 scheme 推断
+ *   （http/ws→"80"、https/wss→"443"、ftp→"21"、其它→"80"）；path 无路径时为 "/"，
+ *   查询串与片段以 `?query` / `#fragment` 形式接在 path 尾部（保持旧行为）
+ * 修订日期：2026-12-24
  */
-string urlEncode(string s) {
-    string result= ""
-    for i in 0..s.len() {
-        string ch= s.at(i) ?? ""
-        if ch == " " {
-            result = result + "%20"
+string[] parseUrl(string url) {
+    string[] p = splitUrl(url)
+    string host = p[2]
+    string port = p[3]
+    if port.len() == 0 {
+        string sc = p[0]
+        if sc == "https" || sc == "wss" {
+            port = "443"
+        } else if sc == "ftp" {
+            port = "21"
         } else {
-            result = result + pctEncodeChar(ch)
+            port = "80"
         }
     }
+    string path = p[4]
+    if path.len() == 0 {
+        path = "/"
+    }
+    if p[5].len() > 0 {
+        path = path + "?" + p[5]
+    }
+    if p[6].len() > 0 {
+        path = path + "#" + p[6]
+    }
+    string[] result = [host, port, path]
     return result
+}
+
+/**
+ * 函数名：buildUrl
+ * 功能：把 7 个 URL 分量组装为完整 URL 字符串（splitUrl 的逆操作，不做百分号编码）
+ * 输入参数：scheme (string) - 协议（空表示无）；user (string) - userinfo 原文（空表示无）；
+ *          host (string) - 主机（IPv6 可传不带方括号的 `::1`，自动补 `[]`）；
+ *          port (string) - 端口串（空表示无）；path (string) - 路径；
+ *          query (string) - 查询串（不含 `?`）；fragment (string) - 片段（不含 `#`）
+ * 输出参数：string - 组装后的 URL
+ * 修订日期：2026-12-24
+ * 注：有 host/user/port 时自动补 `//`；有 authority 且 path 非空且不以 `/` 开头时自动补 `/`。
+ */
+string buildUrl(string scheme, string user, string host, string port, string path, string query, string fragment) {
+    string[] out = []
+    if scheme.len() > 0 {
+        out.push(scheme)
+        out.push(":")
+    }
+    int auth = 0
+    if host.len() > 0 || user.len() > 0 || port.len() > 0 {
+        auth = 1
+    }
+    if auth == 1 {
+        out.push("//")
+        if user.len() > 0 {
+            out.push(user)
+            out.push("@")
+        }
+        if host.len() > 0 {
+            if host.contains(":") {
+                out.push("[")
+                out.push(host)
+                out.push("]")
+            } else {
+                out.push(host)
+            }
+        }
+        if port.len() > 0 {
+            out.push(":")
+            out.push(port)
+        }
+    }
+    if path.len() > 0 {
+        if auth == 1 && path.startsWith("/") == false {
+            out.push("/")
+        }
+        out.push(path)
+    }
+    if query.len() > 0 {
+        out.push("?")
+        out.push(query)
+    }
+    if fragment.len() > 0 {
+        out.push("#")
+        out.push(fragment)
+    }
+    if out.len() == 0 {
+        return ""
+    }
+    return std.string.join(out, "")
+}
+
+/**
+ * 函数名：resolveUrl
+ * 功能：以 base 为基准解析相对引用 rel，返回绝对 URL（对标 Go (*URL).ResolveReference 常用语义）
+ * 输入参数：base (string) - 基准绝对 URL（如 "http://a/b/c/d;p?q"）；
+ *          rel (string) - 相对或绝对引用（如 "../g"、"//h/x"、"/p"、"#frag"、"http://x/y"）
+ * 输出参数：string - 解析后的 URL
+ * 修订日期：2026-12-24
+ * 注：rel 自带 scheme 时原样返回；rel 以 `//` 开头（协议相对）沿用 base 的 scheme；
+ *     相对路径与 base 的目录合并后用 std.path.clean 规范化（保留目录尾斜杠）；
+ *     rel 只有查询串/片段时沿用 base 的路径与查询串（片段优先于 rel）。
+ */
+string resolveUrl(string base, string rel) {
+    string[] bp = splitUrl(base)
+    string[] rp = splitUrl(rel)
+    if rp[0].len() > 0 {
+        return rel + ""
+    }
+    if rp[1].len() > 0 || rp[2].len() > 0 || rp[3].len() > 0 {
+        return buildUrl(bp[0], rp[1], rp[2], rp[3], cleanUrlPath(rp[4]), rp[5], rp[6])
+    }
+    string rpath = rp[4]
+    string query = rp[5]
+    string fragment = rp[6]
+    string newPath = ""
+    if rpath.len() == 0 {
+        newPath = bp[4]
+        if query.len() == 0 {
+            query = bp[5]
+        }
+    } else if rpath.startsWith("/") {
+        newPath = cleanUrlPath(rpath)
+    } else {
+        string basePath = bp[4]
+        string dir = ""
+        int hasAuth = 0
+        if bp[1].len() > 0 || bp[2].len() > 0 || bp[3].len() > 0 {
+            hasAuth = 1
+        }
+        if hasAuth == 1 && basePath.len() == 0 {
+            dir = "/"
+        }
+        int slash = basePath.lastIndexOf("/")
+        if slash >= 0 {
+            dir = basePath.mid(0, slash + 1)
+        }
+        newPath = cleanUrlPath(dir + rpath)
+    }
+    return buildUrl(bp[0], bp[1], bp[2], bp[3], newPath, query, fragment)
+}
+
+/**
+ * 函数名：urlEncode
+ * 功能：URL 全量百分号编码（application/x-www-form-urlencoded 变体，空格编码为 `%20`）
+ * 输入参数：s (string) - 待编码字符串
+ * 输出参数：string - 编码后的字符串：仅保留 unreserved（字母 / 数字 / `-` `.` `_` `~`），
+ *   其余字符按 UTF-8 字节输出 `%HH`（大写）
+ * 修订日期：2026-12-24
+ */
+string urlEncode(string s) {
+    return percentEncode(s, 1)
+}
+
+/**
+ * 函数名：urlDecode
+ * 功能：URL 百分号解码（表单语义：`+` 视作空格，`%HH` 还原字节并重组 UTF-8）
+ * 输入参数：s (string) - 待解码字符串
+ * 输出参数：string - 解码后的字符串；未闭合或非法 `%` 序列保留字面量，非法 UTF-8 字节替换为 U+FFFD
+ * 修订日期：2026-12-24
+ * 注：与 queryUnescape 等价；路径解码请用 pathUnescape（不把 `+` 当空格）。
+ */
+string urlDecode(string s) {
+    return percentDecode(s, 1)
+}
+
+/**
+ * 函数名：queryEscape
+ * 功能：查询串分量编码（对标 Go url.QueryEscape：空格编码为 `+`，其余未保留字符 `%HH`）
+ * 输入参数：s (string) - 待编码字符串
+ * 输出参数：string - 编码后的字符串
+ * 修订日期：2026-12-24
+ */
+string queryEscape(string s) {
+    return percentEncode(s, 0)
+}
+
+/**
+ * 函数名：queryUnescape
+ * 功能：查询串分量解码（对标 Go url.QueryUnescape：`+` → 空格，`%HH` 还原）
+ * 输入参数：s (string) - 待解码字符串
+ * 输出参数：string - 解码后的字符串；非法 `%` 序列保留字面量
+ * 修订日期：2026-12-24
+ */
+string queryUnescape(string s) {
+    return percentDecode(s, 1)
+}
+
+/**
+ * 函数名：pathEscape
+ * 功能：路径段编码（对标 Go url.PathEscape：`/` `?` `#` 等分隔符一律编码，空格→`%20`）
+ * 输入参数：s (string) - 待编码的单个路径段
+ * 输出参数：string - 编码后的路径段：保留 unreserved 与 sub-delims `!$&'()*+,;=` 及 `:` `@`
+ * 修订日期：2026-12-24
+ */
+string pathEscape(string s) {
+    return percentEncode(s, 2)
+}
+
+/**
+ * 函数名：pathUnescape
+ * 功能：路径段解码（对标 Go url.PathUnescape：`%HH` 还原，`+` 保留为字面量）
+ * 输入参数：s (string) - 待解码的路径段
+ * 输出参数：string - 解码后的字符串；非法 `%` 序列保留字面量
+ * 修订日期：2026-12-24
+ */
+string pathUnescape(string s) {
+    return percentDecode(s, 0)
+}
+
+/**
+ * 函数名：parseQuery
+ * 功能：解析查询串为扁平键值对数组（键与值均做百分号解码，`+` 视作空格）
+ * 输入参数：raw (string) - 查询串（可带前导 `?`，如 "a=1&b=hello+world&c"）
+ * 输出参数：string[] - 扁平的 [key0, value0, key1, value1, ...] 数组；空段跳过；
+ *   无 `=` 的段值为 ""；重复键按出现顺序保留；空查询串返回空数组
+ * 修订日期：2026-12-24
+ */
+string[] parseQuery(string raw) {
+    string[] out = []
+    string s = raw
+    if s.len() > 0 && s.startsWith("?") {
+        s = s.mid(1, s.len() - 1)
+    }
+    if s.len() == 0 {
+        return out
+    }
+    string[] segs = s.split("&")
+    int n = segs.len()
+    int i = 0
+    for i < n {
+        string seg = segs[i]
+        if seg.len() > 0 {
+            int eq = seg.indexOf("=")
+            if eq >= 0 {
+                out.push(percentDecode(seg.mid(0, eq), 1))
+                out.push(percentDecode(seg.mid(eq + 1, seg.len() - eq - 1), 1))
+            } else {
+                out.push(percentDecode(seg, 1))
+                out.push("")
+            }
+        }
+        i = i + 1
+    }
+    return out
+}
+
+/**
+ * 函数名：queryGet
+ * 功能：从查询串中取指定键的第一个值（对标 Go url.Values.Get）
+ * 输入参数：raw (string) - 查询串（可带前导 `?`）；key (string) - 键名（未编码的原文）
+ * 输出参数：string - 解码后的值；键不存在返回 ""（值为空串时同样返回 ""）
+ * 修订日期：2026-12-24
+ */
+string queryGet(string raw, string key) {
+    string[] pairs = parseQuery(raw)
+    int n = pairs.len()
+    int i = 0
+    for i < n {
+        if pairs[i] == key {
+            return pairs[i + 1]
+        }
+        i = i + 2
+    }
+    return ""
+}
+
+/**
+ * 函数名：encodeQuery
+ * 功能：把扁平键值对数组编码为查询串（percent-encode 后以 `&` 与 `=` 连接）
+ * 输入参数：pairs (string[]) - 扁平的 [key0, value0, key1, value1, ...]（未编码原文）
+ * 输出参数：string - 编码后的查询串（不含前导 `?`）；空数组返回 ""；
+ *   奇数个元素时最后一个键的值按 "" 处理
+ * 修订日期：2026-12-24
+ * 注：与 parseQuery 互为逆运算：encodeQuery(parseQuery(raw)) 对规范查询串保持等价。
+ */
+string encodeQuery(string[] pairs) {
+    string[] out = []
+    int n = pairs.len()
+    int i = 0
+    for i < n {
+        string k = queryEscape(pairs[i])
+        string v = ""
+        if i + 1 < n {
+            v = queryEscape(pairs[i + 1])
+        }
+        out.push(k + "=" + v)
+        i = i + 2
+    }
+    if out.len() == 0 {
+        return ""
+    }
+    return std.string.join(out, "&")
 }
