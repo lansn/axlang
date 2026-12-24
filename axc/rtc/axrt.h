@@ -909,9 +909,9 @@ int     ax_os_chdir(ax_str path);
 
 /* os 进程/环境扩展（对标 Go os）： */
 int     ax_os_getpid(void);     /* 当前进程 ID */
-int     ax_os_getppid(void);    /* 父进程 ID（Windows 下返回 0） */
+int     ax_os_getppid(void);    /* 父进程 ID（Windows 走进程快照，Unix getppid） */
 ax_str  ax_os_hostname(void);   /* 主机名，失败返回空串 */
-ax_arr  ax_os_environ(void);    /* 环境变量列表 "KEY=VALUE"，元素为 ax_str */
+ax_arr  ax_os_environ(void);    /* 环境变量列表 "KEY=VALUE"，元素为 ax_str（Windows 遍历宽字符环境块，UTF-8 输出） */
 /* 环境变量读写（对标 Go os.Setenv/os.Unsetenv）：0=成功，1=失败 */
 int     ax_os_setenv(ax_str name, ax_str value);  /* 设置环境变量 */
 int     ax_os_unsetenv(ax_str name);              /* 删除环境变量 */
@@ -919,6 +919,7 @@ int     ax_os_unsetenv(ax_str name);              /* 删除环境变量 */
 /* os 缓存目录 / 页面 / 用户身份 / 可执行文件扩展（对标 Go os.UserCacheDir 等，
  * Windows 下 uid/gid/getgroups 暂无对应，返回 0 / 空数组；标准 C11 + 平台 API，无 GNU/Clang 扩展） */
 ax_str  ax_os_user_cache_dir(void);    /* 用户缓存目录：Windows LOCALAPPDATA/USERPROFILE，Unix XDG_CACHE_HOME/$HOME/.cache */
+ax_str  ax_os_user_config_dir(void);   /* 用户配置目录：Windows APPDATA/USERPROFILE，Unix XDG_CONFIG_HOME/$HOME/.config */
 ax_str  ax_os_temp_dir(void);          /* 临时目录：Windows TEMP/TMP，Unix TMPDIR 回退 /tmp（对标 Go os.TempDir） */
 int     ax_os_getpagesize(void);       /* 系统页面大小（字节） */
 int     ax_os_getuid(void);            /* 用户 ID（Windows 返回 0） */
