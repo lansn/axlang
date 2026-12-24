@@ -33,6 +33,7 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 | `std.filepath` | `axc/std/filepath.ax` | 12 | 路径操作（rel/join/dir/base/ext/split/clean/abs 等） |
 | `std.atomic` | `axc/std/atomic.ax` | 4 | 原子操作（addInt/loadInt/storeInt/compareAndSwapInt） |
 | `std.async` | `axc/std/async.ax` | 4 | Future 句柄操作（asyncCreate/asyncIsDone/asyncDestroy/asyncPollUntil，C 原语包装） |
+| `std.future` | `axc/std/future.ax` | 3 | Future 结果读取与销毁（futureIsDone/futureDestroy/futureResult，C 原语包装） |
 | `std.alloc` | `axc/std/alloc.ax` | 11 | 自定义分配器（use/reset/release：bump 静态池；arena_create/alloc/free 等：per-container 区域分配） |
 | `std.net.url` | `axc/std/net/url.ax` | 13 | URL 解析/组装/相对引用解析与百分号编解码（parseUrl/splitUrl/buildUrl/resolveUrl/urlEncode/urlDecode/queryEscape/queryUnescape/pathEscape/pathUnescape/parseQuery/queryGet/encodeQuery，纯 ax 实现） |
 | `std.flag` | `axc/std/flag.ax` | 12 | 命令行标志解析（defineBool/defineInt/defineString/parse/getBool/getInt/getString/nFlag/arg/nArg/args/cleanup，纯 ax） |
@@ -75,7 +76,7 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 | `std.assert` | `axc/std/assert.ax` | 4 | 测试断言（assertTrue/assertFalse/assertEqInt/assertEqStr，纯 ax） |
 | `std.db.sqlite` | `axc/std/db/sqlite.ax` | 11 | SQLite 数据库（open/exec/prepare/bindText/bindInt/step/columnText/columnInt/columnCount/finalize/close，C 原语包装，需 libsqlite3） |
 
-**合计：53 个模块，约 395 个 public 函数**
+**合计：54 个模块，约 398 个 public 函数**
 
 ---
 
@@ -549,6 +550,20 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 | `asyncIsDone` | `asyncIsDone(fut: Future<int>) -> bool` | 查询 Future 是否已完成，非阻塞 | `fut` (Future<int>) - Future 句柄 | `bool` - true 表示已完成 |
 | `asyncDestroy` | `asyncDestroy(fut: Future<int>) -> void` | 销毁 Future，释放用户数据区与句柄 | `fut` (Future<int>) - Future 句柄 | 无 |
 | `asyncPollUntil` | `asyncPollUntil(fut: Future<int>, maxIters: int) -> bool` | 非阻塞轮询，直到 Future 完成或超时（迭代次数上限） | `fut` (Future<int>) - Future 句柄；`maxIters` (int) - 最大轮询次数 | `bool` - true 表示在 maxIters 内完成，false 表示超时 |
+
+---
+
+### 2.16.2 std.future —— Future 结果读取与销毁
+
+源文件：`axc/std/future.ax`
+
+> 对标 Go 的 Future/Promise 模式，以及 Rust 的 std::future::Future。ax 层通过 extern "C" 声明 + unsafe 块调用 axrt C 原语。2026-12-24 重写：`int32` 改为 ax 内建 `int`。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `futureIsDone` | `futureIsDone(fut: Future<int>) -> bool` | 查询 Future 是否已完成，非阻塞 | `fut` (Future<int>) - Future 句柄 | `bool` - true 表示已完成 |
+| `futureDestroy` | `futureDestroy(fut: Future<int>) -> void` | 销毁 Future，释放用户数据区与句柄 | `fut` (Future<int>) - Future 句柄 | 无 |
+| `futureResult` | `futureResult(fut: Future<int>) -> int` | 阻塞等待 Future 完成并读取 int64_t 结果 | `fut` (Future<int>) - Future 句柄 | `int` - Future 存储的 int64_t 结果，若未设置结果则返回 0 |
 
 ---
 
