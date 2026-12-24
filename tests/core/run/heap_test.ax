@@ -1,0 +1,116 @@
+// tests/core/run/heap_test.ax —— std.container.heap 模块测试
+// 验证：heapInitInt/heapPushInt/heapPopInt/heapRemoveInt/heapFixInt/
+// heapTopInt/heapLenInt
+import std.container.heap
+
+int main() {
+    // ---------- 1. heapInitInt：将无序数组堆化 ----------
+    int[] s = [3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5]
+    std.container.heap.heapInitInt(s)
+    // 堆顶应为最小元素 1
+    if std.container.heap.heapTopInt(s) != 1 {
+        println("FAIL: heapInitInt top should be 1")
+        return 1
+    }
+    if std.container.heap.heapLenInt(s) != 11 {
+        println("FAIL: heapInitInt len should be 11")
+        return 1
+    }
+    println("PASS: heapInitInt ok, top=1")
+
+    // ---------- 2. heapPushInt：推入元素 ----------
+    std.container.heap.heapPushInt(s, 0)
+    if std.container.heap.heapTopInt(s) != 0 {
+        println("FAIL: after push 0, top should be 0")
+        return 1
+    }
+    if std.container.heap.heapLenInt(s) != 12 {
+        println("FAIL: after push, len should be 12")
+        return 1
+    }
+    println("PASS: heapPushInt ok, top=0")
+
+    // ---------- 3. heapPopInt：弹出最小元素 ----------
+    int top = std.container.heap.heapPopInt(s)
+    if top != 0 {
+        println("FAIL: pop should return 0, got ")
+        println(top)
+        return 1
+    }
+    if std.container.heap.heapTopInt(s) != 1 {
+        println("FAIL: after pop 0, top should be 1")
+        return 1
+    }
+    if std.container.heap.heapLenInt(s) != 11 {
+        println("FAIL: after pop, len should be 11")
+        return 1
+    }
+    println("PASS: heapPopInt ok, popped=0")
+
+    // 连续弹出，应按升序返回
+    int last = std.container.heap.heapPopInt(s)
+    int cur = std.container.heap.heapPopInt(s)
+    if cur < last {
+        println("FAIL: pop order should be ascending")
+        return 1
+    }
+    println("PASS: pop order ascending ok")
+
+    // ---------- 4. 堆为空时 ----------
+    int[] empty = []
+    if std.container.heap.heapPopInt(empty) != 0 {
+        println("FAIL: pop empty should return 0")
+        return 1
+    }
+    if std.container.heap.heapTopInt(empty) != 0 {
+        println("FAIL: top empty should return 0")
+        return 1
+    }
+    if std.container.heap.heapLenInt(empty) != 0 {
+        println("FAIL: len empty should be 0")
+        return 1
+    }
+    println("PASS: empty heap ok")
+
+    // ---------- 5. heapRemoveInt：移除指定索引元素 ----------
+    int[] s2 = [10, 20, 30, 40, 50]
+    std.container.heap.heapInitInt(s2)
+    // 移除索引 0（堆顶）
+    int removed = std.container.heap.heapRemoveInt(s2, 0)
+    if removed != 10 {
+        println("FAIL: remove index 0 should return 10, got ")
+        println(removed)
+        return 1
+    }
+    if std.container.heap.heapLenInt(s2) != 4 {
+        println("FAIL: after remove, len should be 4")
+        return 1
+    }
+    println("PASS: heapRemoveInt ok")
+
+    // 越界索引
+    if std.container.heap.heapRemoveInt(s2, 100) != 0 {
+        println("FAIL: remove out-of-range should return 0")
+        return 1
+    }
+    println("PASS: heapRemoveInt out-of-range ok")
+
+    // ---------- 6. heapFixInt：修改元素后修复 ----------
+    int[] s3 = [5, 3, 8, 1, 9]
+    std.container.heap.heapInitInt(s3)
+    // 将索引 2 的值改为 0（比堆顶还小），然后 fix
+    s3[2] = 0
+    std.container.heap.heapFixInt(s3, 2)
+    if std.container.heap.heapTopInt(s3) != 0 {
+        println("FAIL: after fix, top should be 0")
+        return 1
+    }
+    println("PASS: heapFixInt ok")
+
+    // 越界索引不应崩溃
+    std.container.heap.heapFixInt(s3, 100)
+    println("PASS: heapFixInt out-of-range ok")
+
+    println("ALL HEAP TESTS PASSED")
+    return 0
+}
