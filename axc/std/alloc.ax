@@ -1,31 +1,40 @@
-// axc/std/alloc.ax —— axlang 标准库 alloc 模块（B4 自定义分配器）
-// [CORE] 核心标准库 + B4 分配器：必须扎实，E7013 零泄漏
-//
-// 包装 axrt 自定义分配器后端：可把全局 ax_alloc/ax_calloc/ax_free 的底层
-// 从 malloc/free 替换为静态 bump 池 —— 嵌入式固定内存 / 帧循环批量回收场景。
-// 纯 C11 实现，无 GNU 扩展。
-//
-// 语义约束：
-//   - use() 设置全局后端，进程级状态，应在程序初始化期调用一次，运行期不更换；
-//   - use() 的池内存由运行时一次性 malloc 建立，池内所有分配不再触碰 malloc；
-//   - 池耗尽时分配触发 R100（OOM），不会退回 malloc；
-//   - bump 池下单次 free 为空操作，必须靠 reset() 整体归还；
-//   - release() 恢复默认 malloc/free 后端；池内存不随 release 释放（池上对象
-//     仍有效，随进程退出回收），再次 use() 前应先 reset()。
+/** axc/std/alloc.ax —— axlang 标准库 alloc 模块（B4 自定义分配器）
+ *
+ * [CORE] 核心标准库 + B4 分配器：必须扎实，E7013 零泄漏
+ * 包装 axrt 自定义分配器后端：可把全局 ax_alloc/ax_calloc/ax_free 的底层
+ * 从 malloc/free 替换为静态 bump 池 —— 嵌入式固定内存 / 帧循环批量回收场景。
+ * 纯 C11 实现，无 GNU 扩展。
+ *
+ * 语义约束：
+ *   - use() 设置全局后端，进程级状态，应在程序初始化期调用一次，运行期不更换；
+ *   - use() 的池内存由运行时一次性 malloc 建立，池内所有分配不再触碰 malloc；
+ *   - 池耗尽时分配触发 R100（OOM），不会退回 malloc；
+ *   - bump 池下单次 free 为空操作，必须靠 reset() 整体归还；
+ *   - release() 恢复默认 malloc/free 后端；池内存不随 release 释放（池上对象
+ *     仍有效，随进程退出回收），再次 use() 前应先 reset()。
+ *
+ * 导出函数命名采用 camelCase 风格，如 use / reset / release / arena_create。
+ * ax 代码中通过 std.alloc.use(...) 调用模块级函数。
+ *
+ * 修订日期：2026-12-24 —— 重写：统一文件头部与函数注释为 /** ... */ JSDoc 风格；
+ * extern "C" 块内注释统一为 // 风格；arena 相关函数归为 per-container arena 分组；
+ * 代码逻辑保持不变。
+ */
 
 extern "C" {
+    // 全局 bump 池后端
     void ax_bump_use_malloc(int size);
     void ax_bump_reset_global();
     void ax_bump_release();
 }
 
-/**
- * 函数名：use
+/** ---------- 全局 bump 池（进程级，use/reset/release） ---------- */
+
+/** 函数名：use
  * 功能：以指定字节数建立全局 bump 静态池，并把分配后端切到该池
  *       （池内存由运行时一次性 malloc，之后池内分配零 malloc）
  * 输入参数：size (int) - 池大小（字节）
  * 输出参数：无
- * 修订日期：2026-12-04
  */
 void use(int size) {
     unsafe {
@@ -33,12 +42,10 @@ void use(int size) {
     }
 }
 
-/**
- * 函数名：reset
+/** 函数名：reset
  * 功能：一次性归还全局 bump 池全部分配（O(1)，把 used 指针置零）
  * 输入参数：无
  * 输出参数：无
- * 修订日期：2026-12-04
  */
 void reset() {
     unsafe {
@@ -46,12 +53,10 @@ void reset() {
     }
 }
 
-/**
- * 函数名：release
+/** 函数名：release
  * 功能：恢复默认分配后端（malloc/free），停用 bump 池
  * 输入参数：无
  * 输出参数：无
- * 修订日期：2026-12-04
  */
 void release() {
     unsafe {
@@ -59,10 +64,11 @@ void release() {
     }
 }
 
-// ================= per-container arena（X-P1-1） =================
-// 包装 axrt 区域分配器：arena_create 建立 arena，arena_alloc 在 arena 内按 bump
-// 指针分配（8 字节对齐），arena_free 一次性回收 arena 内全部内存并释放 arena 自身。
-// 适合“批量分配、统一释放”的场景（如解析文档、处理请求），避免碎片化 free。
+/** ---------- per-container arena（X-P1-1） ----------
+ * 包装 axrt 区域分配器：arena_create 建立 arena，arena_alloc 在 arena 内按 bump
+ * 指针分配（8 字节对齐），arena_free 一次性回收 arena 内全部内存并释放 arena 自身。
+ * 适合“批量分配、统一释放”的场景（如解析文档、处理请求），避免碎片化 free。
+ */
 
 extern "C" {
     Arena ax_arena_create();
@@ -75,13 +81,11 @@ extern "C" {
     void  ax_arena_free(Arena ar);
 }
 
-/**
- * 函数名：arena_create
+/** 函数名：arena_create
  * 功能：创建一个新的 per-container 区域分配器（arena）。
  *       arena 内通过 arena_alloc 分配的全部内存由 arena_free 一次性回收。
  * 输入参数：无
  * 输出参数：Arena - 新建的 arena 句柄（底层为 ax_arena*）
- * 修订日期：2026-12-08
  */
 Arena arena_create() {
     unsafe {
@@ -89,13 +93,11 @@ Arena arena_create() {
     }
 }
 
-/**
- * 函数名：arena_alloc
+/** 函数名：arena_alloc
  * 功能：在指定 arena 内按 bump 指针分配 size 字节内存（8 字节对齐）。
  *       分配的内存随 arena 一并由 arena_free 回收，无需单独 free。
  * 输入参数：ar (Arena) - arena 句柄；size (int) - 分配字节数
  * 输出参数：Arena - 分配到的内存指针（底层为 void*）
- * 修订日期：2026-12-08
  */
 Arena arena_alloc(Arena ar, int size) {
     unsafe {
@@ -103,13 +105,11 @@ Arena arena_alloc(Arena ar, int size) {
     }
 }
 
-/**
- * 函数名：arena_free
+/** 函数名：arena_free
  * 功能：释放 arena 内全部分配的内存（包括 bump 缓冲区和 adopt 的块），
  *       并释放 arena 自身。调用后 ar 失效，不得再使用。
  * 输入参数：ar (Arena) - arena 句柄
  * 输出参数：无
- * 修订日期：2026-12-08
  */
 void arena_free(Arena ar) {
     unsafe {
@@ -117,14 +117,12 @@ void arena_free(Arena ar) {
     }
 }
 
-/**
- * 函数名：arena_arr_alloc
+/** 函数名：arena_arr_alloc
  * 功能：在指定 arena 内按 bump 指针分配 cap 个元素、每元素 esz 字节的
  *       连续缓冲区（8 字节对齐），供 slice/map 等容器作为底层存储使用。
  *       分配的内存随 arena 一并由 arena_free 回收，无需单独 free。
  * 输入参数：ar (Arena) - arena 句柄；cap (int) - 元素个数；esz (int) - 单元素字节数
  * 输出参数：Arena - 分配到的缓冲区指针（底层为 void*）
- * 修订日期：2026-12-08
  */
 Arena arena_arr_alloc(Arena ar, int cap, int esz) {
     unsafe {
@@ -132,14 +130,12 @@ Arena arena_arr_alloc(Arena ar, int cap, int esz) {
     }
 }
 
-/**
- * 函数名：arena_adopt
+/** 函数名：arena_adopt
  * 功能：把外部已分配的内存块 p 收养到指定 arena 内，使该块随 arena_free
  *       一次性回收，避免对同一块内存再次 free 导致双重释放。
  *       被收养后，不得再对 p 调用 free()。
  * 输入参数：ar (Arena) - arena 句柄；p (Arena) - 待收养的内存指针
  * 输出参数：Arena - 返回被收养的指针 p（供链式使用）
- * 修订日期：2026-12-09
  */
 Arena arena_adopt(Arena ar, Arena p) {
     unsafe {
@@ -147,15 +143,13 @@ Arena arena_adopt(Arena ar, Arena p) {
     }
 }
 
-/**
- * 函数名：arena_map_alloc
+/** 函数名：arena_map_alloc
  * 功能：在指定 arena 内按 bump 指针分配 map entries 缓冲区（cap 个条目，
  *       每个条目为 ax_mentry{hash, key, value}，8 字节对齐），供 map 容器
  *       作为底层存储使用。分配的内存随 arena_free 一并回收，无需单独 free。
  *       对应 C 层 ax_arena_map_entries_alloc，是 arena_map_put 的底层原语。
  * 输入参数：ar (Arena) - arena 句柄；cap (int) - 条目容量
  * 输出参数：Arena - 分配到的 entries 缓冲区指针（底层为 void*）
- * 修订日期：2026-12-09
  */
 Arena arena_map_alloc(Arena ar, int cap) {
     unsafe {
@@ -163,15 +157,13 @@ Arena arena_map_alloc(Arena ar, int cap) {
     }
 }
 
-/**
- * 函数名：arena_map_idx_alloc
+/** 函数名：arena_map_idx_alloc
  * 功能：在指定 arena 内按 bump 指针分配 map 开放寻址 idx 缓冲区（cap 个 int32，
  *       8 字节对齐），供 map 容器作为底层索引数组使用。分配的内存随
  *       arena_free 一并回收，无需单独 free。
  *       对应 C 层 ax_arena_map_idx_alloc。
  * 输入参数：ar (Arena) - arena 句柄；cap (int) - 索引容量
- * 输出参数：Arena - 分配到的 idx 缓冲区指针（底层为 void*）
- * 修订日期：2026-12-09
+ * 输出参数：int* - 分配到的 idx 缓冲区指针（底层为 void*）
  */
 int* arena_map_idx_alloc(Arena ar, int cap) {
     unsafe {
@@ -179,8 +171,7 @@ int* arena_map_idx_alloc(Arena ar, int cap) {
     }
 }
 
-/**
- * 函数名：arena_map_put
+/** 函数名：arena_map_put
  * 功能：把 key/value 放入指定 arena 内并关联到 map 容器（底层由 arena
  *       统一管理内存，arena_free 一次性释放）。key/value 需先在 arena 内
  *       分配存储（如 arena_alloc / arena_map_alloc），再传入指针。
@@ -191,7 +182,6 @@ int* arena_map_idx_alloc(Arena ar, int cap) {
  * 输入参数：ar (Arena) - arena 句柄；m (Arena) - map 底层存储指针；
  *           k (Arena) - key 指针；v (Arena) - value 指针
  * 输出参数：无
- * 修订日期：2026-12-09
  */
 void arena_map_put(Arena ar, Arena m, Arena k, Arena v) {
     unsafe {
