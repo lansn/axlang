@@ -852,19 +852,18 @@ string isoString(time t) {
 
 /**
  * 函数名：parseTime
- * 功能：按布局串解析时间字符串（成功返回 [Unix 毫秒]，失败返回空数组）
+ * 功能：按布局串解析时间字符串（成功返回 ok(time)，失败 throw 错误）
  * 输入参数：s (string) - 待解析字符串；layout (string) - 布局串（均由本函数消费）
- * 输出参数：int[] - 成功为长度 1 的数组 [unixMs]；解析失败返回空数组 []（不抛异常）
+ * 输出参数：result<time> - 成功为 ok(time)；解析失败为 error.Invalid（消息含具体原因）
  * 修订日期：2026-12-24
  * 注：支持指令 %Y %y %m %d %e %H %I %M %S %f %p %z %s %b %B %a %A %F %T %R %D %% %n %t；
  *     未出现 %z 时按本地时区解释，出现 %z（+HHMM/+HH:MM/Z）时按该偏移换算；
  *     %s 按 Unix 秒直接取时间（忽略日期字段）；默认值 1970-01-01 00:00:00.000；
  *     数字段允许少位（如 %m 接受 "1" 与 "01"）；布局空白匹配输入 0+ 空白；
  *     解析必须消费完全部输入，否则失败。
- *     返回值用 int[] 而非 result<time>：跨模块调用 ax 函数的返回值语义类型在 C
- *     前向声明中会退化为 int64_t，与 result<time> 结构体定义冲突（编译器限制）。
+ *     失败通过 `throw "..."` 自动包装为 error.Invalid；调用方可 try/catch 捕获。
  */
-int[] parseTime(string s, string layout) {
+result<time> parseTime(string s, string layout) {
     string lay = expandLayout(layout)
     int slen = s.len()
     int llen = lay.len()
@@ -889,20 +888,20 @@ int[] parseTime(string s, string layout) {
         int lcp = (lay.codepointAt(li) ?? -1)
         if lcp == 37 {
             if li + 1 >= llen {
-                return []
+                throw "parseTime: 布局串以 % 结尾"
             }
             int d = (lay.codepointAt(li + 1) ?? -1)
             li = li + 2
             if d == 89 {                     // %Y
                 int v = readDigits(&mut s, &mut si, 1, 9)
                 if v < 0 {
-                    return []
+                    throw "parseTime: %Y 需要年份数字"
                 }
                 year = v
             } else if d == 121 {              // %y
                 int v = readDigits(&mut s, &mut si, 1, 2)
                 if v < 0 {
-                    return []
+                    throw "parseTime: %y 需要两位年份数字"
                 }
                 if v < 70 {
                     year = 2000 + v
@@ -912,46 +911,46 @@ int[] parseTime(string s, string layout) {
             } else if d == 109 {              // %m
                 int v = readDigits(&mut s, &mut si, 1, 2)
                 if v < 1 || v > 12 {
-                    return []
+                    throw "parseTime: %m 月份无效（需 1-12）"
                 }
                 month = v
             } else if d == 100 {              // %d
                 int v = readDigits(&mut s, &mut si, 1, 2)
                 if v < 1 || v > 31 {
-                    return []
+                    throw "parseTime: %d 日期无效（需 1-31）"
                 }
                 day = v
             } else if d == 101 {              // %e
                 si = skipSpacesAt(&mut s, si)
                 int v = readDigits(&mut s, &mut si, 1, 2)
                 if v < 1 || v > 31 {
-                    return []
+                    throw "parseTime: %e 日期无效（需 1-31）"
                 }
                 day = v
             } else if d == 72 {               // %H
                 int v = readDigits(&mut s, &mut si, 1, 2)
                 if v < 0 || v > 23 {
-                    return []
+                    throw "parseTime: %H 小时无效（需 0-23）"
                 }
                 hour = v
                 use12 = 0
             } else if d == 73 {               // %I
                 int v = readDigits(&mut s, &mut si, 1, 2)
                 if v < 1 || v > 12 {
-                    return []
+                    throw "parseTime: %I 小时无效（需 1-12）"
                 }
                 hour12 = v
                 use12 = 1
             } else if d == 77 {               // %M
                 int v = readDigits(&mut s, &mut si, 1, 2)
                 if v < 0 || v > 59 {
-                    return []
+                    throw "parseTime: %M 分钟无效（需 0-59）"
                 }
                 minute = v
             } else if d == 83 {               // %S
                 int v = readDigits(&mut s, &mut si, 1, 2)
                 if v < 0 || v > 60 {
-                    return []
+                    throw "parseTime: %S 秒无效（需 0-60）"
                 }
                 if v == 60 {
                     v = 59
@@ -975,7 +974,7 @@ int[] parseTime(string s, string layout) {
                     si = si + 1
                 }
                 if cnt == 0 {
-                    return []
+                    throw "parseTime: %f 需要小数秒数字"
                 }
                 for cnt < 3 {
                     msVal = msVal * 10
@@ -992,11 +991,11 @@ int[] parseTime(string s, string layout) {
                     isPm = 1
                     si = si + 2
                 } else {
-                    return []
+                    throw "parseTime: %p 需要 AM 或 PM"
                 }
             } else if d == 122 {              // %z
                 if si >= slen {
-                    return []
+                    throw "parseTime: %z 缺少时区偏移"
                 }
                 int cp = (s.codepointAt(si) ?? -1)
                 if cp == 90 || cp == 122 {    // Z / z
@@ -1012,11 +1011,11 @@ int[] parseTime(string s, string layout) {
                         sign = -1
                         si = si + 1
                     } else {
-                        return []
+                        throw "parseTime: %z 时区偏移符号无效（需 + 或 -）"
                     }
                     int hh = readDigits(&mut s, &mut si, 2, 2)
                     if hh < 0 || hh > 23 {
-                        return []
+                        throw "parseTime: %z 时区偏移小时无效（需 00-23）"
                     }
                     if si < slen {
                         if (s.codepointAt(si) ?? -1) == 58 {
@@ -1025,7 +1024,7 @@ int[] parseTime(string s, string layout) {
                     }
                     int mm = readDigits(&mut s, &mut si, 2, 2)
                     if mm < 0 || mm > 59 {
-                        return []
+                        throw "parseTime: %z 时区偏移分钟无效（需 00-59）"
                     }
                     tzPresent = 1
                     tzOffset = sign * (hh * 3600 + mm * 60)
@@ -1040,36 +1039,36 @@ int[] parseTime(string s, string layout) {
                 }
                 int v = readDigits(&mut s, &mut si, 1, 12)
                 if v < 0 {
-                    return []
+                    throw "parseTime: %s 需要 Unix 秒数字"
                 }
                 epochSec = sign * v
                 hasEpoch = 1
             } else if d == 98 {               // %b
                 int m = readMonthName(&mut s, &mut si, false)
                 if m < 0 {
-                    return []
+                    throw "parseTime: %b 月份缩写无效"
                 }
                 month = m
             } else if d == 66 {               // %B
                 int m = readMonthName(&mut s, &mut si, true)
                 if m < 0 {
-                    return []
+                    throw "parseTime: %B 月份全称无效"
                 }
                 month = m
             } else if d == 97 {               // %a
                 if !skipWeekdayName(&mut s, &mut si, false) {
-                    return []
+                    throw "parseTime: %a 星期缩写无效"
                 }
             } else if d == 65 {               // %A
                 if !skipWeekdayName(&mut s, &mut si, true) {
-                    return []
+                    throw "parseTime: %A 星期全称无效"
                 }
             } else if d == 37 {               // %%
                 if si >= slen {
-                    return []
+                    throw "parseTime: %% 需要字面量 %"
                 }
                 if (s.codepointAt(si) ?? -1) != 37 {
-                    return []
+                    throw "parseTime: %% 需要字面量 %"
                 }
                 si = si + 1
             } else if d == 110 {              // %n
@@ -1077,7 +1076,7 @@ int[] parseTime(string s, string layout) {
             } else if d == 116 {              // %t
                 si = skipSpacesAt(&mut s, si)
             } else {
-                return []
+                throw "parseTime: 未知的布局指令"
             }
         } else {
             if lcp == 32 || lcp == 9 {
@@ -1085,10 +1084,10 @@ int[] parseTime(string s, string layout) {
                 si = skipSpacesAt(&mut s, si)
             } else {
                 if si >= slen {
-                    return []
+                    throw "parseTime: 输入提前结束"
                 }
                 if (s.codepointAt(si) ?? -1) != lcp {
-                    return []
+                    throw "parseTime: 字面量不匹配"
                 }
                 si = si + 1
                 li = li + 1
@@ -1097,12 +1096,12 @@ int[] parseTime(string s, string layout) {
     }
 
     if si < slen {
-        return []
+        throw "parseTime: 输入末尾有多余字符"
     }
 
     if hasEpoch == 1 {
-        int[] out = [epochSec * 1000 + millis]
-        return out
+        time epoch = unixMilli(epochSec * 1000 + millis)
+        return ok(epoch)
     }
 
     if use12 == 1 {
@@ -1123,18 +1122,17 @@ int[] parseTime(string s, string layout) {
 
     int dim = daysInMonth(year, month)
     if dim <= 0 || day > dim {
-        return []
+        throw "parseTime: 日期无效（超出该月天数）"
     }
 
     int nsec = millis * 1000000
     if tzPresent == 1 {
         time base = date(year, month, day, hour, minute, second, nsec)
-        int[] out = [base.unixMs() - tzOffset * 1000]
-        return out
+        time shifted = unixMilli(base.unixMs() - tzOffset * 1000)
+        return ok(shifted)
     }
     time local = dateLocal(year, month, day, hour, minute, second, nsec)
-    int[] out = [local.unixMs()]
-    return out
+    return ok(local)
 }
 
 // ---------- 历法辅助 ----------
