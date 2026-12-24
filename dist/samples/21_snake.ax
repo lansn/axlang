@@ -1,5 +1,5 @@
 // dist/samples/21_snake.ax —— 贪吃蛇游戏（非阻塞键盘输入 + 自动移动 + 开始/暂停）
-// 控制：开始界面按 s 开始，q 退出；游戏中 w/a/s/d 变方向，p 暂停，q 退出
+// 控制：开始界面按 s 开始，q 退出；游戏中 ↑↓←→ 变方向（兼容 w/a/s/d），p 暂停，q 退出
 // 按方向键后蛇会自动沿该方向持续移动（无需每次按 Enter）
 // 目标：吃食物（$）增长，不撞墙和不撞自己
 
@@ -20,24 +20,30 @@ int score = 0
 int over = 0
 int paused = 0
 int started = 0
+int needRedraw = 1   // 1=需要重绘，0=当前帧跳过 draw，减少控制台闪烁
+int expectArrow = 0  // 1=下一个字符是方向键码（Windows 方向键产生两字节：先 224/0，再 72/80/75/77）
 
 int placeFood() {
-    fx = std.rand.nextInt(W)
-    fy = std.rand.nextInt(H)
-    for int i = 0; i < snakeLen; i++ {
-        if sx[i] == fx && sy[i] == fy {
-            fx = std.rand.nextInt(W)
-            fy = std.rand.nextInt(H)
-            i = 0
+    // 在内部区域放置食物（不靠边）：x ∈ [1, W-2], y ∈ [1, H-2]
+    // 使用 tries 循环确保新位置不与任何蛇身段（含蛇头）重叠
+    for int tries = 0; tries < 10000; tries = tries + 1 {
+        int conflict = 0
+        fx = 1 + std.rand.nextInt(W - 2)
+        fy = 1 + std.rand.nextInt(H - 2)
+        for int i = 0; i < snakeLen; i++ {
+            if sx[i] == fx && sy[i] == fy {
+                conflict = 1
+            }
+        }
+        if conflict == 0 {
+            return 0
         }
     }
     return 0
 }
 
 int draw() {
-    for int i = 0; i < 20; i++ {
-        println("")
-    }
+    print("\u{1b}[2J\u{1b}[H")   // ANSI 清屏 + 光标回到左上角，不滚动不闪烁
     if started == 0 {
         println("=== axlang 贪吃蛇 ===")
         println("")
@@ -50,7 +56,7 @@ int draw() {
     if paused == 1 {
         println("已暂停 - 按 p 继续，q 退出")
     } else {
-        println("控制: w(上) a(左) s(下) d(右) p(暂停) q(退出)")
+        println("控制: ↑ ↓ ← → 变方向，p(暂停) q(退出)")
     }
     println("")
 
@@ -81,7 +87,7 @@ int draw() {
         println("游戏结束！最终得分: " + strconv.itoa(score))
         println("按 s 重新开始，q 退出")
     } else if paused == 0 {
-        print("方向 (w/a/s/d，自动移动): ")
+        print("方向 (↑↓←→，自动移动): ")
     }
     return 0
 }
@@ -120,6 +126,7 @@ int moveSnake() {
         score = score + 10
         placeFood()
     }
+    needRedraw = 1
     return 0
 }
 
@@ -136,6 +143,8 @@ int resetGame() {
     sx[1] = 4; sy[1] = 5
     sx[2] = 3; sy[2] = 5
     placeFood()
+    needRedraw = 1
+    print("\u{1b}[2J\u{1b}[H")   // 重新开始前清屏
     return 0
 }
 
@@ -148,11 +157,15 @@ int main() {
     }
 
     for {
-        draw()
+        if needRedraw == 1 {
+            draw()
+            needRedraw = 0
+        }
 
         // 非阻塞检测按键
         if std.io.kbHit() == 1 {
             int ch = std.io.getCh()
+            needRedraw = 1
 
             if started == 0 {
                 if ch == 115 {   // 's'
@@ -181,7 +194,28 @@ int main() {
                 continue
             }
 
-            // 处理方向输入
+            // 方向键双字节处理（Windows 方向键先返回 224/0，再返回方向码 72/80/75/77）
+            if expectArrow == 1 {
+                expectArrow = 0
+                if ch == 72 {   // ↑
+                    if dir != 2 { dir = 0 }
+                } else if ch == 80 {   // ↓
+                    if dir != 0 { dir = 2 }
+                } else if ch == 75 {   // ←
+                    if dir != 1 { dir = 3 }
+                } else if ch == 77 {   // →
+                    if dir != 3 { dir = 1 }
+                }
+                continue
+            }
+
+            // 检测方向键前缀
+            if ch == 224 || ch == 0 {
+                expectArrow = 1
+                continue
+            }
+
+            // 处理方向输入（兼容 w/a/s/d）
             if ch == 119 {   // 'w'
                 if dir != 2 { dir = 0 }
             } else if ch == 115 {   // 's'
