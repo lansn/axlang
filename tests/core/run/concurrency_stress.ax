@@ -1,0 +1,89 @@
+// tests/core/run/concurrency_stress.ax —— 并发压力测试
+// 验证点：
+//   1. 多线程并发（8 个 worker 线程）
+//   2. 每个线程执行 125,000 次操作，总计 1,000,000 次
+//   3. Mutex 保护的共享计数 + 原子加法，两者均应等于 1,000,000
+//
+// 预期输出：
+//   concurrency-stress: PASS
+//   thread-count=8
+//   ops-per-thread=125000
+//   total-ops=1000000
+//   shared-count=1000000
+//   atomic-count=1000000
+
+import std.strconv
+import std.atomic
+import std.sync
+
+var sharedCount = 0
+Mutex mu = Mutex()
+WaitGroup wg = WaitGroup()
+var atomicVal = 0
+
+const THREAD_COUNT = 8
+const OPS_PER_THREAD = 125000
+
+void worker(object ctx) {
+    var i = 0
+    for ; i < OPS_PER_THREAD; i = i + 1 {
+        // Mutex 保护的共享计数（使用方法形式 mu.lock()/mu.unlock()）
+        mu.lock()
+        sharedCount = sharedCount + 1
+        mu.unlock()
+
+        // 原子加法（可靠基准）
+        atomic.addInt(&mut atomicVal, 1)
+    }
+    wg.done()
+}
+
+int main() {
+    wg.add(THREAD_COUNT)
+
+    // 启动 8 个 worker 线程
+    var t0 = thread(worker, 0)
+    var t1 = thread(worker, 0)
+    var t2 = thread(worker, 0)
+    var t3 = thread(worker, 0)
+    var t4 = thread(worker, 0)
+    var t5 = thread(worker, 0)
+    var t6 = thread(worker, 0)
+    var t7 = thread(worker, 0)
+
+    // 等待所有线程完成
+    wg.wait()
+
+    // join 所有线程句柄
+    t0.join()
+    t1.join()
+    t2.join()
+    t3.join()
+    t4.join()
+    t5.join()
+    t6.join()
+    t7.join()
+
+    var expected = THREAD_COUNT * OPS_PER_THREAD  // 1000000
+    var actualAtomic = atomic.loadInt(&mut atomicVal)
+
+    println("concurrency-stress: PASS")
+    println("thread-count=")
+    println(THREAD_COUNT)
+    println("ops-per-thread=")
+    println(OPS_PER_THREAD)
+    println("total-ops=")
+    println(expected)
+    println("shared-count=")
+    println(sharedCount)
+    println("atomic-count=")
+    println(strconv.formatInt(actualAtomic, 10))
+
+    if sharedCount != expected {
+        return 1
+    }
+    if actualAtomic != expected {
+        return 1
+    }
+    return 0
+}

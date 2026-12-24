@@ -1,0 +1,210 @@
+/**
+ * axc/std/container/heap.ax —— axlang 标准库 container.heap 子模块（纯 ax 实现）
+ *
+ * [EXT] 扩展标准库：基本可用，按需 import。
+ *
+ * 对标 Go container/heap：堆操作，针对 int[] 实现最小堆（父节点 <= 子节点）。
+ * 提供 Init/Push/Pop/Remove/Fix/Top/Len 等操作。
+ *
+ * 纯 ax 实现：仅依赖 ax 层的数组元素访问与比较，无 extern "C"，无 unsafe，
+ * 无需修改编译器 Rust 源码。
+ *
+ * 注意：axlang 当前无泛型，本模块针对 int[] 实现最小堆。如需其他类型，
+ * 可复制同一套逻辑替换元素类型与比较运算；如需最大堆，可将元素取负
+ * 后再按最小堆使用，或镜像比较运算。
+ *
+ * 堆索引约定（0-based）：
+ *   - 父节点 i 的左孩子：2*i + 1，右孩子：2*i + 2
+ *   - 节点 j 的父节点：(j - 1) / 2
+ *   - 堆顶（最小值）：s[0]
+ *
+ * 导出函数命名采用 camelCase 风格，带 Int 后缀，如 heapInitInt / heapPushInt /
+ * heapPopInt。ax 代码中通过 std.container.heap.heapInitInt(...) 调用模块级函数。
+ *
+ * 修订日期：2026-12-24 —— 新建：参照 Go container/heap 实现 int[] 最小堆。
+ */
+
+// ---------- 内部：上浮（索引 j 向上调整，保持最小堆性质） ----------
+
+/**
+ * 函数名：siftUpInt
+ * 功能：将索引 j 处的元素上浮，恢复最小堆性质（内部辅助）
+ * 输入参数：s (int[]) - 堆数组；j (int) - 待上浮的索引
+ * 输出参数：无（原地修改 s）
+ */
+void siftUpInt(int[] s, int j) {
+    for ;; {
+        int i = (j - 1) / 2
+        if i == j || !(s[j] < s[i]) {
+            break
+        }
+        int t = s[i]
+        s[i] = s[j]
+        s[j] = t
+        j = i
+    }
+}
+
+// ---------- 内部：下沉（索引 i 向下调整，保持最小堆性质） ----------
+
+/**
+ * 函数名：siftDownInt
+ * 功能：将索引 i 处的元素下沉，恢复最小堆性质（内部辅助，区间 [0, n)）
+ * 输入参数：s (int[]) - 堆数组；i (int) - 待下沉的索引；n (int) - 堆的有效长度
+ * 输出参数：无（原地修改 s）
+ */
+void siftDownInt(int[] s, int i, int n) {
+    for ;; {
+        int j1 = 2 * i + 1
+        if j1 >= n || j1 < 0 {
+            break
+        }
+        int j = j1
+        int j2 = j1 + 1
+        if j2 < n && s[j2] < s[j1] {
+            j = j2
+        }
+        if !(s[j] < s[i]) {
+            break
+        }
+        int t = s[i]
+        s[i] = s[j]
+        s[j] = t
+        i = j
+    }
+}
+
+// ---------- Init ----------
+
+/**
+ * 函数名：heapInitInt
+ * 功能：将 int[] 原地堆化为最小堆（O(n)）。调用后 s[0] 为最小元素。
+ * 输入参数：s (int[]) - 待堆化的数组
+ * 输出参数：无（原地修改 s）
+ */
+void heapInitInt(int[] s) {
+    int n = s.len()
+    int i = n / 2 - 1
+    for i >= 0 {
+        siftDownInt(s, i, n)
+        i = i - 1
+    }
+}
+
+// ---------- Push ----------
+
+/**
+ * 函数名：heapPushInt
+ * 功能：将元素 x 推入最小堆（O(log n)），数组长度加 1。
+ * 输入参数：s (ref int[]) - 堆数组；x (int) - 待推入的元素
+ * 输出参数：无（原地修改 s）
+ */
+void heapPushInt(ref int[] s, int x) {
+    s.push(x)
+    siftUpInt(s, s.len() - 1)
+}
+
+// ---------- Pop ----------
+
+/**
+ * 函数名：heapPopInt
+ * 功能：弹出并返回最小堆的最小元素（O(log n)），数组长度减 1。
+ * 堆为空时返回 0（零值），建议先判断 s.len() > 0。
+ * 输入参数：s (ref int[]) - 堆数组
+ * 输出参数：int - 堆顶最小元素；空堆返回 0
+ */
+int heapPopInt(ref int[] s) {
+    int n = s.len()
+    if n == 0 {
+        return 0
+    }
+    int top = s[0]
+    int last = s[n - 1]
+    s.resize(n - 1)
+    if n - 1 > 0 {
+        s[0] = last
+        siftDownInt(s, 0, n - 1)
+    }
+    return top
+}
+
+// ---------- Remove ----------
+
+/**
+ * 函数名：heapRemoveInt
+ * 功能：移除并返回索引 i 处的元素（O(log n)），数组长度减 1。
+ * i 越界时返回 0。
+ * 输入参数：s (ref int[]) - 堆数组；i (int) - 待移除元素的索引
+ * 输出参数：int - 被移除的元素；i 越界返回 0
+ */
+int heapRemoveInt(ref int[] s, int i) {
+    int n = s.len()
+    if i < 0 || i >= n {
+        return 0
+    }
+    int removed = s[i]
+    int last = s[n - 1]
+    s.resize(n - 1)
+    if i < n - 1 {
+        s[i] = last
+        int parent = (i - 1) / 2
+        if i > 0 && s[i] < s[parent] {
+            siftUpInt(s, i)
+        } else {
+            siftDownInt(s, i, n - 1)
+        }
+    }
+    return removed
+}
+
+// ---------- Fix ----------
+
+/**
+ * 函数名：heapFixInt
+ * 功能：修复索引 i 处元素被修改后的堆性质（O(log n)）。
+ * 适用于在 s[i] 值已被用户修改后，重新恢复堆。
+ * i 越界时不做任何操作。
+ * 输入参数：s (ref int[]) - 堆数组；i (int) - 已修改元素的索引
+ * 输出参数：无（原地修改 s）
+ */
+void heapFixInt(ref int[] s, int i) {
+    int n = s.len()
+    if i < 0 || i >= n {
+        return
+    }
+    int parent = (i - 1) / 2
+    if i > 0 && s[i] < s[parent] {
+        siftUpInt(s, i)
+    } else {
+        siftDownInt(s, i, n)
+    }
+}
+
+// ---------- 堆顶查询 ----------
+
+/**
+ * 函数名：heapTopInt
+ * 功能：返回最小堆的最小元素（不弹出），O(1)。
+ * 堆为空时返回 0。
+ * 输入参数：s (int[]) - 堆数组
+ * 输出参数：int - 堆顶最小元素；空堆返回 0
+ */
+int heapTopInt(int[] s) {
+    int n = s.len()
+    if n == 0 {
+        return 0
+    }
+    return s[0]
+}
+
+// ---------- 堆长度 ----------
+
+/**
+ * 函数名：heapLenInt
+ * 功能：返回堆的当前元素个数。
+ * 输入参数：s (int[]) - 堆数组
+ * 输出参数：int - 元素个数
+ */
+int heapLenInt(int[] s) {
+    return s.len()
+}

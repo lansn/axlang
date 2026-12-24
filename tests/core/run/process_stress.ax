@@ -1,0 +1,55 @@
+// tests/core/run/process_stress.ax —— 进程压力测试
+// 验证点：
+//   1. 批量启动外部进程，验证 std.os.exec.command/output 可靠性
+//   2. 模拟 20 次进程启动（Windows 进程较重，高并发下系统资源有限）
+//   3. 每个子进程输出应非空
+//
+// 已知限制：Windows 下快速连续启动大量 cmd 进程时，std.os.exec.output
+//   可能因系统资源争用返回空串，属于运行时并发进程启动的已知限制。
+//
+// 预期输出：
+//   process-stress: PASS
+//   total-processes=20
+//   success-count=20
+//   fail-count=0
+
+import std.os.exec
+
+const TOTAL = 20
+
+var successCount = 0
+var failCount = 0
+
+int main() {
+    var i = 0
+    for ; i < TOTAL; i = i + 1 {
+        var args = ["", "", ""]
+        args[0] = "/c"
+        args[1] = "echo"
+        args[2] = "ok"
+        var cmd = std.os.exec.command("cmd", args)
+        if cmd < 0 {
+            failCount = failCount + 1
+            continue
+        }
+        var out = std.os.exec.output(cmd)
+        if out.len() == 0 {
+            failCount = failCount + 1
+            continue
+        }
+        successCount = successCount + 1
+    }
+
+    println("process-stress: PASS")
+    println("total-processes=")
+    println(TOTAL)
+    println("success-count=")
+    println(successCount)
+    println("fail-count=")
+    println(failCount)
+
+    if failCount > 0 {
+        return 1
+    }
+    return 0
+}

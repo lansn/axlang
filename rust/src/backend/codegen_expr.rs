@@ -5310,6 +5310,56 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     _ => "0".to_string(),
                 }
             }
+            // sync 内建句柄类型（DefId::Name 形式：sema/mod.rs 中 Mutex/RWMutex/WaitGroup/Once/Semaphore/Channel
+            // 均为 DefId::Name，故需单独分支；DefId::Id 形式由 typedefs 注册的类型走下一分支）
+            TyS::Named(DefId::Name(type_name), _) => {
+                let tv = self.tmpn();
+                let ct = self.cg.ct(&rt);
+                self.emit(format!("{}* {} = &{};", ct, tv, rv));
+                match *type_name {
+                    "Mutex" => match name.as_str() {
+                        "lock" => { self.emit(format!("ax_std_mutex_lock({});", tv)); "0".to_string() }
+                        "unlock" => { self.emit(format!("ax_std_mutex_unlock({});", tv)); "0".to_string() }
+                        _ => "0".to_string(),
+                    },
+                    "RWMutex" => match name.as_str() {
+                        "lock" => { self.emit(format!("ax_std_rwmutex_lock({});", tv)); "0".to_string() }
+                        "unlock" => { self.emit(format!("ax_std_rwmutex_unlock({});", tv)); "0".to_string() }
+                        "rLock" => { self.emit(format!("ax_std_rwmutex_rlock({});", tv)); "0".to_string() }
+                        "runlock" => { self.emit(format!("ax_std_rwmutex_runlock({});", tv)); "0".to_string() }
+                        _ => "0".to_string(),
+                    },
+                    "WaitGroup" => match name.as_str() {
+                        "add" => format!("ax_std_waitgroup_add({}, {})", tv, self.gen(&args[0].k.expr, Some(&t_int()), false, false)),
+                        "done" => { self.emit(format!("ax_std_waitgroup_done({});", tv)); "0".to_string() }
+                        "wait" => { self.emit(format!("ax_std_waitgroup_wait({});", tv)); "0".to_string() }
+                        _ => "0".to_string(),
+                    },
+                    "Once" => match name.as_str() {
+                        "do" => { self.emit(format!("ax_std_once_do({});", tv)); "0".to_string() }
+                        _ => "0".to_string(),
+                    },
+                    "Semaphore" => match name.as_str() {
+                        "init" => format!("ax_std_semaphore_init({}, {})", tv, self.gen(&args[0].k.expr, Some(&t_int()), false, false)),
+                        "acquire" => { self.emit(format!("ax_std_semaphore_acquire({});", tv)); "0".to_string() }
+                        "tryAcquire" => format!("ax_std_semaphore_try_acquire({})", tv),
+                        "release" => { self.emit(format!("ax_std_semaphore_release({});", tv)); "0".to_string() }
+                        _ => "0".to_string(),
+                    },
+                    "Channel" => match name.as_str() {
+                        "init" => format!("ax_std_channel_init({}, {})", tv, self.gen(&args[0].k.expr, Some(&t_int()), false, false)),
+                        "send" => format!("ax_std_channel_send({}, {})", tv, self.gen(&args[0].k.expr, Some(&t_int()), false, false)),
+                        "trySend" => format!("ax_std_channel_try_send({}, {})", tv, self.gen(&args[0].k.expr, Some(&t_int()), false, false)),
+                        "receive" => format!("ax_std_channel_receive({})", tv),
+                        "close" => { self.emit(format!("ax_std_channel_close({});", tv)); "0".to_string() }
+                        "closed" => format!("ax_std_channel_closed({})", tv),
+                        "len" => format!("ax_std_channel_len({})", tv),
+                        "cap" => format!("ax_std_channel_cap({})", tv),
+                        _ => "0".to_string(),
+                    },
+                    _ => "0".to_string(),
+                }
+            }
             // sync 内建句柄类型：通过 typedefs 注册，类型为 TyS::Named(DefId::Id(id), _)
             TyS::Named(DefId::Id(id), _) => {
                 let td = self.cg.s.typedefs.get(*id as usize);

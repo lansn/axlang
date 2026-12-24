@@ -283,16 +283,56 @@ void ax_queue_close_ref(ax_queue** q) {
 
 /* ================================================================ sync 模块（对标 Go sync，P2） */
 
+/* --- 同步原语懒初始化全局守护（线程安全，对标 ax_channel_lazy_init） --- */
+#ifdef _WIN32
+static INIT_ONCE g_sync_init_once = INIT_ONCE_STATIC_INIT;
+static CRITICAL_SECTION g_sync_init_cs;
+static BOOL CALLBACK sync_init_once_proc(PINIT_ONCE once, PVOID param, PVOID* ctx) {
+    (void)once; (void)param; (void)ctx;
+    InitializeCriticalSection(&g_sync_init_cs);
+    return TRUE;
+}
+#else
+static pthread_once_t g_sync_init_once = PTHREAD_ONCE_INIT;
+static pthread_mutex_t g_sync_init_mu;
+static void sync_init_once_proc(void) {
+    pthread_mutex_init(&g_sync_init_mu, NULL);
+}
+#endif
+
+static void ax_sync_lazy_init_enter(void) {
+#ifdef _WIN32
+    PVOID ctx = NULL;
+    InitOnceExecuteOnce(&g_sync_init_once, sync_init_once_proc, NULL, &ctx);
+    EnterCriticalSection(&g_sync_init_cs);
+#else
+    pthread_once(&g_sync_init_once, sync_init_once_proc);
+    pthread_mutex_lock(&g_sync_init_mu);
+#endif
+}
+
+static void ax_sync_lazy_init_leave(void) {
+#ifdef _WIN32
+    LeaveCriticalSection(&g_sync_init_cs);
+#else
+    pthread_mutex_unlock(&g_sync_init_mu);
+#endif
+}
+
 /* --- 互斥锁 --- */
 void ax_mutex_lock(ax_mutex* m) {
     if (!m) return;
     if (!m->initialized) {
+        ax_sync_lazy_init_enter();
+        if (!m->initialized) {
 #ifdef _WIN32
-        InitializeCriticalSection(&m->cs);
+            InitializeCriticalSection(&m->cs);
 #else
-        pthread_mutex_init(&m->mu, NULL);
+            pthread_mutex_init(&m->mu, NULL);
 #endif
-        m->initialized = 1;
+            m->initialized = 1;
+        }
+        ax_sync_lazy_init_leave();
     }
 #ifdef _WIN32
     EnterCriticalSection(&m->cs);
@@ -320,10 +360,14 @@ void ax_mutex_unlock(ax_mutex* m) {
 void ax_rwmutex_lock(ax_rwmutex* rw) {
     if (!rw) return;
     if (!rw->initialized) {
+        ax_sync_lazy_init_enter();
+        if (!rw->initialized) {
 #ifndef _WIN32
-        pthread_rwlock_init(&rw->rw, NULL);
+            pthread_rwlock_init(&rw->rw, NULL);
 #endif
-        rw->initialized = 1;
+            rw->initialized = 1;
+        }
+        ax_sync_lazy_init_leave();
     }
 #ifdef _WIN32
     AcquireSRWLockExclusive(&rw->srw);
@@ -349,10 +393,14 @@ void ax_rwmutex_unlock(ax_rwmutex* rw) {
 void ax_rwmutex_rlock(ax_rwmutex* rw) {
     if (!rw) return;
     if (!rw->initialized) {
+        ax_sync_lazy_init_enter();
+        if (!rw->initialized) {
 #ifndef _WIN32
-        pthread_rwlock_init(&rw->rw, NULL);
+            pthread_rwlock_init(&rw->rw, NULL);
 #endif
-        rw->initialized = 1;
+            rw->initialized = 1;
+        }
+        ax_sync_lazy_init_leave();
     }
 #ifdef _WIN32
     AcquireSRWLockShared(&rw->srw);
@@ -380,14 +428,18 @@ void ax_rwmutex_runlock(ax_rwmutex* rw) {
 void ax_waitgroup_add(ax_waitgroup* wg, int64_t delta) {
     if (!wg) return;
     if (!wg->initialized) {
+        ax_sync_lazy_init_enter();
+        if (!wg->initialized) {
 #ifdef _WIN32
-        InitializeCriticalSection(&wg->cs);
-        InitializeConditionVariable(&wg->cv);
+            InitializeCriticalSection(&wg->cs);
+            InitializeConditionVariable(&wg->cv);
 #else
-        pthread_mutex_init(&wg->mu, NULL);
-        pthread_cond_init(&wg->cv, NULL);
+            pthread_mutex_init(&wg->mu, NULL);
+            pthread_cond_init(&wg->cv, NULL);
 #endif
-        wg->initialized = 1;
+            wg->initialized = 1;
+        }
+        ax_sync_lazy_init_leave();
     }
 #ifdef _WIN32
     EnterCriticalSection(&wg->cs);
