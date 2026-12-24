@@ -9,12 +9,41 @@
 
 
 #ifdef _WIN32
+#include <wchar.h>      /* wcslen：宽字符环境块/命令行长度 */
+#include <tlhelp32.h>   /* CreateToolhelp32Snapshot：查询父进程 ID */
 static UINT ax_cp_out_saved = 0;
 static UINT ax_cp_in_saved = 0;
 
 static void ax_console_restore(void) {
     if (ax_cp_out_saved) SetConsoleOutputCP(ax_cp_out_saved);
     if (ax_cp_in_saved) SetConsoleCP(ax_cp_in_saved);
+}
+
+/* 宽字符（UTF-16）→ ax_str（UTF-8）。wlen 为宽字符个数（不含 NUL）。 */
+static ax_str ax_os_wide_to_utf8(const wchar_t* w, int wlen) {
+    if (!w || wlen <= 0) return ax_str_empty();
+    int need = WideCharToMultiByte(CP_UTF8, 0, w, wlen, NULL, 0, NULL, NULL);
+    if (need <= 0) return ax_str_empty();
+    char* buf = (char*)malloc((size_t)need);
+    if (!buf) return ax_str_empty();
+    int got = WideCharToMultiByte(CP_UTF8, 0, w, wlen, buf, need, NULL, NULL);
+    ax_str r = ax_str_empty();
+    if (got > 0) r = ax_str_from_bytes((const uint8_t*)buf, (int64_t)got);
+    free(buf);
+    return r;
+}
+
+/* ax_str（UTF-8）→ 以 NUL 结尾的宽字符串；成功返回 0，超长或非法返回 -1。 */
+static int ax_os_utf8_to_wide(ax_str s, wchar_t* out, int cap) {
+    int n = (int)ax_str_len(s);
+    if (cap <= 0) return -1;
+    if (n <= 0) { out[0] = L'\0'; return 0; }
+    int need = MultiByteToWideChar(CP_UTF8, 0, (const char*)ax_str_data(s), n, NULL, 0);
+    if (need <= 0 || need >= cap) return -1;
+    int got = MultiByteToWideChar(CP_UTF8, 0, (const char*)ax_str_data(s), n, out, need);
+    if (got <= 0) return -1;
+    out[got] = L'\0';
+    return 0;
 }
 #endif
 
@@ -42,17 +71,13 @@ void ax_console_utf8(void) {
    与源码里的 UTF-8 字面量混在一起就是乱码 —— 这里走宽字符接口再转 UTF-8。 */
 ax_str ax_env_utf8(const char* name) {
 #ifdef _WIN32
-    wchar_t wname[64];
-    int i = 0;
-    for (; name[i] && i < 63; i++) wname[i] = (wchar_t)(unsigned char)name[i];
-    wname[i] = 0;
+    wchar_t wname[256];
+    int n = MultiByteToWideChar(CP_UTF8, 0, name, -1, wname, 256);
+    if (n <= 0) return ax_str_empty();
     wchar_t wval[4096];
-    DWORD n = GetEnvironmentVariableW(wname, wval, 4096);
-    if (n == 0 || n >= 4096) return ax_str_empty();
-    char buf[8192];
-    int m = WideCharToMultiByte(CP_UTF8, 0, wval, (int)n, buf, (int)sizeof buf, NULL, NULL);
-    if (m <= 0) return ax_str_empty();
-    return ax_str_from_bytes((const uint8_t*)buf, (int64_t)m);
+    DWORD m = GetEnvironmentVariableW(wname, wval, 4096);
+    if (m == 0 || m >= 4096) return ax_str_empty();
+    return ax_os_wide_to_utf8(wval, (int)m);
 #else
     const char* v = getenv(name);
     return v ? ax_str_from_cstr(v) : ax_str_empty();
@@ -173,22 +198,26 @@ ax_arr ax_os_args(void) {
 
 
 ax_str ax_os_getwd(void) {
-    char cwd[4096];
 #if defined(_WIN32)
-    if (!_getcwd(cwd, (int)sizeof cwd)) return ax_str_empty();
+    wchar_t cwd[4096];
+    if (!_wgetcwd(cwd, 4096)) return ax_str_empty();
+    return ax_os_wide_to_utf8(cwd, (int)wcslen(cwd));
 #else
+    char cwd[4096];
     if (!getcwd(cwd, (size_t)sizeof cwd)) return ax_str_empty();
-#endif
     return ax_str_from_cstr(cwd);
+#endif
 }
 
 
 int ax_os_chdir(ax_str path) {
+#if defined(_WIN32)
+    wchar_t wpath[4096];
+    if (ax_os_utf8_to_wide(path, wpath, 4096) != 0) return 1;
+    return _wchdir(wpath) == 0 ? 0 : 1;
+#else
     char buf[4096];
     if (!ax_os_path_cstr(path, buf, (int)sizeof buf)) return 1;
-#if defined(_WIN32)
-    return _chdir(buf) == 0 ? 0 : 1;
-#else
     return chdir(buf) == 0 ? 0 : 1;
 #endif
 }
@@ -207,9 +236,26 @@ int ax_os_getpid(void) {
 }
 
 
+/* 父进程 ID：Windows 通过工具快照遍历进程表按当前 PID 找 th32ParentProcessID */
 int ax_os_getppid(void) {
 #if defined(_WIN32)
-    return 0;  /* Windows 暂不提供父进程 ID */
+    DWORD pid = GetCurrentProcessId();
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return 0;
+    PROCESSENTRY32W pe;
+    memset(&pe, 0, sizeof pe);
+    pe.dwSize = (DWORD)sizeof pe;
+    int ppid = 0;
+    if (Process32FirstW(snap, &pe)) {
+        do {
+            if (pe.th32ProcessID == pid) {
+                ppid = (int)pe.th32ParentProcessID;
+                break;
+            }
+        } while (Process32NextW(snap, &pe));
+    }
+    CloseHandle(snap);
+    return ppid;
 #else
     return (int)getppid();
 #endif
@@ -217,13 +263,15 @@ int ax_os_getppid(void) {
 
 
 ax_str ax_os_hostname(void) {
-    char buf[256];
 #if defined(_WIN32)
-    DWORD n = (DWORD)sizeof buf;
-    if (!GetComputerNameA(buf, &n)) return ax_str_empty();
-    return ax_str_from_cstr(buf);
+    wchar_t wbuf[256];
+    DWORD n = (DWORD)(sizeof wbuf / sizeof wbuf[0]);
+    if (!GetComputerNameW(wbuf, &n)) return ax_str_empty();
+    return ax_os_wide_to_utf8(wbuf, (int)n);
 #else
+    char buf[256];
     if (gethostname(buf, sizeof buf) != 0) return ax_str_empty();
+    buf[sizeof buf - 1] = '\0';
     return ax_str_from_cstr(buf);
 #endif
 }
@@ -233,21 +281,70 @@ ax_arr ax_os_environ(void) {
     ax_arr arr;
     ax_arr_init(&arr);
 #if defined(_WIN32)
-    /* <process.h> 已声明 _environ（dllimport），此处直接引用，避免重复声明属性冲突 */
-    char **env = _environ;
+    /* 遍历 Win32 宽字符环境块并按 UTF-8 输出，与 ax_os_getenv/ax_os_setenv 一致；
+       跳过以 '=' 开头的内部盘符当前目录项（如 "=C:=C:\\..."）。 */
+    wchar_t* env = GetEnvironmentStringsW();
+    if (!env) return arr;
+    const wchar_t* p = env;
+    while (*p) {
+        int len = (int)wcslen(p);
+        if (p[0] != L'=') {
+            ax_str s = ax_os_wide_to_utf8(p, len);
+            if (ax_str_len(s) > 0) ax_arr_push(&arr, &s, (int64_t)sizeof(ax_str));
+        }
+        p += len + 1;
+    }
+    FreeEnvironmentStringsW(env);
 #else
     extern char **environ;
     char **env = environ;
-#endif
     for (char **p = env; p && *p; p++) {
         ax_str s = ax_str_from_cstr(*p);
         ax_arr_push(&arr, &s, (int64_t)sizeof(ax_str));
     }
+#endif
     return arr;
 }
 
 
 int ax_os_setenv(ax_str name, ax_str value) {
+#if defined(_WIN32)
+    wchar_t wname[512];
+    if (ax_os_utf8_to_wide(name, wname, 512) != 0) return 1;
+    int vn = (int)ax_str_len(value);
+    wchar_t* wval = (wchar_t*)malloc(((size_t)vn + 1) * sizeof(wchar_t));
+    if (!wval) return 1;
+    int ok = 1;
+    if (vn == 0) {
+        wval[0] = L'\0';
+        ok = SetEnvironmentVariableW(wname, wval) ? 0 : 1;
+    } else {
+        int need = MultiByteToWideChar(CP_UTF8, 0, (const char*)ax_str_data(value), vn, NULL, 0);
+        if (need > 0) {
+            int got = MultiByteToWideChar(CP_UTF8, 0, (const char*)ax_str_data(value), vn, wval, need);
+            if (got > 0) {
+                wval[got] = L'\0';
+                ok = SetEnvironmentVariableW(wname, wval) ? 0 : 1;
+            }
+        }
+    }
+    /* 同步 CRT 环境块，保证 C 运行库 getenv/_wgetenv 也能看到本次修改 */
+    {
+        size_t nl = wcslen(wname);
+        size_t vl = (vn > 0 && ok == 0) ? wcslen(wval) : 0;
+        wchar_t* kv = (wchar_t*)malloc((nl + 1 + vl + 1) * sizeof(wchar_t));
+        if (kv) {
+            memcpy(kv, wname, nl * sizeof(wchar_t));
+            kv[nl] = L'=';
+            if (vl > 0) memcpy(kv + nl + 1, wval, vl * sizeof(wchar_t));
+            kv[nl + 1 + vl] = L'\0';
+            _wputenv(kv);
+            free(kv);
+        }
+    }
+    free(wval);
+    return ok;
+#else
     char buf[512];
     if (!ax_os_path_cstr(name, buf, (int)sizeof buf)) return 1;
     int n = (int)strlen(buf);
@@ -260,9 +357,6 @@ int ax_os_setenv(ax_str name, ax_str value) {
         buf[n] = '=';
         buf[n + 1] = 0;
     }
-#if defined(_WIN32)
-    return _putenv(buf) == 0 ? 0 : 1;
-#else
     char *eq = strchr(buf, '=');
     if (!eq) return 1;
     *eq = 0;
@@ -274,15 +368,23 @@ int ax_os_setenv(ax_str name, ax_str value) {
 
 
 int ax_os_unsetenv(ax_str name) {
+#if defined(_WIN32)
+    wchar_t wname[512];
+    if (ax_os_utf8_to_wide(name, wname, 512) != 0) return 1;
+    int rc = SetEnvironmentVariableW(wname, NULL) ? 0 : 1;
+    size_t nl = wcslen(wname);
+    wchar_t* kv = (wchar_t*)malloc((nl + 2) * sizeof(wchar_t));
+    if (kv) {
+        memcpy(kv, wname, nl * sizeof(wchar_t));
+        kv[nl] = L'=';
+        kv[nl + 1] = L'\0';
+        _wputenv(kv);
+        free(kv);
+    }
+    return rc;
+#else
     char buf[256];
     if (!ax_os_path_cstr(name, buf, (int)sizeof buf)) return 1;
-#if defined(_WIN32)
-    /* Windows 无 unsetenv，把值置空以模拟删除 */
-    int n = (int)strlen(buf);
-    buf[n] = '=';
-    buf[n + 1] = 0;
-    return _putenv(buf) == 0 ? 0 : 1;
-#else
     return unsetenv(buf) == 0 ? 0 : 1;
 #endif
 }
@@ -292,13 +394,9 @@ int ax_os_unsetenv(ax_str name) {
 /* 用户缓存目录：Windows 读 LOCALAPPDATA（未设置则 USERPROFILE）；Unix 读 XDG_CACHE_HOME（未设置则 $HOME/.cache） */
 ax_str ax_os_user_cache_dir(void) {
 #if defined(_WIN32)
-    char buf[512];
-    DWORD n = GetEnvironmentVariableA("LOCALAPPDATA", buf, (DWORD)sizeof buf);
-    if (n == 0 || n >= (DWORD)sizeof buf) {
-        return ax_os_getenv(AX_S("USERPROFILE"));
-    }
-    buf[n] = 0;
-    return ax_str_from_cstr(buf);
+    ax_str v = ax_os_getenv(AX_S("LOCALAPPDATA"));
+    if (ax_str_len(v) > 0) return v;
+    return ax_os_getenv(AX_S("USERPROFILE"));
 #else
     const char *xdg = getenv("XDG_CACHE_HOME");
     if (xdg && *xdg) return ax_str_from_cstr(xdg);
@@ -312,13 +410,35 @@ ax_str ax_os_user_cache_dir(void) {
 #endif
 }
 
+/* 用户配置目录（对标 Go os.UserConfigDir）：
+   Windows 读 APPDATA（未设置则 USERPROFILE）；
+   Unix 读 XDG_CONFIG_HOME（未设置则 $HOME/.config） */
+ax_str ax_os_user_config_dir(void) {
+#if defined(_WIN32)
+    ax_str v = ax_os_getenv(AX_S("APPDATA"));
+    if (ax_str_len(v) > 0) return v;
+    return ax_os_getenv(AX_S("USERPROFILE"));
+#else
+    const char *xdg = getenv("XDG_CONFIG_HOME");
+    if (xdg && *xdg) return ax_str_from_cstr(xdg);
+    const char *home = getenv("HOME");
+    if (home && *home) {
+        static char buf[1024];
+        int n = snprintf(buf, (int)sizeof buf, "%s/.config", home);
+        if (n > 0 && n < (int)sizeof buf) return ax_str_from_cstr(buf);
+    }
+    return ax_str_empty();
+#endif
+}
+
 /* 临时目录：Windows 读 TEMP（回退 TMP 再回退 "."）；Unix 读 TMPDIR（回退 /tmp），对标 Go os.TempDir */
 ax_str ax_os_temp_dir(void) {
 #if defined(_WIN32)
-    const char *t = getenv("TEMP");
-    if (!t || !*t) t = getenv("TMP");
-    if (!t || !*t) t = ".";
-    return ax_str_from_cstr(t);
+    ax_str t1 = ax_os_getenv(AX_S("TEMP"));
+    if (ax_str_len(t1) > 0) return t1;
+    ax_str t2 = ax_os_getenv(AX_S("TMP"));
+    if (ax_str_len(t2) > 0) return t2;
+    return ax_str_from_cstr(".");
 #else
     const char *t = getenv("TMPDIR");
     if (!t || !*t) t = "/tmp";
@@ -399,11 +519,10 @@ ax_arr ax_os_getgroups(void) {
 /* 当前可执行文件路径 */
 ax_str ax_os_executable(void) {
 #if defined(_WIN32)
-    char buf[4096];
-    DWORD n = GetModuleFileNameA(NULL, buf, (DWORD)sizeof buf);
-    if (n == 0 || n >= (DWORD)sizeof buf) return ax_str_empty();
-    buf[n] = 0;
-    return ax_str_from_cstr(buf);
+    wchar_t wbuf[4096];
+    DWORD n = GetModuleFileNameW(NULL, wbuf, (DWORD)(sizeof wbuf / sizeof wbuf[0]));
+    if (n == 0 || n >= (DWORD)(sizeof wbuf / sizeof wbuf[0])) return ax_str_empty();
+    return ax_os_wide_to_utf8(wbuf, (int)n);
 #else
     char buf[4096];
     ssize_t n = readlink("/proc/self/exe", buf, sizeof buf - 1);
