@@ -18,10 +18,12 @@
  *
  * recv 通过 ax_alloc 分配接收缓冲区，结果写入 out_buf；
  * 调用方使用完毕后，ax 字符串内存由 ax 运行时管理。
+ *
+ * 修订日期：2026-12-24 —— 重写：统一文件头部为 JSDoc 风格，`extern "C"` 块注释改为 `//`；代码逻辑保持不变。
  */
 
 extern "C" {
-    /* axrt net 原语（axc/rt/net/axrt_net.c） */
+    // axrt net 原语（axc/rt/net/axrt_net.c）
     int  ax_net_socket_connect(string host, int port, int timeout_ms);
     int  ax_net_socket_send(int sock, string data);
     int  ax_net_socket_recv(int sock, string* out_buf, int max_len, int timeout_ms);
