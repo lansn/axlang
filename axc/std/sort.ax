@@ -10,6 +10,8 @@
  *
  * 排序算法：原地堆排序（Heapsort），时间 O(n log n) 最坏也成立，空间 O(1)，
  * 迭代实现不依赖递归栈。排序本身不稳定（与 Go sort.Slice 一致）。
+ *
+ * 修订日期：2026-12-24 —— 重写：统一文件头部与函数注释为 JSDoc 风格，int32 强制转换改为 ax 内建 int；代码逻辑保持不变。
  */
 
 import std.math
@@ -78,10 +80,10 @@ void siftDownFloat64(float64[] s, int root, int end) {
     for r * 2 + 1 <= end {
         int child = r * 2 + 1
         int pick = r
-        if std.math.compare(s[child], s[pick]) > int32(0) {
+        if std.math.compare(s[child], s[pick]) > int(0) {
             pick = child
         }
-        if child + 1 <= end && std.math.compare(s[child + 1], s[pick]) > int32(0) {
+        if child + 1 <= end && std.math.compare(s[child + 1], s[pick]) > int(0) {
             pick = child + 1
         }
         if pick == r {
@@ -211,7 +213,7 @@ bool stringsAreSorted(string[] s) {
 bool float64sAreSorted(float64[] s) {
     int n = s.len()
     for i in 1..n {
-        if std.math.compare(s[i], s[i - 1]) < int32(0) {
+        if std.math.compare(s[i], s[i - 1]) < int(0) {
             return false
         }
     }
@@ -271,7 +273,7 @@ int searchFloat64s(float64[] s, float64 x) {
     int hi = s.len()
     for lo < hi {
         int mid = lo + (hi - lo) / 2
-        if std.math.compare(s[mid], x) < int32(0) {
+        if std.math.compare(s[mid], x) < int(0) {
             lo = mid + 1
         } else {
             hi = mid
