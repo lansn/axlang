@@ -28,6 +28,7 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 | `std.time` | `axc/std/time.ax` | 29 | 时间处理（nowMs/now/sleep/unix/date/dateLocal/parts/utcParts/formatTime/formatTimeUTC/toString/toStringUTC/isoString/parseTime/round/truncate/formatDuration 等，纯 ax 格式化与解析） |
 | `std.bytes` | `axc/std/bytes.ax` | 21 | 字节数组操作（contains/equal/compare/index/lastIndex/clone/split/join 等，含内部 sliceBytes） |
 | `std.bufio` | `axc/std/bufio.ax` | 11 | 缓冲 I/O（newReader/newWriter/scanner/readLine/readAll/readLines/write/writeLine/writeLines/scan/close） |
+| `std.chan` | `axc/std/chan.ax` | 10 | 通道原语（channelInit/channelDestroy/channelSend/channelTrySend/channelReceive/channelTryReceive/channelClose/channelClosed/channelLen/channelCap，C 原语包装） |
 | `std.csv` | `axc/std/csv.ax` | 8 | CSV 读写（readAll/write/parseLine/parseAll/formatLine/writeAll，引号感知解析） |
 | `std.sort` | `axc/std/sort.ax` | 9 | 原地堆排序 O(n log n)（ints/strings/float64s/intsAreSorted/stringsAreSorted/float64sAreSorted/searchInts/searchStrings/searchFloat64s，纯 ax） |
 | `std.filepath` | `axc/std/filepath.ax` | 12 | 路径操作（rel/join/dir/base/ext/split/clean/abs 等） |
@@ -76,7 +77,7 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 | `std.assert` | `axc/std/assert.ax` | 4 | 测试断言（assertTrue/assertFalse/assertEqInt/assertEqStr，纯 ax） |
 | `std.db.sqlite` | `axc/std/db/sqlite.ax` | 11 | SQLite 数据库（open/exec/prepare/bindText/bindInt/step/columnText/columnInt/columnCount/finalize/close，C 原语包装，需 libsqlite3） |
 
-**合计：54 个模块，约 398 个 public 函数**
+**合计：55 个模块，约 408 个 public 函数**
 
 ---
 
@@ -466,6 +467,7 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 源文件：`axc/std/bufio.ax`
 
 > 2026-12-23 重写：统一 `/** ... */` 文档注释与 C 风格显式类型；补全 readAll/readLines/writeLines。缓冲由底层 FILE* 的 stdio 缓冲提供，`ax_file_buf_*` 建立 API 并透传句柄。
+> 2026-12-24 重写：extern "C" 块注释改为 // 风格；代码逻辑保持不变。
 
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
@@ -480,6 +482,27 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 | `writeLines` | `writeLines(f: File, lines: string[]) -> int` | 逐行写入数组，每行末尾补 `\n` | `f` (File) - 文件句柄；`lines` (string[]) - 行数组 | `int` - 累计写入字节数；任一行失败返回 -1 |
 | `scan` | `scan(f: File) -> string` | 扫描读取一行（对标 Go bufio.Scanner.Scan()+Text()） | `f` (File) - 文件句柄 | `string` - 一行内容；EOF 返回空串 |
 | `close` | `close(f: File) -> void` | 关闭文件句柄 | `f` (File) - 文件句柄 | 无 |
+
+---
+
+### 2.13.1 std.chan —— 通道原语
+
+源文件：`axc/std/chan.ax`
+
+> 对标 Go chan。ax 层通过 extern "C" 声明 ax_channel_* C 原语，ax 层仅做包装。Channel 类型为 axlang 内建句柄类型，零初始化后需先调用 init 方可使用。2026-12-24 重写：统一文件头部与函数注释为 JSDoc 风格，大段说明块改为 /** ... */ 风格；代码逻辑保持不变。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `channelInit` | `channelInit(ch: ref Channel, cap: int) -> void` | 初始化通道并分配容量为 cap 的环形缓冲（cap=0 为无缓冲 rendezvous 通道） | `ch` (ref Channel) - 通道引用；`cap` (int) - 容量（>=0） | 无 |
+| `channelDestroy` | `channelDestroy(ch: ref Channel) -> void` | 释放通道缓冲与平台原语（幂等） | `ch` (ref Channel) - 通道引用 | 无 |
+| `channelSend` | `channelSend(ch: ref Channel, v: int) -> bool` | 向通道发送值；缓冲满时阻塞 | `ch` (ref Channel) - 通道引用；`v` (int) - 发送的标量值 | `bool` - false 表示通道已关闭 |
+| `channelTrySend` | `channelTrySend(ch: ref Channel, v: int) -> bool` | 尝试非阻塞发送；缓冲满或已关闭时立即返回 false | `ch` (ref Channel) - 通道引用；`v` (int) - 发送的标量值 | `bool` - true 表示发送成功 |
+| `channelReceive` | `channelReceive(ch: ref Channel) -> int` | 从通道接收值；缓冲空且未关闭时阻塞 | `ch` (ref Channel) - 通道引用 | `int` - 接收到的值 |
+| `channelTryReceive` | `channelTryReceive(ch: ref Channel, out: ref int) -> bool` | 尝试非阻塞接收；缓冲空时立即返回 false | `ch` (ref Channel) - 通道引用；`out` (ref int) - 接收值写入目标 | `bool` - true 表示接收到值 |
+| `channelClose` | `channelClose(ch: ref Channel) -> void` | 关闭通道，唤醒所有等待的发送/接收方 | `ch` (ref Channel) - 通道引用 | 无 |
+| `channelClosed` | `channelClosed(ch: ref Channel) -> bool` | 查询通道是否已关闭 | `ch` (ref Channel) - 通道引用 | `bool` - true 表示已关闭 |
+| `channelLen` | `channelLen(ch: ref Channel) -> int` | 查询通道当前缓冲的元素个数 | `ch` (ref Channel) - 通道引用 | `int` - 当前元素个数 |
+| `channelCap` | `channelCap(ch: ref Channel) -> int` | 查询通道声明的容量（0 表示无缓冲） | `ch` (ref Channel) - 通道引用 | `int` - 声明容量 |
 
 ---
 
@@ -803,7 +826,7 @@ sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`
 
 源文件：`axc/std/base64.ax`
 
-> 对标 Go encoding/base64（RFC 4648 标准编码，无换行）。纯 ax 实现：仅依赖 string/int 类型、string.codepointAt()、string.fromCodepoint()、字符串拼接、int[] 数组、位运算。无需 C 原语包装，无需修改编译器 Rust 源码。
+> 对标 Go encoding/base64（RFC 4648 标准编码，无换行）。纯 ax 实现：仅依赖 string/int 类型、string.codepointAt()、string.fromCodepoint()、字符串拼接、int[] 数组、位运算。无需 C 原语包装，无需修改编译器 Rust 源码。2026-12-24 重写：统一文件头部与函数注释为 JSDoc 风格，代码逻辑保持不变。
 
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
