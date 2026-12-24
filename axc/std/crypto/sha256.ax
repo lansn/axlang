@@ -6,10 +6,12 @@
  *
  * 导出函数命名采用 camelCase 风格，如 sum / sumString / sumFile。
  * ax 代码中通过 std.crypto.sha256.sum(...) 调用模块级函数。
+ *
+ * 修订日期：2026-12-24 —— 重写：统一文件头部为 JSDoc 风格，`extern "C"` 块注释改为 `//`；代码逻辑保持不变。
  */
 
 extern "C" {
-    /* SHA-256 哈希（FIPS 180-4，摘要 32 字节） */
+    // SHA-256 哈希（FIPS 180-4，摘要 32 字节）
     int[] ax_sha256_sum(int[] data);
     int[] ax_sha256_sum_string(string s);
     int[] ax_sha256_sum_file(string path);
