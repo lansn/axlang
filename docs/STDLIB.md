@@ -1,5 +1,5 @@
 <!-- 本文件由 tools/gen_stdlib_doc.py 生成，请勿手改；内建方法变更后重新运行。 -->
-<!-- 生成时间：2026-12-23 19:15:21 -->
+<!-- 生成时间：2026-12-24 09:37:51 -->
 
 # axlang 内置库与标准库
 
@@ -30,20 +30,20 @@
 
 ### errors
 
-| `errors.new` | *签名待补充*（在 tools/gen_stdlib_doc.py 的 DESC 里补） |
-| `errors.is` | *签名待补充*（在 tools/gen_stdlib_doc.py 的 DESC 里补） |
-| `errors.as` | *签名待补充*（在 tools/gen_stdlib_doc.py 的 DESC 里补） |
+| `errors.new` | errors.new(msg: string) -> error——构造 error 实例，消息字符串不可为空 |
+| `errors.is` | errors.is(err1: error, err2: error) -> int——判断两个 error 是否相同，1=相同，0=不同 |
+| `errors.as` | errors.as(err: error, target: &mut error) -> int——将 error 类型窄化为目标类型，1=成功，0=失败 |
 
 ### fmt
 
 | `fmt.print` | fmt.print(s: string)——输出不换行；与内建 print 同实现 |
 | `fmt.println` | fmt.println(s: string)——输出并换行；与内建 println 同实现 |
 | `fmt.printf` | fmt.printf(format: string, ...)——格式化占位符输出（%d/%f/%.Nf/%s/%t/%v/%%），编译期核对格式串 |
-| `fmt.sprint` | *签名待补充*（在 tools/gen_stdlib_doc.py 的 DESC 里补） |
-| `fmt.sprintf` | *签名待补充*（在 tools/gen_stdlib_doc.py 的 DESC 里补） |
-| `fmt.fprintf` | *签名待补充*（在 tools/gen_stdlib_doc.py 的 DESC 里补） |
-| `fmt.errorf` | *签名待补充*（在 tools/gen_stdlib_doc.py 的 DESC 里补） |
-| `fmt.scanf` | *签名待补充*（在 tools/gen_stdlib_doc.py 的 DESC 里补） |
+| `fmt.sprint` | fmt.sprint() -> string——将当前格式化状态缓冲区内容作为字符串返回 |
+| `fmt.sprintf` | fmt.sprintf(format: string, ...) -> string——格式化占位符输出为字符串（%d/%f/%.Nf/%s/%t/%v/%%） |
+| `fmt.fprintf` | fmt.fprintf(f: file, format: string, ...) -> int——格式化写入文件句柄，返回写入字节数 |
+| `fmt.errorf` | fmt.errorf(format: string, ...) -> error——格式化构造 error 实例，配合 throw 使用 |
+| `fmt.scanf` | fmt.scanf(format: string, ...) -> int——从标准输入按格式读取，返回成功读取的字段数 |
 
 ### log
 
@@ -215,6 +215,11 @@
 ### std.unicode.utf16
 
 *对应 `axc/std/unicode.utf16.ax`（标准库 ax 源码），符号定义见各模块源文件。*
+
+
+### std.unicode.utf32
+
+*对应 `axc/std/unicode.utf32.ax`（标准库 ax 源码），符号定义见各模块源文件。*
 
 
 ### std.signal
@@ -502,16 +507,3 @@
 | `readLine` | f.readLine() -> string?——读一行；EOF 返回 null |
 | `write` | f.write(s: string) -> result<int>——写入，返回字节数 |
 | `writeLine` | f.writeLine(s: string) -> result<int>——写入一行，返回字节数 |
-
-## 待补充
-
-以下条目已存在于编译器内建表，但 `DESC` 字典还没有描述：
-
-- module.errors.new
-- module.errors.is
-- module.errors.as
-- module.fmt.sprint
-- module.fmt.sprintf
-- module.fmt.fprintf
-- module.fmt.errorf
-- module.fmt.scanf

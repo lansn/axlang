@@ -171,6 +171,18 @@ DESC = {
     ("File", "readLine"): ("f.readLine() -> string?", "读一行；EOF 返回 null"),
     ("File", "write"):    ("f.write(s: string) -> result<int>", "写入，返回字节数"),
     ("File", "writeLine"): ("f.writeLine(s: string) -> result<int>", "写入一行，返回字节数"),
+
+    # errors 模块（key 为 ("module", "errors.new") 等，与 module_tables() 查找一致）
+    ("module", "errors.new"): ("errors.new(msg: string) -> error", "构造 error 实例，消息字符串不可为空"),
+    ("module", "errors.is"):  ("errors.is(err1: error, err2: error) -> int", "判断两个 error 是否相同，1=相同，0=不同"),
+    ("module", "errors.as"):  ("errors.as(err: error, target: &mut error) -> int", "将 error 类型窄化为目标类型，1=成功，0=失败"),
+
+    # fmt 模块（key 为 ("module", "fmt.sprint") 等）
+    ("module", "fmt.sprint"):  ("fmt.sprint() -> string", "将当前格式化状态缓冲区内容作为字符串返回"),
+    ("module", "fmt.sprintf"): ("fmt.sprintf(format: string, ...) -> string", "格式化占位符输出为字符串（%d/%f/%.Nf/%s/%t/%v/%%）"),
+    ("module", "fmt.fprintf"): ("fmt.fprintf(f: file, format: string, ...) -> int", "格式化写入文件句柄，返回写入字节数"),
+    ("module", "fmt.errorf"):  ("fmt.errorf(format: string, ...) -> error", "格式化构造 error 实例，配合 throw 使用"),
+    ("module", "fmt.scanf"):   ("fmt.scanf(format: string, ...) -> int", "从标准输入按格式读取，返回成功读取的字段数"),
 }
 
 def parse_builtin_arrays(sema_mod_src):
