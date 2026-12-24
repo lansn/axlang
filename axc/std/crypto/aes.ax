@@ -1,15 +1,19 @@
-// axc/std/crypto/aes/aes.ax —— axlang 标准库 crypto.aes 子模块（ax 语法源码）
-// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
-// 对标 Go crypto/aes（FIPS 197，AES 加密标准）。
-// ax 层仅定义接口，C 层依赖 OpenSSL 或类似密码库实现 AES。
-//
-// 导出函数命名采用 camelCase 风格，如 encrypt / decrypt / newCipher。
-// ax 代码中通过 std.crypto.aes.encrypt(...) 调用模块级函数。
-//
-// 注意：本模块需要链接密码库（如 -lssl -lcrypto），使用前请确保系统已安装 OpenSSL 开发库。
+/** axc/std/crypto/aes/aes.ax —— axlang 标准库 crypto.aes 子模块（ax 语法源码）
+ *
+ * [EXT] 扩展标准库：基本可用，冻结，不追加新特性
+ * 对标 Go crypto/aes（FIPS 197，AES 加密标准）。
+ * ax 层仅定义接口，C 层依赖 OpenSSL 或类似密码库实现 AES。
+ *
+ * 导出函数命名采用 camelCase 风格，如 encrypt / decrypt / newCipher。
+ * ax 代码中通过 std.crypto.aes.encrypt(...) 调用模块级函数。
+ *
+ * 注意：本模块需要链接密码库（如 -lssl -lcrypto），使用前请确保系统已安装 OpenSSL 开发库。
+ *
+ * 修订日期：2026-12-24 —— 重写：统一文件头部为 JSDoc 风格，`extern "C"` 块注释改为 `//`；代码逻辑保持不变。
+ */
 
 extern "C" {
-    /* AES 加密解密（FIPS 197，支持 128/192/256 位密钥） */
+    // AES 加密解密（FIPS 197，支持 128/192/256 位密钥）
     int[] ax_aes_new_cipher(int[] key);
     int[] ax_aes_encrypt(int[] cipher, int[] plaintext);
     int[] ax_aes_decrypt(int[] cipher, int[] ciphertext);
