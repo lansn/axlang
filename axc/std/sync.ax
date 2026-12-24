@@ -15,6 +15,8 @@
  *   - std.chan：通道原语（Channel 收发/关闭/查询），对标 Go 语言内置 chan。
  *     通道函数（channelInit/Send/Receive/Close/...）在此模块中作为兼容保留，
  *     新代码推荐优先使用 std.chan。两模块函数签名完全一致，可无缝切换。
+ *
+ * 修订日期：2026-12-24 —— 重写：统一文件头部与大段说明块为 JSDoc 风格，`/* */` 段标改为 `/** ... */`；代码逻辑保持不变。
  */
 
 /** ---------- 【&mut 噪音说明与调用形式选择】 ---------- *
@@ -229,7 +231,7 @@ void semaphoreRelease(ref Semaphore s) {
     }
 }
 
-/* ---------------- 通道 Channel（P2-1，对标 Go chan） ---------------- */
+/** ---------------- 通道 Channel（P2-1，对标 Go chan） ---------------- */
 
 extern "C" {
     void ax_channel_init(ref Channel ch, int cap);
