@@ -148,6 +148,8 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 
 源文件：`axc/std/json.ax`
 
+> 对标 Go encoding/json。ax 层仅包装 axrt C 原语，通过 extern "C" 声明 + unsafe 块调用，不引入 ax 编译器内建能力。2026-12-24 重写：统一文件头部与函数注释为 JSDoc 风格，代码逻辑保持不变。
+
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
 | `stringify` | `stringify(v: object) -> string` | 将对象 v 序列化为 JSON 字符串 | `v` (object) - 要序列化的对象 | `string` - JSON 格式的字符串 |
@@ -257,6 +259,8 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 ### 2.7 std.rand —— 随机数生成
 
 源文件：`axc/std/rand.ax`
+
+> 对标 Go math/rand。ax 层仅包装 axrt C 原语，通过 extern "C" 声明 + unsafe 块调用，不引入 ax 编译器内建能力。2026-12-24 重写：统一文件头部与函数注释为 JSDoc 风格，代码逻辑保持不变。
 
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
@@ -1081,7 +1085,7 @@ sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`
 
 源文件：`axc/std/locale.ax`
 
-> 对标 C <locale.h>：setlocale / localeconv，本地化与国际化支持。ax 层仅包装 axrt C 原语，通过 extern "C" 声明 + unsafe 块调用，不引入 ax 编译器内建能力。
+> 对标 C <locale.h>：setlocale / localeconv，本地化与国际化支持。ax 层仅包装 axrt C 原语，通过 extern "C" 声明 + unsafe 块调用，不引入 ax 编译器内建能力。2026-12-24 重写：统一文件头部与函数注释为 JSDoc 风格，代码逻辑保持不变。
 
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
