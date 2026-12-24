@@ -15,7 +15,7 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 
 | 模块 | 源文件 | 函数数 | 说明 |
 |------|--------|--------|------|
-| `std.errors` | `axc/std/errors.ax` | 3 | 错误类型定义（new_error/error_is/error_as） |
+| `std.errors` | `axc/std/errors.ax` | 3 | 错误类型定义（newError/Is/As，纯 ax，映射编译器内建 errors.new/is/as） |
 | `std.file` | `axc/std/file.ax` | 21 | 文件读写（open/create/append/read/writeLine/close/readLines/writeAllLines 等） |
 | `std.io` | `axc/std/io.ax` | 8 | 标准输入输出（readLine/readFile/write/writeLine/writeErr/readln/kbHit/getCh） |
 | `std.json` | `axc/std/json.ax` | 3 | JSON 解析与序列化（stringify/marshalIndent/valid） |
@@ -84,11 +84,13 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 
 源文件：`axc/std/errors.ax`
 
+> 直接调用编译器内建 errors.new / errors.is / errors.as，在 codegen_expr.rs 中直接映射为 ax_err_new / ax_err_is / ax_err_as C 原语，无需在 module_sig()、codegen_expr.rs、compile.rs、axc_stdlib.h、axrt 中注册。2026-12-24 重写统一 `/** ... */` 风格。
+
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
-| `new` | `new(msg: string) -> error` | 创建一个新的 error，错误码固定为 1，消息为 msg | `msg` (string) - 错误消息文本 | `error` - 新创建的 error 实例 |
-| `is` | `is(err: error, target: error) -> int` | 判断 err 是否等于 target | `err` (error) - 被比较的 error；`target` (error) - 目标 error | `int` - 1 表示相等，0 表示不相等 |
-| `as` | `as(err: error, target: ref error) -> int` | 尝试将 err 断言为 target 类型 | `err` (error) - 被断言的 error；`target` (ref error) - 断言结果输出目标 | `int` - 1 表示断言成功，0 表示失败 |
+| `newError` | `newError(msg: string) -> error` | 创建一个新的 error，错误码固定为 1，消息为 msg | `msg` (string) - 错误消息文本 | `error` - 新创建的 error 实例 |
+| `Is` | `Is(err: error, target: error) -> int` | 判断 err 是否等于 target | `err` (error) - 被比较的 error；`target` (error) - 目标 error | `int` - 1 表示相等，0 表示不相等 |
+| `As` | `As(err: error, target: ref error) -> int` | 尝试将 err 断言为 target 类型 | `err` (error) - 被断言的 error；`target` (ref error) - 断言结果输出目标 | `int` - 1 表示断言成功，0 表示失败 |
 
 ---
 
