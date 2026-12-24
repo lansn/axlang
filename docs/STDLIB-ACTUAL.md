@@ -16,8 +16,8 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 | 模块 | 源文件 | 函数数 | 说明 |
 |------|--------|--------|------|
 | `std.errors` | `axc/std/errors.ax` | 3 | 错误类型定义（new_error/error_is/error_as） |
-| `std.file` | `axc/std/file.ax` | 19 | 文件读写（open/create/append/read/writeLine/close 等） |
-| `std.io` | `axc/std/io.ax` | 4 | 标准输入输出（readLine/readFile/write/writeLine） |
+| `std.file` | `axc/std/file.ax` | 21 | 文件读写（open/create/append/read/writeLine/close/readLines/writeAllLines 等） |
+| `std.io` | `axc/std/io.ax` | 8 | 标准输入输出（readLine/readFile/write/writeLine/writeErr/readln/kbHit/getCh） |
 | `std.json` | `axc/std/json.ax` | 3 | JSON 解析与序列化（stringify/marshalIndent/valid） |
 | `std.math` | `axc/std/math.ax` | 36 | 数学函数（abs/sin/cos/sqrt/exp/log 等） |
 | `std.os` | `axc/std/os.ax` | 24 | 操作系统接口（getenv/envOr/userHomeDir/userCacheDir/userConfigDir/tempDir/getwd/chdir/getpid/getppid/hostname/setenv/unsetenv/getpagesize/getuid/getgid/geteuid/getegid/getgroups/executable/exeDir/exit/args/environ） |
@@ -74,7 +74,7 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 | `std.assert` | `axc/std/assert.ax` | 4 | 测试断言（assertTrue/assertFalse/assertEqInt/assertEqStr，纯 ax） |
 | `std.db.sqlite` | `axc/std/db/sqlite.ax` | 11 | SQLite 数据库（open/exec/prepare/bindText/bindInt/step/columnText/columnInt/columnCount/finalize/close，C 原语包装，需 libsqlite3） |
 
-**合计：53 个模块，约 376 个 public 函数**
+**合计：53 个模块，约 382 个 public 函数**
 
 ---
 
@@ -114,9 +114,11 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 | `chtimes` | `chtimes(path: string, atime: int, mtime: int) -> int` | 修改文件访问时间和修改时间 | `path` (string) - 文件路径；`atime` (int) - 访问时间；`mtime` (int) - 修改时间 | `int` - 0 表示成功，非 0 表示失败 |
 | `tempFile` | `tempFile(dir: string, prefix: string) -> File` | 在指定目录创建带前缀的临时文件 | `dir` (string) - 目录路径；`prefix` (string) - 文件名前缀 | `File` - 临时文件句柄 |
 | `readAll` | `readAll(f: File) -> string` | 读取文件 f 的全部内容 | `f` (File) - 文件句柄 | `string` - 文件全部内容 |
-| `write` | `write(f: ref File, s: string) -> int` | 将字符串 s 写入文件 f | `f` (ref File) - 文件句柄引用；`s` (string) - 要写入的字符串 | `int` - 写入的字节数或状态码 |
-| `writeLine` | `writeLine(f: ref File, s: string) -> int` | 将字符串 s 换行写入文件 f | `f` (ref File) - 文件句柄引用；`s` (string) - 要写入的字符串 | `int` - 写入的字节数或状态码 |
-| `close` | `close(f: ref File) -> void` | 关闭文件 f | `f` (ref File) - 文件句柄引用 | 无 |
+| `write` | `write(f: File, s: string) -> int` | 将字符串 s 写入文件 f | `f` (File) - 文件句柄；`s` (string) - 要写入的字符串 | `int` - 写入的字节数或状态码 |
+| `writeLine` | `writeLine(f: File, s: string) -> int` | 将字符串 s 换行写入文件 f | `f` (File) - 文件句柄；`s` (string) - 要写入的字符串 | `int` - 写入的字节数或状态码 |
+| `close` | `close(f: File) -> void` | 关闭文件 f，释放底层句柄资源 | `f` (File) - 文件句柄 | 无 |
+| `readLines` | `readLines(f: File) -> string[]` | 逐行读取文件 f 的全部内容，每行不含换行符 | `f` (File) - 文件句柄 | `string[]` - 所有行的数组 |
+| `writeAllLines` | `writeAllLines(f: File, lines: string[]) -> int` | 将字符串数组 lines 的每一行写入文件 f，每行自动补换行符 | `f` (File) - 文件句柄；`lines` (string[]) - 要写入的行数组 | `int` - 写入的总字节数（含换行符），任意行失败返回 -1 |
 
 ---
 
@@ -126,10 +128,14 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
-| `readLine` | `readLine(out: ref string) -> int` | 从标准输入读取一行，存入 out | `out` (ref string) - 存储读取内容的输出参数 | `int` - 读取的字节数，EOF 返回 -1 |
+| `readLine` | `readLine(out: ref string) -> int` | 从标准输入读取一行，存入 out | `out` (ref string) - 存储读取内容的输出参数 | `int` - 0 表示成功，1 表示 EOF 且未读取任何字符 |
 | `readFile` | `readFile(path: string, out: ref string) -> int` | 读取指定路径文件的全部内容，存入 out | `path` (string) - 文件路径；`out` (ref string) - 存储文件内容的输出参数 | `int` - 0 表示成功，非 0 表示失败 |
-| `write` | `write(s: string) -> void` | 将字符串 s 输出到标准输出（不换行） | `s` (string) - 要输出的字符串 | 无 |
-| `writeLine` | `writeLine(s: string) -> void` | 将字符串 s 输出到标准输出并换行 | `s` (string) - 要输出的字符串 | 无 |
+| `write` | `write(s: string) -> void` | 将字符串 s 输出到标准输出（不换行），委托内建 print(s) | `s` (string) - 要输出的字符串 | 无 |
+| `writeLine` | `writeLine(s: string) -> void` | 将字符串 s 输出到标准输出并换行，委托内建 println(s) | `s` (string) - 要输出的字符串 | 无 |
+| `writeErr` | `writeErr(s: string) -> void` | 将字符串 s 输出到标准错误，不换行 | `s` (string) - 要输出的字符串 | 无 |
+| `readln` | `readln() -> string` | 从标准输入读取一行并返回（不含换行），EOF 时返回空字符串 | 无 | `string` - 读取的一行内容；EOF 时返回 "" |
+| `kbHit` | `kbHit() -> int` | 非阻塞检查标准输入是否有按键可读，不等待 Enter | 无 | `int` - 1 表示有按键可读，0 表示无按键 |
+| `getCh` | `getCh() -> int` | 读取一个字符，不等待 Enter，无按键时返回 -1 | 无 | `int` - 读取的字符（ASCII 码），无按键返回 -1 |
 
 ---
 
