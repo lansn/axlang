@@ -17,6 +17,8 @@
  *   - 原地修改类函数使用 ref 参数，调用方必须是左值。
  *   - 区间参数统一为半开区间 [from, to)，越界自动钳制到 [0, len]。
  *   - 新建数组一律先 resize 到目标长度再一次直写，避免逐元素 push 扩容。
+ *
+ * 修订日期：2026-12-24 —— 重写：统一文件头部与函数注释为 JSDoc 风格，int32 强制转换改为 ax 内建 int；代码逻辑保持不变。
  */
 
 import std.math
@@ -571,7 +573,7 @@ float minFloat(float[] s) {
     }
     float m = s[0]
     for i in 1..n {
-        if std.math.compare(s[i], m) < int32(0) {
+        if std.math.compare(s[i], m) < int(0) {
             m = s[i]
         }
     }
@@ -590,7 +592,7 @@ float maxFloat(float[] s) {
     }
     float m = s[0]
     for i in 1..n {
-        if std.math.compare(s[i], m) > int32(0) {
+        if std.math.compare(s[i], m) > int(0) {
             m = s[i]
         }
     }
@@ -604,7 +606,7 @@ float maxFloat(float[] s) {
  */
 float sumFloat(float[] s) {
     int n = s.len()
-    float total = float32(0.0)
+    float total = 0.0
     for i in 0..n {
         total = total + s[i]
     }
