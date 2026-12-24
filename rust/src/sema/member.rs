@@ -744,7 +744,7 @@ impl<'a> Sema<'a> {
             let borrows: Vec<Option<BorrowKind>> =
                 self.funcs[m].params.iter().map(|p| p.2.clone()).collect();
             self.check_call_args(args, Some(&ptypes), Some(&borrows), e.id);
-            if args.len() != ptypes.len() {
+            if !self.arity_ok(m, args.len()) {
                 self.err("E4031", &e.tok, "N-20", "`{0}` 需要 {1} 个实参，得到 {2}", &[&name, &ptypes.len(), &args.len()]);
             }
             let is_ginst = self.funcs[m].mangle.is_some();
@@ -966,7 +966,7 @@ impl<'a> Sema<'a> {
         let borrows: Vec<Option<BorrowKind>> =
             self.funcs[m].params.iter().map(|p| p.2.clone()).collect();
         self.check_call_args(args, Some(&ptypes), Some(&borrows), e.id);
-        if args.len() != self.funcs[m].params.len() {
+        if !self.arity_ok(m, args.len()) {
             self.err("E4031", &e.tok, "N-20", "`{0}` 需要 {1} 个实参，得到 {2}", &[&name, &self.funcs[m].params.len(), &args.len()]);
         }
         let ret = self.funcs[m].ret.clone();

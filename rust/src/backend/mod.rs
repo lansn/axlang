@@ -3467,10 +3467,14 @@ void Reset_Handler(void) {
         // 槽键：实例类的 ctor 是实例函数，用它的实例号；普通类回 0
         self.cur_inst = self.s.inst_slot_of.get(&ctor_fid).copied().unwrap_or(0);
         let ctor_params: Vec<(String, Ty, Option<BorrowKind>)> = self.s.funcs[ctor_fid].params.clone();
+        let ctor_varargs = self.s.funcs[ctor_fid].varargs;
         let erase = self.shared_class_name(d).is_some();
         let mut ps = vec!["void* self_".to_string()];
         for (n, t, _b) in &ctor_params {
             ps.push(format!("{} {}", self.ct_conv(t, erase), self.pv(n)));
+        }
+        if ctor_varargs {
+            ps.push("...".to_string());
         }
         self.fn_decls
             .push(format!("static void {}({});", nm, ps.join(", ")));
@@ -3487,6 +3491,11 @@ void Reset_Handler(void) {
         let mut ps2 = Vec::new();
         for (n, t, _b) in &ctor_params {
             ps2.push(format!("{} {}", self.ct_conv(t, erase), self.pv(n)));
+        }
+        // 变参构造函数：`__new_` 声明/定义同样带 `...`，接受任意多个实参
+        //（构造体内读不到可变参数，多余实参直接忽略，与顶层/方法一致）。
+        if ctor_varargs {
+            ps2.push("...".to_string());
         }
         let ps2 = if ps2.is_empty() {
             "void".to_string()
@@ -3544,9 +3553,14 @@ void Reset_Handler(void) {
                 format!("typedef struct {0}_VT {0}_VT;", cname),
                 format!("struct {}_VT {{", cname),
             ];
-            for (name, ret, ptys) in &entries {
+            for (name, ret, ptys, va) in &entries {
                 let mut ps = vec!["void*".to_string()];
                 ps.extend(ptys.iter().map(|p| self.ct_conv(p, erase)));
+                // 变参虚方法：成员函数指针必须带 `...`，否则调用点传额外实参
+                // 时 C 编译器报 "too many arguments"，且与实现函数（含 `...`）类型不兼容。
+                if *va {
+                    ps.push("...".to_string());
+                }
                 lines.push(format!("  {} (*{})({});", self.ct_conv(ret, erase), san(name), ps.join(", ")));
             }
             if entries.is_empty() {
@@ -3554,7 +3568,7 @@ void Reset_Handler(void) {
             }
             lines.push("};".to_string());
             lines.push(format!("static {}_VT {}__VT_ = {{", cname, cname));
-            for (i, (name, _ret, _ptys)) in entries.iter().enumerate() {
+            for (i, (name, _ret, _ptys, _va)) in entries.iter().enumerate() {
                 let owner = self.vt_impl_owner(&d, name);
                 let owner_d = self.s.typedefs[owner as usize].clone();
                 let impl_ = format!(
@@ -3591,7 +3605,8 @@ void Reset_Handler(void) {
     }
 
     /// 父类在前，子类新增在后；override 替换实现。
-    pub fn vt_entries(&self, d: &TypeDef) -> Vec<(String, Ty, Vec<Ty>)> {
+    /// 返回 (方法名, 返回类型, 固定形参类型列表, 是否可变参数)
+    pub fn vt_entries(&self, d: &TypeDef) -> Vec<(String, Ty, Vec<Ty>, bool)> {
         let mut chain = Vec::new();
         let mut cur = Some(d.id);
         while let Some(c) = cur {
@@ -3602,6 +3617,7 @@ void Reset_Handler(void) {
         let mut names: Vec<String> = Vec::new();
         let mut rets: HashMap<String, Ty> = HashMap::new();
         let mut ptys: HashMap<String, Vec<Ty>> = HashMap::new();
+        let mut vars: HashMap<String, bool> = HashMap::new();
         for c in chain {
             let cd = self.s.typedefs[c as usize].clone();
             for (name, &fid) in &cd.methods {
@@ -3621,6 +3637,7 @@ void Reset_Handler(void) {
                     name.clone(),
                     f.params.iter().map(|p| p.1.clone()).collect(),
                 );
+                vars.insert(name.clone(), f.varargs);
             }
         }
         names
@@ -3630,6 +3647,7 @@ void Reset_Handler(void) {
                     n.clone(),
                     rets[&n].clone(),
                     ptys.get(&n).cloned().unwrap_or_default(),
+                    *vars.get(&n).unwrap_or(&false),
                 )
             })
             .collect()

@@ -1,25 +1,125 @@
-// tests/run/varargs.ax —— 用户定义函数可变参数 (...)
-// 可变参数函数：至少 1 个固定参数，后面可接任意数量实参
+// tests/run/varargs_methods.ax —— 可变参数（...）全路径回归
+// 覆盖：顶层函数（零固定参数 / 默认参数 / 重载）/ 实例方法 / 静态方法 /
+//       泛型方法 / 构造函数 / 父类方法（B::m）/ override 虚派发 /
+//       变参实参不触发 move（string、数组源变量调用后仍可用）
+
+// ---------- 顶层函数 ----------
+void show(...) {
+    println("show")
+}
+
 int sum(int first, ...) {
-    println("sum called")
     return first
 }
 
-void printAll(string prefix, ...) {
-    println(prefix)
+int pick(int a) {
+    return 1
+}
+
+int pick(string s, ...) {
+    return 2
+}
+
+int withDefault(int a = 7, ...) {
+    return a
+}
+
+// ---------- 类 ----------
+class Bag {
+    int a
+    string tag
+    Bag(int a, ...) {
+        this.a = a
+        this.tag = "bag"
+    }
+}
+
+class S {
+    static int log(string tag, ...) {
+        println(tag)
+        return 0
+    }
+}
+
+class Gen {
+    int seed
+    Gen(int seed) { this.seed = seed }
+    T pick<T>(T a, ...) { return a }
+}
+
+class B {
+    int v
+    B(int x) { this.v = x }
+    int m(string tag, ...) {
+        println("B:" + tag)
+        return this.v
+    }
+}
+
+class D : B {
+    D(int x) : B(x) {}
+    override int m(string tag, ...) {
+        println("D:" + tag)
+        return this.v + 1
+    }
+    int parentCall(string tag) {
+        return B::m(tag, 1, 2, 3)
+    }
+}
+
+class Accum {
+    int total
+    Accum() { this.total = 0 }
+    int add(int n, ...) {
+        this.total = this.total + n
+        return this.total
+    }
 }
 
 int main() {
-    var r1 = sum(10)
-    println("r1 done")
-    
-    var r2 = sum(10, 20, 30)
-    println("r2 done")
-    
-    printAll("hello")
-    printAll("hello", "world")
-    printAll("a", "b", "c", "d")
-    
-    r1; r2;                                        // 引用以避免 W1005
+    // 顶层变参：0 固定参数、任意类型实参、默认参数、重载
+    show()
+    show(1, "x", 3.5)
+    println(sum(10))
+    println(sum(10, 20, 30))
+    println(pick(1))
+    println(pick("x"))
+    println(pick("x", 1, 2))
+    println(withDefault())
+    println(withDefault(5))
+    println(withDefault(5, 6, 7))
+
+    // 实例方法变参
+    var acc = Accum()
+    println(acc.add(1))
+    println(acc.add(2, 100, 200))
+    println(acc.add(3, 400, 500, 600))
+
+    // 静态方法变参
+    S.log("s0")
+    S.log("s1", 1, 2)
+
+    // 构造函数变参
+    var b = Bag(7, 2, 3)
+    println(b.a)
+    println(b.tag)
+
+    // 泛型方法变参
+    var g = Gen(9)
+    println(g.pick<int>(11, 22, 33))
+    println(g.pick<string>("gs", "x", "y"))
+
+    // override 虚派发 + 父类方法调用变参
+    var d = D(5)
+    println(d.m("t0"))
+    println(d.m("t1", 10, 20, 30))
+    println(d.parentCall("p1"))
+
+    // 变参实参不触发 move：string / 数组源变量调用后仍可用
+    string s1 = "keep"
+    int[] xs = [1, 2]
+    show(s1, xs)
+    println(s1)
+    println(xs.len())
     return 0
 }

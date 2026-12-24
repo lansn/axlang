@@ -531,6 +531,7 @@ extern "C" {
 - `extern` functions do not support generics (`E3033`).
 - Only signature declarations, no function body.
 - Calls must be wrapped in `unsafe { ... }` blocks.
+- Supports `...` variadic declarations (e.g. `int printf(string fmt, ...);`); see §3.2.10 for call rules.
 
 #### 3.2.9 Global Variables and Global Arrays
 
@@ -552,6 +553,55 @@ map<int,string> mp = {1: "a"}; // generic map global variable, C-style explicit 
 - Array suffix `[expr]` can be written as fixed length `int buf[5]`, or compile-time constant expression `int buf[sizeof(int)]`
 - Global array index access `buf[i]` generates `{prefix}__buf.v[i]` (consistent with fixed-length array C layer expansion)
 - Cross-module access to global variables requires the symbol marked `public`, otherwise `E3013`
+
+#### 3.2.10 Variadic Parameters
+
+Top-level functions, instance methods, static methods, constructors, and `extern "C"` declarations all support appending `...` at the end of the fixed parameter list:
+
+```ax
+int sum(int first, ...) {       // at least 1 fixed argument, any number after it
+    return first
+}
+
+void trace(...) {               // 0 fixed parameters, any number of arguments
+    println("trace")
+}
+
+class Logger {
+    string name
+    Logger(string name, ...) {
+        this.name = name
+    }
+    void info(string tag, ...) {
+        println(this.name + ":" + tag)
+    }
+    static void warn(string tag, ...) {
+        println("WARN:" + tag)
+    }
+}
+
+int main() {
+    trace()
+    trace(1, "x", 3.5)
+    var log = Logger("app", 1, 2)
+    log.info("hi")
+    log.info("hi", 1, 2, 3)
+    Logger.warn("w", 42)
+    return 0
+}
+```
+
+- `...` must be the last element of the parameter list; no fixed parameter may follow it (`E2001`).
+- Two forms:
+  - bare `...`: anonymous variadic parameter, accepts any number of arguments and forwards them;
+  - `... T name`: typed and named variadic parameter (ax extension, same call rules as bare `...`).
+- Arity rules: all fixed parameters must be supplied (otherwise `E4031`); arguments beyond the fixed list are forwarded verbatim as variadic arguments to C `...`, with no type checking or implicit conversion (variadic positions do not participate in coercion).
+- Reading restriction: variadic arguments currently **cannot be read** inside function/method bodies (named variadic parameters do not enter scope, and there is no `va_arg` builtin). Variadic parameters are intended for declaration and forwarding (to C or built-in variadic functions); use an array parameter `T[]` when every argument must be processed.
+- Overloads: variadic functions participate in overload resolution with viable range `[required fixed count, ∞)`; alongside fixed-arity overloads, arguments are matched by type (`pick(1)` hits `pick(int)`, `pick("x")` hits `pick(string, ...)`).
+- Constructors: variadic arguments are likewise unreadable inside the constructor body and only affect callability and the generated C signature.
+- Ownership: reference-typed arguments in variadic positions do not trigger a move (same as borrowed-view parameters), so source variables remain usable after the call.
+- Virtual dispatch: variadic virtual methods carry `...` in the vtable function pointer; `override` requires parent and child to agree on the variadic flag (`E3019`).
+- C backend: the signature emits `...` directly (e.g. `static int64_t sum(int64_t p_first, ...)`), and arguments beyond the fixed parameters are listed verbatim at call sites.
 
 ### 3.3 Expressions
 

@@ -1605,25 +1605,39 @@ impl<'a> Sema<'a> {
                     // 按参数数量筛选可行候选
                     let mut viable: Vec<usize> = Vec::new();
                     for &f in &cands {
-                        let fi = &self.funcs[f];
                         // 必填参数个数：最后一个"无默认值"参数之后（含）的数量；
                         // 全部有默认值时 min_params=0（可 0 实参调用）。
-                        let min_params = if fi.varargs {
-                            fi.params.len().saturating_sub(1)
-                        } else {
-                            fi.param_defaults
-                                .iter()
-                                .rposition(|d| d.is_none())
-                                .map(|i| i + 1)
-                                .unwrap_or(0)
-                        };
-                        let max_params = if fi.varargs { usize::MAX } else { fi.params.len() };
+                        // 可变参数占位已 pop（见 resolve_func_sig），变参只放宽上限。
+                        let (min_params, max_params) = self.arity_bounds(f);
                         if arg_count >= min_params && arg_count <= max_params {
                             viable.push(f);
                         }
                     }
                     match viable.len() {
-                        0 => {} // 参数数量均不匹配，继续往下看
+                        0 => {
+                            // 候选存在但实参个数均不匹配：必须报 E4031，不能穿过
+                            // 后续内建/成员解析路径静默返回 0（重载函数缺参/多参漏报）。
+                            let mut min_needed = usize::MAX;
+                            let mut max_allowed = 0usize;
+                            let mut any_varargs = false;
+                            for &f in &cands {
+                                let (mn, mx) = self.arity_bounds(f);
+                                if mn < min_needed {
+                                    min_needed = mn;
+                                }
+                                if mx == usize::MAX {
+                                    any_varargs = true;
+                                } else if mx > max_allowed {
+                                    max_allowed = mx;
+                                }
+                            }
+                            if arg_count < min_needed {
+                                self.err("E4031", &e.tok, "N-20", "`{0}` 至少需要 {1} 个实参，得到 {2}", &[&name, &min_needed, &arg_count]);
+                            } else if !any_varargs {
+                                self.err("E4031", &e.tok, "N-20", "`{0}` 最多需要 {1} 个实参，得到 {2}", &[&name, &max_allowed, &arg_count]);
+                            }
+                            return t_object();
+                        }
                         1 => return self.call_func(e, viable[0], args, targs),
                         _ => {
                             // 多个候选：先预查实参类型，再按签名精确匹配
@@ -1674,12 +1688,34 @@ impl<'a> Sema<'a> {
                         let arg_count = args.len();
                         let mut viable: Vec<usize> = Vec::new();
                         for &f in fids {
-                            let fi = &self.funcs[f];
-                            let min_params = if fi.varargs { fi.params.len().saturating_sub(1) } else { fi.params.len() };
-                            let max_params = if fi.varargs { usize::MAX } else { fi.params.len() };
+                            let (min_params, max_params) = self.arity_bounds(f);
                             if arg_count >= min_params && arg_count <= max_params {
                                 viable.push(f);
                             }
+                        }
+                        if viable.is_empty() {
+                            // 候选用名导入解析到但实参个数均不匹配：报 E4031，
+                            // 避免静默穿过后续路径。
+                            let mut min_needed = usize::MAX;
+                            let mut max_allowed = 0usize;
+                            let mut any_varargs = false;
+                            for &f in fids {
+                                let (mn, mx) = self.arity_bounds(f);
+                                if mn < min_needed {
+                                    min_needed = mn;
+                                }
+                                if mx == usize::MAX {
+                                    any_varargs = true;
+                                } else if mx > max_allowed {
+                                    max_allowed = mx;
+                                }
+                            }
+                            if arg_count < min_needed {
+                                self.err("E4031", &e.tok, "N-20", "`{0}` 至少需要 {1} 个实参，得到 {2}", &[&name, &min_needed, &arg_count]);
+                            } else if !any_varargs {
+                                self.err("E4031", &e.tok, "N-20", "`{0}` 最多需要 {1} 个实参，得到 {2}", &[&name, &max_allowed, &arg_count]);
+                            }
+                            return t_object();
                         }
                         if viable.len() == 1 {
                             return self.call_func(e, viable[0], args, targs);
@@ -2030,6 +2066,37 @@ impl<'a> Sema<'a> {
         }
         self.err("E5004", &e.tok, "N-20", "`{0}` 不是可调用对象", &[&self.ts(&t)]);
         t_object()
+    }
+
+    /// 重载解析的可行实参区间 `(min_required, max_allowed)`：
+    /// - `min_required`：最后一个无默认值形参的下标 + 1（全有默认值为 0）
+    /// - `max_allowed`：固定形参数量；可变参数函数为 `usize::MAX`（无上限）
+    /// `funcs[fid].params` / `param_defaults` 均已排除可变参数占位。
+    pub fn arity_bounds(&self, fid: usize) -> (usize, usize) {
+        let f = &self.funcs[fid];
+        let min_required = f
+            .param_defaults
+            .iter()
+            .rposition(|d| d.is_none())
+            .map(|i| i + 1)
+            .unwrap_or(0);
+        let max_allowed = if f.varargs { usize::MAX } else { f.params.len() };
+        (min_required, max_allowed)
+    }
+
+    /// 可变参数感知的实参个数校验（方法 / 静态方法 / 构造函数 / 父类方法）。
+    ///
+    /// `funcs[fid].params` 已排除可变参数占位（resolver 阶段 pop）。
+    /// - 非变参：实参个数必须与固定形参数量相等；
+    /// - 变参（`...`）：实参个数不少于固定形参数量即合法，超出部分作为
+    ///   可变实参交给 C 层 `...` 透传（与顶层函数的调用规则一致）。
+    pub fn arity_ok(&self, fid: usize, argc: usize) -> bool {
+        let f = &self.funcs[fid];
+        if f.varargs {
+            argc >= f.params.len()
+        } else {
+            argc == f.params.len()
+        }
     }
 
     pub fn check_call_args(
@@ -4259,7 +4326,7 @@ impl<'a> Sema<'a> {
         let param_count = f.params.len();
         let ret = f.ret.clone();
         self.check_call_args(args, Some(&ptypes), Some(&borrows), e.id);
-        if args.len() != param_count {
+        if !self.arity_ok(fid, args.len()) {
             self.err("E4031", &e.tok, "文稿 6.2", "`{0}::{1}` 需要 {2} 个实参，得到 {3}", &[&base, &member, &param_count, &args.len()]);
         }
         let s = self.sl(e.id);
@@ -4573,7 +4640,7 @@ impl<'a> Sema<'a> {
                 }
             };
             let params: Vec<(String, Ty, Option<BorrowKind>)> = self.funcs[ctor_fid].params.clone();
-            if args.len() != params.len() {
+            if !self.arity_ok(ctor_fid, args.len()) {
                 self.err("E4031", &e.tok, "N-20", "`{0}` 的构造函数 `{1}` 需要 {2} 个实参，得到 {3}", &[&dname, &ctor_name, &params.len(), &args.len()]);
             }
             for (i, a) in args.iter().enumerate() {

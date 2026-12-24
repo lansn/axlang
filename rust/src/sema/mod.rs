@@ -1953,10 +1953,20 @@ impl<'a> Sema<'a> {
         let ret_ty = self.resolve_type(ret);
         let mut param_tys: Vec<(String, Ty, Option<BorrowKind>)> = Vec::new();
         let mut param_defaults: Vec<Option<EPtr>> = Vec::new();
+        let mut varargs = false;
         for p in params {
             let pt = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, p.k.varargs);
             param_tys.push((p.k.name.clone(), pt, p.k.borrow.clone()));
             param_defaults.push(p.k.default.clone());
+            if p.k.varargs {
+                varargs = true;
+            }
+        }
+        // extern "C" 变参（如 `int printf(string fmt, ...);`）：占位形参 pop 掉，
+        // 由 `varargs` 标记驱动调用点实参透传与 `...` 声明。
+        if varargs {
+            param_tys.pop();
+            param_defaults.pop();
         }
         let f = FuncInfo {
             fn_attrs: None,
@@ -1982,7 +1992,7 @@ impl<'a> Sema<'a> {
             is_extension: false,
             parent: None,
             nested: BTreeMap::new(),
-            varargs: false,
+            varargs,
             acc_transform: None,
             multi_rec_transform: None,
             mutual_rec_transform: None,
@@ -2816,6 +2826,7 @@ impl<'a> Sema<'a> {
                             let fid = self.funcs.len() - 1;
                             let mut ps = Vec::new();
                             let mut defaults: Vec<Option<EPtr>> = Vec::new();
+                            let mut varargs = false;
                             // 方法级类型形参进 generic_env（类形参已在环境里，
                             // P2 泛型方法在类环境上叠加方法形参），签名期
                             // `T`/`U` 解析为 Param 占位
@@ -2830,9 +2841,20 @@ impl<'a> Sema<'a> {
                                 let ty = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, p.k.varargs);
                                 ps.push((p.k.name.clone(), ty, p.k.borrow.clone()));
                                 defaults.push(p.k.default.clone());
+                                if p.k.varargs {
+                                    varargs = true;
+                                }
+                            }
+                            // 与顶层函数一致：可变参数占位（void 类型）仅用于标记
+                            // varargs，不进入固定形参列表；C 层通过 `...` 后缀表达，
+                            // 调用时超出固定形参的实参直接透传。
+                            if varargs {
+                                ps.pop();
+                                defaults.pop();
                             }
                             self.funcs[fid].params = ps;
                             self.funcs[fid].param_defaults = defaults;
+                            self.funcs[fid].varargs = varargs;
                             self.funcs[fid].ret = self.resolve_type(ret);
                             self.generic_env = saved_env;
                             let dup = self.typedefs[d as usize].methods.contains_key(name);
@@ -2878,13 +2900,24 @@ impl<'a> Sema<'a> {
                             let fid = self.funcs.len() - 1;
                             let mut ps = Vec::new();
                             let mut defaults: Vec<Option<EPtr>> = Vec::new();
+                            let mut varargs = false;
                             for p in params {
                                 let ty = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, p.k.varargs);
                                 ps.push((p.k.name.clone(), ty, p.k.borrow.clone()));
                                 defaults.push(p.k.default.clone());
+                                if p.k.varargs {
+                                    varargs = true;
+                                }
+                            }
+                            // 构造函数同样支持可变参数：占位形参 pop 掉，由 `varargs`
+                            // 标记驱动 C 层 `Class__new_Class(..., ...)` 生成。
+                            if varargs {
+                                ps.pop();
+                                defaults.pop();
                             }
                             self.funcs[fid].params = ps;
                             self.funcs[fid].param_defaults = defaults;
+                            self.funcs[fid].varargs = varargs;
                             // 验证 C++ 风格初始化列表 `: Base(args)`：在父类构造调用前做类型与签名校验
                             if let Some((base, args)) = &init {
                                 let pd = match self.typedefs[d as usize].parent {
@@ -3944,6 +3977,7 @@ impl<'a> Sema<'a> {
                             let a = &self.funcs[pm];
                             let b = &self.funcs[*m];
                             a.ret == b.ret
+                                && a.varargs == b.varargs
                                 && a.params
                                     .iter()
                                     .map(|p| &p.1)
