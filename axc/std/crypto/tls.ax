@@ -10,10 +10,12 @@
  *
  * 导出函数命名采用 camelCase 风格，如 ctxNew / connect / send / recv / close。
  * ax 代码中通过 std.crypto.tls.connect(...) 调用模块级函数。
+ *
+ * 修订日期：2026-12-24 —— 重写：统一文件头部为 JSDoc 风格，`extern "C"` 块注释改为 `//`；代码逻辑保持不变。
  */
 
 extern "C" {
-    /* axrt_tls 原语（axc/rtc/tls/axrt_tls.c） */
+    // axrt_tls 原语（axc/rtc/tls/axrt_tls.c）
     int  ax_tls_ctx_new(int verifyPeer);
     int  ax_tls_ctx_set_ca_file(int ctx, string caFile);
     void ax_tls_ctx_free(int ctx);
