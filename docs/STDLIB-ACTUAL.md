@@ -2,7 +2,7 @@
 
 > **生成依据**：`axc/std/*.ax` 实际源码（v0.0.31），与编译器源码 `rust/src/sema/mod.rs` 的 `STDLIB_MODULES` 同步核对。
 > **修订日期**：2026-12-24
-> **本次更新**：`std.regexp` 重写——由旧版 C `regex.h` 包装（Windows 全存根）改为纯 ax 正则引擎：递归下降解析模式 → 扁平 AST（`int[]` 节点表）→ Thompson NFA 字节码（`CHAR/ANY/CLASS/SPLIT/JMP/BOL/EOL/MATCH`）→ 有序 Pike VM（leftmost-first，线性时间 O(n·m)，无回溯爆炸），模式与主题均按 Unicode 码点处理，`.` 匹配单个码点、返回码点索引；支持 `[]`/`[^]` 字符类（区间、`\d\D\w\W\s\S`、转义）、`|`、`(...)`、`(?:...)`、内联/作用域标志 `(?i)(?m)(?s)(?i:...)(?-i)`、量词 `* + ? {n} {n,} {n,m}` 及惰性后缀 `?`、转义 `\n\r\t\f\v\a\xHH\uHHHH`；函数数 7→16，补全 `isValid/fullMatch/matches/findString/findAllIndex/findAll/replaceFirst/splitN/quoteMeta`，`replace/replaceFirst` 改为字面量替换，`split/splitN` 对齐 Go `regexp.Split` 语义（空主题/空匹配边界一致），`free` 保留为兼容空操作 `regexp_free`（句柄为纯 ax `int[]`，随作用域自动释放）。C 层仅新增 3 个线性 UTF-8 原语 `ax_regexp_utf8_codepoints/ax_regexp_utf8_offsets/ax_regexp_slice_bytes`（纯标准 C11），消除逐码点访问的 O(n²)。此前更新：`std.encoding.xml` 重写——补全文本级 XML 工具 `escape/escapeText/unescape/valid/cdata/wrap/parseAttrs/stripTags`（函数数 2→15，纯 ax 线性实现），对象级保留 C 原语桥接；同步修复运行时 `ax_str_data` 在 -O0 未内联时返回已失效形参副本栈地址的问题（改为取实参地址的 C11 宏 `ax_str_data_ptr(&(s))`，修复 `containsAny`/`indexAny`/`lastIndexAny` 多字符集误判，纯标准 C11）。此前更新：`std.sort` 重写为 O(n log n) 原地堆排序并补全 `float64sAreSorted`/`searchFloat64s`（新增 2.57 节）；`std.bufio` 重写并补全 `readAll`/`readLines`/`writeLines`；`std.csv` 重写为引号感知解析与按需转义写出（支持引号内逗号/换行/`""`/CRLF），补全 `parseLine`/`parseAll`/`formatLine`/`writeAll`；`std.slices` 重写——统一 `/** ... */` 文档注释与 C 风格显式类型，新建数组先 resize 到目标长度再一次直写，`insertInt/insertStr/deleteRangeInt/deleteRangeStr/sliceInt/sliceStr` 增加索引与区间越界钳制（区间统一为半开 [from, to)），补全 `lastIndexInt/lastIndexString/countInt/countString/equalInt/equalStr/sliceInt/sliceStr/copyInt/copyStr` 共 10 个函数（模块函数数 22→32）；`std.bytes`/`std.path`/`std.filepath` 重写——bytes 新增 `sliceBytes` 内部辅助统一单次 resize + 直写，`join` 参数由 `bytes[][]` 修正为 `bytes[]` 并预计算总长一次 resize，`split` 改用条件循环并支持空分隔符与末尾空段（Go bytes.Split 语义），补全 `lastIndex/clone/compare`；path 的 `join/clean` 改用 `string[]` 缓冲 + 线性 join、`clean` 的 `..` 回退改用 `resize(len-1)` 原地缩尾、`dir/base/ext` 改用 `lastIndexOf` + 单次切片；filepath 纯字符串函数委托 `std.path`，`split` 改用两次单次切片。`std.math.big` 性能重写——内部数值统一为低位在前 `int[]`，输入字符串仅解析一次；`divAbs/modAbs` 由逐位减法循环（O(10ⁿ)）改为竖式长除试商 0..9（O(n·m)），消除所有逐字符前置拼接与过时的 `+ ""` 副本 hack；核心字符串模块性能重写——`std.string.join` 直连 C 层 `ax_str_join`、`trimPrefix/trimSuffix/trimLeft/trimRight/fields` 改用 `ax_str_slice_cp` 单次切片、`codepointAt` 直连 `ax_str_codepoint_at`，新增 `slice`；`std.strconv` 整数格式化改为高位优先单次 join、解析/转义改用 `codepointAt`，修复 `unquote` 末尾 `\xNN` 与 `option<int>` 解包，补全 `formatHex/formatOct/formatBin/quoteRune/isValidInt`；`std.hex` 重写为缓冲 + join，补全 `encodeByte/decodeToString/isValid`。同步修复 C 层 `ax_str_join/ax_str_join_arena` 的 SSO 短字符串分隔符悬垂指针问题（纯 C11）。标准局部 `var` 声明已全部替换为显式类型声明；对 compress/zip、crypto/md5、os/exec、os/user、db/sqlite 等 stub 模块进行实质性重写，补全 isZip/readAndClose、sumHex/sumStringHex/sumFileHex、start/runAndOutput、homeDir/uid/gid/username 等函数；base64/base32/utf16 输出改为先积累 string[] 再 std.string.join，避免循环内 O(n²) 字符串拼接；flag.ax 模块级常量由 var 改为 const（const AX_FLAG_BOOL/INT/STRING/MAX），局部变量统一 C 风格显式类型，新增 usage() 返回帮助文本；net/http.ax、os/user.ax 适配新编译器移动检查与 int32 显式转换；新增 std.unicode.utf32（encode/decode/runeCount）；按 O-21 语义清除标准库全部已废除的 free() 调用（资源随作用域自动释放）。模块总数由 53 增至 61。
+> **本次更新**：`std.os` 重写——统一 `/** ... */` 文档注释与 C 风格显式类型，对外统一返回 `int`（C 桥接层 `int32` 显式转换），新增 `userConfigDir`（对标 Go `os.UserConfigDir`）/`exeDir`（可执行文件所在目录）/`envOr`（带默认值读环境变量）三个函数（函数数 21→24）；配套修正运行时 `axrt_os.c` 在 Windows 下的 UTF-8 一致性——`getwd/chdir/hostname/executable/tempDir/userCacheDir/userConfigDir/setenv/unsetenv/environ/getenv` 全部改走宽字符 API 再转 UTF-8（中文路径与中文环境变量不再乱码），Windows `getppid` 由固定返回 0 改为 `CreateToolhelp32Snapshot` 进程快照真实查询，`setenv/unsetenv` 同时同步 Win32 环境块与 CRT 环境块，`std.env.clearenv` 同步清理宽字符环境块。`std.net.url` 重写——纯 ax 实现百分号编解码/URL 拆解组装/相对引用解析/查询串工具：`parseUrl` 复用 `splitUrl`（剥离 userinfo/查询串/片段、支持 IPv6 方括号、按 scheme 推断默认端口），`urlEncode` 改按 UTF-8 字节编码并消除循环内字符串拼接 O(n²)，新增 `splitUrl/buildUrl/resolveUrl/urlDecode/queryEscape/queryUnescape/pathEscape/pathUnescape/parseQuery/queryGet/encodeQuery`（2→13 个函数）。此前更新：`std.regexp` 重写——由旧版 C `regex.h` 包装（Windows 全存根）改为纯 ax 正则引擎：递归下降解析模式 → 扁平 AST（`int[]` 节点表）→ Thompson NFA 字节码（`CHAR/ANY/CLASS/SPLIT/JMP/BOL/EOL/MATCH`）→ 有序 Pike VM（leftmost-first，线性时间 O(n·m)，无回溯爆炸），模式与主题均按 Unicode 码点处理，`.` 匹配单个码点、返回码点索引；支持 `[]`/`[^]` 字符类（区间、`\d\D\w\W\s\S`、转义）、`|`、`(...)`、`(?:...)`、内联/作用域标志 `(?i)(?m)(?s)(?i:...)(?-i)`、量词 `* + ? {n} {n,} {n,m}` 及惰性后缀 `?`、转义 `\n\r\t\f\v\a\xHH\uHHHH`；函数数 7→16，补全 `isValid/fullMatch/matches/findString/findAllIndex/findAll/replaceFirst/splitN/quoteMeta`，`replace/replaceFirst` 改为字面量替换，`split/splitN` 对齐 Go `regexp.Split` 语义（空主题/空匹配边界一致），`free` 保留为兼容空操作 `regexp_free`（句柄为纯 ax `int[]`，随作用域自动释放）。C 层仅新增 3 个线性 UTF-8 原语 `ax_regexp_utf8_codepoints/ax_regexp_utf8_offsets/ax_regexp_slice_bytes`（纯标准 C11），消除逐码点访问的 O(n²)。此前更新：`std.encoding.xml` 重写——补全文本级 XML 工具 `escape/escapeText/unescape/valid/cdata/wrap/parseAttrs/stripTags`（函数数 2→15，纯 ax 线性实现），对象级保留 C 原语桥接；同步修复运行时 `ax_str_data` 在 -O0 未内联时返回已失效形参副本栈地址的问题（改为取实参地址的 C11 宏 `ax_str_data_ptr(&(s))`，修复 `containsAny`/`indexAny`/`lastIndexAny` 多字符集误判，纯标准 C11）。此前更新：`std.sort` 重写为 O(n log n) 原地堆排序并补全 `float64sAreSorted`/`searchFloat64s`（新增 2.57 节）；`std.bufio` 重写并补全 `readAll`/`readLines`/`writeLines`；`std.csv` 重写为引号感知解析与按需转义写出（支持引号内逗号/换行/`""`/CRLF），补全 `parseLine`/`parseAll`/`formatLine`/`writeAll`；`std.slices` 重写——统一 `/** ... */` 文档注释与 C 风格显式类型，新建数组先 resize 到目标长度再一次直写，`insertInt/insertStr/deleteRangeInt/deleteRangeStr/sliceInt/sliceStr` 增加索引与区间越界钳制（区间统一为半开 [from, to)），补全 `lastIndexInt/lastIndexString/countInt/countString/equalInt/equalStr/sliceInt/sliceStr/copyInt/copyStr` 共 10 个函数（模块函数数 22→32）；`std.bytes`/`std.path`/`std.filepath` 重写——bytes 新增 `sliceBytes` 内部辅助统一单次 resize + 直写，`join` 参数由 `bytes[][]` 修正为 `bytes[]` 并预计算总长一次 resize，`split` 改用条件循环并支持空分隔符与末尾空段（Go bytes.Split 语义），补全 `lastIndex/clone/compare`；path 的 `join/clean` 改用 `string[]` 缓冲 + 线性 join、`clean` 的 `..` 回退改用 `resize(len-1)` 原地缩尾、`dir/base/ext` 改用 `lastIndexOf` + 单次切片；filepath 纯字符串函数委托 `std.path`，`split` 改用两次单次切片。`std.math.big` 性能重写——内部数值统一为低位在前 `int[]`，输入字符串仅解析一次；`divAbs/modAbs` 由逐位减法循环（O(10ⁿ)）改为竖式长除试商 0..9（O(n·m)），消除所有逐字符前置拼接与过时的 `+ ""` 副本 hack；核心字符串模块性能重写——`std.string.join` 直连 C 层 `ax_str_join`、`trimPrefix/trimSuffix/trimLeft/trimRight/fields` 改用 `ax_str_slice_cp` 单次切片、`codepointAt` 直连 `ax_str_codepoint_at`，新增 `slice`；`std.strconv` 整数格式化改为高位优先单次 join、解析/转义改用 `codepointAt`，修复 `unquote` 末尾 `\xNN` 与 `option<int>` 解包，补全 `formatHex/formatOct/formatBin/quoteRune/isValidInt`；`std.hex` 重写为缓冲 + join，补全 `encodeByte/decodeToString/isValid`。同步修复 C 层 `ax_str_join/ax_str_join_arena` 的 SSO 短字符串分隔符悬垂指针问题（纯 C11）。标准局部 `var` 声明已全部替换为显式类型声明；对 compress/zip、crypto/md5、os/exec、os/user、db/sqlite 等 stub 模块进行实质性重写，补全 isZip/readAndClose、sumHex/sumStringHex/sumFileHex、start/runAndOutput、homeDir/uid/gid/username 等函数；base64/base32/utf16 输出改为先积累 string[] 再 std.string.join，避免循环内 O(n²) 字符串拼接；flag.ax 模块级常量由 var 改为 const（const AX_FLAG_BOOL/INT/STRING/MAX），局部变量统一 C 风格显式类型，新增 usage() 返回帮助文本；net/http.ax、os/user.ax 适配新编译器移动检查与 int32 显式转换；新增 std.unicode.utf32（encode/decode/runeCount）；按 O-21 语义清除标准库全部已废除的 free() 调用（资源随作用域自动释放）。模块总数由 53 增至 61。
 > **跨项目铁律**：所有涉及及生成的 C 代码 / GCC 源码，均必须使用标准 C（C11），不得使用任何 GNU/Clang 扩展。
 
 ---
@@ -20,7 +20,7 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 | `std.io` | `axc/std/io.ax` | 4 | 标准输入输出（readLine/readFile/write/writeLine） |
 | `std.json` | `axc/std/json.ax` | 3 | JSON 解析与序列化（stringify/marshalIndent/valid） |
 | `std.math` | `axc/std/math.ax` | 36 | 数学函数（abs/sin/cos/sqrt/exp/log 等） |
-| `std.os` | `axc/std/os.ax` | 19 | 操作系统接口（getenv/getpid/getwd/args/environ 等） |
+| `std.os` | `axc/std/os.ax` | 24 | 操作系统接口（getenv/envOr/userHomeDir/userCacheDir/userConfigDir/tempDir/getwd/chdir/getpid/getppid/hostname/setenv/unsetenv/getpagesize/getuid/getgid/geteuid/getegid/getgroups/executable/exeDir/exit/args/environ） |
 | `std.rand` | `axc/std/rand.ax` | 3 | 随机数生成（int/float/seed） |
 | `std.strconv` | `axc/std/strconv.ax` | 11 | 字符串转数值（itoa/formatUint/formatInt 等） |
 | `std.string` | `axc/std/string.ax` | 25 | 字符串操作（compare/contains/indexOf/toUpper/toLower 等） |
@@ -33,7 +33,7 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 | `std.filepath` | `axc/std/filepath.ax` | 12 | 路径操作（rel/join/dir/base/ext/split/clean/abs 等） |
 | `std.atomic` | `axc/std/atomic.ax` | 4 | 原子操作（addInt/loadInt/storeInt/compareAndSwapInt） |
 | `std.alloc` | `axc/std/alloc.ax` | 3 | 自定义分配器（use/reset/release：bump 静态池切换全局分配后端） |
-| `std.net.url` | `axc/std/net/url.ax` | 2 | URL 解析与百分比编码（parseUrl/urlEncode，纯 ax 实现） |
+| `std.net.url` | `axc/std/net/url.ax` | 13 | URL 解析/组装/相对引用解析与百分号编解码（parseUrl/splitUrl/buildUrl/resolveUrl/urlEncode/urlDecode/queryEscape/queryUnescape/pathEscape/pathUnescape/parseQuery/queryGet/encodeQuery，纯 ax 实现） |
 | `std.flag` | `axc/std/flag.ax` | 12 | 命令行标志解析（defineBool/defineInt/defineString/parse/getBool/getInt/getString/nFlag/arg/nArg/args/cleanup，纯 ax） |
 | `std.env` | `axc/std/env.ax` | 4 | 环境变量增值（expand/clearenv/exists/all，C 原语包装） |
 | `std.log` | `axc/std/log.ax` | 10 | 日志输出（print/println/printf/fatal/fatalf/panic/panicf/setPrefix/setFlags/setOutput，C 原语包装） |
@@ -209,28 +209,35 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 
 源文件：`axc/std/os.ax`
 
+> 对标 Go os / C stdlib。ax 层薄包装 `axrt_os.c` 原语（`extern "C"` + `unsafe`），对外统一返回 `int`（桥接层 `int32` 显式转换），`/** ... */` 文档注释。
+> Windows 下路径/主机名/可执行文件/环境变量读写与枚举全部经宽字符 API 转 UTF-8，中文路径与中文环境变量不乱码；`setenv`/`unsetenv` 同时同步 Win32 环境块与 CRT 环境块；`getppid` 在 Windows 走 `CreateToolhelp32Snapshot` 真实查询。
+
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
-| `getenv` | `getenv(name: string) -> string` | 获取环境变量 name 的值 | `name` (string) - 环境变量名 | `string` - 环境变量值，未设置返回空字符串 |
-| `userHomeDir` | `userHomeDir() -> string` | 返回当前用户的主目录路径 | 无 | `string` - 用户主目录路径 |
+| `getenv` | `getenv(name: string) -> string` | 获取环境变量 name 的值（对标 Go os.Getenv） | `name` (string) - 环境变量名 | `string` - 环境变量值，未设置返回空字符串（无法区分「未设置」与「设为空串」） |
+| `envOr` | `envOr(name: string, def: string) -> string` | 读取环境变量，未设置或为空串时返回默认值 | `name` (string) - 环境变量名；`def` (string) - 默认值 | `string` - 环境变量值或 def |
+| `userHomeDir` | `userHomeDir() -> string` | 返回当前用户的主目录路径（对标 Go os.UserHomeDir） | 无 | `string` - 用户主目录路径；无法确定返回空字符串 |
+| `userCacheDir` | `userCacheDir() -> string` | 返回当前用户的缓存目录路径（对标 Go os.UserCacheDir） | 无 | `string` - Windows 取 LOCALAPPDATA（回退 USERPROFILE）；Unix 取 XDG_CACHE_HOME（回退 $HOME/.cache） |
+| `userConfigDir` | `userConfigDir() -> string` | 返回当前用户的配置目录路径（对标 Go os.UserConfigDir） | 无 | `string` - Windows 取 APPDATA（回退 USERPROFILE）；Unix 取 XDG_CONFIG_HOME（回退 $HOME/.config） |
+| `tempDir` | `tempDir() -> string` | 返回系统临时目录路径（对标 Go os.TempDir） | 无 | `string` - Windows 取 TEMP（回退 TMP 再回退 "."）；Unix 取 TMPDIR（回退 /tmp） |
 | `exit` | `exit(code: int) -> void` | 以退出码 code 终止当前进程 | `code` (int) - 退出码 | 无 |
-| `getwd` | `getwd() -> string` | 返回当前工作目录路径 | 无 | `string` - 当前工作目录路径 |
-| `chdir` | `chdir(path: string) -> int` | 将当前工作目录切换为 path | `path` (string) - 目标目录路径 | `int` - 0 表示成功，非 0 表示失败 |
+| `getwd` | `getwd() -> string` | 返回当前工作目录路径（对标 Go os.Getwd） | 无 | `string` - 当前工作目录路径；失败返回空字符串 |
+| `chdir` | `chdir(path: string) -> int` | 将当前工作目录切换为 path（对标 Go os.Chdir） | `path` (string) - 目标目录路径 | `int` - 0 表示成功，1 表示失败 |
 | `getpid` | `getpid() -> int` | 返回当前进程 ID | 无 | `int` - 当前进程 ID |
-| `getppid` | `getppid() -> int` | 返回当前进程的父进程 ID | 无 | `int` - 父进程 ID |
-| `hostname` | `hostname() -> string` | 返回主机名 | 无 | `string` - 主机名 |
-| `setenv` | `setenv(name: string, value: string) -> int` | 设置环境变量 name 为 value | `name` (string) - 环境变量名；`value` (string) - 环境变量值 | `int` - 0 表示成功，非 0 表示失败 |
-| `unsetenv` | `unsetenv(name: string) -> int` | 删除环境变量 name | `name` (string) - 环境变量名 | `int` - 0 表示成功，非 0 表示失败 |
-| `userCacheDir` | `userCacheDir() -> string` | 返回当前用户的缓存目录路径 | 无 | `string` - 用户缓存目录路径 |
+| `getppid` | `getppid() -> int` | 返回当前进程的父进程 ID | 无 | `int` - 父进程 ID（Windows 进程快照 / Unix getppid；失败返回 0） |
+| `hostname` | `hostname() -> string` | 返回主机名（对标 Go os.Hostname） | 无 | `string` - 主机名；失败返回空字符串 |
+| `setenv` | `setenv(name: string, value: string) -> int` | 设置环境变量 name 为 value（对标 Go os.Setenv） | `name` (string) - 环境变量名；`value` (string) - 环境变量值 | `int` - 0 表示成功，1 表示失败 |
+| `unsetenv` | `unsetenv(name: string) -> int` | 删除环境变量 name（对标 Go os.Unsetenv） | `name` (string) - 环境变量名 | `int` - 0 表示成功，1 表示失败 |
 | `getpagesize` | `getpagesize() -> int` | 返回系统页面大小（字节） | 无 | `int` - 系统页面大小（字节） |
-| `getuid` | `getuid() -> int` | 返回当前用户 ID | 无 | `int` - 当前用户 ID |
-| `getgid` | `getgid() -> int` | 返回当前组 ID | 无 | `int` - 当前组 ID |
-| `geteuid` | `geteuid() -> int` | 返回当前有效用户 ID | 无 | `int` - 当前有效用户 ID |
-| `getegid` | `getegid() -> int` | 返回当前有效组 ID | 无 | `int` - 当前有效组 ID |
-| `getgroups` | `getgroups() -> int[]` | 返回当前用户所属的组 ID 列表 | 无 | `int[]` - 组 ID 列表 |
-| `executable` | `executable() -> string` | 返回当前可执行文件的路径 | 无 | `string` - 可执行文件路径 |
-| `args` | `args() -> string[]` | 返回命令行位置参数列表（不含程序名本身，对标 Go os.Args[1:]） | 无 | `string[]` - 命令行位置参数数组 |
-| `environ` | `environ() -> string[]` | 返回所有环境变量 "KEY=VALUE" 数组（对标 Go os.Environ） | 无 | `string[]` - 环境变量数组，每项为 "KEY=VALUE" |
+| `getuid` | `getuid() -> int` | 返回当前用户 ID（对标 Go os.Getuid） | 无 | `int` - 当前用户 ID（Windows 返回 0） |
+| `getgid` | `getgid() -> int` | 返回当前组 ID（对标 Go os.Getgid） | 无 | `int` - 当前组 ID（Windows 返回 0） |
+| `geteuid` | `geteuid() -> int` | 返回当前有效用户 ID（对标 Go os.Geteuid） | 无 | `int` - 当前有效用户 ID（Windows 返回 0） |
+| `getegid` | `getegid() -> int` | 返回当前有效组 ID（对标 Go os.Getegid） | 无 | `int` - 当前有效组 ID（Windows 返回 0） |
+| `getgroups` | `getgroups() -> int[]` | 返回当前用户所属的组 ID 列表（对标 Go os.Getgroups） | 无 | `int[]` - 组 ID 列表（Windows 返回空数组） |
+| `executable` | `executable() -> string` | 返回当前可执行文件的路径（对标 Go os.Executable） | 无 | `string` - 可执行文件绝对路径；失败返回空字符串 |
+| `exeDir` | `exeDir() -> string` | 返回当前可执行文件所在目录（纯 ax，同时识别 `\` 与 `/`） | 无 | `string` - 目录路径（不含末尾分隔符）；无分隔符或路径为空返回 "" |
+| `args` | `args() -> string[]` | 返回命令行位置参数列表（不含程序名本身，对标 Go os.Args[1:]） | 无 | `string[]` - 命令行位置参数数组；无参数时为空数组 |
+| `environ` | `environ() -> string[]` | 返回所有环境变量 "KEY=VALUE" 数组（对标 Go os.Environ） | 无 | `string[]` - 环境变量数组，每项为 "KEY=VALUE"（Windows 遍历宽字符环境块，UTF-8 输出） |
 
 ---
 
@@ -498,16 +505,30 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 
 ---
 
-### 2.18 std.net.url —— URL 解析与百分比编码
+### 2.18 std.net.url —— URL 解析、组装与百分号编码
 
 源文件：`axc/std/net/url.ax`
 
+> 对标 Go net/url，**纯 ax 实现**（无 `extern "C"`、无 `unsafe`），仅依赖 string 内建方法、`string.fromCodepoint`、`std.string.join`、`std.path.clean`。
+> 约定：所有索引为码点索引；百分号编码按 UTF-8 字节输出 `%HH`（大写）；百分号解码可跨 `%HH` 重组多字节 UTF-8，未闭合的 `%` 保留字面量、非法 UTF-8 字节序列替换为 U+FFFD 且不抛异常。
+
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
-| `parseUrl` | `parseUrl(url: string) -> string[]` | 解析 URL，返回 [host, portStr, path]；无路径时 path 默认 "/"，无端口时 portStr 默认 "80" | `url` (string) - 目标 URL，如 "http://example.com:8080/api/data" | `string[]` - [host, portStr, path] |
-| `urlEncode` | `urlEncode(s: string) -> string` | URL 百分比编码；空格编码为 %20，保留字母、数字及 -_.~，其余字符编码为 %HH | `s` (string) - 待编码字符串 | `string` - 百分比编码后的字符串 |
+| `splitUrl` | `splitUrl(url: string) -> string[]` | 把 URL 拆为 7 个原始分量（不解码） | `url` (string) - 待解析 URL | `string[]` - `[scheme, user, host, port, path, query, fragment]`：scheme 小写（无则 ""）；user 为 `user[:pass]` 原文；host 不含端口且 IPv6 去方括号；port 缺省 ""；path/query/fragment 为原始文本。支持 `scheme://user@host:port/path?q#f`、`//host/path`、`scheme:opaque`、纯路径 |
+| `parseUrl` | `parseUrl(url: string) -> string[]` | 解析 URL 为简化三元组（兼容旧 API） | `url` (string) - 目标 URL | `string[]` - `[host, portStr, path]`；port 缺省按 scheme 推断（http/ws→80、https/wss→443、ftp→21、其它→80）；path 无路径为 "/"，查询串与片段以 `?query`/`#fragment` 附在 path 尾部 |
+| `buildUrl` | `buildUrl(scheme: string, user: string, host: string, port: string, path: string, query: string, fragment: string) -> string` | 把 7 个分量组装为 URL（splitUrl 逆操作，不编码） | 7 个分量，缺失传 ""；IPv6 host 可传不带方括号的 `::1` | `string` - 组装后的 URL |
+| `resolveUrl` | `resolveUrl(base: string, rel: string) -> string` | 以 base 解析相对引用 rel，返回绝对 URL（对标 Go ResolveReference 常用语义） | `base` (string) - 基准 URL；`rel` (string) - 相对/绝对引用 | `string` - 解析结果：rel 自带 scheme 原样返回；`//host` 沿用 base scheme；相对路径与 base 目录合并后 clean（保留尾斜杠）；仅查询/片段时沿用 base 路径与查询 |
+| `urlEncode` | `urlEncode(s: string) -> string` | 全量百分号编码（空格→`%20`） | `s` (string) - 待编码字符串 | `string` - 仅保留 unreserved（字母/数字/`-` `.` `_` `~`），其余按 UTF-8 字节输出 `%HH` |
+| `urlDecode` | `urlDecode(s: string) -> string` | 百分号解码（表单语义：`+`→空格） | `s` (string) - 待解码字符串 | `string` - 解码结果（等价 queryUnescape） |
+| `queryEscape` | `queryEscape(s: string) -> string` | 查询串分量编码（对标 Go QueryEscape：空格→`+`） | `s` (string) - 待编码字符串 | `string` - 编码后的字符串 |
+| `queryUnescape` | `queryUnescape(s: string) -> string` | 查询串分量解码（`+`→空格，`%HH` 还原） | `s` (string) - 待解码字符串 | `string` - 解码后的字符串 |
+| `pathEscape` | `pathEscape(s: string) -> string` | 路径段编码（对标 Go PathEscape：`/` `?` `#` 等编码，空格→`%20`） | `s` (string) - 单个路径段 | `string` - 保留 unreserved 与 `!$&'()*+,;=:@`，其余 `%HH` |
+| `pathUnescape` | `pathUnescape(s: string) -> string` | 路径段解码（`+` 保留为字面量） | `s` (string) - 待解码路径段 | `string` - 解码后的字符串 |
+| `parseQuery` | `parseQuery(raw: string) -> string[]` | 解析查询串为扁平键值对（键值均解码，`+`→空格） | `raw` (string) - 查询串（可带前导 `?`） | `string[]` - 扁平 `[k0, v0, k1, v1, ...]`；空段跳过；无 `=` 的段值为 ""；重复键按序保留；空查询串返回空数组 |
+| `queryGet` | `queryGet(raw: string, key: string) -> string` | 取查询串中指定键的第一个值（对标 Go url.Values.Get） | `raw` (string) - 查询串；`key` (string) - 键名（未编码原文） | `string` - 解码后的值；不存在返回 "" |
+| `encodeQuery` | `encodeQuery(pairs: string[]) -> string` | 把扁平键值对编码为查询串（`&` 与 `=` 连接） | `pairs` (string[]) - 扁平 `[k0, v0, ...]`（未编码原文） | `string` - 编码后的查询串（不含 `?`）；空数组返回 ""；奇数个元素末键值按 "" 处理 |
 
-**Bug 修复（2026-12-07）**：`urlEncode` 此前对非保留字符使用 `strconv.parseInt(ch, 10)` 获取字节值，非数字字符（如 `/`、`?`、`=`、`&`）解析失败返回 0，导致错误输出 `%00`。已改为使用 `ch.codepointAt(0) ?? 0` 获取字符真实码点，现 `urlEncode("a/b?c=d&e=f")` 正确输出 `a%2Fb%3Fc%3De%26f`。
+**实现要点（2026-12-24 重写）**：旧 `parseUrl` 仅按 `://` 与 `/` 硬切分（不剥离 userinfo/查询串/片段、不支持 IPv6）；旧 `urlEncode` 按单个码点取模编码（非 ASCII 字符结果错误）且循环内逐字符拼接 O(n²)。现改为：连续保留字符按区间一次 `mid` 切片、编码片段先入 `string[]` 再 `std.string.join`；解码先还原字节到 `int[]` 再按 UTF-8 重组码点；注意 ax 中 string 赋值是移动语义（`rest = url` 会置空形参），需用 `url.mid(0, n)` 显式复制。
 
 ---
 
