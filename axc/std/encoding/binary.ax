@@ -1,0 +1,396 @@
+/**
+ * axc/std/encoding/binary.ax —— axlang 标准库 encoding.binary 子模块（纯 ax 实现，无 extern "C"）
+ * [EXT] 扩展标准库：基本可用，按需 import。
+ *
+ * 对标 Go encoding/binary：简单数与固定大小类型的二进制读写。
+ * 将整数写入/读取 int[] 字节数组，支持大端与小端字节序，含可变长度整数（Uvarint/Varint）。
+ * 纯 ax 实现：仅依赖 int/int[]/string 类型、位运算、数组操作。
+ * 无需 C 原语包装，无需修改编译器 Rust 源码。
+ *
+ * 字节序常量：BigEndian = 0，LittleEndian = 1。
+ * 整数值使用 int 类型表示，调用者负责确保值在目标位宽范围内（uint8:0..255, uint16:0..65535, 等）。
+ * 浮点数读写未包含（纯 ax 难以安全做 IEEE 754 位级转换，建议先整数序列化再传输）。
+ *
+ * 导出函数命名采用 camelCase 风格，如 putUint16 / getUint16。
+ * ax 代码中通过 std.encoding.binary.putUint16(...) 调用模块级函数。
+ *
+ * 修订日期：2026-12-24 —— 新建：参照 Go encoding/binary 实现二进制读写。
+ */
+
+// 字节序常量
+const BigEndian = 0
+const LittleEndian = 1
+
+// ---------- Size ----------
+
+/**
+ * 函数名：size
+ * 功能：返回指定类型的字节大小
+ * 输入参数：typeName (string) - 类型名，如 "uint8"/"uint16"/"uint32"/"uint64"/"int8"/"int16"/"int32"/"int64"/"bool"
+ * 输出参数：int - 字节大小；未知类型返回 0
+ */
+int size(string typeName) {
+    if typeName == "uint8" || typeName == "int8" || typeName == "bool" {
+        return 1
+    }
+    if typeName == "uint16" || typeName == "int16" {
+        return 2
+    }
+    if typeName == "uint32" || typeName == "int32" {
+        return 4
+    }
+    if typeName == "uint64" || typeName == "int64" {
+        return 8
+    }
+    return 0
+}
+
+// ---------- 内部辅助：复制缓冲区并追加字节 ----------
+
+/**
+ * 函数名：appendBytes
+ * 功能：将 buf 的全部内容复制到新数组，再追加一字节 b，返回新数组
+ * 输入参数：buf (int[]) - 源缓冲区；b (int) - 待追加的字节（0..255）
+ * 输出参数：int[] - 追加后的新数组
+ */
+int[] appendBytes(int[] buf, int b) {
+    int[] result = [0]
+    result.resize(0)
+    int n = buf.len()
+    for i in 0..n {
+        result.push(buf.at(i) ?? 0)
+    }
+    result.push(b & 0xFF)
+    return result
+}
+
+// ---------- 整数写入（大端/小端） ----------
+
+/**
+ * 函数名：putUint16
+ * 功能：将 uint16 值按指定字节序写入缓冲区末尾，返回新缓冲区
+ * 输入参数：buf (int[]) - 缓冲区；val (int) - 待写入的值（0..65535）；order (int) - BigEndian 或 LittleEndian
+ * 输出参数：int[] - 追加 2 字节后的新缓冲区
+ */
+int[] putUint16(int[] buf, int val, int order) {
+    int[] result = [0]
+    result.resize(0)
+    int n = buf.len()
+    for i in 0..n {
+        result.push(buf.at(i) ?? 0)
+    }
+    if order == BigEndian {
+        result.push((val >> 8) & 0xFF)
+        result.push(val & 0xFF)
+    } else {
+        result.push(val & 0xFF)
+        result.push((val >> 8) & 0xFF)
+    }
+    return result
+}
+
+/**
+ * 函数名：putUint32
+ * 功能：将 uint32 值按指定字节序写入缓冲区末尾，返回新缓冲区
+ * 输入参数：buf (int[]) - 缓冲区；val (int) - 待写入的值（0..2^32-1）；order (int) - BigEndian 或 LittleEndian
+ * 输出参数：int[] - 追加 4 字节后的新缓冲区
+ */
+int[] putUint32(int[] buf, int val, int order) {
+    int[] result = [0]
+    result.resize(0)
+    int n = buf.len()
+    for i in 0..n {
+        result.push(buf.at(i) ?? 0)
+    }
+    if order == BigEndian {
+        result.push((val >> 24) & 0xFF)
+        result.push((val >> 16) & 0xFF)
+        result.push((val >> 8) & 0xFF)
+        result.push(val & 0xFF)
+    } else {
+        result.push(val & 0xFF)
+        result.push((val >> 8) & 0xFF)
+        result.push((val >> 16) & 0xFF)
+        result.push((val >> 24) & 0xFF)
+    }
+    return result
+}
+
+/**
+ * 函数名：putUint64
+ * 功能：将 uint64 值按指定字节序写入缓冲区末尾，返回新缓冲区
+ * 输入参数：buf (int[]) - 缓冲区；val (int) - 待写入的值（0..2^64-1）；order (int) - BigEndian 或 LittleEndian
+ * 输出参数：int[] - 追加 8 字节后的新缓冲区
+ */
+int[] putUint64(int[] buf, int val, int order) {
+    int[] result = [0]
+    result.resize(0)
+    int n = buf.len()
+    for i in 0..n {
+        result.push(buf.at(i) ?? 0)
+    }
+    if order == BigEndian {
+        result.push((val >> 56) & 0xFF)
+        result.push((val >> 48) & 0xFF)
+        result.push((val >> 40) & 0xFF)
+        result.push((val >> 32) & 0xFF)
+        result.push((val >> 24) & 0xFF)
+        result.push((val >> 16) & 0xFF)
+        result.push((val >> 8) & 0xFF)
+        result.push(val & 0xFF)
+    } else {
+        result.push(val & 0xFF)
+        result.push((val >> 8) & 0xFF)
+        result.push((val >> 16) & 0xFF)
+        result.push((val >> 24) & 0xFF)
+        result.push((val >> 32) & 0xFF)
+        result.push((val >> 40) & 0xFF)
+        result.push((val >> 48) & 0xFF)
+        result.push((val >> 56) & 0xFF)
+    }
+    return result
+}
+
+// ---------- 整数读取（大端/小端） ----------
+
+/**
+ * 函数名：getUint16
+ * 功能：从缓冲区前 2 字节读取 uint16 值
+ * 输入参数：buf (int[]) - 缓冲区；order (int) - BigEndian 或 LittleEndian
+ * 输出参数：int - 读取的值；缓冲区不足 2 字节时返回 0
+ */
+int getUint16(int[] buf, int order) {
+    if buf.len() < 2 {
+        return 0
+    }
+    int b0 = buf.at(0) ?? 0
+    int b1 = buf.at(1) ?? 0
+    if order == BigEndian {
+        return (b0 << 8) | b1
+    } else {
+        return (b1 << 8) | b0
+    }
+}
+
+/**
+ * 函数名：getUint32
+ * 功能：从缓冲区前 4 字节读取 uint32 值
+ * 输入参数：buf (int[]) - 缓冲区；order (int) - BigEndian 或 LittleEndian
+ * 输出参数：int - 读取的值；缓冲区不足 4 字节时返回 0
+ */
+int getUint32(int[] buf, int order) {
+    if buf.len() < 4 {
+        return 0
+    }
+    int b0 = buf.at(0) ?? 0
+    int b1 = buf.at(1) ?? 0
+    int b2 = buf.at(2) ?? 0
+    int b3 = buf.at(3) ?? 0
+    if order == BigEndian {
+        return (b0 << 24) | (b1 << 16) | (b2 << 8) | b3
+    } else {
+        return (b3 << 24) | (b2 << 16) | (b1 << 8) | b0
+    }
+}
+
+/**
+ * 函数名：getUint64
+ * 功能：从缓冲区前 8 字节读取 uint64 值
+ * 输入参数：buf (int[]) - 缓冲区；order (int) - BigEndian 或 LittleEndian
+ * 输出参数：int - 读取的值；缓冲区不足 8 字节时返回 0
+ */
+int getUint64(int[] buf, int order) {
+    if buf.len() < 8 {
+        return 0
+    }
+    int b0 = buf.at(0) ?? 0
+    int b1 = buf.at(1) ?? 0
+    int b2 = buf.at(2) ?? 0
+    int b3 = buf.at(3) ?? 0
+    int b4 = buf.at(4) ?? 0
+    int b5 = buf.at(5) ?? 0
+    int b6 = buf.at(6) ?? 0
+    int b7 = buf.at(7) ?? 0
+    if order == BigEndian {
+        return (b0 << 56) | (b1 << 48) | (b2 << 40) | (b3 << 32) |
+               (b4 << 24) | (b5 << 16) | (b6 << 8) | b7
+    } else {
+        return (b7 << 56) | (b6 << 48) | (b5 << 40) | (b4 << 32) |
+               (b3 << 24) | (b2 << 16) | (b1 << 8) | b0
+    }
+}
+
+// ---------- 有符号整数别名（直接复用无符号读写，位模式相同） ----------
+
+/**
+ * 函数名：putInt16
+ * 功能：将 int16 值按指定字节序写入缓冲区末尾，返回新缓冲区
+ * 输入参数：buf (int[]) - 缓冲区；val (int) - 待写入的值（-32768..32767）；order (int) - BigEndian 或 LittleEndian
+ * 输出参数：int[] - 追加 2 字节后的新缓冲区
+ */
+int[] putInt16(int[] buf, int val, int order) {
+    return putUint16(buf, val & 0xFFFF, order)
+}
+
+/**
+ * 函数名：putInt32
+ * 功能：将 int32 值按指定字节序写入缓冲区末尾，返回新缓冲区
+ * 输入参数：buf (int[]) - 缓冲区；val (int) - 待写入的值（-2^31..2^31-1）；order (int) - BigEndian 或 LittleEndian
+ * 输出参数：int[] - 追加 4 字节后的新缓冲区
+ */
+int[] putInt32(int[] buf, int val, int order) {
+    return putUint32(buf, val & 0xFFFFFFFF, order)
+}
+
+/**
+ * 函数名：putInt64
+ * 功能：将 int64 值按指定字节序写入缓冲区末尾，返回新缓冲区
+ * 输入参数：buf (int[]) - 缓冲区；val (int) - 待写入的值（-2^63..2^63-1）；order (int) - BigEndian 或 LittleEndian
+ * 输出参数：int[] - 追加 8 字节后的新缓冲区
+ */
+int[] putInt64(int[] buf, int val, int order) {
+    return putUint64(buf, val, order)
+}
+
+/**
+ * 函数名：getInt16
+ * 功能：从缓冲区前 2 字节读取 int16 值（带符号扩展）
+ * 输入参数：buf (int[]) - 缓冲区；order (int) - BigEndian 或 LittleEndian
+ * 输出参数：int - 读取的有符号值；缓冲区不足 2 字节时返回 0
+ */
+int getInt16(int[] buf, int order) {
+    int v = getUint16(buf, order)
+    if v & 0x8000 != 0 {
+        return v - 0x10000
+    }
+    return v
+}
+
+/**
+ * 函数名：getInt32
+ * 功能：从缓冲区前 4 字节读取 int32 值（带符号扩展）
+ * 输入参数：buf (int[]) - 缓冲区；order (int) - BigEndian 或 LittleEndian
+ * 输出参数：int - 读取的有符号值；缓冲区不足 4 字节时返回 0
+ */
+int getInt32(int[] buf, int order) {
+    int v = getUint32(buf, order)
+    if v & 0x80000000 != 0 {
+        return v - 0x100000000
+    }
+    return v
+}
+
+/**
+ * 函数名：getInt64
+ * 功能：从缓冲区前 8 字节读取 int64 值（带符号扩展）
+ * 输入参数：buf (int[]) - 缓冲区；order (int) - BigEndian 或 LittleEndian
+ * 输出参数：int - 读取的有符号值；缓冲区不足 8 字节时返回 0
+ */
+int getInt64(int[] buf, int order) {
+    return getUint64(buf, order)
+}
+
+// ---------- 可变长度整数：Uvarint（无符号） ----------
+
+/**
+ * 函数名：putUvarint
+ * 功能：将无符号可变长度整数写入缓冲区末尾，返回新缓冲区
+ * 输入参数：buf (int[]) - 缓冲区；x (int) - 待写入的非负整数
+ * 输出参数：int[] - 追加编码后字节的新缓冲区
+ */
+int[] putUvarint(int[] buf, int x) {
+    int[] result = [0]
+    result.resize(0)
+    int n = buf.len()
+    for i in 0..n {
+        result.push(buf.at(i) ?? 0)
+    }
+    for x >= 0x80 {
+        result.push((x & 0x7F) | 0x80)
+        x = x >> 7
+    }
+    result.push(x & 0x7F)
+    return result
+}
+
+/**
+ * 函数名：getUvarint
+ * 功能：从缓冲区读取无符号可变长度整数
+ * 输入参数：buf (int[]) - 缓冲区；x (ref int) - 输出读取的值
+ * 输出参数：int - 读取的字节数；0 表示缓冲区不足或数据非法
+ */
+int getUvarint(int[] buf, ref int x) {
+    int shift = 0
+    x = 0
+    int n = buf.len()
+    for i in 0..n {
+        int b = buf.at(i) ?? 0
+        x = x | ((b & 0x7F) << shift)
+        if b & 0x80 == 0 {
+            return i + 1
+        }
+        shift = shift + 7
+        if shift >= 64 {
+            x = 0
+            return 0
+        }
+    }
+    x = 0
+    return 0
+}
+
+/**
+ * 函数名：uvarintSize
+ * 功能：返回无符号整数 x 编码为 Uvarint 后的字节数
+ * 输入参数：x (int) - 非负整数
+ * 输出参数：int - 编码后的字节数（x=0 时返回 1）
+ */
+int uvarintSize(int x) {
+    int n = 1
+    for x >= 0x80 {
+        n = n + 1
+        x = x >> 7
+    }
+    return n
+}
+
+// ---------- 可变长度整数：Varint（有符号，ZigZag 编码） ----------
+
+/**
+ * 函数名：putVarint
+ * 功能：将有符号可变长度整数写入缓冲区末尾（ZigZag 编码），返回新缓冲区
+ * 输入参数：buf (int[]) - 缓冲区；x (int) - 待写入的有符号整数
+ * 输出参数：int[] - 追加编码后字节的新缓冲区
+ */
+int[] putVarint(int[] buf, int x) {
+    int ux = (x << 1) ^ (x >> 63)
+    return putUvarint(buf, ux)
+}
+
+/**
+ * 函数名：getVarint
+ * 功能：从缓冲区读取有符号可变长度整数（ZigZag 解码）
+ * 输入参数：buf (int[]) - 缓冲区；x (ref int) - 输出读取的有符号值
+ * 输出参数：int - 读取的字节数；0 表示缓冲区不足或数据非法
+ */
+int getVarint(int[] buf, ref int x) {
+    int ux = 0
+    int n = getUvarint(buf, ref ux)
+    if n == 0 {
+        x = 0
+        return 0
+    }
+    x = (ux >> 1) ^ -(ux & 1)
+    return n
+}
+
+/**
+ * 函数名：varintSize
+ * 功能：返回有符号整数 x 编码为 Varint 后的字节数
+ * 输入参数：x (int) - 有符号整数
+ * 输出参数：int - 编码后的字节数
+ */
+int varintSize(int x) {
+    int ux = (x << 1) ^ (x >> 63)
+    return uvarintSize(ux)
+}
