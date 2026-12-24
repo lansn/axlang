@@ -1,42 +1,45 @@
-// axc/std/async.ax —— axlang 标准库 async 模块
-// [EXT] 扩展标准库：更高级的 async/await 抽象
-// 对标 Go 的 goroutine + channel 模式，以及 Rust 的 std::future::Future
-// ax 层通过 extern "C" 声明 + unsafe 块调用 axrt C 原语。
-// Future 句柄在 ax 层用 int 表示（与 ax_future_t* 同为指针大小）。
-//
-// 设计说明：
-// - async fn 是 axlang 语言层面的关键字，由编译器自动生成协程状态机，
-//   返回 Future<T>（C 层 ax_future_t*），在 async 内部用 await 暂停。
-// - 本模块提供 Future 句柄的手动管理，适合与 `go` 协程结合使用：
-//   1. asyncCreate 创建 Future 句柄（指定用户数据区大小）
-//   2. asyncIsDone 异步轮询是否完成（非阻塞）
-//   3. asyncDestroy 清理资源
-//   4. 在 async fn 内部，直接用 await 关键字等待 Future 完成
-//   5. 在非 async 上下文，配合 `go` 协程 + 通道实现火并忘记模式
-//
-// 导出函数命名采用 camelCase 风格，如 asyncCreate / asyncIsDone / asyncDestroy。
-// ax 代码中通过 std.async.asyncCreate(...) 调用模块级函数。
+/** axc/std/async.ax —— axlang 标准库 async 模块
+ *
+ * [EXT] 扩展标准库：更高级的 async/await 抽象
+ * 对标 Go 的 goroutine + channel 模式，以及 Rust 的 std::future::Future
+ * ax 层通过 extern "C" 声明 + unsafe 块调用 axrt C 原语。
+ * Future 句柄在 ax 层用 int 表示（与 ax_future_t* 同为指针大小）。
+ *
+ * 设计说明：
+ * - async fn 是 axlang 语言层面的关键字，由编译器自动生成协程状态机，
+ *   返回 Future<T>（C 层 ax_future_t*），在 async 内部用 await 暂停。
+ * - 本模块提供 Future 句柄的手动管理，适合与 `go` 协程结合使用：
+ *   1. asyncCreate 创建 Future 句柄（指定用户数据区大小）
+ *   2. asyncIsDone 异步轮询是否完成（非阻塞）
+ *   3. asyncDestroy 清理资源
+ *   4. 在 async fn 内部，直接用 await 关键字等待 Future 完成
+ *   5. 在非 async 上下文，配合 `go` 协程 + 通道实现火并忘记模式
+ *
+ * 导出函数命名采用 camelCase 风格，如 asyncCreate / asyncIsDone / asyncDestroy。
+ * ax 代码中通过 std.async.asyncCreate(...) 调用模块级函数。
+ *
+ * 修订日期：2026-12-24 —— 重写：统一文件头部与函数注释为 /** ... */ JSDoc 风格；
+ * extern "C" 块中 int32 改为 ax 内建 int；代码逻辑保持不变。
+ */
 
 extern "C" {
-    // ax_future_create(int64_t data_size) -> ax_future*
+    // ax_future_create(int data_size) -> ax_future*
     // ax 层用 Future<int> 表示句柄（与 ax_future* 同为指针大小），data_size 为用户数据区字节数
     Future<int> ax_future_create(int data_size);
 
-    // ax_future_is_done(ax_future*) -> int (C int，32 位，ax 层用 int32 对应)
-    int32 ax_future_is_done(Future<int> f);
+    // ax_future_is_done(ax_future*) -> int (C int，32 位，ax 层用 int 对应)
+    int ax_future_is_done(Future<int> f);
 
     // ax_future_destroy(ax_future*) -> void
     void ax_future_destroy(Future<int> f);
 }
 
-// ---------- Future 句柄操作 ----------
+/** ---------- Future 句柄操作 ---------- */
 
-/**
- * 函数名：asyncCreate
+/** 函数名：asyncCreate
  * 功能：创建一个 Future 句柄，分配指定大小的用户数据区
  * 输入参数：dataSize (int) - 用户数据区大小（字节），建议 >= 待存储结构的尺寸
  * 输出参数：Future<int> - Future 句柄（C 层 ax_future*），失败返回 0
- * 修订日期：2026-12-20
  */
 Future<int> asyncCreate(int dataSize) {
     unsafe {
@@ -44,12 +47,10 @@ Future<int> asyncCreate(int dataSize) {
     }
 }
 
-/**
- * 函数名：asyncIsDone
+/** 函数名：asyncIsDone
  * 功能：查询 Future 是否已完成，非阻塞
  * 输入参数：fut (Future<int>) - Future 句柄
  * 输出参数：bool - true 表示已完成
- * 修订日期：2026-12-20
  */
 bool asyncIsDone(Future<int> fut) {
     unsafe {
@@ -57,12 +58,10 @@ bool asyncIsDone(Future<int> fut) {
     }
 }
 
-/**
- * 函数名：asyncDestroy
+/** 函数名：asyncDestroy
  * 功能：销毁 Future，释放用户数据区与句柄
  * 输入参数：fut (Future<int>) - Future 句柄
  * 输出参数：无
- * 修订日期：2026-12-20
  */
 void asyncDestroy(Future<int> fut) {
     unsafe {
@@ -70,10 +69,9 @@ void asyncDestroy(Future<int> fut) {
     }
 }
 
-// ---------- 与 `go` 协程结合的使用模式 ----------
+/** ---------- 与 `go` 协程结合的使用模式 ---------- */
 
-/**
- * 函数名：asyncGoTmpl
+/** 函数名：asyncGoTmpl
  * 功能：模板示例：在 go 协程中运行无参数函数，fire-and-forget
  * 输入参数：无
  * 输出参数：无
@@ -100,17 +98,15 @@ void asyncGoTmpl() {
     // 占位符：实际使用 axlang 原生 `go f()` 语句
 }
 
-// ---------- 并发模式辅助 ----------
+/** ---------- 并发模式辅助 ---------- */
 
-/**
- * 函数名：asyncPollUntil
+/** 函数名：asyncPollUntil
  * 功能：非阻塞轮询，直到 Future 完成或超时（迭代次数上限）
  * 输入参数：fut (Future<int>) - Future 句柄；maxIters (int) - 最大轮询次数
  * 输出参数：bool - true 表示在 maxIters 内完成，false 表示超时
- * 修订日期：2026-12-20
  */
 bool asyncPollUntil(Future<int> fut, int maxIters) {
-    for int i= 0; i < maxIters; i++ {
+    for int i = 0; i < maxIters; i++ {
         if (asyncIsDone(fut)) {
             return true
         }
