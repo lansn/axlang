@@ -5,8 +5,10 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use crate::frontend::fmt;
+use crate::frontend::{fmt, lexer, parser, ast};
+use crate::sema;
 use crate::diag::Diags;
+use crate::lsp::server;
 
 /// LSP 补全项种类常量（与 LSP 规范一致）。
 mod kind {
@@ -46,7 +48,7 @@ impl LspState {
         Self {
             documents: HashMap::new(),
             capabilities: json!({
-                "textDocumentSync": 1, // Incremental
+                "textDocumentSync": 2, // Incremental（增量同步，支持 publishDiagnostics）
                 "completionProvider": {
                     "resolveProvider": false,
                     "triggerCharacters": [".", "(", ",", " "]
@@ -57,7 +59,10 @@ impl LspState {
                 "documentFormattingProvider": true,
                 "definitionProvider": true,
                 "hoverProvider": true,
-                "workspaceSymbolProvider": true
+                "workspaceSymbolProvider": true,
+                "documentSymbolProvider": true,
+                "referencesProvider": true,
+                "renameProvider": true
             }),
         }
     }
@@ -122,6 +127,15 @@ pub fn handle(method: &str, params: &Value) -> Result<Option<Value>, (i32, Strin
         "textDocument/definition" => {
             Ok(Some(handle_definition(params)?))
         }
+        "textDocument/documentSymbol" => {
+            Ok(Some(handle_document_symbol(params)?))
+        }
+        "textDocument/references" => {
+            Ok(Some(handle_references(params)?))
+        }
+        "textDocument/rename" => {
+            Ok(Some(handle_rename(params)?))
+        }
         "textDocument/hover" => {
             Ok(Some(handle_hover(params)?))
         }
@@ -145,7 +159,7 @@ fn handle_initialize(_params: &Value) -> Result<Option<Value>, (i32, String)> {
     Ok(Some(result))
 }
 
-/// textDocument/didOpen：将文档加载到内存。
+/// textDocument/didOpen：将文档加载到内存，并运行语义分析发布诊断。
 fn handle_did_open(params: &Value) {
     let uri = params.get("textDocument")
         .and_then(|v| v.get("uri"))
@@ -165,12 +179,17 @@ fn handle_did_open(params: &Value) {
     let path = state().uri_to_path(&uri).unwrap_or(PathBuf::from(&uri));
     state().documents.insert(uri.clone(), Document {
         path,
-        content: text,
+        content: text.clone(),
         version,
     });
+
+    // 运行语义分析并发布诊断
+    if let Some(doc) = state().documents.get(&uri) {
+        run_sema_and_publish(&uri, &doc.content, &doc.path);
+    }
 }
 
-/// textDocument/didChange：增量更新文档内容。
+/// textDocument/didChange：增量更新文档内容，并重新发布诊断。
 fn handle_did_change(params: &Value) {
     let uri = params.get("textDocument")
         .and_then(|v| v.get("uri"))
@@ -200,9 +219,15 @@ fn handle_did_change(params: &Value) {
             doc.version = version;
         }
     }
+
+    // 重新运行语义分析并发布诊断
+    if let Some(doc) = state().documents.get(&uri) {
+        let path = doc.path.clone();
+        run_sema_and_publish(&uri, &doc.content, &path);
+    }
 }
 
-/// textDocument/didClose：从内存中移除文档。
+/// textDocument/didClose：从内存中移除文档，并清空诊断。
 fn handle_did_close(params: &Value) {
     let uri = params.get("textDocument")
         .and_then(|v| v.get("uri"))
@@ -210,10 +235,24 @@ fn handle_did_close(params: &Value) {
         .unwrap_or("")
         .to_string();
     state().documents.remove(&uri);
+    // 发布空诊断，清空客户端侧的错误标记
+    let _ = server::write_notification("textDocument/publishDiagnostics", &json!({
+        "uri": uri,
+        "diagnostics": Value::Array(Vec::new())
+    }));
 }
 
-/// textDocument/didSave：保存通知（当前无操作，文档已在内存中）。
-fn handle_did_save(_params: &Value) {
+/// textDocument/didSave：保存通知，重新发布诊断。
+fn handle_did_save(params: &Value) {
+    let uri = params.get("textDocument")
+        .and_then(|v| v.get("uri"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    if let Some(doc) = state().documents.get(&uri) {
+        let path = doc.path.clone();
+        run_sema_and_publish(&uri, &doc.content, &path);
+    }
     // 无需持久化，编辑器负责写盘
 }
 
@@ -422,6 +461,395 @@ fn handle_workspace_symbol(params: &Value) -> Result<Value, (i32, String)> {
     }
 
     Ok(json!(symbols))
+}
+
+/// 运行给定文档的词法/语法/语义分析，并将诊断通过 publishDiagnostics 发布到客户端。
+fn run_sema_and_publish(uri: &str, content: &str, path: &PathBuf) {
+    let path_str = path.to_string_lossy().to_string();
+
+    // 1. 词法分析
+    let mut d = Diags::new();
+    d.lang = crate::diag_msg::Lang::resolve(None);
+    let normalized = lexer::normalize(content);
+    d.add_source(&path_str, &normalized);
+    let toks = lexer::lex(content, &path_str, &mut d);
+
+    // 若有词法错误，直接发布诊断，跳过后续阶段（避免级联）
+    if d.has_error() {
+        let diagnostics = diags_to_lsp_diagnostics(&d, uri);
+        let _ = server::write_notification("textDocument/publishDiagnostics", &json!({
+            "uri": uri,
+            "diagnostics": diagnostics
+        }));
+        return;
+    }
+
+    // 2. 语法分析
+    let module = parser::parse_module(toks, &path_str, &mut d, 0);
+
+    // 若有语法错误，直接发布诊断，跳过语义分析
+    if d.has_error() {
+        let diagnostics = diags_to_lsp_diagnostics(&d, uri);
+        let _ = server::write_notification("textDocument/publishDiagnostics", &json!({
+            "uri": uri,
+            "diagnostics": diagnostics
+        }));
+        return;
+    }
+
+    // 3. 语义分析（require_main=false，LSP 模式下不强制 main 函数）
+    let _s = sema::analyze(&module, &mut d, &path_str, false);
+
+    // 4. 将 Diags 转换为 LSP Diagnostic 并发布
+    let diagnostics = diags_to_lsp_diagnostics(&d, uri);
+    let _ = server::write_notification("textDocument/publishDiagnostics", &json!({
+        "uri": uri,
+        "diagnostics": diagnostics
+    }));
+}
+
+/// 将 axc Diags 转换为 LSP Diagnostic 数组。
+fn diags_to_lsp_diagnostics(d: &Diags, uri: &str) -> Vec<Value> {
+    let mut out: Vec<Value> = Vec::new();
+    for diag in &d.items {
+        let severity = match diag.severity {
+            crate::diag::Severity::Error => 1,   // Error
+            crate::diag::Severity::Warning => 2, // Warning
+        };
+        out.push(json!({
+            "uri": uri,
+            "range": {
+                "start": {
+                    "line": diag.line.saturating_sub(1), // LSP 行号从 0 开始
+                    "character": diag.col.saturating_sub(1),
+                },
+                "end": {
+                    "line": diag.eline.saturating_sub(1),
+                    "character": diag.ecol.saturating_sub(1),
+                },
+            },
+            "severity": severity,
+            "code": diag.code,
+            "source": "axc",
+            "message": diag.msg,
+        }));
+    }
+    out
+}
+
+/// textDocument/documentSymbol：文档符号大纲。
+fn handle_document_symbol(params: &Value) -> Result<Value, (i32, String)> {
+    let uri = params.get("textDocument")
+        .and_then(|v| v.get("uri"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    let st = state();
+    let doc = match st.documents.get(&uri) {
+        Some(d) => d,
+        None => return Ok(Value::Array(Vec::new())),
+    };
+
+    let content = &doc.content;
+    let mut symbols: Vec<Value> = Vec::new();
+
+    for (line_idx, line) in content.lines().enumerate() {
+        let trimmed = line.trim();
+        let line_start = line.len() - trimmed.len();
+
+        // class name { ... }
+        if let Some(rest) = trimmed.strip_prefix("class ") {
+            if let Some(name) = extract_class_name(rest) {
+                symbols.push(json!({
+                    "name": name,
+                    "kind": 5, // Class
+                    "location": {
+                        "uri": uri,
+                        "range": {
+                            "start": { "line": line_idx as u32, "character": line_start as u32 + 7 },
+                            "end": { "line": line_idx as u32, "character": (line_start as u32 + 7 + name.len() as u32) }
+                        }
+                    }
+                }));
+            }
+            continue;
+        }
+
+        // struct name { ... }
+        if let Some(rest) = trimmed.strip_prefix("struct ") {
+            if let Some(name) = extract_ident_before_brace_or_space(rest) {
+                symbols.push(json!({
+                    "name": name,
+                    "kind": 15, // Struct
+                    "location": {
+                        "uri": uri,
+                        "range": {
+                            "start": { "line": line_idx as u32, "character": line_start as u32 + 8 },
+                            "end": { "line": line_idx as u32, "character": (line_start as u32 + 8 + name.len() as u32) }
+                        }
+                    }
+                }));
+            }
+            continue;
+        }
+
+        // enum name { ... }
+        if let Some(rest) = trimmed.strip_prefix("enum ") {
+            if let Some(name) = extract_ident_before_brace_or_space(rest) {
+                symbols.push(json!({
+                    "name": name,
+                    "kind": 5, // Enum ≈ Class
+                    "location": {
+                        "uri": uri,
+                        "range": {
+                            "start": { "line": line_idx as u32, "character": line_start as u32 + 6 },
+                            "end": { "line": line_idx as u32, "character": (line_start as u32 + 6 + name.len() as u32) }
+                        }
+                    }
+                }));
+            }
+            continue;
+        }
+
+        // interface name { ... }
+        if let Some(rest) = trimmed.strip_prefix("interface ") {
+            if let Some(name) = extract_ident_before_brace_or_space(rest) {
+                symbols.push(json!({
+                    "name": name,
+                    "kind": 5, // Interface ≈ Class
+                    "location": {
+                        "uri": uri,
+                        "range": {
+                            "start": { "line": line_idx as u32, "character": line_start as u32 + 11 },
+                            "end": { "line": line_idx as u32, "character": (line_start as u32 + 11 + name.len() as u32) }
+                        }
+                    }
+                }));
+            }
+            continue;
+        }
+
+        // fn ret name(params) { 或 ret name(params) {
+        if let Some(name) = extract_fn_name(trimmed) {
+            let name_start = trimmed.find(name).unwrap_or(0);
+            symbols.push(json!({
+                "name": name,
+                "kind": 12, // Function
+                "location": {
+                    "uri": uri,
+                    "range": {
+                        "start": { "line": line_idx as u32, "character": (line_start as u32 + name_start as u32) },
+                        "end": { "line": line_idx as u32, "character": (line_start as u32 + name_start as u32 + name.len() as u32) }
+                    }
+                }
+            }));
+            continue;
+        }
+
+        // var name ...
+        if let Some(rest) = trimmed.strip_prefix("var ") {
+            let name_len = rest
+                .find(|c: char| c == '=' || c == ':' || c == ';' || c.is_whitespace())
+                .unwrap_or(rest.len());
+            let name = rest[..name_len].trim();
+            if !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+                symbols.push(json!({
+                    "name": name,
+                    "kind": 6, // Variable
+                    "location": {
+                        "uri": uri,
+                        "range": {
+                            "start": { "line": line_idx as u32, "character": (line_start as u32 + 4) },
+                            "end": { "line": line_idx as u32, "character": (line_start as u32 + 4 + name.len() as u32) }
+                        }
+                    }
+                }));
+            }
+            continue;
+        }
+    }
+
+    Ok(json!(symbols))
+}
+
+/// textDocument/references：查找光标下标识符的所有引用位置。
+fn handle_references(params: &Value) -> Result<Value, (i32, String)> {
+    let uri = params.get("textDocument")
+        .and_then(|v| v.get("uri"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let position = params.get("position")
+        .ok_or_else(|| (-32602, "缺少 position 参数".to_string()))?;
+    let line = position.get("line").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+    let character = position.get("character").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+
+    let st = state();
+    let doc = match st.documents.get(&uri) {
+        Some(d) => d,
+        None => return Ok(Value::Array(Vec::new())),
+    };
+
+    let content = &doc.content;
+    let ident = crate::lsp::completion::ident_at(content, line, character);
+
+    let ident = match ident {
+        Some(i) => i,
+        None => return Ok(Value::Array(Vec::new())),
+    };
+
+    let mut locations: Vec<Value> = Vec::new();
+    for (line_idx, line) in content.lines().enumerate() {
+        let mut search_from = 0;
+        while let Some(pos) = line[search_from..].find(&ident) {
+            let abs_pos = search_from + pos;
+            // 确保是完整的标识符匹配（前后不是字母数字或下划线）
+            let before_ok = abs_pos == 0 || !is_ident_char(line, abs_pos - 1);
+            let after = abs_pos + ident.len();
+            let after_ok = after >= line.len() || !is_ident_char(line, after);
+            if before_ok && after_ok {
+                locations.push(json!({
+                    "uri": uri,
+                    "range": {
+                        "start": { "line": line_idx as u32, "character": abs_pos as u32 },
+                        "end": { "line": line_idx as u32, "character": (abs_pos + ident.len()) as u32 }
+                    }
+                }));
+            }
+            search_from = abs_pos + 1;
+        }
+    }
+
+    Ok(json!(locations))
+}
+
+/// textDocument/rename：重命名符号，提供工作区编辑。
+fn handle_rename(params: &Value) -> Result<Value, (i32, String)> {
+    let uri = params.get("textDocument")
+        .and_then(|v| v.get("uri"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let position = params.get("position")
+        .ok_or_else(|| (-32602, "缺少 position 参数".to_string()))?;
+    let new_name = params.get("newName")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| (-32602, "缺少 newName 参数".to_string()))?;
+
+    let line = position.get("line").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+    let character = position.get("character").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+
+    let st = state();
+    let doc = match st.documents.get(&uri) {
+        Some(d) => d,
+        None => return Ok(Value::Null),
+    };
+
+    let content = &doc.content;
+    let ident = crate::lsp::completion::ident_at(content, line, character);
+
+    let ident = match ident {
+        Some(i) => i,
+        None => return Ok(Value::Null),
+    };
+
+    // 验证 new_name 是合法标识符
+    if new_name.is_empty() || !new_name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+        return Err((-32603, "新名称不是合法标识符".to_string()));
+    }
+
+    // 收集所有需要修改的位置（同一文件内）
+    let mut edits: Vec<Value> = Vec::new();
+    for (line_idx, line) in content.lines().enumerate() {
+        let mut search_from = 0;
+        while let Some(pos) = line[search_from..].find(&ident) {
+            let abs_pos = search_from + pos;
+            let before_ok = abs_pos == 0 || !is_ident_char(line, abs_pos - 1);
+            let after = abs_pos + ident.len();
+            let after_ok = after >= line.len() || !is_ident_char(line, after);
+            if before_ok && after_ok {
+                edits.push(json!({
+                    "range": {
+                        "start": { "line": line_idx as u32, "character": abs_pos as u32 },
+                        "end": { "line": line_idx as u32, "character": (abs_pos + ident.len()) as u32 }
+                    },
+                    "newText": new_name
+                }));
+            }
+            search_from = abs_pos + 1;
+        }
+    }
+
+    if edits.is_empty() {
+        return Ok(Value::Null);
+    }
+
+    Ok(json!({
+        "changes": {
+            uri: edits
+        }
+    }))
+}
+
+/// 从 rest 中提取紧跟关键字后的标识符名（截止于空白、{ 或行尾）。
+fn extract_ident_before_brace_or_space(rest: &str) -> Option<&str> {
+    let name_len = rest
+        .find(|c: char| c.is_whitespace() || c == '{')
+        .unwrap_or(rest.len());
+    let name = rest[..name_len].trim();
+    if name.is_empty() || !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+        return None;
+    }
+    Some(name)
+}
+
+/// 从 class/struct/enum/interface 后的 rest 中提取标识符名。
+fn extract_class_name(rest: &str) -> Option<&str> {
+    let name_len = rest
+        .find(|c: char| c.is_whitespace() || c == '{' || c == ':')
+        .unwrap_or(rest.len());
+    let name = rest[..name_len].trim();
+    if name.is_empty() || !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+        return None;
+    }
+    Some(name)
+}
+
+/// 从行中提取函数名（支持 fn 关键字和无 fn 关键字两种形式）。
+fn extract_fn_name(trimmed: &str) -> Option<&str> {
+    // fn ret name(params) 或 fn name(params)
+    if let Some(rest) = trimmed.strip_prefix("fn ") {
+        let after_fn = rest.trim_start();
+        let paren_pos = after_fn.find('(')?;
+        let before = after_fn[..paren_pos].trim_end();
+        // 可能有返回类型：fn int foo() -> 取最后一个词
+        let (_, name) = before.rsplit_once(char::is_whitespace)?;
+        if name.is_empty() || !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+            return None;
+        }
+        return Some(name);
+    }
+
+    // ret name(params) { —— 无 fn 关键字
+    if let Some(paren_pos) = trimmed.find('(') {
+        let before_paren = trimmed[..paren_pos].trim_end();
+        if let Some((_, name)) = before_paren.rsplit_once(char::is_whitespace) {
+            if !name.is_empty()
+                && name.chars().all(|c| c.is_alphanumeric() || c == '_')
+                && name != "fn" && name != "struct" && name != "class" && name != "enum" && name != "interface"
+            {
+                return Some(name);
+            }
+        }
+    }
+
+    None
+}
+
+/// 检查给定位置字符是否是标识符字符（字母数字或下划线）。
+fn is_ident_char(s: &str, pos: usize) -> bool {
+    s.chars().nth(pos).map_or(false, |c| c.is_alphanumeric() || c == '_')
 }
 
 /// 将 UTF-16 列号转换为字节偏移。

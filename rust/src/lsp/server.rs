@@ -84,6 +84,15 @@ fn write_empty_response(id: &Value) -> io::Result<()> {
     }))
 }
 
+/// 向 stdout 写入 LSP 通知（无 id，客户端无需响应）。
+pub fn write_notification(method: &str, params: &Value) -> io::Result<()> {
+    write_message(&json!({
+        "jsonrpc": "2.0",
+        "method": method,
+        "params": params
+    }))
+}
+
 /// 向 stdout 写入错误响应。
 fn write_error_response(id: &Value, code: i32, message: &str) -> io::Result<()> {
     write_message(&json!({

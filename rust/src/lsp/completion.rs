@@ -409,7 +409,7 @@ fn extract_ident_before_brace_or_space(rest: &str) -> Option<&str> {
 }
 
 /// 提取光标下的标识符文本。
-fn ident_at(content: &str, line: usize, col: usize) -> Option<String> {
+pub fn ident_at(content: &str, line: usize, col: usize) -> Option<String> {
     let line_content = content.lines().nth(line).unwrap_or("");
     let col = col.min(line_content.len());
     let before = &line_content[..col];
