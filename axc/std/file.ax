@@ -278,14 +278,15 @@ int writeAllLines(File f, string[] lines) {
     return total
 }
 
-/** 函数名：close
- * 功能：关闭文件 f，并将调用方句柄置为 NULL
- * 输入参数：f (ref File) - 文件句柄引用；关闭后 f 置 NULL，再次使用或重复 close
- *          为安全 no-op（底层 ax_file_close_ptr 对 NULL 兜底）
+/**
+ * 函数名：close
+ * 功能：关闭文件 f，释放底层句柄资源
+ * 输入参数：f (File) - 文件句柄；关闭后 f 不应再被使用（按值语义，调用方句柄不被置 NULL）
  * 输出参数：无
+ * 修订日期：2026-12-24（F-6：保持按值语义，底层 ax_file_close_ref 对 NULL 兜底）
  */
-void close(ref File f) {
+void close(File f) {
     unsafe {
-        ax_file_close_ptr(f)
+        ax_file_close_ref(f)
     }
 }
