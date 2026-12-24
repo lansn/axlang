@@ -72,8 +72,8 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 | `std.iter` | `axc/std/iter.ax` | 4 | 迭代器（seq/rangeSeq/mapIter/filter，纯 ax） |
 | `std.net.http` | `axc/std/net/http.ax` | 4 | HTTP/HTTPS 客户端（get/post/getStatus/postStatus，纯 ax，依赖 std.net.socket + std.crypto.tls） |
 | `std.net.socket` | `axc/std/net/socket.ax` | 4 | TCP Socket（connect/send/recv/close，C 原语包装） |
-| `os.exec` | `axc/std/os/exec.ax` | 3 | 外部命令执行（command/run/output，纯 ax stub） |
-| `os.user` | `axc/std/os/user.ax` | 2 | 用户信息查询（current/lookup，纯 ax stub） |
+| `os.exec` | `axc/std/os/exec.ax` | 5 | 外部命令执行（command/start/run/output/runAndOutput，ax 层薄包装 axrt_os C 原语） |
+| `os.user` | `axc/std/os/user.ax` | 6 | 用户信息查询（current/lookup/homeDir/uid/gid/username，ax 层薄包装 axrt_core C 原语 + std.os） |
 | `std.assert` | `axc/std/assert.ax` | 4 | 测试断言（assertTrue/assertFalse/assertEqInt/assertEqStr，纯 ax） |
 | `std.db.sqlite` | `axc/std/db/sqlite.ax` | 11 | SQLite 数据库（open/exec/prepare/bindText/bindInt/step/columnText/columnInt/columnCount/finalize/close，C 原语包装，需 libsqlite3） |
 
@@ -739,7 +739,7 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 
 源文件：`axc/std/signal.ax`
 
-> 对标 Go os/signal，以及 C signal.h 信号处理。ax 层仅包装 axrt C 原语，通过 extern "C" 声明 + unsafe 块调用；新增纯 ax 的 signalName() 查表函数。
+> 对标 Go os/signal，以及 C signal.h 信号处理。ax 层仅包装 axrt C 原语，通过 extern "C" 声明 + unsafe 块调用；新增纯 ax 的 signalName() 查表函数。2026-12-24 重写：统一文件头部为 JSDoc 风格，`extern "C"` 块注释改为 `//`；代码逻辑保持不变。
 
 标准信号常量（对标 C signal.h / Go os/signal）：
 
@@ -1111,7 +1111,7 @@ sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`
 
 源文件：`axc/std/unicode/utf8.ax`
 
-> 对标 Go unicode/utf8，以及 C 字符处理（ctype.h）。纯 ax 实现：仅依赖 string.codepointAt()、string.fromCodepoint()、string.at()、string.chars()、string.containsRune()、string.len()、string.byteLen() 等内建方法，无需 C 原语包装，无需修改编译器 Rust 源码。
+> 对标 Go unicode/utf8，以及 C 字符处理（ctype.h）。纯 ax 实现：仅依赖 string.codepointAt()、string.fromCodepoint()、string.at()、string.chars()、string.containsRune()、string.len()、string.byteLen() 等内建方法，无需 C 原语包装，无需修改编译器 Rust 源码。2026-12-24 重写：统一文件头部为 JSDoc 风格；代码逻辑保持不变。
 
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
@@ -1136,7 +1136,7 @@ sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`
 
 源文件：`axc/std/unicode/utf16.ax`
 
-> 对标 Go unicode/utf16，实现 UTF-16 编码与解码。纯 ax 实现：仅依赖 string.codepointAt()、string.fromCodepoint()、string.at()、string.len()、int[] 数组、位运算。无需 C 原语包装，无需修改编译器 Rust 源码。
+> 对标 Go unicode/utf16，实现 UTF-16 编码与解码。纯 ax 实现：仅依赖 string.codepointAt()、string.fromCodepoint()、string.at()、string.len()、int[] 数组、位运算。无需 C 原语包装，无需修改编译器 Rust 源码。2026-12-24 重写：统一文件头部为 JSDoc 风格；代码逻辑保持不变。
 
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
@@ -1148,7 +1148,7 @@ sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`
 
 源文件：`axc/std/unicode/utf32.ax`
 
-> 对标 Go unicode/utf32。UTF-32 中每个 Unicode 码点直接对应一个 32 位码单元，无需代理对。纯 ax 实现：仅依赖 string.codepointAt()、std.unicode.utf8.encodeRune()、string.len()、int[] 数组，已在 `rust/src/sema/mod.rs` 的 `STDLIB_MODULES` 中注册。
+> 对标 Go unicode/utf32。UTF-32 中每个 Unicode 码点直接对应一个 32 位码单元，无需代理对。纯 ax 实现：仅依赖 string.codepointAt()、std.unicode.utf8.encodeRune()、string.len()、int[] 数组，已在 `rust/src/sema/mod.rs` 的 `STDLIB_MODULES` 中注册。2026-12-24 重写：统一文件头部为 JSDoc 风格；代码逻辑保持不变。
 
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
@@ -1380,13 +1380,15 @@ sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`
 
 源文件：`axc/std/os/exec.ax`
 
-> 对标 Go os/exec，外部命令执行。当前为 stub 实现：command 返回 0（失败），run 返回 -1，output 返回空字符串。纯 ax 语法，无 C 原语包装，无需修改编译器 Rust 源码。
+> 对标 Go os/exec，外部命令执行。ax 层薄包装 axrt_os.c C 原语（`ax_os_exec_command` / `ax_os_exec_run` / `ax_os_exec_output`），通过 extern "C" 声明 + unsafe 块调用，无需修改编译器 Rust 源码。2026-12-24 重写：统一文件头部为 JSDoc 风格，`extern "C"` 块注释改为 `//`；代码逻辑保持不变。
 
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
-| `command` | `command(name: string, args: string[]) -> int` | 创建外部命令 | `name` (string) - 命令名；`args` (string[]) - 参数列表 | `int` - 命令句柄（stub 始终返回 0，表示失败） |
-| `run` | `run(cmd: int) -> int` | 运行外部命令 | `cmd` (int) - 命令句柄 | `int` - 退出码（stub 始终返回 -1，表示失败） |
-| `output` | `output(cmd: int) -> string` | 运行命令并获取输出 | `cmd` (int) - 命令句柄 | `string` - 标准输出（stub 始终返回空字符串） |
+| `command` | `command(name: string, args: string[]) -> int` | 创建外部命令句柄 | `name` (string) - 命令名；`args` (string[]) - 参数列表 | `int` - 命令句柄（>=0 表示成功，-1 表示失败） |
+| `start` | `start(name: string, args: string[]) -> int` | command 的别名，创建外部命令句柄 | `name` (string) - 命令名；`args` (string[]) - 参数列表 | `int` - 命令句柄（>=0 表示成功，-1 表示失败） |
+| `run` | `run(cmd: int) -> int` | 运行外部命令 | `cmd` (int) - 命令句柄 | `int` - 退出码（0 表示成功，非 0 表示失败，-1 表示句柄无效） |
+| `output` | `output(cmd: int) -> string` | 运行命令并获取标准输出 | `cmd` (int) - 命令句柄 | `string` - 标准输出内容；句柄无效或执行失败返回空字符串 |
+| `runAndOutput` | `runAndOutput(cmd: int) -> string` | 运行命令并获取标准输出（与 output 同义） | `cmd` (int) - 命令句柄 | `string` - 标准输出内容；句柄无效或执行失败返回空字符串 |
 
 ---
 
@@ -1394,12 +1396,16 @@ sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`
 
 源文件：`axc/std/os/user.ax`
 
-> 对标 Go os/user，用户信息查询。当前为 stub 实现：current 返回空字符串，lookup 返回空字符串。纯 ax 语法，无 C 原语包装，无需修改编译器 Rust 源码。
+> 对标 Go os/user，用户信息查询。ax 层薄包装 axrt_core.c C 原语（`ax_os_user_current` / `ax_os_user_lookup`）及 std.os 的 C 原语，通过 extern "C" 声明 + unsafe 块调用，无需修改编译器 Rust 源码。2026-12-24 重写：统一文件头部为 JSDoc 风格，`extern "C"` 块注释改为 `//`；代码逻辑保持不变。
 
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
-| `current` | `current() -> string` | 获取当前用户信息 | 无 | `string` - 当前用户信息（stub 始终返回空字符串） |
-| `lookup` | `lookup(username: string) -> string` | 查询用户信息 | `username` (string) - 用户名 | `string` - 用户信息（stub 始终返回空字符串） |
+| `current` | `current() -> string` | 获取当前登录用户名 | 无 | `string` - 当前用户名；失败返回空字符串 |
+| `lookup` | `lookup(username: string) -> string` | 按用户名查询用户信息（Unix 支持 getpwnam，Windows 暂不支持按名查询） | `username` (string) - 用户名 | `string` - 用户名（匹配成功返回用户名，否则空字符串） |
+| `homeDir` | `homeDir() -> string` | 获取当前用户的主目录路径（复用 std.os.userHomeDir） | 无 | `string` - 主目录路径；无法确定时返回空字符串 |
+| `uid` | `uid() -> int` | 获取当前用户 ID（复用 std.os.getuid） | 无 | `int` - 当前用户 ID |
+| `gid` | `gid() -> int` | 获取当前组 ID（复用 std.os.getgid） | 无 | `int` - 当前组 ID |
+| `username` | `username() -> string` | current 的别名，获取当前登录用户名 | 无 | `string` - 当前用户名；失败返回空字符串 |
 
 ---
 
