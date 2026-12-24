@@ -32,6 +32,7 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 | `std.sort` | `axc/std/sort.ax` | 9 | 原地堆排序 O(n log n)（ints/strings/float64s/intsAreSorted/stringsAreSorted/float64sAreSorted/searchInts/searchStrings/searchFloat64s，纯 ax） |
 | `std.filepath` | `axc/std/filepath.ax` | 12 | 路径操作（rel/join/dir/base/ext/split/clean/abs 等） |
 | `std.atomic` | `axc/std/atomic.ax` | 4 | 原子操作（addInt/loadInt/storeInt/compareAndSwapInt） |
+| `std.async` | `axc/std/async.ax` | 4 | Future 句柄操作（asyncCreate/asyncIsDone/asyncDestroy/asyncPollUntil，C 原语包装） |
 | `std.alloc` | `axc/std/alloc.ax` | 11 | 自定义分配器（use/reset/release：bump 静态池；arena_create/alloc/free 等：per-container 区域分配） |
 | `std.net.url` | `axc/std/net/url.ax` | 13 | URL 解析/组装/相对引用解析与百分号编解码（parseUrl/splitUrl/buildUrl/resolveUrl/urlEncode/urlDecode/queryEscape/queryUnescape/pathEscape/pathUnescape/parseQuery/queryGet/encodeQuery，纯 ax 实现） |
 | `std.flag` | `axc/std/flag.ax` | 12 | 命令行标志解析（defineBool/defineInt/defineString/parse/getBool/getInt/getString/nFlag/arg/nArg/args/cleanup，纯 ax） |
@@ -74,7 +75,7 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 | `std.assert` | `axc/std/assert.ax` | 4 | 测试断言（assertTrue/assertFalse/assertEqInt/assertEqStr，纯 ax） |
 | `std.db.sqlite` | `axc/std/db/sqlite.ax` | 11 | SQLite 数据库（open/exec/prepare/bindText/bindInt/step/columnText/columnInt/columnCount/finalize/close，C 原语包装，需 libsqlite3） |
 
-**合计：53 个模块，约 391 个 public 函数**
+**合计：53 个模块，约 395 个 public 函数**
 
 ---
 
@@ -533,6 +534,21 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 | `loadInt` | `loadInt(addr: ref int) -> int` | 原子地读取 *addr 的值 | `addr` (ref int) - 目标整数变量的引用 | `int` - *addr 的当前值 |
 | `storeInt` | `storeInt(addr: ref int, val: int) -> void` | 原子地将 val 存入 *addr | `addr` (ref int) - 目标整数变量的引用；`val` (int) - 要存储的值 | 无 |
 | `compareAndSwapInt` | `compareAndSwapInt(addr: ref int, old: int, replacement: int) -> bool` | 原子比较并交换，*addr 等于 old 时替换为 replacement | `addr` (ref int) - 目标整数变量的引用；`old` (int) - 期望的旧值；`replacement` (int) - 新值 | `bool` - true 表示交换成功，false 表示失败 |
+
+---
+
+### 2.16.1 std.async —— Future 句柄操作
+
+源文件：`axc/std/async.ax`
+
+> 对标 Go 的 goroutine + channel 模式，以及 Rust 的 std::future::Future。ax 层通过 extern "C" 声明 + unsafe 块调用 axrt C 原语。Future 句柄在 ax 层用 int 表示（与 ax_future_t* 同为指针大小）。2026-12-24 重写统一 `/** ... */` 风格，`int32` 改为 ax 内建 `int`。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `asyncCreate` | `asyncCreate(dataSize: int) -> Future<int>` | 创建一个 Future 句柄，分配指定大小的用户数据区 | `dataSize` (int) - 用户数据区大小（字节） | `Future<int>` - Future 句柄，失败返回 0 |
+| `asyncIsDone` | `asyncIsDone(fut: Future<int>) -> bool` | 查询 Future 是否已完成，非阻塞 | `fut` (Future<int>) - Future 句柄 | `bool` - true 表示已完成 |
+| `asyncDestroy` | `asyncDestroy(fut: Future<int>) -> void` | 销毁 Future，释放用户数据区与句柄 | `fut` (Future<int>) - Future 句柄 | 无 |
+| `asyncPollUntil` | `asyncPollUntil(fut: Future<int>, maxIters: int) -> bool` | 非阻塞轮询，直到 Future 完成或超时（迭代次数上限） | `fut` (Future<int>) - Future 句柄；`maxIters` (int) - 最大轮询次数 | `bool` - true 表示在 maxIters 内完成，false 表示超时 |
 
 ---
 
