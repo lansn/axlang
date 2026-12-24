@@ -1,22 +1,24 @@
-// axc/std/math.ax —— axlang 标准库 math 模块（ax 语法源码）
-// [CORE] 核心标准库：必须扎实，E7013 零泄漏
-// 与用户库一样，由 ax 编译器直接解析，生成对应的 C 源码供 gcc 编译。
-//
-// 对标 Go math / C math.h。ax 层仅包装 axrt C 原语及 C 标准库 math.h 函数，
-// 通过 extern "C" 声明 + unsafe 块调用，不引入 ax 编译器内建能力。
-//
-// 导出函数命名采用 camelCase 风格，如 abs / sin / isNaN。
-// ax 代码中通过 std.math.abs(...) 调用模块级函数。
-//
-// 说明：abs / max / min / sqrt / ... 等常规数学函数在 codegen 层已内联为 C math.h
-// 调用（如 (fabs(x))），ax 层此处保留对应的 extern "C" 声明与包装体，使模块
-// 本身可独立编译并可作为函数值使用；sign / mod / isNaN / isInf / signbit /
-// copysign / dim / ldexp / frexp 走 axrt 原语 ax_math_*。
-//
-// 注意：sqrt/pow/exp/log/sin/cos/tan/ceil/floor/round/exp2/log2/log10/log1p/
-// sinh/cosh/tanh/asin/acos/atan/atan2/hypot/cbrt/trunc 在 extern "C" 块中以
-// c_* 前缀声明（如 c_sqrt），ax 层函数体调用 c_* 版本，避免与 ax 层公开函数
-// 同名导致 E3018；axrt.h 中通过 #define 将 c_* 映射回 C 标准库真实名。
+/** axc/std/math.ax —— axlang 标准库 math 模块（ax 语法源码）
+ *
+ * [CORE] 核心标准库：必须扎实，E7013 零泄漏
+ * 与用户库一样，由 ax 编译器直接解析，生成对应的 C 源码供 gcc 编译。
+ *
+ * 对标 Go math / C math.h。ax 层仅包装 axrt C 原语及 C 标准库 math.h 函数，
+ * 通过 extern "C" 声明 + unsafe 块调用，不引入 ax 编译器内建能力。
+ *
+ * 导出函数命名采用 camelCase 风格，如 abs / sin / isNaN。
+ * ax 代码中通过 std.math.abs(...) 调用模块级函数。
+ *
+ * 说明：abs / max / min / sqrt / ... 等常规数学函数在 codegen 层已内联为 C math.h
+ * 调用（如 (fabs(x))），ax 层此处保留对应的 extern "C" 声明与包装体，使模块
+ * 本身可独立编译并可作为函数值使用；sign / mod / isNaN / isInf / signbit /
+ * copysign / dim / ldexp / frexp 走 axrt 原语 ax_math_*。
+ *
+ * 注意：sqrt/pow/exp/log/sin/cos/tan/ceil/floor/round/exp2/log2/log2/log10/log1p/
+ * sinh/cosh/tanh/asin/acos/atan/atan2/hypot/cbrt/trunc 在 extern "C" 块中以
+ * c_* 前缀声明（如 c_sqrt），ax 层函数体调用 c_* 版本，避免与 ax 层公开函数
+ * 同名导致 E3018；axrt.h 中通过 #define 将 c_* 映射回 C 标准库真实名。
+ */
 
 extern "C" {
     /* axrt 原语（与 ax 层公开函数名不冲突，无 E3018） */
@@ -65,14 +67,12 @@ extern "C" {
     float64 fmod(float64 x, float64 y);
 }
 
-// ---------- 模块级函数（camelCase 命名） ----------
+/** ---------- 模块级函数（camelCase 命名） ---------- */
 
-/**
- * 函数名：abs
+/** 函数名：abs
  * 功能：返回 x 的绝对值
  * 输入参数：x (float64) - 输入浮点数
  * 输出参数：float64 - x 的绝对值
- * 修订日期：2026-11-27
  */
 float64 abs(float64 x) {
     unsafe {
@@ -80,12 +80,10 @@ float64 abs(float64 x) {
     }
 }
 
-/**
- * 函数名：max
+/** 函数名：max
  * 功能：返回 a 和 b 中的较大值
  * 输入参数：a (float64) - 第一个浮点数；b (float64) - 第二个浮点数
  * 输出参数：float64 - 较大值
- * 修订日期：2026-11-27
  */
 float64 max(float64 a, float64 b) {
     unsafe {
@@ -93,12 +91,10 @@ float64 max(float64 a, float64 b) {
     }
 }
 
-/**
- * 函数名：min
+/** 函数名：min
  * 功能：返回 a 和 b 中的较小值
  * 输入参数：a (float64) - 第一个浮点数；b (float64) - 第二个浮点数
  * 输出参数：float64 - 较小值
- * 修订日期：2026-11-27
  */
 float64 min(float64 a, float64 b) {
     unsafe {
@@ -106,12 +102,10 @@ float64 min(float64 a, float64 b) {
     }
 }
 
-/**
- * 函数名：sqrt
+/** 函数名：sqrt
  * 功能：返回 x 的平方根
  * 输入参数：x (float64) - 输入浮点数
  * 输出参数：float64 - x 的平方根
- * 修订日期：2026-11-27
  */
 float64 sqrt(float64 x) {
     unsafe {
@@ -119,12 +113,10 @@ float64 sqrt(float64 x) {
     }
 }
 
-/**
- * 函数名：pow
+/** 函数名：pow
  * 功能：返回 a 的 b 次幂
  * 输入参数：a (float64) - 底数；b (float64) - 指数
  * 输出参数：float64 - a 的 b 次幂
- * 修订日期：2026-11-27
  */
 float64 pow(float64 a, float64 b) {
     unsafe {
@@ -132,12 +124,10 @@ float64 pow(float64 a, float64 b) {
     }
 }
 
-/**
- * 函数名：exp
+/** 函数名：exp
  * 功能：返回 e 的 x 次幂
  * 输入参数：x (float64) - 指数
  * 输出参数：float64 - e 的 x 次幂
- * 修订日期：2026-11-27
  */
 float64 exp(float64 x) {
     unsafe {
@@ -145,12 +135,10 @@ float64 exp(float64 x) {
     }
 }
 
-/**
- * 函数名：log
+/** 函数名：log
  * 功能：返回 x 的自然对数
  * 输入参数：x (float64) - 输入浮点数
  * 输出参数：float64 - x 的自然对数
- * 修订日期：2026-11-27
  */
 float64 log(float64 x) {
     unsafe {
@@ -158,12 +146,10 @@ float64 log(float64 x) {
     }
 }
 
-/**
- * 函数名：sin
+/** 函数名：sin
  * 功能：返回 x 的正弦值（弧度）
  * 输入参数：x (float64) - 角度（弧度）
  * 输出参数：float64 - 正弦值
- * 修订日期：2026-11-27
  */
 float64 sin(float64 x) {
     unsafe {
@@ -171,12 +157,10 @@ float64 sin(float64 x) {
     }
 }
 
-/**
- * 函数名：cos
+/** 函数名：cos
  * 功能：返回 x 的余弦值（弧度）
  * 输入参数：x (float64) - 角度（弧度）
  * 输出参数：float64 - 余弦值
- * 修订日期：2026-11-27
  */
 float64 cos(float64 x) {
     unsafe {
@@ -184,12 +168,10 @@ float64 cos(float64 x) {
     }
 }
 
-/**
- * 函数名：tan
+/** 函数名：tan
  * 功能：返回 x 的正切值（弧度）
  * 输入参数：x (float64) - 角度（弧度）
  * 输出参数：float64 - 正切值
- * 修订日期：2026-11-27
  */
 float64 tan(float64 x) {
     unsafe {
@@ -197,12 +179,10 @@ float64 tan(float64 x) {
     }
 }
 
-/**
- * 函数名：ceil
+/** 函数名：ceil
  * 功能：返回不小于 x 的最小整数（向上取整）
  * 输入参数：x (float64) - 输入浮点数
  * 输出参数：float64 - 向上取整后的值
- * 修订日期：2026-11-27
  */
 float64 ceil(float64 x) {
     unsafe {
@@ -210,12 +190,10 @@ float64 ceil(float64 x) {
     }
 }
 
-/**
- * 函数名：floor
+/** 函数名：floor
  * 功能：返回不大于 x 的最大整数（向下取整）
  * 输入参数：x (float64) - 输入浮点数
  * 输出参数：float64 - 向下取整后的值
- * 修订日期：2026-11-27
  */
 float64 floor(float64 x) {
     unsafe {
@@ -223,12 +201,10 @@ float64 floor(float64 x) {
     }
 }
 
-/**
- * 函数名：round
+/** 函数名：round
  * 功能：返回 x 四舍五入后的整数
  * 输入参数：x (float64) - 输入浮点数
  * 输出参数：float64 - 四舍五入后的值
- * 修订日期：2026-11-27
  */
 float64 round(float64 x) {
     unsafe {
@@ -236,12 +212,10 @@ float64 round(float64 x) {
     }
 }
 
-/**
- * 函数名：sign
+/** 函数名：sign
  * 功能：返回 x 的符号，正数返回 1，负数返回 -1，零返回 0
  * 输入参数：x (float64) - 输入浮点数
  * 输出参数：int - 符号值（1/-1/0）
- * 修订日期：2026-11-27
  */
 int32 sign(float64 x) {
     unsafe {
@@ -249,12 +223,10 @@ int32 sign(float64 x) {
     }
 }
 
-/**
- * 函数名：mod
+/** 函数名：mod
  * 功能：返回 x 除以 y 的余数（浮点取模）
  * 输入参数：x (float64) - 被除数；y (float64) - 除数
  * 输出参数：float64 - 余数
- * 修订日期：2026-11-27
  */
 float64 mod(float64 x, float64 y) {
     unsafe {
@@ -262,12 +234,10 @@ float64 mod(float64 x, float64 y) {
     }
 }
 
-/**
- * 函数名：equals
+/** 函数名：equals
  * 功能：判断 a 和 b 是否在 eps 容差范围内相等
  * 输入参数：a (float64) - 第一个浮点数；b (float64) - 第二个浮点数；eps (float64) - 容差
  * 输出参数：int32 - 1 表示相等，0 表示不相等
- * 修订日期：2026-11-27
  */
 int32 equals(float64 a, float64 b, float64 eps) {
     unsafe {
@@ -275,12 +245,10 @@ int32 equals(float64 a, float64 b, float64 eps) {
     }
 }
 
-/**
- * 函数名：compare
+/** 函数名：compare
  * 功能：比较 a 和 b
  * 输入参数：a (float64) - 第一个浮点数；b (float64) - 第二个浮点数
  * 输出参数：int - -1 表示 a<b，0 表示 a=b，1 表示 a>b
- * 修订日期：2026-11-27
  */
 int32 compare(float64 a, float64 b) {
     unsafe {
@@ -288,12 +256,10 @@ int32 compare(float64 a, float64 b) {
     }
 }
 
-/**
- * 函数名：exp2
+/** 函数名：exp2
  * 功能：返回 2 的 x 次幂
  * 输入参数：x (float64) - 指数
  * 输出参数：float64 - 2 的 x 次幂
- * 修订日期：2026-11-27
  */
 float64 exp2(float64 x) {
     unsafe {
@@ -301,12 +267,10 @@ float64 exp2(float64 x) {
     }
 }
 
-/**
- * 函数名：log10
+/** 函数名：log10
  * 功能：返回 x 的以 10 为底的对数
  * 输入参数：x (float64) - 输入浮点数
  * 输出参数：float64 - x 的以 10 为底的对数
- * 修订日期：2026-11-27
  */
 float64 log10(float64 x) {
     unsafe {
@@ -314,12 +278,10 @@ float64 log10(float64 x) {
     }
 }
 
-/**
- * 函数名：log2
+/** 函数名：log2
  * 功能：返回 x 的以 2 为底的对数
  * 输入参数：x (float64) - 输入浮点数
  * 输出参数：float64 - x 的以 2 为底的对数
- * 修订日期：2026-11-27
  */
 float64 log2(float64 x) {
     unsafe {
@@ -327,12 +289,10 @@ float64 log2(float64 x) {
     }
 }
 
-/**
- * 函数名：log1p
+/** 函数名：log1p
  * 功能：返回 ln(1 + x)
  * 输入参数：x (float64) - 输入浮点数
  * 输出参数：float64 - ln(1 + x) 的值
- * 修订日期：2026-11-27
  */
 float64 log1p(float64 x) {
     unsafe {
@@ -340,12 +300,10 @@ float64 log1p(float64 x) {
     }
 }
 
-/**
- * 函数名：isNaN
+/** 函数名：isNaN
  * 功能：判断 x 是否为 NaN
  * 输入参数：x (float64) - 输入浮点数
  * 输出参数：int - 1 表示是 NaN，0 表示不是
- * 修订日期：2026-11-27
  */
 int32 isNaN(float64 x) {
     unsafe {
@@ -353,12 +311,10 @@ int32 isNaN(float64 x) {
     }
 }
 
-/**
- * 函数名：isInf
+/** 函数名：isInf
  * 功能：判断 x 是否为无穷大
  * 输入参数：x (float64) - 输入浮点数；sign (int) - 符号标志（>0 检查正无穷，<0 检查负无穷，=0 检查任意无穷）
  * 输出参数：int - 1 表示是无穷大，0 表示不是
- * 修订日期：2026-11-27
  */
 int32 isInf(float64 x, int32 sign) {
     unsafe {
@@ -366,12 +322,10 @@ int32 isInf(float64 x, int32 sign) {
     }
 }
 
-/**
- * 函数名：signbit
+/** 函数名：signbit
  * 功能：判断 x 的符号位是否为负
  * 输入参数：x (float64) - 输入浮点数
  * 输出参数：int - 1 表示符号位为负，0 表示不是
- * 修订日期：2026-11-27
  */
 int32 signbit(float64 x) {
     unsafe {
@@ -379,12 +333,10 @@ int32 signbit(float64 x) {
     }
 }
 
-/**
- * 函数名：copysign
+/** 函数名：copysign
  * 功能：返回带 y 符号的 x 的绝对值
  * 输入参数：x (float64) - 输入浮点数；y (float64) - 符号来源浮点数
  * 输出参数：float64 - 带 y 符号的 |x|
- * 修订日期：2026-11-27
  */
 float64 copysign(float64 x, float64 y) {
     unsafe {
@@ -392,12 +344,10 @@ float64 copysign(float64 x, float64 y) {
     }
 }
 
-/**
- * 函数名：dim
+/** 函数名：dim
  * 功能：返回 max(x - y, 0)
  * 输入参数：x (float64) - 第一个浮点数；y (float64) - 第二个浮点数
  * 输出参数：float64 - max(x - y, 0) 的值
- * 修订日期：2026-11-27
  */
 float64 dim(float64 x, float64 y) {
     unsafe {
@@ -405,12 +355,10 @@ float64 dim(float64 x, float64 y) {
     }
 }
 
-/**
- * 函数名：ldexp
+/** 函数名：ldexp
  * 功能：返回 x × 2^exp
  * 输入参数：x (float64) - 底数；exp (int) - 指数
  * 输出参数：float64 - x × 2^exp 的值
- * 修订日期：2026-11-27
  */
 float64 ldexp(float64 x, int32 exp) {
     unsafe {
@@ -418,12 +366,10 @@ float64 ldexp(float64 x, int32 exp) {
     }
 }
 
-/**
- * 函数名：sinh
+/** 函数名：sinh
  * 功能：返回 x 的双曲正弦值
  * 输入参数：x (float64) - 输入浮点数
  * 输出参数：float64 - 双曲正弦值
- * 修订日期：2026-11-27
  */
 float64 sinh(float64 x) {
     unsafe {
@@ -431,12 +377,10 @@ float64 sinh(float64 x) {
     }
 }
 
-/**
- * 函数名：cosh
+/** 函数名：cosh
  * 功能：返回 x 的双曲余弦值
  * 输入参数：x (float64) - 输入浮点数
  * 输出参数：float64 - 双曲余弦值
- * 修订日期：2026-11-27
  */
 float64 cosh(float64 x) {
     unsafe {
@@ -444,12 +388,10 @@ float64 cosh(float64 x) {
     }
 }
 
-/**
- * 函数名：tanh
+/** 函数名：tanh
  * 功能：返回 x 的双曲正切值
  * 输入参数：x (float64) - 输入浮点数
  * 输出参数：float64 - 双曲正切值
- * 修订日期：2026-11-27
  */
 float64 tanh(float64 x) {
     unsafe {
@@ -457,12 +399,10 @@ float64 tanh(float64 x) {
     }
 }
 
-/**
- * 函数名：asin
+/** 函数名：asin
  * 功能：返回 x 的反正弦值（弧度）
  * 输入参数：x (float64) - 输入浮点数
  * 输出参数：float64 - 反正弦值（弧度）
- * 修订日期：2026-11-27
  */
 float64 asin(float64 x) {
     unsafe {
@@ -470,12 +410,10 @@ float64 asin(float64 x) {
     }
 }
 
-/**
- * 函数名：acos
+/** 函数名：acos
  * 功能：返回 x 的反余弦值（弧度）
  * 输入参数：x (float64) - 输入浮点数
  * 输出参数：float64 - 反余弦值（弧度）
- * 修订日期：2026-11-27
  */
 float64 acos(float64 x) {
     unsafe {
@@ -483,12 +421,10 @@ float64 acos(float64 x) {
     }
 }
 
-/**
- * 函数名：atan
+/** 函数名：atan
  * 功能：返回 x 的反正切值（弧度）
  * 输入参数：x (float64) - 输入浮点数
  * 输出参数：float64 - 反正切值（弧度）
- * 修订日期：2026-11-27
  */
 float64 atan(float64 x) {
     unsafe {
@@ -496,12 +432,10 @@ float64 atan(float64 x) {
     }
 }
 
-/**
- * 函数名：atan2
+/** 函数名：atan2
  * 功能：返回 y/x 的反正切值（考虑象限，弧度）
  * 输入参数：y (float64) - 分子；x (float64) - 分母
  * 输出参数：float64 - 反正切值（弧度）
- * 修订日期：2026-11-27
  */
 float64 atan2(float64 y, float64 x) {
     unsafe {
@@ -509,12 +443,10 @@ float64 atan2(float64 y, float64 x) {
     }
 }
 
-/**
- * 函数名：hypot
+/** 函数名：hypot
  * 功能：返回 sqrt(p² + q²)
  * 输入参数：p (float64) - 第一个浮点数；q (float64) - 第二个浮点数
  * 输出参数：float64 - sqrt(p² + q²) 的值
- * 修订日期：2026-11-27
  */
 float64 hypot(float64 p, float64 q) {
     unsafe {
@@ -522,12 +454,10 @@ float64 hypot(float64 p, float64 q) {
     }
 }
 
-/**
- * 函数名：cbrt
+/** 函数名：cbrt
  * 功能：返回 x 的立方根
  * 输入参数：x (float64) - 输入浮点数
  * 输出参数：float64 - x 的立方根
- * 修订日期：2026-11-27
  */
 float64 cbrt(float64 x) {
     unsafe {
@@ -535,12 +465,10 @@ float64 cbrt(float64 x) {
     }
 }
 
-/**
- * 函数名：trunc
+/** 函数名：trunc
  * 功能：返回 x 向零取整的整数部分
  * 输入参数：x (float64) - 输入浮点数
  * 输出参数：float64 - 向零取整后的值
- * 修订日期：2026-11-27
  */
 float64 trunc(float64 x) {
     unsafe {
@@ -548,12 +476,10 @@ float64 trunc(float64 x) {
     }
 }
 
-/**
- * 函数名：frexp
+/** 函数名：frexp
  * 功能：将 f 分解为尾数和 2 的幂指数
  * 输入参数：f (float64) - 输入浮点数
  * 输出参数：(float64, int) - 尾数和指数
- * 修订日期：2026-11-27
  */
 (float64, int32) frexp(float64 f) {
     unsafe {
