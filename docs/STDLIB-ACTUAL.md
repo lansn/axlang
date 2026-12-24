@@ -1189,6 +1189,7 @@ sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`
 
 > 对标 Go compress/gzip（RFC 1952），以及 C zlib 库。ax 层仅定义接口，C 层依赖 zlib（libz）实现 gzip 压缩/解压。
 > 注意：本模块需要链接 zlib（-lz），使用前请确保系统已安装 zlib 开发库。
+> 2026-12-24 重写：统一文件头部为 JSDoc 风格，`extern "C"` 块注释改为 `//`；代码逻辑保持不变。
 
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
@@ -1205,6 +1206,7 @@ sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`
 
 > 对标 Go compress/zlib（RFC 1950），以及 C zlib 库。ax 层仅定义接口，C 层依赖 zlib（libz）实现 zlib 压缩/解压。
 > 注意：本模块需要链接 zlib（-lz），使用前请确保系统已安装 zlib 开发库。
+> 2026-12-24 重写：统一文件头部为 JSDoc 风格，`extern "C"` 块注释改为 `//`；代码逻辑保持不变。
 
 压缩级别常量（与 zlib 保持一致）：`Z_NO_COMPRESSION = 0`，`Z_BEST_SPEED = 1`，`Z_BEST_COMPRESSION = 9`，`Z_DEFAULT_COMPRESSION = -1`。
 
@@ -1224,6 +1226,7 @@ sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`
 
 > 对标 Go compress/bzip2（bzip2 算法），以及 C libbzip2 库。ax 层仅定义接口，C 层依赖 libbzip2 实现 bzip2 压缩/解压。
 > 注意：本模块需要链接 libbzip2（-lbz2），使用前请确保系统已安装 bzip2 开发库。若系统未安装 libbzip2，compress/decompress 将返回空数组或错误码。
+> 2026-12-24 重写：统一文件头部为 JSDoc 风格，`extern "C"` 块注释改为 `//`；代码逻辑保持不变。
 
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
@@ -1238,6 +1241,7 @@ sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`
 
 > 对标 Go compress/flate（RFC 1951，DEFLATE 算法），以及 C zlib 库。ax 层仅定义接口，C 层依赖 zlib（libz）实现 DEFLATE 压缩/解压。
 > 注意：本模块需要链接 zlib（-lz），使用前请确保系统已安装 zlib 开发库。若系统未安装 zlib，compress/decompress 将返回空数组或错误码。
+> 2026-12-24 重写：统一文件头部为 JSDoc 风格，`extern "C"` 块注释改为 `//`；代码逻辑保持不变。
 
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
@@ -1252,6 +1256,7 @@ sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`
 
 > 对标 Go archive/zip（ZIP 归档格式）。ax 层仅定义接口，C 层负责 ZIP 归档的读写。
 > 注意：ZIP 格式基于 DEFLATE 压缩（RFC 1951），C 层可复用 zlib 实现。当前为 stub 实现，open 返回 -1，read 返回空数组，close 为空操作。
+> 2026-12-24 重写：统一文件头部为 JSDoc 风格，`extern "C"` 块注释改为 `//`；代码逻辑保持不变。
 
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
@@ -1267,6 +1272,7 @@ sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`
 
 > 对标 Go archive/tar（TAR 归档格式）。ax 层仅定义接口，C 层负责 TAR 归档的读写。
 > 注意：TAR 格式是未压缩的归档格式，常与 gzip 配合使用（.tar.gz）。当前为 stub 实现，read 返回空数组，write 返回 0 表示失败。
+> 2026-12-24 重写：统一文件头部为 JSDoc 风格，`extern "C"` 块注释改为 `//`；代码逻辑保持不变。
 
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
