@@ -1,23 +1,41 @@
-// axc/std/time.ax —— axlang 标准库 time 模块（ax 语法源码）
-// [CORE] 核心标准库：必须扎实，E7013 零泄漏
-// 与用户库一样，由 ax 编译器直接解析，生成对应的 C 源码供 gcc 编译。
-//
-// 对标 Go time / C time.h。ax 层仅包装 axrt C 时间原语，
-// 通过 extern "C" 声明 + unsafe 块调用，不引入 ax 编译器内建能力。
-//
-// 导出函数命名采用 camelCase 风格，如 nowMs / unixMilli / since。
-// ax 代码中通过 std.time.nowMs(...) 调用模块级函数。
-//
-// 类型说明：time 是 axlang 的内建具名类型（C 层 int64_t），与 int 在 ax 类型
-// 系统中不做隐式转换，且 ax 无显式 cast 语法。因此：
-//   * now() 需要 time ← ax_now_ms(int)，无法在 ax 源码中表达，继续沿用内建
-//     codegen 分支 `("time", "now")`；
-//   * time.parse 返回 result<time>，涉及运行时结果类型，同暂不独立包装，
-//     继续沿用内建 codegen 分支 `("time", "parse")`。
-// 其余模块级函数在此处以 ax 源码包装 axrt 原语（axrt 中对应原语均为 int64_t）。
+/**
+ * axc/std/time.ax —— axlang 标准库 time 模块（时间与日历工具）
+ * [CORE] 核心标准库：必须扎实，E7013 零泄漏
+ *
+ * 对标 Go time / C time.h。time 是 ax 内建具名类型（C 层 int64_t，Unix 毫秒时间戳）。
+ *
+ * 设计分三层：
+ *   1. 薄包装 C 原语（axrt_time.c）：now/sleep/unix 构造/date/round/truncate 等；
+ *   2. 纯 ax 上层工具：分量拆解 parts/utcParts、格式化 formatTime/formatTimeUTC/isoString、
+ *      解析 parseTime（result<time>）、历法辅助 isLeapYear/daysInMonth、
+ *      时长格式化 formatDuration；
+ *   3. 兼容旧 API：nowMs/now/sleep/unix/unixMilli/fromUnixMs/unixMicro/unixNano/
+ *      since/date/until/toString/round/truncate 签名与行为保持不变。
+ *
+ * 语法约定：
+ *   - const 不带类型；局部变量使用 C 风格显式类型；
+ *   - 循环仅 for（无 while）；`for cond { }` 为条件循环；
+ *   - 函数说明注释统一使用 JSDoc 风格文档块。
+ *
+ * 时区约定（重要）：
+ *   - date() 按 UTC 组装（历史行为，勿改，已有测试基线依赖）；
+ *   - dateLocal() 按本地时区组装（mktime，自动处理夏令时）；
+ *   - toString()/formatTime()/isoString()/parts() 输出/拆解本地时间；
+ *   - toStringUTC()/formatTimeUTC()/utcParts() 输出/拆解 UTC；
+ *   - parseTime() 未出现 %z 时按本地时间解释，出现 %z 时按显式偏移换算。
+ *
+ * 修订日期：2026-12-24 —— 重写：新增 16 个函数（分量拆解/格式化/解析/历法辅助/
+ * 时长格式化）；格式化与解析改为纯 ax 实现（统一支持 %Y %m %d %H %M %S %f %z %s
+ * %p %a %A %b %B %j %w %u %F %T %R %D %% 与 %n %t），跨平台行为一致；toString
+ * 改由同一格式化引擎生成；C 层新增 ax_time_parts / ax_time_make 原语，日期换算改为
+ * O(1) 民用历算法并支持任意年份与越界字段归一化。
+ */
+
+import std.string
+import std.strconv
 
 extern "C" {
-    /* axrt 时间原语（axc/rt/axrt_time.c） */
+    /* axrt 时间原语（axc/rtc/time/axrt_time.c） */
     int ax_now_ms();
     time ax_time_now();
     void ax_time_sleep(int ms);
@@ -29,21 +47,482 @@ extern "C" {
     time ax_time_date(int year, int month, int day,
                       int hour, int min, int sec, int nsec);
     int ax_time_until(time t);
-
-    /* axrt 时间扩展原语（对标 Go time，标准 C11 实现） */
-    string ax_time_to_str(int ms);
     time ax_time_round(time t, int d);
     time ax_time_truncate(time t, int d);
+
+    /* 分量拆解与组装（2026-12-24 新增） */
+    int[] ax_time_parts(int ms, int utc);
+    time ax_time_make(int year, int month, int day,
+                      int hour, int min, int sec, int nsec, int local);
 }
 
-// ---------- 模块级函数（camelCase 命名） ----------
+// ---------- 常量 ----------
+
+/* parts()/utcParts() 返回数组的下标约定 */
+const PART_YEAR = 0      // 年（如 2026）
+const PART_MONTH = 1     // 月 1-12
+const PART_DAY = 2       // 日 1-31
+const PART_HOUR = 3      // 时 0-23
+const PART_MIN = 4       // 分 0-59
+const PART_SEC = 5       // 秒 0-59
+const PART_MS = 6        // 毫秒 0-999
+const PART_WEEKDAY = 7   // 星期 0=周日 .. 6=周六
+const PART_YDAY = 8      // 年内第几天 0-365
+const PART_ZONE = 9      // 时区偏移秒（本地=UTC+偏移；UTC 拆解恒为 0）
+
+const MONTH_SHORT = "JanFebMarAprMayJunJulAugSepOctNovDec"
+const WEEKDAY_SHORT = "SunMonTueWedThuFriSat"
+
+
+// ================================================================
+// 内部辅助
+// ================================================================
+
+/**
+ * 函数名：floorDiv
+ * 功能：整数向下取整除法（C 的 / 向零截断，负数需修正为 floor）
+ * 输入参数：a (int) - 被除数；b (int) - 除数（非 0）
+ * 输出参数：int - floor(a / b)
+ * 修订日期：2026-12-24
+ */
+int floorDiv(int a, int b) {
+    int q = a / b
+    int r = a % b
+    if r != 0 {
+        if (r < 0 && b > 0) || (r > 0 && b < 0) {
+            q = q - 1
+        }
+    }
+    return q
+}
+
+/**
+ * 函数名：padZero
+ * 功能：整数左侧补零到指定宽度（负值保留符号，符号不计宽度）
+ * 输入参数：v (int) - 整数；width (int) - 目标宽度
+ * 输出参数：string - 补零后的字符串
+ * 修订日期：2026-12-24
+ */
+string padZero(int v, int width) {
+    if v < 0 {
+        return "-" + padZero(-v, width)
+    }
+    string digits = std.strconv.itoa(v)
+    if digits.len() >= width {
+        return digits
+    }
+    return "0".repeat(width - digits.len()) + digits
+}
+
+/**
+ * 函数名：padSpace
+ * 功能：整数左侧补空格到指定宽度（对应 %e 风格）
+ * 输入参数：v (int) - 非负整数；width (int) - 目标宽度
+ * 输出参数：string - 补空格后的字符串
+ * 修订日期：2026-12-24
+ */
+string padSpace(int v, int width) {
+    string digits = std.strconv.itoa(v)
+    if digits.len() >= width {
+        return digits
+    }
+    return " ".repeat(width - digits.len()) + digits
+}
+
+/**
+ * 函数名：weekdayShort
+ * 功能：星期数字（0=周日）转三字母简称
+ * 输入参数：w (int) - 星期（0-6）
+ * 输出参数：string - "Sun".."Sat"；越界返回空串
+ * 修订日期：2026-12-24
+ */
+string weekdayShort(int w) {
+    if w < 0 || w > 6 {
+        return ""
+    }
+    return WEEKDAY_SHORT.mid(w * 3, 3)
+}
+
+/**
+ * 函数名：weekdayFull
+ * 功能：星期数字（0=周日）转英文全称
+ * 输入参数：w (int) - 星期（0-6）
+ * 输出参数：string - "Sunday".."Saturday"；越界返回空串
+ * 修订日期：2026-12-24
+ */
+string weekdayFull(int w) {
+    if w == 0 { return "Sunday" }
+    if w == 1 { return "Monday" }
+    if w == 2 { return "Tuesday" }
+    if w == 3 { return "Wednesday" }
+    if w == 4 { return "Thursday" }
+    if w == 5 { return "Friday" }
+    if w == 6 { return "Saturday" }
+    return ""
+}
+
+/**
+ * 函数名：monthShort
+ * 功能：月份数字（1-12）转三字母简称
+ * 输入参数：m (int) - 月份（1-12）
+ * 输出参数：string - "Jan".."Dec"；越界返回空串
+ * 修订日期：2026-12-24
+ */
+string monthShort(int m) {
+    if m < 1 || m > 12 {
+        return ""
+    }
+    return MONTH_SHORT.mid((m - 1) * 3, 3)
+}
+
+/**
+ * 函数名：monthFull
+ * 功能：月份数字（1-12）转英文全称
+ * 输入参数：m (int) - 月份（1-12）
+ * 输出参数：string - "January".."December"；越界返回空串
+ * 修订日期：2026-12-24
+ */
+string monthFull(int m) {
+    if m == 1 { return "January" }
+    if m == 2 { return "February" }
+    if m == 3 { return "March" }
+    if m == 4 { return "April" }
+    if m == 5 { return "May" }
+    if m == 6 { return "June" }
+    if m == 7 { return "July" }
+    if m == 8 { return "August" }
+    if m == 9 { return "September" }
+    if m == 10 { return "October" }
+    if m == 11 { return "November" }
+    if m == 12 { return "December" }
+    return ""
+}
+
+/**
+ * 函数名：formatZone
+ * 功能：时区偏移秒转 "+HHMM" 或 "+HH:MM" 文本
+ * 输入参数：offsetSec (int) - 时区偏移秒（东正西负）；colon (bool) - true 输出冒号
+ * 输出参数：string - 偏移文本（如 "+0800" / "+08:00"）
+ * 修订日期：2026-12-24
+ */
+string formatZone(int offsetSec, bool colon) {
+    int off = offsetSec
+    bool neg = off < 0
+    if neg {
+        off = -off
+    }
+    int hh = off / 3600
+    int mm = (off % 3600) / 60
+    string body = ""
+    if colon {
+        body = padZero(hh, 2) + ":" + padZero(mm, 2)
+    } else {
+        body = padZero(hh, 2) + padZero(mm, 2)
+    }
+    if neg {
+        return "-" + body
+    }
+    return "+" + body
+}
+
+/**
+ * 函数名：expandLayout
+ * 功能：展开组合格式指令（%F→%Y-%m-%d、%T→%H:%M:%S、%R→%H:%M、%D→%m/%d/%y）
+ * 输入参数：layout (string) - 原始布局串（由本函数消费）
+ * 输出参数：string - 展开后的布局串（其余指令原样保留）
+ * 修订日期：2026-12-24
+ */
+string expandLayout(string layout) {
+    string[] out = []
+    int i = 0
+    int n = layout.len()
+    for i < n {
+        int cp = (layout.codepointAt(i) ?? -1)
+        if cp == 37 {
+            if i + 1 < n {
+                int d = (layout.codepointAt(i + 1) ?? -1)
+                if d == 70 {
+                    out.push("%Y-%m-%d")
+                    i = i + 2
+                } else if d == 84 {
+                    out.push("%H:%M:%S")
+                    i = i + 2
+                } else if d == 82 {
+                    out.push("%H:%M")
+                    i = i + 2
+                } else if d == 68 {
+                    out.push("%m/%d/%y")
+                    i = i + 2
+                } else {
+                    out.push("%")
+                    i = i + 1
+                }
+            } else {
+                out.push("%")
+                i = i + 1
+            }
+        } else {
+            int start = i
+            for i < n {
+                if (layout.codepointAt(i) ?? -1) == 37 {
+                    break
+                }
+                i = i + 1
+            }
+            out.push(layout.mid(start, i - start))
+        }
+    }
+    return std.string.join(out, "")
+}
+
+/**
+ * 函数名：formatDirective
+ * 功能：按单个格式指令字符输出对应文本（供 formatCore 内部调用）
+ * 输入参数：ms (int) - Unix 毫秒；p (int[]) - 分量数组；d (int) - 指令字符码点；
+ *          dtext (string) - 该指令字符对应的单字符原文（未知指令原样输出用）
+ * 输出参数：string - 格式化片段；未知指令返回 "%" + 原字符
+ * 修订日期：2026-12-24
+ */
+string formatDirective(int ms, int[] p, int d, string dtext) {
+    if d == 89 {                       // %Y
+        return padZero(p[PART_YEAR], 4)
+    }
+    if d == 121 {                      // %y
+        int yy = p[PART_YEAR] % 100
+        if yy < 0 {
+            yy = -yy
+        }
+        return padZero(yy, 2)
+    }
+    if d == 109 {                      // %m
+        return padZero(p[PART_MONTH], 2)
+    }
+    if d == 100 {                      // %d
+        return padZero(p[PART_DAY], 2)
+    }
+    if d == 101 {                      // %e
+        return padSpace(p[PART_DAY], 2)
+    }
+    if d == 72 {                       // %H
+        return padZero(p[PART_HOUR], 2)
+    }
+    if d == 73 {                       // %I
+        int h12 = p[PART_HOUR] % 12
+        if h12 == 0 {
+            h12 = 12
+        }
+        return padZero(h12, 2)
+    }
+    if d == 77 {                       // %M
+        return padZero(p[PART_MIN], 2)
+    }
+    if d == 83 {                       // %S
+        return padZero(p[PART_SEC], 2)
+    }
+    if d == 102 {                      // %f
+        return padZero(p[PART_MS], 3)
+    }
+    if d == 112 {                      // %p
+        if p[PART_HOUR] < 12 {
+            return "AM"
+        }
+        return "PM"
+    }
+    if d == 97 {                       // %a
+        return weekdayShort(p[PART_WEEKDAY])
+    }
+    if d == 65 {                       // %A
+        return weekdayFull(p[PART_WEEKDAY])
+    }
+    if d == 98 {                       // %b
+        return monthShort(p[PART_MONTH])
+    }
+    if d == 66 {                       // %B
+        return monthFull(p[PART_MONTH])
+    }
+    if d == 106 {                      // %j
+        return padZero(p[PART_YDAY] + 1, 3)
+    }
+    if d == 119 {                      // %w
+        return std.strconv.itoa(p[PART_WEEKDAY])
+    }
+    if d == 117 {                      // %u
+        int iso = p[PART_WEEKDAY]
+        if iso == 0 {
+            iso = 7
+        }
+        return std.strconv.itoa(iso)
+    }
+    if d == 122 {                      // %z
+        return formatZone(p[PART_ZONE], false)
+    }
+    if d == 115 {                      // %s
+        return std.strconv.itoa(floorDiv(ms, 1000))
+    }
+    if d == 110 {                      // %n
+        return "\n"
+    }
+    if d == 116 {                      // %t
+        return "\t"
+    }
+    if d == 37 {                       // %%
+        return "%"
+    }
+    return "%" + dtext
+}
+
+/**
+ * 函数名：formatCore
+ * 功能：以分量数组为数据源，按布局串格式化时间（本地/UTC 共用内核）
+ * 输入参数：ms (int) - Unix 毫秒（供 %s）；p (int[]) - 10 项分量数组；
+ *          layout (string) - 格式布局串（由本函数消费）
+ * 输出参数：string - 格式化结果
+ * 修订日期：2026-12-24
+ */
+string formatCore(int ms, int[] p, string layout) {
+    string ex = expandLayout(layout)
+    string[] out = []
+    int i = 0
+    int n = ex.len()
+    for i < n {
+        int cp = (ex.codepointAt(i) ?? -1)
+        if cp == 37 {
+            if i + 1 >= n {
+                out.push("%")
+                i = i + 1
+            } else {
+                int d = (ex.codepointAt(i + 1) ?? -1)
+                out.push(formatDirective(ms, p, d, ex.mid(i + 1, 1)))
+                i = i + 2
+            }
+        } else {
+            int start = i
+            for i < n {
+                if (ex.codepointAt(i) ?? -1) == 37 {
+                    break
+                }
+                i = i + 1
+            }
+            out.push(ex.mid(start, i - start))
+        }
+    }
+    return std.string.join(out, "")
+}
+
+/**
+ * 函数名：readDigits
+ * 功能：从位置 pos 读取连续十进制数字（供 parseTime 内部调用）
+ * 输入参数：s (ref string) - 输入串（借用，不消费）；pos (ref int) - 起始位置，成功后推进；
+ *          minDigits (int) - 最少位数；maxDigits (int) - 最多位数
+ * 输出参数：int - 解析值；不足 minDigits 返回 -1（pos 不变）
+ * 修订日期：2026-12-24
+ */
+int readDigits(ref string s, ref int pos, int minDigits, int maxDigits) {
+    int p = pos
+    int n = s.len()
+    int val = 0
+    int cnt = 0
+    for p < n {
+        if cnt >= maxDigits {
+            break
+        }
+        int cp = (s.codepointAt(p) ?? -1)
+        if cp < 48 || cp > 57 {
+            break
+        }
+        val = val * 10 + (cp - 48)
+        cnt = cnt + 1
+        p = p + 1
+    }
+    if cnt < minDigits {
+        return -1
+    }
+    pos = p
+    return val
+}
+
+/**
+ * 函数名：skipSpacesAt
+ * 功能：跳过输入串 pos 处的连续空白（空格/制表符）
+ * 输入参数：s (ref string) - 输入串（借用）；pos (int) - 起始位置
+ * 输出参数：int - 跳过后的位置
+ * 修订日期：2026-12-24
+ */
+int skipSpacesAt(ref string s, int pos) {
+    int p = pos
+    int n = s.len()
+    for p < n {
+        int cp = (s.codepointAt(p) ?? -1)
+        if cp == 32 || cp == 9 {
+            p = p + 1
+        } else {
+            break
+        }
+    }
+    return p
+}
+
+/**
+ * 函数名：readMonthName
+ * 功能：从 pos 读取月份英文名（简称或全称），成功后推进 pos
+ * 输入参数：s (ref string) - 输入串（借用）；pos (ref int) - 位置；full (bool) - true 匹配全称
+ * 输出参数：int - 月份 1-12；未匹配返回 -1
+ * 修订日期：2026-12-24
+ */
+int readMonthName(ref string s, ref int pos, bool full) {
+    int m = 1
+    for m <= 12 {
+        string name = monthShort(m)
+        if full {
+            name = monthFull(m)
+        }
+        if pos + name.len() <= s.len() {
+            if s.mid(pos, name.len()).equalFold(name) {
+                pos = pos + name.len()
+                return m
+            }
+        }
+        m = m + 1
+    }
+    return -1
+}
+
+/**
+ * 函数名：skipWeekdayName
+ * 功能：从 pos 读取星期英文名（简称或全称），成功后推进 pos（不校验与日期是否一致）
+ * 输入参数：s (ref string) - 输入串（借用）；pos (ref int) - 位置；full (bool) - true 匹配全称
+ * 输出参数：bool - true 表示匹配成功
+ * 修订日期：2026-12-24
+ */
+bool skipWeekdayName(ref string s, ref int pos, bool full) {
+    int w = 0
+    for w < 7 {
+        string name = weekdayShort(w)
+        if full {
+            name = weekdayFull(w)
+        }
+        if pos + name.len() <= s.len() {
+            if s.mid(pos, name.len()).equalFold(name) {
+                pos = pos + name.len()
+                return true
+            }
+        }
+        w = w + 1
+    }
+    return false
+}
+
+
+// ================================================================
+// 模块级函数（camelCase 命名）
+// ================================================================
 
 /**
  * 函数名：nowMs
  * 功能：返回当前时间的毫秒时间戳（Unix 时间戳，整数）
  * 输入参数：无
  * 输出参数：int - 当前时间的毫秒时间戳
- * 修订日期：2026-11-27
+ * 修订日期：2026-12-24
  */
 int nowMs() {
     unsafe {
@@ -56,7 +535,7 @@ int nowMs() {
  * 功能：返回当前的 time 值
  * 输入参数：无
  * 输出参数：time - 当前时间值
- * 修订日期：2026-11-27
+ * 修订日期：2026-12-24
  */
 time now() {
     unsafe {
@@ -67,9 +546,9 @@ time now() {
 /**
  * 函数名：sleep
  * 功能：休眠指定的毫秒数
- * 输入参数：ms (int) - 休眠毫秒数
+ * 输入参数：ms (int) - 休眠毫秒数（<=0 直接返回）
  * 输出参数：无
- * 修订日期：2026-11-27
+ * 修订日期：2026-12-24
  */
 void sleep(int ms) {
     unsafe {
@@ -79,10 +558,10 @@ void sleep(int ms) {
 
 /**
  * 函数名：unix
- * 功能：根据秒和纳秒构造 time 值
+ * 功能：根据秒和纳秒构造 time 值（负纳秒按向下取整归一到毫秒）
  * 输入参数：sec (int) - 秒；nsec (int) - 纳秒
  * 输出参数：time - 构造的时间值
- * 修订日期：2026-11-27
+ * 修订日期：2026-12-24
  */
 time unix(int sec, int nsec) {
     unsafe {
@@ -95,7 +574,7 @@ time unix(int sec, int nsec) {
  * 功能：根据毫秒时间戳构造 time 值
  * 输入参数：ms (int) - 毫秒时间戳
  * 输出参数：time - 构造的时间值
- * 修订日期：2026-11-27
+ * 修订日期：2026-12-24
  */
 time unixMilli(int ms) {
     unsafe {
@@ -108,7 +587,7 @@ time unixMilli(int ms) {
  * 功能：根据毫秒时间戳构造 time 值（与 unixMilli 相同）
  * 输入参数：ms (int) - 毫秒时间戳
  * 输出参数：time - 构造的时间值
- * 修订日期：2026-11-27
+ * 修订日期：2026-12-24
  */
 time fromUnixMs(int ms) {
     unsafe {
@@ -118,10 +597,10 @@ time fromUnixMs(int ms) {
 
 /**
  * 函数名：unixMicro
- * 功能：根据微秒时间戳构造 time 值
+ * 功能：根据微秒时间戳构造 time 值（向负无穷取整到毫秒）
  * 输入参数：us (int) - 微秒时间戳
  * 输出参数：time - 构造的时间值
- * 修订日期：2026-11-27
+ * 修订日期：2026-12-24
  */
 time unixMicro(int us) {
     unsafe {
@@ -131,10 +610,10 @@ time unixMicro(int us) {
 
 /**
  * 函数名：unixNano
- * 功能：根据纳秒时间戳构造 time 值
+ * 功能：根据纳秒时间戳构造 time 值（向负无穷取整到毫秒）
  * 输入参数：nsec (int) - 纳秒时间戳
  * 输出参数：time - 构造的时间值
- * 修订日期：2026-11-27
+ * 修订日期：2026-12-24
  */
 time unixNano(int nsec) {
     unsafe {
@@ -147,7 +626,7 @@ time unixNano(int nsec) {
  * 功能：返回从 t 到现在经过的毫秒数
  * 输入参数：t (time) - 起始时间值
  * 输出参数：int - 经过的毫秒数
- * 修订日期：2026-11-27
+ * 修订日期：2026-12-24
  */
 int since(time t) {
     unsafe {
@@ -157,23 +636,38 @@ int since(time t) {
 
 /**
  * 函数名：date
- * 功能：根据日期时间构造 time 值
- * 输入参数：year (int) - 年；month (int) - 月；day (int) - 日；hour (int) - 时；min (int) - 分；sec (int) - 秒；nsec (int) - 纳秒
- * 输出参数：time - 构造的时间值
- * 修订日期：2026-11-27
+ * 功能：按 UTC 组装年月日时分秒纳秒为 time（O(1) 历法换算，越界字段自动归一化）
+ * 输入参数：year (int) - 年；month (int) - 月（越界折算到年）；day (int) - 日；
+ *          hour (int) - 时；min (int) - 分；sec (int) - 秒；nsec (int) - 纳秒
+ * 输出参数：time - 构造的时间值（UTC 无时区偏移）
+ * 修订日期：2026-12-24
  */
 time date(int year, int month, int day, int hour, int min, int sec, int nsec) {
     unsafe {
-        return ax_time_date(year, month, day, hour, min, sec, nsec)
+        return ax_time_make(year, month, day, hour, min, sec, nsec, 0)
+    }
+}
+
+/**
+ * 函数名：dateLocal
+ * 功能：按本地时区组装年月日时分秒纳秒为 time（mktime，自动判定夏令时，越界字段归一化）
+ * 输入参数：year (int) - 年；month (int) - 月；day (int) - 日；hour (int) - 时；
+ *          min (int) - 分；sec (int) - 秒；nsec (int) - 纳秒
+ * 输出参数：time - 构造的时间值（本地时间对应的 Unix 毫秒）
+ * 修订日期：2026-12-24
+ */
+time dateLocal(int year, int month, int day, int hour, int min, int sec, int nsec) {
+    unsafe {
+        return ax_time_make(year, month, day, hour, min, sec, nsec, 1)
     }
 }
 
 /**
  * 函数名：until
- * 功能：返回从现在到 t 的剩余毫秒数
+ * 功能：返回从现在到 t 的剩余毫秒数（t 在过去为负）
  * 输入参数：t (time) - 目标时间值
  * 输出参数：int - 剩余毫秒数
- * 修订日期：2026-11-27
+ * 修订日期：2026-12-24
  */
 int until(time t) {
     unsafe {
@@ -182,24 +676,11 @@ int until(time t) {
 }
 
 /**
- * 函数名：toString
- * 功能：按 "YYYY-MM-DD HH:MM:SS" 格式将毫秒时间戳格式化为字符串
- * 输入参数：ms (int) - Unix 毫秒时间戳
- * 输出参数：string - 格式化后的时间字符串
- * 修订日期：2026-11-30
- */
-string toString(int ms) {
-    unsafe {
-        return ax_time_to_str(ms)
-    }
-}
-
-/**
  * 函数名：round
- * 功能：将时间 t 四舍五入到 d 毫秒间隔的最近整数倍（d <= 0 时返回 t 本身）
+ * 功能：将时间 t 四舍五入到 d 毫秒间隔的最近整数倍（半数远离零，d <= 0 返回 t）
  * 输入参数：t (time) - 起始时间值；d (int) - 间隔毫秒数
  * 输出参数：time - 舍入后的时间值
- * 修订日期：2026-11-30
+ * 修订日期：2026-12-24
  */
 time round(time t, int d) {
     unsafe {
@@ -209,13 +690,544 @@ time round(time t, int d) {
 
 /**
  * 函数名：truncate
- * 功能：将时间 t 向零截断到 d 毫秒间隔的整数倍（d <= 0 时返回 t 本身）
+ * 功能：将时间 t 向零截断到 d 毫秒间隔的整数倍（d <= 0 返回 t）
  * 输入参数：t (time) - 起始时间值；d (int) - 间隔毫秒数
  * 输出参数：time - 截断后的时间值
- * 修订日期：2026-11-30
+ * 修订日期：2026-12-24
  */
 time truncate(time t, int d) {
     unsafe {
         return ax_time_truncate(t, d)
     }
+}
+
+// ---------- 反向换算（time -> 整数时间戳） ----------
+
+/**
+ * 函数名：unixSeconds
+ * 功能：返回 t 对应的 Unix 秒时间戳（对负时间戳向下取整）
+ * 输入参数：t (time) - 时间值
+ * 输出参数：int - Unix 秒时间戳
+ * 修订日期：2026-12-24
+ */
+int unixSeconds(time t) {
+    return floorDiv(t.unixMs(), 1000)
+}
+
+/**
+ * 函数名：unixMillis
+ * 功能：返回 t 对应的 Unix 毫秒时间戳（等价于 t.unixMs()）
+ * 输入参数：t (time) - 时间值
+ * 输出参数：int - Unix 毫秒时间戳
+ * 修订日期：2026-12-24
+ */
+int unixMillis(time t) {
+    return t.unixMs()
+}
+
+/**
+ * 函数名：unixMicros
+ * 功能：返回 t 对应的 Unix 微秒时间戳（毫秒精度 ×1000，大时间值注意溢出）
+ * 输入参数：t (time) - 时间值
+ * 输出参数：int - Unix 微秒时间戳
+ * 修订日期：2026-12-24
+ */
+int unixMicros(time t) {
+    return t.unixMs() * 1000
+}
+
+/**
+ * 函数名：unixNanos
+ * 功能：返回 t 对应的 Unix 纳秒时间戳（毫秒精度 ×1000000，仅约 ±292 年范围内不溢出）
+ * 输入参数：t (time) - 时间值
+ * 输出参数：int - Unix 纳秒时间戳
+ * 修订日期：2026-12-24
+ */
+int unixNanos(time t) {
+    return t.unixMs() * 1000000
+}
+
+// ---------- 分量拆解 ----------
+
+/**
+ * 函数名：parts
+ * 功能：把 t 拆解为本地时区 10 项分量数组
+ * 输入参数：t (time) - 时间值
+ * 输出参数：int[] - [年, 月1-12, 日1-31, 时0-23, 分0-59, 秒0-59, 毫秒0-999,
+ *            星期0=周日, 年内天数0起, 时区偏移秒]
+ * 修订日期：2026-12-24
+ */
+int[] parts(time t) {
+    int ms = t.unixMs()
+    unsafe {
+        return ax_time_parts(ms, 0)
+    }
+}
+
+/**
+ * 函数名：utcParts
+ * 功能：把 t 拆解为 UTC 10 项分量数组（时区偏移恒为 0）
+ * 输入参数：t (time) - 时间值
+ * 输出参数：int[] - 布局同 parts()，各字段为 UTC 值
+ * 修订日期：2026-12-24
+ */
+int[] utcParts(time t) {
+    int ms = t.unixMs()
+    unsafe {
+        return ax_time_parts(ms, 1)
+    }
+}
+
+// ---------- 格式化 ----------
+
+/**
+ * 函数名：formatTime
+ * 功能：按布局串格式化 t 的本地时间（布局指令见文件头与文档）
+ * 输入参数：t (time) - 时间值；layout (string) - 格式布局串（空串按默认 "%Y-%m-%d %H:%M:%S"）
+ * 输出参数：string - 格式化后的字符串
+ * 修订日期：2026-12-24
+ */
+string formatTime(time t, string layout) {
+    int ms = t.unixMs()
+    int[] p = parts(t)
+    if layout.len() == 0 {
+        return formatCore(ms, p, "%Y-%m-%d %H:%M:%S")
+    }
+    return formatCore(ms, p, layout)
+}
+
+/**
+ * 函数名：formatTimeUTC
+ * 功能：按布局串格式化 t 的 UTC 时间
+ * 输入参数：t (time) - 时间值；layout (string) - 格式布局串（空串按默认 "%Y-%m-%d %H:%M:%S"）
+ * 输出参数：string - 格式化后的字符串（%z 恒为 +0000）
+ * 修订日期：2026-12-24
+ */
+string formatTimeUTC(time t, string layout) {
+    int ms = t.unixMs()
+    int[] p = utcParts(t)
+    if layout.len() == 0 {
+        return formatCore(ms, p, "%Y-%m-%d %H:%M:%S")
+    }
+    return formatCore(ms, p, layout)
+}
+
+/**
+ * 函数名：toString
+ * 功能：按 "YYYY-MM-DD HH:MM:SS" 格式将毫秒时间戳格式化为本地时间字符串
+ * 输入参数：ms (int) - Unix 毫秒时间戳
+ * 输出参数：string - 格式化后的时间字符串
+ * 修订日期：2026-12-24
+ */
+string toString(int ms) {
+    return formatTime(unixMilli(ms), "%Y-%m-%d %H:%M:%S")
+}
+
+/**
+ * 函数名：toStringUTC
+ * 功能：按 "YYYY-MM-DD HH:MM:SS" 格式将 time 格式化为 UTC 时间字符串
+ * 输入参数：t (time) - 时间值
+ * 输出参数：string - 格式化后的 UTC 时间字符串
+ * 修订日期：2026-12-24
+ */
+string toStringUTC(time t) {
+    return formatTimeUTC(t, "%Y-%m-%d %H:%M:%S")
+}
+
+/**
+ * 函数名：isoString
+ * 功能：把 t 格式化为 ISO 8601 本地时间串（含毫秒与时区偏移，如 2026-12-24T08:16:14.123+08:00）
+ * 输入参数：t (time) - 时间值
+ * 输出参数：string - ISO 8601 字符串
+ * 修订日期：2026-12-24
+ */
+string isoString(time t) {
+    int ms = t.unixMs()
+    int[] p = parts(t)
+    string base = formatCore(ms, p, "%Y-%m-%dT%H:%M:%S.%f")
+    return base + formatZone(p[PART_ZONE], true)
+}
+
+// ---------- 解析 ----------
+
+/**
+ * 函数名：parseTime
+ * 功能：按布局串解析时间字符串（成功返回 ok(time)，失败 throw 错误）
+ * 输入参数：s (string) - 待解析字符串；layout (string) - 布局串（均由本函数消费）
+ * 输出参数：result<time> - 成功为 ok(time)；解析失败为 error.Invalid（消息含具体原因）
+ * 修订日期：2026-12-24
+ * 注：支持指令 %Y %y %m %d %e %H %I %M %S %f %p %z %s %b %B %a %A %F %T %R %D %% %n %t；
+ *     未出现 %z 时按本地时区解释，出现 %z（+HHMM/+HH:MM/Z）时按该偏移换算；
+ *     %s 按 Unix 秒直接取时间（忽略日期字段）；默认值 1970-01-01 00:00:00.000；
+ *     数字段允许少位（如 %m 接受 "1" 与 "01"）；布局空白匹配输入 0+ 空白；
+ *     解析必须消费完全部输入，否则失败。
+ *     失败通过 `throw "..."` 自动包装为 error.Invalid；调用方可 try/catch 捕获。
+ */
+result<time> parseTime(string s, string layout) {
+    string lay = expandLayout(layout)
+    int slen = s.len()
+    int llen = lay.len()
+    int si = 0
+    int li = 0
+    int year = 1970
+    int month = 1
+    int day = 1
+    int hour = 0
+    int minute = 0
+    int second = 0
+    int millis = 0
+    int use12 = 0
+    int hour12 = 0
+    int isPm = 0
+    int tzPresent = 0
+    int tzOffset = 0
+    int hasEpoch = 0
+    int epochSec = 0
+
+    for li < llen {
+        int lcp = (lay.codepointAt(li) ?? -1)
+        if lcp == 37 {
+            if li + 1 >= llen {
+                throw "parseTime: 布局串以 % 结尾"
+            }
+            int d = (lay.codepointAt(li + 1) ?? -1)
+            li = li + 2
+            if d == 89 {                     // %Y
+                int v = readDigits(&mut s, &mut si, 1, 9)
+                if v < 0 {
+                    throw "parseTime: %Y 需要年份数字"
+                }
+                year = v
+            } else if d == 121 {              // %y
+                int v = readDigits(&mut s, &mut si, 1, 2)
+                if v < 0 {
+                    throw "parseTime: %y 需要两位年份数字"
+                }
+                if v < 70 {
+                    year = 2000 + v
+                } else {
+                    year = 1900 + v
+                }
+            } else if d == 109 {              // %m
+                int v = readDigits(&mut s, &mut si, 1, 2)
+                if v < 1 || v > 12 {
+                    throw "parseTime: %m 月份无效（需 1-12）"
+                }
+                month = v
+            } else if d == 100 {              // %d
+                int v = readDigits(&mut s, &mut si, 1, 2)
+                if v < 1 || v > 31 {
+                    throw "parseTime: %d 日期无效（需 1-31）"
+                }
+                day = v
+            } else if d == 101 {              // %e
+                si = skipSpacesAt(&mut s, si)
+                int v = readDigits(&mut s, &mut si, 1, 2)
+                if v < 1 || v > 31 {
+                    throw "parseTime: %e 日期无效（需 1-31）"
+                }
+                day = v
+            } else if d == 72 {               // %H
+                int v = readDigits(&mut s, &mut si, 1, 2)
+                if v < 0 || v > 23 {
+                    throw "parseTime: %H 小时无效（需 0-23）"
+                }
+                hour = v
+                use12 = 0
+            } else if d == 73 {               // %I
+                int v = readDigits(&mut s, &mut si, 1, 2)
+                if v < 1 || v > 12 {
+                    throw "parseTime: %I 小时无效（需 1-12）"
+                }
+                hour12 = v
+                use12 = 1
+            } else if d == 77 {               // %M
+                int v = readDigits(&mut s, &mut si, 1, 2)
+                if v < 0 || v > 59 {
+                    throw "parseTime: %M 分钟无效（需 0-59）"
+                }
+                minute = v
+            } else if d == 83 {               // %S
+                int v = readDigits(&mut s, &mut si, 1, 2)
+                if v < 0 || v > 60 {
+                    throw "parseTime: %S 秒无效（需 0-60）"
+                }
+                if v == 60 {
+                    v = 59
+                }
+                second = v
+            } else if d == 102 {              // %f
+                int cnt = 0
+                int msVal = 0
+                for si < slen {
+                    if cnt >= 9 {
+                        break
+                    }
+                    int cp = (s.codepointAt(si) ?? -1)
+                    if cp < 48 || cp > 57 {
+                        break
+                    }
+                    if cnt < 3 {
+                        msVal = msVal * 10 + (cp - 48)
+                    }
+                    cnt = cnt + 1
+                    si = si + 1
+                }
+                if cnt == 0 {
+                    throw "parseTime: %f 需要小数秒数字"
+                }
+                for cnt < 3 {
+                    msVal = msVal * 10
+                    cnt = cnt + 1
+                }
+                millis = msVal
+            } else if d == 112 {              // %p
+                string two = s.mid(si, 2)
+                string up = two.upper()
+                if up == "AM" {
+                    isPm = 0
+                    si = si + 2
+                } else if up == "PM" {
+                    isPm = 1
+                    si = si + 2
+                } else {
+                    throw "parseTime: %p 需要 AM 或 PM"
+                }
+            } else if d == 122 {              // %z
+                if si >= slen {
+                    throw "parseTime: %z 缺少时区偏移"
+                }
+                int cp = (s.codepointAt(si) ?? -1)
+                if cp == 90 || cp == 122 {    // Z / z
+                    tzPresent = 1
+                    tzOffset = 0
+                    si = si + 1
+                } else {
+                    int sign = 1
+                    if cp == 43 {             // '+'
+                        sign = 1
+                        si = si + 1
+                    } else if cp == 45 {      // '-'
+                        sign = -1
+                        si = si + 1
+                    } else {
+                        throw "parseTime: %z 时区偏移符号无效（需 + 或 -）"
+                    }
+                    int hh = readDigits(&mut s, &mut si, 2, 2)
+                    if hh < 0 || hh > 23 {
+                        throw "parseTime: %z 时区偏移小时无效（需 00-23）"
+                    }
+                    if si < slen {
+                        if (s.codepointAt(si) ?? -1) == 58 {
+                            si = si + 1
+                        }
+                    }
+                    int mm = readDigits(&mut s, &mut si, 2, 2)
+                    if mm < 0 || mm > 59 {
+                        throw "parseTime: %z 时区偏移分钟无效（需 00-59）"
+                    }
+                    tzPresent = 1
+                    tzOffset = sign * (hh * 3600 + mm * 60)
+                }
+            } else if d == 115 {              // %s
+                int sign = 1
+                if si < slen {
+                    if (s.codepointAt(si) ?? -1) == 45 {
+                        sign = -1
+                        si = si + 1
+                    }
+                }
+                int v = readDigits(&mut s, &mut si, 1, 12)
+                if v < 0 {
+                    throw "parseTime: %s 需要 Unix 秒数字"
+                }
+                epochSec = sign * v
+                hasEpoch = 1
+            } else if d == 98 {               // %b
+                int m = readMonthName(&mut s, &mut si, false)
+                if m < 0 {
+                    throw "parseTime: %b 月份缩写无效"
+                }
+                month = m
+            } else if d == 66 {               // %B
+                int m = readMonthName(&mut s, &mut si, true)
+                if m < 0 {
+                    throw "parseTime: %B 月份全称无效"
+                }
+                month = m
+            } else if d == 97 {               // %a
+                if !skipWeekdayName(&mut s, &mut si, false) {
+                    throw "parseTime: %a 星期缩写无效"
+                }
+            } else if d == 65 {               // %A
+                if !skipWeekdayName(&mut s, &mut si, true) {
+                    throw "parseTime: %A 星期全称无效"
+                }
+            } else if d == 37 {               // %%
+                if si >= slen {
+                    throw "parseTime: %% 需要字面量 %"
+                }
+                if (s.codepointAt(si) ?? -1) != 37 {
+                    throw "parseTime: %% 需要字面量 %"
+                }
+                si = si + 1
+            } else if d == 110 {              // %n
+                si = skipSpacesAt(&mut s, si)
+            } else if d == 116 {              // %t
+                si = skipSpacesAt(&mut s, si)
+            } else {
+                throw "parseTime: 未知的布局指令"
+            }
+        } else {
+            if lcp == 32 || lcp == 9 {
+                li = li + 1
+                si = skipSpacesAt(&mut s, si)
+            } else {
+                if si >= slen {
+                    throw "parseTime: 输入提前结束"
+                }
+                if (s.codepointAt(si) ?? -1) != lcp {
+                    throw "parseTime: 字面量不匹配"
+                }
+                si = si + 1
+                li = li + 1
+            }
+        }
+    }
+
+    if si < slen {
+        throw "parseTime: 输入末尾有多余字符"
+    }
+
+    if hasEpoch == 1 {
+        time epoch = unixMilli(epochSec * 1000 + millis)
+        return ok(epoch)
+    }
+
+    if use12 == 1 {
+        if isPm == 1 {
+            if hour12 < 12 {
+                hour = hour12 + 12
+            } else {
+                hour = 12
+            }
+        } else {
+            if hour12 == 12 {
+                hour = 0
+            } else {
+                hour = hour12
+            }
+        }
+    }
+
+    int dim = daysInMonth(year, month)
+    if dim <= 0 || day > dim {
+        throw "parseTime: 日期无效（超出该月天数）"
+    }
+
+    int nsec = millis * 1000000
+    if tzPresent == 1 {
+        time base = date(year, month, day, hour, minute, second, nsec)
+        time shifted = unixMilli(base.unixMs() - tzOffset * 1000)
+        return ok(shifted)
+    }
+    time local = dateLocal(year, month, day, hour, minute, second, nsec)
+    return ok(local)
+}
+
+// ---------- 历法辅助 ----------
+
+/**
+ * 函数名：isLeapYear
+ * 功能：判断公历年份是否为闰年（能被 4 整除且不能被 100 整除，或能被 400 整除）
+ * 输入参数：year (int) - 年份
+ * 输出参数：bool - true 表示闰年
+ * 修订日期：2026-12-24
+ */
+bool isLeapYear(int year) {
+    if year % 400 == 0 {
+        return true
+    }
+    if year % 100 == 0 {
+        return false
+    }
+    return year % 4 == 0
+}
+
+/**
+ * 函数名：daysInMonth
+ * 功能：返回指定年月的天数
+ * 输入参数：year (int) - 年份；month (int) - 月份（1-12）
+ * 输出参数：int - 该月天数（28-31）；month 越界返回 0
+ * 修订日期：2026-12-24
+ */
+int daysInMonth(int year, int month) {
+    if month < 1 || month > 12 {
+        return 0
+    }
+    if month == 2 {
+        if isLeapYear(year) {
+            return 29
+        }
+        return 28
+    }
+    if month == 4 || month == 6 || month == 9 || month == 11 {
+        return 30
+    }
+    return 31
+}
+
+// ---------- 时长格式化 ----------
+
+/**
+ * 函数名：formatDuration
+ * 功能：把毫秒时长格式化为 Go 风格可读字符串（如 "1h2m3s"、"1m30s"、"1.5s"、"250ms"）
+ * 输入参数：ms (int) - 毫秒数（可负，负号前置）
+ * 输出参数：string - 格式化后的时长字符串；0 返回 "0s"
+ * 修订日期：2026-12-24
+ */
+string formatDuration(int ms) {
+    if ms == 0 {
+        return "0s"
+    }
+    bool neg = ms < 0
+    int v = ms
+    if neg {
+        v = -v
+    }
+    string body = ""
+    if v < 1000 {
+        body = std.strconv.itoa(v) + "ms"
+    } else {
+        int totalSec = v / 1000
+        int frac = v % 1000
+        int h = totalSec / 3600
+        int m = (totalSec % 3600) / 60
+        int sec = totalSec % 60
+        string[] out = []
+        if h > 0 {
+            out.push(std.strconv.itoa(h) + "h")
+        }
+        if h > 0 || m > 0 {
+            out.push(std.strconv.itoa(m) + "m")
+        }
+        string secPart = std.strconv.itoa(sec)
+        if frac > 0 {
+            string fs = padZero(frac, 3)
+            for fs.len() > 0 {
+                if fs.endsWith("0") {
+                    fs = fs.mid(0, fs.len() - 1)
+                } else {
+                    break
+                }
+            }
+            secPart = secPart + "." + fs
+        }
+        out.push(secPart + "s")
+        body = std.string.join(out, "")
+    }
+    if neg {
+        return "-" + body
+    }
+    return body
 }

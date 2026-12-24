@@ -1,14 +1,19 @@
-// axc/std/string.ax —— axlang 标准库 string 模块（ax 语法源码）
-// [CORE] 核心标准库：必须扎实，E7013 零泄漏
-// 与用户库一样，由 ax 编译器直接解析，生成对应的 C 源码供 gcc 编译。
-//
-// 对标 Go strings / C string.h / C ctype.h。ax 层仅包装 axrt C 字符串原语，
-// 通过 extern "C" 声明 + unsafe 块调用，不引入 ax 编译器内建能力。
-//
-// string 为 axlang 内建类型，ax 源码层直接操作 string 值，C 层对应 ax_str。
-//
-// 导出函数命名采用 camelCase 风格，如 compare / contains / indexOf。
-// ax 代码中通过 std.string.compare("a", "b") 调用。
+/**
+ * axc/std/string.ax —— axlang 标准库 string 模块（ax 语法源码）
+ * [CORE] 核心标准库：必须扎实，E7013 零泄漏
+ *
+ * 对标 Go strings / C string.h / C ctype.h。ax 层仅包装 axrt C 字符串原语，
+ * 通过 extern "C" 声明 + unsafe 块调用，不引入 ax 编译器内建能力。
+ *
+ * string 为 axlang 内建类型，ax 源码层直接操作 string 值，C 层对应 ax_str。
+ *
+ * 导出函数命名采用 camelCase 风格，如 compare / contains / indexOf。
+ * ax 代码中通过 std.string.compare("a", "b") 调用。
+ *
+ * 修订日期：2026-12-24 —— 重写：join 改用 C 层 ax_str_join（O(n)）；
+ * trimPrefix/trimSuffix/trimLeft/trimRight/fields 改用 ax_str_slice_cp 单次切片，
+ * 消除循环内逐字符拼接；codepointAt 直连 ax_str_codepoint_at；新增 slice。
+ */
 
 extern "C" {
     int ax_str_cmp(string a, string b);
@@ -29,6 +34,9 @@ extern "C" {
     int32 ax_str_is_lower(string s);
     int32 ax_str_is_upper(string s);
     int32 ax_str_is_alnum(string s);
+
+    /* 按码点区间 [from, to) 切片（单次分配，O(n)） */
+    string ax_str_slice_cp(string s, int from, int to);
 
     /* 扩展：按 UTF-8 码点判断是否包含指定码点（对标 Go strings.ContainsRune） */
     int32 ax_str_contains_rune(string s, int cp);
@@ -403,6 +411,19 @@ string at(string s, int i) {
 }
 
 /**
+ * 函数名：slice
+ * 功能：按码点区间 [from, to) 截取子串，单次分配 O(n)
+ * 输入参数：s (string) - 主字符串；from (int) - 起始码点索引；to (int) - 结束码点索引（不含）
+ * 输出参数：string - 截取的子串；from>to 或越界时按 C 层规则截断
+ * 修订日期：2026-12-24
+ */
+string slice(string s, int from, int to) {
+    unsafe {
+        return ax_str_slice_cp(s, from, to)
+    }
+}
+
+/**
  * 函数名：split
  * 功能：按分隔符 sep 分割字符串 s，返回子字符串数组
  * 输入参数：s (string) - 待分割的字符串；sep (string) - 分隔符
@@ -411,9 +432,9 @@ string at(string s, int i) {
  */
 string[] split(string s, string sep) {
     if sep.len() == 0 {
-        var result: string[] = [""]
+        string[] result = [""]
         result.resize(0)
-        var n= s.len()
+        int n = s.len()
         for i in 0..n {
             result.push(charAt(s, i))
         }
@@ -427,28 +448,28 @@ string[] split(string s, string sep) {
  * 功能：按空白字符分割字符串 s，返回非空字段数组（对标 Go strings.Fields）
  * 输入参数：s (string) - 待分割的字符串
  * 输出参数：string[] - 非空字段数组
- * 修订日期：2026-12-20
+ * 修订日期：2026-12-24 —— 改用 ax_str_slice_cp 按区间切片，消除逐字符拼接
  */
 string[] fields(string s) {
-    var result: string[] = [""]
+    string[] result = [""]
     result.resize(0)
-    var n= s.len()
-    var i= 0
+    int n = s.len()
+    int i = 0
     for i < n {
         if isSpaceRune(codepointAt(s, i)) {
             i++
             continue
         }
-        // 收集一个非空白字段
-        var field= ""
+        int start = i
         for i < n {
             if isSpaceRune(codepointAt(s, i)) {
                 break
             }
-            field = field + charAt(s, i)
             i++
         }
-        result.push(field)
+        unsafe {
+            result.push(ax_str_slice_cp(s, start, i))
+        }
     }
     return result
 }
@@ -458,18 +479,13 @@ string[] fields(string s) {
  * 功能：若字符串 s 以 prefix 开头，去掉前缀并返回剩余部分；否则返回 s 原样
  * 输入参数：s (string) - 待处理的字符串；prefix (string) - 前缀
  * 输出参数：string - 去掉前缀后的字符串，或原字符串
- * 修订日期：2026-12-20
+ * 修订日期：2026-12-24 —— 改用 ax_str_slice_cp 单次切片
  */
 string trimPrefix(string s, string prefix) {
     if startsWith(s, prefix) {
-        var result= ""
-        var n= s.len()
-        var pLen= prefix.len()
-        for i in pLen..n {
-            var ch= s.at(i) ?? ""
-            result = result + ch
+        unsafe {
+            return ax_str_slice_cp(s, prefix.len(), s.len())
         }
-        return result
     }
     return s
 }
@@ -479,18 +495,13 @@ string trimPrefix(string s, string prefix) {
  * 功能：若字符串 s 以 suffix 结尾，去掉后缀并返回剩余部分；否则返回 s 原样
  * 输入参数：s (string) - 待处理的字符串；suffix (string) - 后缀
  * 输出参数：string - 去掉后缀后的字符串，或原字符串
- * 修订日期：2026-12-20
+ * 修订日期：2026-12-24 —— 改用 ax_str_slice_cp 单次切片
  */
 string trimSuffix(string s, string suffix) {
     if endsWith(s, suffix) {
-        var result= ""
-        var n= s.len()
-        var sufLen= suffix.len()
-        for i in 0..(n - sufLen) {
-            var ch= s.at(i) ?? ""
-            result = result + ch
+        unsafe {
+            return ax_str_slice_cp(s, 0, s.len() - suffix.len())
         }
-        return result
     }
     return s
 }
@@ -500,23 +511,20 @@ string trimSuffix(string s, string suffix) {
  * 功能：去掉字符串 s 左侧所有在 cutset 中的字符（对标 Go strings.TrimLeft）
  * 输入参数：s (string) - 待处理的字符串；cutset (string) - 字符集
  * 输出参数：string - 去掉左侧字符后的字符串
- * 修订日期：2026-12-20
+ * 修订日期：2026-12-24 —— 改用 ax_str_slice_cp 单次切片
  */
 string trimLeft(string s, string cutset) {
-    var n= s.len()
-    var i= 0
+    int n = s.len()
+    int i = 0
     for i < n {
         if !containsRune(cutset, codepointAt(s, i)) {
             break
         }
         i++
     }
-    var result= ""
-    for i < n {
-        result = result + charAt(s, i)
-        i++
+    unsafe {
+        return ax_str_slice_cp(s, i, n)
     }
-    return result
 }
 
 /**
@@ -524,24 +532,20 @@ string trimLeft(string s, string cutset) {
  * 功能：去掉字符串 s 右侧所有在 cutset 中的字符（对标 Go strings.TrimRight）
  * 输入参数：s (string) - 待处理的字符串；cutset (string) - 字符集
  * 输出参数：string - 去掉右侧字符后的字符串
- * 修订日期：2026-12-20
+ * 修订日期：2026-12-24 —— 改用 ax_str_slice_cp 单次切片
  */
 string trimRight(string s, string cutset) {
-    var n= s.len()
-    var i= n - 1
+    int n = s.len()
+    int i = n - 1
     for i >= 0 {
         if !containsRune(cutset, codepointAt(s, i)) {
             break
         }
         i--
     }
-    var result= ""
-    var k= 0
-    for k <= i {
-        result = result + charAt(s, k)
-        k++
+    unsafe {
+        return ax_str_slice_cp(s, 0, i + 1)
     }
-    return result
 }
 
 /**
@@ -549,20 +553,10 @@ string trimRight(string s, string cutset) {
  * 功能：用 sep 连接字符串数组 parts，返回连接后的字符串（对标 Go strings.Join）
  * 输入参数：parts (string[]) - 字符串数组；sep (string) - 分隔符
  * 输出参数：string - 连接后的字符串
- * 修订日期：2026-12-20
+ * 修订日期：2026-12-24 —— 直连 C 层 ax_str_join，O(n) 单次分配
  */
 string join(string[] parts, string sep) {
-    var result= ""
-    var n= parts.len()
-    var i= 0
-    for i < n {
-        if i > 0 {
-            result = result + sep
-        }
-        result = result + parts[i]
-        i = i + 1
-    }
-    return result
+    return sep.join(parts)
 }
 
 /**
@@ -570,15 +564,13 @@ string join(string[] parts, string sep) {
  * 功能：返回码点 cp 在字符串 s 中首次出现的索引（对标 Go strings.IndexRune）
  * 输入参数：s (string) - 主字符串；cp (int) - 待查找的 Unicode 码点
  * 输出参数：int - 首次出现的索引，未找到返回 -1
- * 修订日期：2026-12-20
+ * 修订日期：2026-12-24 —— 改用 codepointAt，避免逐字符分配临时字符串
  */
 int indexRune(string s, int cp) {
-    var n= s.len()
-    var i= 0
+    int n = s.len()
+    int i = 0
     for i < n {
-        var ch= s.at(i) ?? ""
-        var c= int(ch.codepointAt(0) ?? 0)
-        if c == cp {
+        if codepointAt(s, i) == cp {
             return i
         }
         i = i + 1
@@ -591,15 +583,13 @@ int indexRune(string s, int cp) {
  * 功能：返回码点 cp 在字符串 s 中最后出现的索引（对标 Go strings.LastIndexRune）
  * 输入参数：s (string) - 主字符串；cp (int) - 待查找的 Unicode 码点
  * 输出参数：int - 最后出现的索引，未找到返回 -1
- * 修订日期：2026-12-20
+ * 修订日期：2026-12-24 —— 改用 codepointAt，避免逐字符分配临时字符串
  */
 int lastIndexRune(string s, int cp) {
-    var n= s.len()
-    var i= n - 1
+    int n = s.len()
+    int i = n - 1
     for i >= 0 {
-        var ch= s.at(i) ?? ""
-        var c= int(ch.codepointAt(0) ?? 0)
-        if c == cp {
+        if codepointAt(s, i) == cp {
             return i
         }
         i = i - 1
@@ -608,7 +598,7 @@ int lastIndexRune(string s, int cp) {
 }
 
 // ============================================================================
-// 字符访问辅助函数（消除 s.at(i) ?? "" / int(ch.codepointAt(0) ?? 0) 的重复书写）
+// 字符访问辅助函数
 // ============================================================================
 
 /**
@@ -627,11 +617,10 @@ string charAt(string s, int i) {
  * 功能：获取字符串 s 索引 i 处字符的 Unicode 码点，越界返回 0
  * 输入参数：s (string) - 主字符串；i (int) - 字符索引
  * 输出参数：int - 码点值，越界返回 0
- * 修订日期：2026-12-20
+ * 修订日期：2026-12-24 —— 直连 ax_str_codepoint_at，消除临时单字符字符串分配
  */
 int codepointAt(string s, int i) {
-    var ch= s.at(i) ?? ""
-    return int(ch.codepointAt(0) ?? 0)
+    return s.codepointAt(i) ?? 0
 }
 
 /**

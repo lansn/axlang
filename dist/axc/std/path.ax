@@ -1,14 +1,21 @@
-// axc/std/path.ax —— axlang 标准库 path 模块（纯 ax 实现，无 extern "C"）
-// [CORE] 核心标准库：必须扎实，E7013 零泄漏
-//
-// 对标 Go path 包（斜杠分隔路径，与 OS 路径分隔符无关）。所有操作仅依赖
-// ax 层的字符串方法（split/len/+）和 std.string 函数，不依赖 axrt C 原语，
-// 无需在 module_sig()、codegen_expr.rs、compile.rs 中注册。
-//
-// 导出函数命名采用 camelCase 风格，如 join / dir / base / ext / clean / isAbs。
-// ax 代码中通过 path.join(...) 调用模块级函数。
-//
-// path 模块处理斜杠分隔的路径，不依赖操作系统路径分隔符（与 std.filepath 不同）。
+/**
+ * axc/std/path.ax —— axlang 标准库 path 模块（纯 ax 实现，无 extern "C"）
+ * [CORE] 核心标准库：必须扎实，E7013 零泄漏
+ *
+ * 对标 Go path 包（斜杠分隔路径，与 OS 路径分隔符无关）。
+ * 仅依赖内建字符串方法（lastIndexOf/startsWith/endsWith/split）与
+ * C 层线性 join（ax_str_join），无需在 module_sig()、codegen_expr.rs、
+ * compile.rs 中注册。
+ *
+ * 导出函数命名采用 camelCase 风格，如 join / dir / base / ext / clean / isAbs。
+ * ax 代码中通过 std.path.join(...) 调用模块级函数。
+ *
+ * 修订日期：2026-12-24 —— 重写：
+ *   join/clean 改为 string[] 缓冲 + 一次性 ""/"/".join，消除 O(n²) 字符串拼接；
+ *   clean 的 ".." 回退改为 resize(len-1) 原地缩尾，消除 O(n²) 数组复制；
+ *   dir/base/ext 改用 lastIndexOf + 单次切片，避免全量 split 与中间数组；
+ *   统一 /** ... */ 文档注释与 C 风格显式类型。
+ */
 
 import std.string
 
@@ -16,48 +23,47 @@ import std.string
 
 /**
  * 函数名：join
- * 功能：将多个路径片段连接为单一路径，用斜杠分隔
+ * 功能：将多个路径片段连接为单一路径，用斜杠分隔，自动避免双斜杠
  * 输入参数：parts (string[]) - 路径片段数组
  * 输出参数：string - 连接后的路径字符串
+ * 修订日期：2026-12-24
  */
 string join(string[] parts) {
-    var result= ""
-    for i in 0..parts.len() {
-        var part= parts[i]
+    string[] out = []
+    int n = parts.len()
+    int i = 0
+    for i < n {
+        string part = parts[i]
         if part.len() > 0 {
-            if result.len() > 0 {
-                // 避免双斜杠：只有当 result 不以 / 结尾且 part 不以 / 开头时才加 /
-                if !std.string.endsWith(result, "/") && !std.string.startsWith(part, "/") {
-                    result = result + "/"
+            if out.len() > 0 {
+                string prev = out[out.len() - 1]
+                if !prev.endsWith("/") && !part.startsWith("/") {
+                    out.push("/")
                 }
             }
-            result = result + part
+            out.push(part)
         }
+        i = i + 1
     }
-    return result
+    return "".join(out)
 }
 
 /**
  * 函数名：dir
  * 功能：返回路径的目录部分（去掉最后一个斜杠及其后的部分）
  * 输入参数：path (string) - 文件路径
- * 输出参数：string - 目录部分字符串
+ * 输出参数：string - 目录部分字符串，无斜杠时返回 "."
+ * 修订日期：2026-12-24
  */
 string dir(string path) {
-    var parts= path.split("/")
-    var n= parts.len()
-    if n <= 1 {
+    int idx = path.lastIndexOf("/")
+    if idx < 0 {
         return "."
     }
-    var result= ""
-    for i in (0..n - 1) {
-        if i > 0 {
-            result = result + "/"
-        }
-        result = result + parts[i]
+    if idx == 0 {
+        return "/"
     }
-    free(parts)
-    return result
+    return std.string.slice(path, 0, idx)
 }
 
 /**
@@ -65,17 +71,18 @@ string dir(string path) {
  * 功能：返回路径的文件名部分（最后一个斜杠之后的部分）
  * 输入参数：path (string) - 文件路径
  * 输出参数：string - 文件名部分字符串
+ * 修订日期：2026-12-24
  */
 string base(string path) {
-    var parts= path.split("/")
-    var n= parts.len()
-    if n <= 1 {
-        free(parts)
+    int idx = path.lastIndexOf("/")
+    if idx < 0 {
         return path
     }
-    var r= parts[n - 1]
-    free(parts)
-    return r
+    int n = path.len()
+    if idx == 0 && n == 1 {
+        return "/"
+    }
+    return std.string.slice(path, idx + 1, n)
 }
 
 /**
@@ -83,70 +90,52 @@ string base(string path) {
  * 功能：返回路径的扩展名（最后一个点之后的部分，含点）
  * 输入参数：path (string) - 文件路径
  * 输出参数：string - 扩展名字符串（含点），无扩展名返回空字符串
+ * 修订日期：2026-12-24
  */
 string ext(string path) {
-    var b= base(path)
-    var dotIdx= std.string.lastIndexOf(b, ".")
+    string b = base(path)
+    int dotIdx = b.lastIndexOf(".")
     if dotIdx < 0 {
         return ""
     }
-    var dotParts= b.split(".")
-    var m= dotParts.len()
-    if m <= 1 {
-        return ""
-    }
-    var r= "." + dotParts[m - 1]
-    free(dotParts)
-    return r
+    int n = b.len()
+    return std.string.slice(b, dotIdx, n)
 }
 
 /**
  * 函数名：clean
- * 功能：规范化路径，删除冗余的斜杠并解析 . 和 ..
+ * 功能：规范化路径，删除冗余斜杠并解析 . 和 ..
  * 输入参数：path (string) - 待规范化的路径
  * 输出参数：string - 规范化后的路径字符串
+ * 修订日期：2026-12-24
  */
 string clean(string path) {
-    var parts= path.split("/")
-    var n= parts.len()
-    var result: string[] = [""]
-    result.resize(0)
-    for var i= 0; i < n; {
-        var p= parts[i]
+    bool absolute = path.startsWith("/")
+    string[] parts = path.split("/")
+    string[] out = []
+    int n = parts.len()
+    int i = 0
+    for i < n {
+        string p = parts[i]
         if p.len() == 0 || p == "." {
             i = i + 1
             continue
         }
         if p == ".." {
-            if result.len() > 0 && result[result.len() - 1] != ".." {
-            var newResult: string[] = [""]
-            newResult.resize(0)
-            for j in (0..result.len() - 1) {
-                    newResult.push(result[j])
-                }
-                result = newResult
-            } else {
-                result.push(p)
+            if out.len() > 0 && out[out.len() - 1] != ".." {
+                out.resize(out.len() - 1)
+            } else if !absolute {
+                out.push("..")
             }
             i = i + 1
             continue
         }
-        result.push(p)
+        out.push(p)
         i = i + 1
     }
-    free(parts)
-
-    var joined= ""
-    for j in 0..result.len() {
-        if j > 0 {
-            joined = joined + "/"
-        }
-        joined = joined + result[j]
-    }
-    free(result)
-
-    if std.string.startsWith(path, "/") && joined.len() > 0 {
-        joined = "/" + joined
+    string joined = "/".join(out)
+    if absolute {
+        return "/" + joined
     }
     if joined.len() == 0 {
         return "."
@@ -159,7 +148,8 @@ string clean(string path) {
  * 功能：判断路径是否为绝对路径（以斜杠开头）
  * 输入参数：path (string) - 待判断的路径
  * 输出参数：bool - true 表示绝对路径，false 表示相对路径
+ * 修订日期：2026-12-24
  */
 bool isAbs(string path) {
-    return std.string.startsWith(path, "/")
+    return path.startsWith("/")
 }

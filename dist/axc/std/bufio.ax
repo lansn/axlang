@@ -8,6 +8,8 @@
 // 注意：axlang 不支持 .Read() / .Write() 等方法语法，此处以函数式 API 提供，
 // 以 File 句柄作为首个参数，对标 Go bufio.Reader / bufio.Writer / bufio.Scanner。
 //
+// 缓冲由底层 FILE* 的 stdio 缓冲提供；ax_file_buf_* 原语建立 API 并透传句柄。
+//
 // 导出函数命名采用 camelCase 风格，如 newReader / readLine / writeLine / scan。
 // ax 代码中通过 std.bufio.newReader(...) 调用模块级函数。
 
@@ -18,6 +20,7 @@ extern "C" {
 
     /* axrt_file.c 原语，供 bufio 层调用 */
     string ax_file_read_line_val(File f);
+    string ax_file_read_all_val(File f);
     int ax_file_write(File f, string s);
     int ax_file_write_line(File f, string s);
     void ax_file_close_ref(File f);
@@ -30,7 +33,7 @@ extern "C" {
  * 功能：为文件 r 创建带缓冲的读取器（对标 Go bufio.NewReader）
  * 输入参数：r (File) - 要包装的文件句柄
  * 输出参数：File - 带缓冲的读取器句柄
- * 修订日期：2026-11-27
+ * 修订日期：2026-12-23
  */
 File newReader(File r) {
     unsafe {
@@ -43,7 +46,7 @@ File newReader(File r) {
  * 功能：为文件 w 创建带缓冲的写入器（对标 Go bufio.NewWriter）
  * 输入参数：w (File) - 要包装的文件句柄
  * 输出参数：File - 带缓冲的写入器句柄
- * 修订日期：2026-11-27
+ * 修订日期：2026-12-23
  */
 File newWriter(File w) {
     unsafe {
@@ -56,7 +59,7 @@ File newWriter(File w) {
  * 功能：为文件 r 创建扫描器（对标 Go bufio.NewScanner）
  * 输入参数：r (File) - 要扫描的文件句柄
  * 输出参数：File - 扫描器句柄
- * 修订日期：2026-11-27
+ * 修订日期：2026-12-23
  */
 File scanner(File r) {
     unsafe {
@@ -68,15 +71,41 @@ File scanner(File r) {
 
 /**
  * 函数名：readLine
- * 功能：从文件 f 读取一行（不含换行符），对标 Go bufio.Reader.ReadString('\n') 去掉结尾换行
+ * 功能：从文件 f 读取一行（不含换行符及行尾 '\r'），对标 Go bufio.Reader.ReadString('\n') 去掉结尾换行
  * 输入参数：f (File) - 文件句柄
  * 输出参数：string - 读取到的一行内容；EOF 或失败返回空字符串
- * 修订日期：2026-12-19
+ * 修订日期：2026-12-23
  */
 string readLine(File f) {
     unsafe {
         return ax_file_read_line_val(f)
     }
+}
+
+/**
+ * 函数名：readAll
+ * 功能：从当前读取位置一次性读取文件 f 的全部剩余内容
+ * 输入参数：f (File) - 文件句柄
+ * 输出参数：string - 文件剩余全部内容；失败返回空字符串
+ * 修订日期：2026-12-23
+ */
+string readAll(File f) {
+    unsafe {
+        return ax_file_read_all_val(f)
+    }
+}
+
+/**
+ * 函数名：readLines
+ * 功能：一次性读取文件 f 的全部内容并按 '\n' 切分为行数组
+ *       注：内容以 '\n' 结尾时，末尾会保留一个空行元素（split 语义）
+ * 输入参数：f (File) - 文件句柄
+ * 输出参数：string[] - 行数组；空文件返回 [""]
+ * 修订日期：2026-12-23
+ */
+string[] readLines(File f) {
+    string content = readAll(f)
+    return content.split("\n")
 }
 
 // ---------- Writer 操作（以 File 作为首个参数） ----------
@@ -86,7 +115,7 @@ string readLine(File f) {
  * 功能：将字符串 s 写入文件 f，对标 Go bufio.Writer.WriteString
  * 输入参数：f (File) - 文件句柄；s (string) - 要写入的字符串
  * 输出参数：int - 写入的字节数（>=0 表示成功，<0 表示失败）
- * 修订日期：2026-12-19
+ * 修订日期：2026-12-23
  */
 int write(File f, string s) {
     unsafe {
@@ -99,12 +128,32 @@ int write(File f, string s) {
  * 功能：将字符串 s 换行写入文件 f，对标 Go bufio.Writer.WriteString + 写 '\n'
  * 输入参数：f (File) - 文件句柄；s (string) - 要写入的字符串
  * 输出参数：int - 写入的字节数（>=0 表示成功，<0 表示失败）
- * 修订日期：2026-12-19
+ * 修订日期：2026-12-23
  */
 int writeLine(File f, string s) {
     unsafe {
         return ax_file_write_line(f, s)
     }
+}
+
+/**
+ * 函数名：writeLines
+ * 功能：逐行写入字符串数组，每行末尾自动补 '\n'
+ * 输入参数：f (File) - 文件句柄；lines (string[]) - 待写入的行数组
+ * 输出参数：int - 累计写入字节数；任意一行失败返回 -1
+ * 修订日期：2026-12-23
+ */
+int writeLines(File f, string[] lines) {
+    int n = lines.len()
+    int total = 0
+    for i in 0..n {
+        int w = writeLine(f, lines[i])
+        if w < 0 {
+            return -1
+        }
+        total = total + w
+    }
+    return total
 }
 
 // ---------- Scanner 操作（以 File 作为首个参数） ----------
@@ -114,7 +163,7 @@ int writeLine(File f, string s) {
  * 功能：从文件 f 扫描读取一行（不含换行符），对标 Go bufio.Scanner.Scan()+Text()
  * 输入参数：f (File) - 文件句柄
  * 输出参数：string - 扫描到的一行内容；EOF 或失败返回空字符串
- * 修订日期：2026-12-19
+ * 修订日期：2026-12-23
  */
 string scan(File f) {
     unsafe {
@@ -129,7 +178,7 @@ string scan(File f) {
  * 功能：关闭文件 f，释放句柄
  * 输入参数：f (File) - 文件句柄
  * 输出参数：无
- * 修订日期：2026-12-19
+ * 修订日期：2026-12-23
  */
 void close(File f) {
     unsafe {

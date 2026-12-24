@@ -1,34 +1,70 @@
-// axc/std/hex.ax —— axlang 标准库 hex 模块（纯 ax 实现，无 extern "C"）
-// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
-//
-// 对标 Go encoding/hex（小写十六进制）。
-// 纯 ax 实现，模仿 base32.ax 模式。
+/**
+ * axc/std/hex.ax —— axlang 标准库 hex 模块（纯 ax 实现，无 extern "C"）
+ * [EXT] 扩展标准库：基本可用，冻结，不追加新特性
+ *
+ * 对标 Go encoding/hex（小写十六进制）。
+ * 纯 ax 实现，模仿 base32.ax 模式。
+ *
+ * 修订日期：2026-12-24 —— 重写：encode 改为 string[] 缓冲 + std.string.join，
+ * 消除循环内逐字符拼接；补全 /** ... */ 文档注释；新增 decodeToString/encodeByte/isValid。
+ */
 
+import std.string
+import std.unicode.utf8
+
+/** 小写十六进制字符表 */
 const hexChars = "0123456789abcdef"
 
+/**
+ * 函数名：encode
+ * 功能：将字节数组编码为小写十六进制字符串（每字节输出 2 个字符）
+ * 输入参数：input (int[]) - 字节数组，元素自动取低 8 位
+ * 输出参数：string - 小写十六进制字符串
+ */
 string encode(int[] input) {
-    var result= ""
-    for i in 0..input.len() {
-        var b= input[i] & 0xFF
-        var hi= (b >> 4) & 0x0F
-        var lo= b & 0x0F
-        result = result + (hexChars.at(hi) ?? "")
-        result = result + (hexChars.at(lo) ?? "")
+    string[] out = [""]
+    out.resize(0)
+    int n = input.len()
+    for i in 0..n {
+        int b = input[i] & 0xFF
+        int hi = (b >> 4) & 0x0F
+        int lo = b & 0x0F
+        out.push(hexChars.at(hi) ?? "")
+        out.push(hexChars.at(lo) ?? "")
     }
-    return result
+    return std.string.join(out, "")
 }
 
+/**
+ * 函数名：encodeByte
+ * 功能：将单个字节编码为 2 位小写十六进制字符串
+ * 输入参数：b (int) - 字节值（自动取低 8 位）
+ * 输出参数：string - 2 位小写十六进制字符串
+ */
+string encodeByte(int b) {
+    int lo8 = b & 0xFF
+    string[] out = [""]
+    out.resize(0)
+    out.push(hexChars.at((lo8 >> 4) & 0x0F) ?? "")
+    out.push(hexChars.at(lo8 & 0x0F) ?? "")
+    return std.string.join(out, "")
+}
+
+/**
+ * 函数名：decode
+ * 功能：将十六进制字符串解码为字节数组，遇非法字符或奇数长度提前停止
+ * 输入参数：input (string) - 十六进制字符串（大小写均可）
+ * 输出参数：int[] - 解码出的字节数组
+ */
 int[] decode(string input) {
-    var result: int[] = [0]
+    int[] result = [0]
     result.resize(0)
-    var i= 0
+    int i = 0
     // `for i + 1 < input.len()` 的顶层算子是 `<`，但 LHS 是 `i + 1`（Expr::Binary），
     // 不是单段 Path，故不触发 E3062，保持原写。
     for i + 1 < input.len() {
-        var c1= input.at(i) ?? ""
-        var c2= input.at(i + 1) ?? ""
-        var v1= val(c1)
-        var v2= val(c2)
+        int v1 = val(input.at(i) ?? "")
+        int v2 = val(input.at(i + 1) ?? "")
         if v1 < 0 || v2 < 0 {
             break
         }
@@ -38,10 +74,58 @@ int[] decode(string input) {
     return result
 }
 
+/**
+ * 函数名：decodeToString
+ * 功能：将十六进制字符串解码为 UTF-8 字符串（按码点重建）
+ * 输入参数：input (string) - 十六进制字符串（表示 UTF-8 字节序列）
+ * 输出参数：string - 解码后的字符串
+ */
+string decodeToString(string input) {
+    int[] bytes = decode(input)
+    string[] chars = [""]
+    chars.resize(0)
+    int n = bytes.len()
+    for i in 0..n {
+        chars.push(std.unicode.utf8.encodeRune(bytes[i]))
+    }
+    return std.string.join(chars, "")
+}
+
+/**
+ * 函数名：val
+ * 功能：将单个十六进制字符转换为 0..15 的值
+ * 输入参数：c (string) - 单字符十六进制字符串
+ * 输出参数：int - 0..15；非法字符返回 -1
+ */
 int val(string c) {
-    var cp= c.codepointAt(0) ?? 0
-    if cp >= 48 && cp <= 57 { return cp - 48 }
-    if cp >= 97 && cp <= 102 { return cp - 97 + 10 }
-    if cp >= 65 && cp <= 70 { return cp - 65 + 10 }
+    int cp = c.codepointAt(0) ?? 0
+    if cp >= 48 && cp <= 57 {
+        return cp - 48
+    }
+    if cp >= 97 && cp <= 102 {
+        return cp - 97 + 10
+    }
+    if cp >= 65 && cp <= 70 {
+        return cp - 65 + 10
+    }
     return -1
+}
+
+/**
+ * 函数名：isValid
+ * 功能：判断字符串是否为合法的十六进制串（长度偶数且全部字符为 0-9/a-f/A-F）
+ * 输入参数：input (string) - 待校验的字符串
+ * 输出参数：int - 1 表示合法，0 表示非法
+ */
+int isValid(string input) {
+    int n = input.len()
+    if n % 2 != 0 {
+        return 0
+    }
+    for i in 0..n {
+        if val(input.at(i) ?? "") < 0 {
+            return 0
+        }
+    }
+    return 1
 }

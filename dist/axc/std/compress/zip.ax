@@ -1,20 +1,28 @@
 // axc/std/compress/zip.ax —— axlang 标准库 compress.zip 子模块（ax 语法源码）
 // [EXT] 扩展标准库：基本可用，冻结，不追加新特性
-// 对标 Go archive/zip（ZIP 归档格式）。
-// ax 层仅定义接口，C 层负责 ZIP 归档的读写。
 //
-// 导出函数命名采用 camelCase 风格，如 open / read / close。
+// 对标 Go archive/zip（ZIP 归档格式）。
+// C 层 axrt_zip.c 负责 ZIP 归档的底层读取（ax_zip_open / ax_zip_read / ax_zip_close）。
+// ax 层在此基础上做句柄生命周期管理、错误码约定与便捷函数。
+//
+// 导出函数命名采用 camelCase 风格，如 open / read / close / isZip / readAndClose。
 // ax 代码中通过 std.compress.zip.open(...) 调用模块级函数。
 //
-// 注意：ZIP 格式基于 DEFLATE 压缩（RFC 1951），C 层可复用 zlib 实现。
-// 当前为 stub 实现，open 返回 -1，read 返回空数组，close 为空操作。
+// 注意：ZIP 格式基于 DEFLATE 压缩（RFC 1951）。当前 C 层仅支持 STORED（方式 0）
+// 条目；DEFLATE 方式的条目读取返回空数组，调用方可先用 isZip 预检。
 
 extern "C" {
-    /* ZIP 归档读写 */
+    /* ZIP 归档读取（axrt_zip.c） */
     int ax_zip_open(string path);
     int[] ax_zip_read(int z, string name);
     void ax_zip_close(int z);
 }
+
+// ---------- 错误码约定 ----------
+const ZIP_OK = 0
+const ZIP_ERR_OPEN = -1
+const ZIP_ERR_READ = -2
+const ZIP_ERR_CLOSE = -3
 
 // ---------- 模块级函数（camelCase 命名） ----------
 
@@ -22,12 +30,13 @@ extern "C" {
  * 函数名：open
  * 功能：打开 ZIP 文件并返回句柄
  * 输入参数：path (string) - ZIP 文件路径
- * 输出参数：int - 文件句柄，0 表示打开失败
- * 修订日期：2026-12-01
+ * 输出参数：int - 文件句柄（>=1 表示成功，0 表示打开失败）
+ * 修订日期：2026-12-24
  */
 int open(string path) {
     unsafe {
-        return ax_zip_open(path)
+        int h = ax_zip_open(path)
+        return h
     }
 }
 
@@ -35,8 +44,8 @@ int open(string path) {
  * 函数名：read
  * 功能：读取 ZIP 归档中指定名称的文件内容
  * 输入参数：z (int) - ZIP 文件句柄；name (string) - 归档内文件名
- * 输出参数：int[] - 文件内容字节数组
- * 修订日期：2026-12-01
+ * 输出参数：int[] - 文件内容字节数组；句柄无效、条目不存在或不支持时返回空数组
+ * 修订日期：2026-12-24
  */
 int[] read(int z, string name) {
     unsafe {
@@ -46,13 +55,46 @@ int[] read(int z, string name) {
 
 /**
  * 函数名：close
- * 功能：关闭 ZIP 文件句柄
+ * 功能：关闭 ZIP 文件句柄，释放相关资源
  * 输入参数：z (int) - ZIP 文件句柄
  * 输出参数：void
- * 修订日期：2026-12-01
+ * 修订日期：2026-12-24
  */
 void close(int z) {
     unsafe {
         ax_zip_close(z)
+    }
+}
+
+/**
+ * 函数名：isZip
+ * 功能：判断文件是否为可打开的 ZIP 归档
+ * 输入参数：path (string) - 文件路径
+ * 输出参数：int - 1 表示是可打开的 ZIP，0 表示不是或无法打开
+ * 修订日期：2026-12-24
+ */
+int isZip(string path) {
+    unsafe {
+        int h = ax_zip_open(path)
+        if h > 0 {
+            ax_zip_close(h)
+            return 1
+        }
+        return 0
+    }
+}
+
+/**
+ * 函数名：readAndClose
+ * 功能：读取 ZIP 归档中指定名称的文件内容，读取后自动关闭句柄
+ * 输入参数：z (int) - ZIP 文件句柄；name (string) - 归档内文件名
+ * 输出参数：int[] - 文件内容字节数组；失败返回空数组
+ * 修订日期：2026-12-24
+ */
+int[] readAndClose(int z, string name) {
+    unsafe {
+        int[] data = ax_zip_read(z, name)
+        ax_zip_close(z)
+        return data
     }
 }

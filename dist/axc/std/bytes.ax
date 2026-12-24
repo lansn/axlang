@@ -1,12 +1,43 @@
-// axc/std/bytes.ax —— axlang 标准库 bytes 模块（纯 ax 实现，无 extern "C"）
-// [CORE] 核心标准库：必须扎实，E7013 零泄漏
-//
-// 对标 Go bytes。bytes 是 int8[]（uint8_t[] 数组），所有操作仅依赖
-// ax 层的数组方法（len/push/resize/直接索引）和元素比较，
-// 不依赖 axrt C 原语，无需在 module_sig()、codegen_expr.rs、compile.rs 中注册。
-//
-// 导出函数命名采用 camelCase 风格，如 contains / equal / index。
-// ax 代码中通过 std.bytes.contains(...) 调用模块级函数。
+/**
+ * axc/std/bytes.ax —— axlang 标准库 bytes 模块（纯 ax 实现，无 extern "C"）
+ * [CORE] 核心标准库：必须扎实，E7013 零泄漏
+ *
+ * 对标 Go bytes。bytes 是 int8[]（uint8_t[] 数组），所有操作仅依赖
+ * ax 层的数组方法（len/push/resize/直接索引）和元素比较，
+ * 不依赖 axrt C 原语，无需在 module_sig()、codegen_expr.rs、compile.rs 中注册。
+ *
+ * 导出函数命名采用 camelCase 风格，如 contains / equal / index。
+ * ax 代码中通过 std.bytes.contains(...) 调用模块级函数。
+ *
+ * 修订日期：2026-12-24 —— 重写：
+ *   新增 sliceBytes 内部辅助，统一单次 resize + 直写拷贝，消除 [uint8(0)] + resize(0) 冗余模式；
+ *   join 参数由 bytes[][] 修正为 bytes[]（与 bytes = uint8[] 一致），
+ *     预计算总长度一次 resize，消除循环内 push 重分配；
+ *   split 改用条件循环并正确处理空分隔符与末尾分隔符（Go bytes.Split 语义）；
+ *   contains 复用 index；补全 lastIndex / clone / compare；
+ *   统一 /** ... */ 文档注释与 C 风格显式类型。
+ */
+
+// ---------- 内部辅助函数 ----------
+
+/**
+ * 函数名：sliceBytes
+ * 功能：按码元区间 [from, to) 拷贝字节序列，单次 resize + 直写
+ * 输入参数：s (bytes) - 源字节序列；from (int) - 起始索引；to (int) - 结束索引（不含）
+ * 输出参数：bytes - 拷贝出的子字节序列
+ * 修订日期：2026-12-24
+ */
+bytes sliceBytes(bytes s, int from, int to) {
+    int n = to - from
+    bytes out = []
+    out.resize(n)
+    int i = 0
+    for i < n {
+        out[i] = s[from + i]
+        i = i + 1
+    }
+    return out
+}
 
 // ---------- 模块级函数（camelCase 命名） ----------
 
@@ -15,22 +46,10 @@
  * 功能：判断字节序列 s 是否包含子序列 sub
  * 输入参数：s (bytes) - 字节序列；sub (bytes) - 子序列
  * 输出参数：bool - true 表示包含，false 表示不包含
+ * 修订日期：2026-12-24
  */
 bool contains(bytes s, bytes sub) {
-    var n= s.len()
-    var m= sub.len()
-    if m == 0 { return true }
-    if n < m { return false }
-    for var i= 0; i <= n - m; i++ {
-        var j= 0
-        for ; j < m; j++ {
-            if s[i + j] != sub[j] {
-                break
-            }
-        }
-        if j == m { return true }
-    }
-    return false
+    return index(s, sub) >= 0
 }
 
 /**
@@ -38,14 +57,54 @@ bool contains(bytes s, bytes sub) {
  * 功能：判断两个字节序列是否相等
  * 输入参数：a (bytes) - 第一个字节序列；b (bytes) - 第二个字节序列
  * 输出参数：bool - true 表示相等，false 表示不相等
+ * 修订日期：2026-12-24
  */
 bool equal(bytes a, bytes b) {
-    var n= a.len()
-    if n != b.len() { return false }
+    int n = a.len()
+    if n != b.len() {
+        return false
+    }
     for i in 0..n {
-        if a[i] != b[i] { return false }
+        if a[i] != b[i] {
+            return false
+        }
     }
     return true
+}
+
+/**
+ * 函数名：compare
+ * 功能：按字典序比较两个字节序列（对标 Go bytes.Compare）
+ * 输入参数：a (bytes), b (bytes) - 待比较的字节序列
+ * 输出参数：int - -1 表示 a<b，0 表示 a=b，1 表示 a>b
+ * 修订日期：2026-12-24
+ */
+int compare(bytes a, bytes b) {
+    int na = a.len()
+    int nb = b.len()
+    int limit = na
+    if nb < limit {
+        limit = nb
+    }
+    int i = 0
+    for i < limit {
+        int x = int(a[i])
+        int y = int(b[i])
+        if x < y {
+            return -1
+        }
+        if x > y {
+            return 1
+        }
+        i = i + 1
+    }
+    if na < nb {
+        return -1
+    }
+    if na > nb {
+        return 1
+    }
+    return 0
 }
 
 /**
@@ -53,86 +112,132 @@ bool equal(bytes a, bytes b) {
  * 功能：返回子序列 sub 在 s 中首次出现的索引
  * 输入参数：s (bytes) - 字节序列；sub (bytes) - 子序列
  * 输出参数：int - 首次出现的索引，未找到返回 -1
+ * 修订日期：2026-12-24
  */
 int index(bytes s, bytes sub) {
-    var n= s.len()
-    var m= sub.len()
-    if m == 0 { return 0 }
-    if n < m { return -1 }
-    for var i= 0; i <= n - m; i++ {
-        var j= 0
-        for ; j < m; j++ {
+    int n = s.len()
+    int m = sub.len()
+    if m == 0 {
+        return 0
+    }
+    if n < m {
+        return -1
+    }
+    int i = 0
+    for i <= n - m {
+        int j = 0
+        for j < m {
             if s[i + j] != sub[j] {
                 break
             }
+            j = j + 1
         }
-        if j == m { return i }
+        if j == m {
+            return i
+        }
+        i = i + 1
     }
     return -1
 }
 
 /**
- * 函数名：split
- * 功能：按分隔符 sep 分割字节序列 s
- * 输入参数：s (bytes) - 字节序列；sep (bytes) - 分隔符
- * 输出参数：bytes[] - 分割后的片段数组
+ * 函数名：lastIndex
+ * 功能：返回子序列 sub 在 s 中最后一次出现的索引（对标 Go bytes.LastIndex）
+ * 输入参数：s (bytes) - 字节序列；sub (bytes) - 子序列
+ * 输出参数：int - 最后一次出现的索引，未找到返回 -1
+ * 修订日期：2026-12-24
  */
-bytes[] split(bytes s, bytes sep) {
-    var result: bytes[] = [[uint8(0)]]
-    result.resize(0)
-    var n= s.len()
-    var m= sep.len()
-    var start= 0
-    for i in 0..n {
-        var j= 0
-        var found= 1
-        for ; j < m; j++ {
-            if i + j >= n || s[i + j] != sep[j] {
-                found = 0
+int lastIndex(bytes s, bytes sub) {
+    int n = s.len()
+    int m = sub.len()
+    if m == 0 {
+        return n
+    }
+    if n < m {
+        return -1
+    }
+    int i = n - m
+    for i >= 0 {
+        int j = 0
+        for j < m {
+            if s[i + j] != sub[j] {
                 break
             }
+            j = j + 1
         }
-        if found == 1 {
-            var segLen= i - start
-            var segment: bytes = [uint8(0)]
-            segment.resize(0)
-            segment.resize(segLen)
-            for k in 0..segLen {
-                segment[k] = uint8(s[start + k])
+        if j == m {
+            return i
+        }
+        i = i - 1
+    }
+    return -1
+}
+
+/**
+ * 函数名：clone
+ * 功能：返回字节序列 s 的独立副本（对标 Go bytes.Clone）
+ * 输入参数：s (bytes) - 源字节序列
+ * 输出参数：bytes - 与 s 内容相同的新字节序列
+ * 修订日期：2026-12-24
+ */
+bytes clone(bytes s) {
+    return sliceBytes(s, 0, s.len())
+}
+
+/**
+ * 函数名：split
+ * 功能：按分隔符 sep 分割字节序列 s（Go bytes.Split 语义，保留末尾空段）
+ * 输入参数：s (bytes) - 字节序列；sep (bytes) - 分隔符
+ * 输出参数：bytes[] - 分割后的片段数组；sep 为空时按单字节切分
+ * 修订日期：2026-12-24
+ */
+bytes[] split(bytes s, bytes sep) {
+    bytes[] result = []
+    int n = s.len()
+    int m = sep.len()
+    if m == 0 {
+        int k = 0
+        for k < n {
+            result.push(sliceBytes(s, k, k + 1))
+            k = k + 1
+        }
+        return result
+    }
+    int start = 0
+    int i = 0
+    for i <= n - m {
+        int j = 0
+        for j < m {
+            if i + j >= n || s[i + j] != sep[j] {
+                break
             }
-            result.push(segment)
+            j = j + 1
+        }
+        if j == m {
+            result.push(sliceBytes(s, start, i))
             i = i + m
             start = i
         } else {
             i = i + 1
         }
     }
-    // 追加最后一段 [start, n)
-    var segLen= n - start
-    if segLen > 0 || start == 0 {
-        var segment: bytes = [uint8(0)]
-        segment.resize(0)
-        segment.resize(segLen)
-        for k in 0..segLen {
-            segment[k] = uint8(int(s[start + k]))
-        }
-        result.push(segment)
-    }
+    result.push(sliceBytes(s, start, n))
     return result
 }
 
 /**
  * 函数名：trimSpace
- * 功能：去除字节序列 s 两端的空白字符
+ * 功能：去除字节序列 s 两端的 ASCII 空白字符
  * 输入参数：s (bytes) - 待处理的字节序列
  * 输出参数：bytes - 去除空白后的字节序列
+ * 修订日期：2026-12-24
  */
 bytes trimSpace(bytes s) {
-    var n= s.len()
-    var start= 0
-    var end= n
-    for ; start < n; {
-        var b= int(s[start])
+    int n = s.len()
+    int start = 0
+    int end = n
+    for start < n {
+        int b = int(s[start])
         if b == 0x09 || b == 0x0A || b == 0x0B || b == 0x0C || b == 0x0D || b == 0x20 {
             start = start + 1
         } else {
@@ -140,37 +245,30 @@ bytes trimSpace(bytes s) {
         }
     }
     for end > start {
-        var b= int(s[end - 1])
+        int b = int(s[end - 1])
         if b == 0x09 || b == 0x0A || b == 0x0B || b == 0x0C || b == 0x0D || b == 0x20 {
             end = end - 1
         } else {
             break
         }
     }
-    var segLen= end - start
-    var result: bytes = [uint8(0)]
-    result.resize(0)
-    result.resize(segLen)
-    for i in 0..segLen {
-        result[i] = uint8(int(s[start + i]))
-    }
-    return result
+    return sliceBytes(s, start, end)
 }
 
 /**
  * 函数名：toUpper
- * 功能：将字节序列 s 转换为大写（仅 ASCII a-z）
+ * 功能：将字节序列 s 转换为大写（仅 ASCII a-z），单次 resize
  * 输入参数：s (bytes) - 待转换的字节序列
  * 输出参数：bytes - 大写后的字节序列
+ * 修订日期：2026-12-24
  */
 bytes toUpper(bytes s) {
-    var n= s.len()
-    var result: bytes = [uint8(0)]
-    result.resize(0)
+    int n = s.len()
+    bytes result = []
     result.resize(n)
     for i in 0..n {
-        var b= int(s[i])
-        if b >= 0x61 && b <= 0x7A {  // 'a'-'z'
+        int b = int(s[i])
+        if b >= 0x61 && b <= 0x7A {
             result[i] = uint8(b - 0x20)
         } else {
             result[i] = uint8(b)
@@ -181,18 +279,18 @@ bytes toUpper(bytes s) {
 
 /**
  * 函数名：toLower
- * 功能：将字节序列 s 转换为小写（仅 ASCII A-Z）
+ * 功能：将字节序列 s 转换为小写（仅 ASCII A-Z），单次 resize
  * 输入参数：s (bytes) - 待转换的字节序列
  * 输出参数：bytes - 小写后的字节序列
+ * 修订日期：2026-12-24
  */
 bytes toLower(bytes s) {
-    var n= s.len()
-    var result: bytes = [uint8(0)]
-    result.resize(0)
+    int n = s.len()
+    bytes result = []
     result.resize(n)
     for i in 0..n {
-        var b= int(s[i])
-        if b >= 0x41 && b <= 0x5A {  // 'A'-'Z'
+        int b = int(s[i])
+        if b >= 0x41 && b <= 0x5A {
             result[i] = uint8(b + 0x20)
         } else {
             result[i] = uint8(b)
@@ -203,19 +301,29 @@ bytes toLower(bytes s) {
 
 /**
  * 函数名：repeat
- * 功能：将字节序列 s 重复 count 次
+ * 功能：将字节序列 s 重复 count 次，单次 resize
  * 输入参数：s (bytes) - 字节序列；count (int) - 重复次数
- * 输出参数：bytes - 重复后的字节序列
+ * 输出参数：bytes - 重复后的字节序列，count<=0 时为空
+ * 修订日期：2026-12-24
  */
 bytes repeat(bytes s, int count) {
-    var n= s.len()
-    var result: bytes = [uint8(0)]
-    result.resize(0)
+    int n = s.len()
+    if count <= 0 || n == 0 {
+        bytes empty = []
+        return empty
+    }
+    bytes result = []
     result.resize(n * count)
-    for i in 0..count {
-        for j in 0..n {
-            result[i * n + j] = uint8(int(s[j]))
+    int pos = 0
+    int i = 0
+    for i < count {
+        int j = 0
+        for j < n {
+            result[pos] = s[j]
+            pos = pos + 1
+            j = j + 1
         }
+        i = i + 1
     }
     return result
 }
@@ -228,12 +336,18 @@ bytes repeat(bytes s, int count) {
  * 修订日期：2026-12-20
  */
 bool hasPrefix(bytes s, bytes prefix) {
-    var n= s.len()
-    var m= prefix.len()
-    if m == 0 { return true }
-    if n < m { return false }
+    int n = s.len()
+    int m = prefix.len()
+    if m == 0 {
+        return true
+    }
+    if n < m {
+        return false
+    }
     for i in 0..m {
-        if s[i] != prefix[i] { return false }
+        if s[i] != prefix[i] {
+            return false
+        }
     }
     return true
 }
@@ -246,65 +360,49 @@ bool hasPrefix(bytes s, bytes prefix) {
  * 修订日期：2026-12-20
  */
 bool hasSuffix(bytes s, bytes suffix) {
-    var n= s.len()
-    var m= suffix.len()
-    if m == 0 { return true }
-    if n < m { return false }
-    var start= n - m
+    int n = s.len()
+    int m = suffix.len()
+    if m == 0 {
+        return true
+    }
+    if n < m {
+        return false
+    }
+    int start = n - m
     for i in 0..m {
-        if s[start + i] != suffix[i] { return false }
+        if s[start + i] != suffix[i] {
+            return false
+        }
     }
     return true
 }
 
 /**
  * 函数名：trimPrefix
- * 功能：若字节序列 s 以 prefix 开头，去掉前缀并返回剩余部分；否则返回 s 原样（对标 Go bytes.TrimPrefix）
+ * 功能：若字节序列 s 以 prefix 开头，去掉前缀并返回剩余部分；否则返回 s 原样
  * 输入参数：s (bytes) - 字节序列；prefix (bytes) - 前缀
  * 输出参数：bytes - 去掉前缀后的字节序列，或原序列
- * 修订日期：2026-12-20
+ * 修订日期：2026-12-24
  */
 bytes trimPrefix(bytes s, bytes prefix) {
-    var n= s.len()
-    var m= prefix.len()
-    if m == 0 { return s }
-    if n < m { return s }
-    for i in 0..m {
-        if s[i] != prefix[i] { return s }
+    if hasPrefix(s, prefix) {
+        return sliceBytes(s, prefix.len(), s.len())
     }
-    var segLen= n - m
-    var result: bytes = [uint8(0)]
-    result.resize(0)
-    result.resize(segLen)
-    for i in 0..segLen {
-        result[i] = uint8(int(s[m + i]))
-    }
-    return result
+    return s
 }
 
 /**
  * 函数名：trimSuffix
- * 功能：若字节序列 s 以 suffix 结尾，去掉后缀并返回剩余部分；否则返回 s 原样（对标 Go bytes.TrimSuffix）
+ * 功能：若字节序列 s 以 suffix 结尾，去掉后缀并返回剩余部分；否则返回 s 原样
  * 输入参数：s (bytes) - 字节序列；suffix (bytes) - 后缀
  * 输出参数：bytes - 去掉后缀后的字节序列，或原序列
- * 修订日期：2026-12-20
+ * 修订日期：2026-12-24
  */
 bytes trimSuffix(bytes s, bytes suffix) {
-    var n= s.len()
-    var m= suffix.len()
-    if m == 0 { return s }
-    if n < m { return s }
-    var start= n - m
-    for i in 0..m {
-        if s[start + i] != suffix[i] { return s }
+    if hasSuffix(s, suffix) {
+        return sliceBytes(s, 0, s.len() - suffix.len())
     }
-    var result: bytes = [uint8(0)]
-    result.resize(0)
-    result.resize(start)
-    for i in 0..start {
-        result[i] = uint8(int(s[i]))
-    }
-    return result
+    return s
 }
 
 /**
@@ -312,28 +410,27 @@ bytes trimSuffix(bytes s, bytes suffix) {
  * 功能：去掉字节序列 s 左侧所有在 cutset 中的字节（对标 Go bytes.TrimLeft）
  * 输入参数：s (bytes) - 字节序列；cutset (bytes) - 字节集
  * 输出参数：bytes - 去掉左侧字节后的字节序列
- * 修订日期：2026-12-20
+ * 修订日期：2026-12-24
  */
 bytes trimLeft(bytes s, bytes cutset) {
-    var n= s.len()
-    var start= 0
+    int n = s.len()
+    int m = cutset.len()
+    int start = 0
     for start < n {
-        var b= int(s[start])
-        var found= 0
-        for j in 0..cutset.len() {
-            if b == int(cutset[j]) { found = 1; break }
+        int b = int(s[start])
+        int found = 0
+        for j in 0..m {
+            if b == int(cutset[j]) {
+                found = 1
+                break
+            }
         }
-        if found == 0 { break }
+        if found == 0 {
+            break
+        }
         start = start + 1
     }
-    var segLen= n - start
-    var result: bytes = [uint8(0)]
-    result.resize(0)
-    result.resize(segLen)
-    for i in 0..segLen {
-        result[i] = uint8(s[start + i])
-    }
-    return result
+    return sliceBytes(s, start, n)
 }
 
 /**
@@ -341,54 +438,71 @@ bytes trimLeft(bytes s, bytes cutset) {
  * 功能：去掉字节序列 s 右侧所有在 cutset 中的字节（对标 Go bytes.TrimRight）
  * 输入参数：s (bytes) - 字节序列；cutset (bytes) - 字节集
  * 输出参数：bytes - 去掉右侧字节后的字节序列
- * 修订日期：2026-12-20
+ * 修订日期：2026-12-24
  */
 bytes trimRight(bytes s, bytes cutset) {
-    var n= s.len()
-    var end= n
+    int n = s.len()
+    int m = cutset.len()
+    int end = n
     for end > 0 {
-        var b= int(s[end - 1])
-        var found= 0
-        for j in 0..cutset.len() {
-            if b == int(cutset[j]) { found = 1; break }
+        int b = int(s[end - 1])
+        int found = 0
+        for j in 0..m {
+            if b == int(cutset[j]) {
+                found = 1
+                break
+            }
         }
-        if found == 0 { break }
+        if found == 0 {
+            break
+        }
         end = end - 1
     }
-    var result: bytes = [uint8(0)]
-    result.resize(0)
-    result.resize(end)
-    for i in 0..end {
-        result[i] = uint8(int(s[i]))
-    }
-    return result
+    return sliceBytes(s, 0, end)
 }
 
 /**
  * 函数名：join
- * 功能：用 sep 连接字节序列数组 parts，返回连接后的字节序列（对标 Go bytes.Join）
- * 输入参数：parts (bytes[][]) - 字节序列数组；sep (bytes) - 分隔符
+ * 功能：用 sep 连接字节序列数组 parts（预计算总长，单次 resize）
+ * 输入参数：parts (bytes[]) - 字节序列数组；sep (bytes) - 分隔符
  * 输出参数：bytes - 连接后的字节序列
- * 修订日期：2026-12-20
+ * 修订日期：2026-12-24
  */
-bytes join(bytes[][] parts, bytes sep) {
-    var n= parts.len()
-    if n == 0 { var r: bytes = [uint8(0)]; r.resize(0); return r }
-    var result: bytes = [uint8(0)]
-    result.resize(0)
-    var i= 0
+bytes join(bytes[] parts, bytes sep) {
+    int n = parts.len()
+    if n == 0 {
+        bytes empty = []
+        return empty
+    }
+    int total = 0
+    int i = 0
+    for i < n {
+        total = total + parts[i].len()
+        i = i + 1
+    }
+    int m = sep.len()
+    if n > 1 {
+        total = total + m * (n - 1)
+    }
+    bytes result = []
+    result.resize(total)
+    int pos = 0
+    i = 0
     for i < n {
         if i > 0 {
-            var j= 0
-            for j < sep.len() {
-                result.push(sep[j])
+            int j = 0
+            for j < m {
+                result[pos] = sep[j]
+                pos = pos + 1
                 j = j + 1
             }
         }
-        var j= 0
-        for j < parts[i].len() {
-            result.push(parts[i][j][0])
-            j = j + 1
+        int k = 0
+        int plen = parts[i].len()
+        for k < plen {
+            result[pos] = parts[i][k]
+            pos = pos + 1
+            k = k + 1
         }
         i = i + 1
     }
@@ -403,9 +517,11 @@ bytes join(bytes[][] parts, bytes sep) {
  * 修订日期：2026-12-20
  */
 int indexByte(bytes s, int c) {
-    var n= s.len()
+    int n = s.len()
     for i in 0..n {
-        if int(s[i]) == c { return i }
+        if int(s[i]) == c {
+            return i
+        }
     }
     return -1
 }
@@ -429,16 +545,23 @@ bool containsByte(bytes s, int c) {
  * 修订日期：2026-12-20
  */
 int count(bytes s, bytes sub) {
-    var n= s.len()
-    var m= sub.len()
-    if m == 0 { return n + 1 }
-    if n < m { return 0 }
-    var cnt= 0
-    var i= 0
+    int n = s.len()
+    int m = sub.len()
+    if m == 0 {
+        return n + 1
+    }
+    if n < m {
+        return 0
+    }
+    int cnt = 0
+    int i = 0
     for i <= n - m {
-        var j= 0
-        for ; j < m; j++ {
-            if int(s[i + j]) != int(sub[j]) { break }
+        int j = 0
+        for j < m {
+            if int(s[i + j]) != int(sub[j]) {
+                break
+            }
+            j = j + 1
         }
         if j == m {
             cnt = cnt + 1

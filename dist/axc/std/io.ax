@@ -16,6 +16,8 @@ extern "C" {
     int ax_read_line(ref string out);
     int ax_read_file(string path, ref string out);
     void ax_write_stderr(string s);
+    int ax_kbhit(void);
+    int ax_getch(void);
 }
 
 // ---------- 模块级函数（camelCase 命名） ----------
@@ -72,4 +74,34 @@ void write(string s) {
  */
 void writeLine(string s) {
     println(s)
+}
+
+/**
+ * 函数名：kbHit
+ * 功能：检查 stdin 是否有按键可读，非阻塞
+ * 输入参数：无
+ * 输出参数：int - 1 表示有按键可读，0 表示无按键
+ * 修订日期：2026-12-24
+ * 注意：底层调用 axrt ax_kbhit()。Windows 基于 conio.h _kbhit()；
+ *       POSIX 基于 termios + select()，不等待 Enter。
+ */
+int kbHit() {
+    unsafe {
+        return ax_kbhit()
+    }
+}
+
+/**
+ * 函数名：getCh
+ * 功能：读取一个字符，不等待 Enter；无按键时返回 -1
+ * 输入参数：无
+ * 输出参数：int - 按键的 ASCII 码，无按键返回 -1
+ * 修订日期：2026-12-24
+ * 注意：底层调用 axrt ax_getch()。Windows 基于 conio.h _getch()；
+ *       POSIX 基于 termios 非规范模式 read(1)。
+ */
+int getCh() {
+    unsafe {
+        return ax_getch()
+    }
 }

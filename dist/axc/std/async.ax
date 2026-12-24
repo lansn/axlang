@@ -110,7 +110,7 @@ void asyncGoTmpl() {
  * 修订日期：2026-12-20
  */
 bool asyncPollUntil(Future<int> fut, int maxIters) {
-    for var i= 0; i < maxIters; i++ {
+    for int i= 0; i < maxIters; i++ {
         if (asyncIsDone(fut)) {
             return true
         }
