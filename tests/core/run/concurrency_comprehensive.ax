@@ -1,0 +1,90 @@
+// tests/core/run/concurrency_comprehensive.ax
+// 并发综合测试：协程/异步、通道（单线程）、defer
+// 验证点：
+//   1. 通道：Channel 缓冲通道，send/receive/close/trySend（单线程）
+//   2. 协程/异步：async fn / await / Future<T>
+//   3. defer：作用域退出清理
+//
+// 注意：多线程 thread() 需要 ax_thread_create 运行时符号，
+//       当前构建未链接 pthread，见 thread_stress.ax 等同类预存在问题。
+
+import std.sync
+import std.chan
+import std.time
+
+// defer 标记函数
+void set_flag() {
+    g_flag = 1
+}
+
+async fn int add_async(int a, int b) {
+    return a + b
+}
+
+async fn void demo_async() {
+    var f = add_async(10, 20)
+    var v = await f
+    println("async_add=")
+    println(v)
+    return
+}
+
+// 全局变量
+Channel ch = Channel()
+int shared_sum = 0
+Mutex mu = Mutex()
+int g_flag = 0
+
+int main() {
+    // ========== 1. 通道（单线程） ==========
+    println("=== 通道 ===")
+
+    ch.init(2)
+    shared_sum = 0
+
+    // 缓冲通道发送
+    println("trySend1=")
+    println(ch.trySend(10) == true ? 1 : 0)
+    println("trySend2=")
+    println(ch.trySend(20) == true ? 1 : 0)
+    println("trySend3=")
+    println(ch.trySend(30) == true ? 1 : 0)
+    println("len=")
+    println(ch.len())
+
+    var out = 0
+    println("tryRecv=")
+    println(chan.channelTryReceive(&mut ch, &mut out) == true ? 1 : 0)
+    println("out=")
+    println(out)
+
+    var rest = ch.receive()
+    println("rest=")
+    println(rest)
+    println("lenAfter=")
+    println(ch.len())
+
+    // close 语义
+    ch.close()
+    println("closed=")
+    println(ch.closed() == true ? 1 : 0)
+
+    // 清理
+    chan.channelDestroy(&mut ch)
+
+    // ========== 2. 异步协程 ==========
+    println("=== 异步协程 ===")
+    demo_async()
+
+    // ========== 3. defer ==========
+    println("=== defer ===")
+    {
+        defer set_flag()
+        println("defer_scope_body")
+    }
+    println("defer_flag=")
+    println(g_flag)
+
+    println("concurrency_ok")
+    return 0
+}

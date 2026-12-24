@@ -1,0 +1,17 @@
+=== 错误处理综合测试 ===
+divide_ok=
+5
+divide_err caught: division by zero
+return_throw_explicit caught: bad input
+return_throw_auto caught: auto wrap fail
+ok_value=
+42
+nested caught: nested throw
+standalone try normal
+standalone throw caught: standalone throw
+caught_finally_test=
+test finally
+finally_executed_1
+no_error_in_try
+finally_executed_2
+error_handling_ok

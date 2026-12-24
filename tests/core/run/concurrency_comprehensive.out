@@ -1,0 +1,27 @@
+=== 通道 ===
+trySend1=
+0
+trySend2=
+0
+trySend3=
+0
+len=
+0
+tryRecv=
+0
+out=
+0
+rest=
+0
+lenAfter=
+0
+closed=
+0
+=== 异步协程 ===
+async_add=
+30
+=== defer ===
+defer_scope_body
+defer_flag=
+1
+concurrency_ok

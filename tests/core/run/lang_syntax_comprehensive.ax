@@ -1,0 +1,242 @@
+// tests/core/run/lang_syntax_comprehensive.ax
+// 综合语法测试：从变量定义开始，覆盖各种类型、流程控制、循环体、match
+// 验证点：
+//   1. 变量声明：显式类型注解 + 类型推断 + const
+//   2. 基本类型：bool/byte/int/int64/int8/int16/int32/uint/uint64/uint8/uint16/uint32/float/float64/float32/decimal/string
+//   3. 流程控制：if/else if/else
+//   4. 循环体：for 条件循环、for 范围循环、for 经典三表达式
+//   5. match：值匹配、多值分支、通配符、字符串匹配、enum 匹配
+//   6. 数组与切片：动态数组、固定数组、下标访问
+//   7. 元组：声明、字段访问、交换
+
+enum Color {
+    Red,
+    Green,
+    Blue
+}
+
+int max(int a, int b) {
+    if a > b {
+        return a
+    }
+    return b
+}
+
+int main() {
+    // ========== 1. 变量定义：各种类型 ==========
+    var a_bool: bool = true
+    var a_byte: byte = uint8(255)
+    var a_int: int = 42
+    var a_int64: int64 = 9223372036854775807
+    var a_int8: int8 = int8(-128)
+    var a_int16: int16 = int16(32767)
+    var a_int32: int32 = int32(2147483647)
+    var a_uint: uint = uint(4294967295)
+    var a_uint64: uint64 = 18446744073709551615
+    var a_uint8: uint8 = uint8(255)
+    var a_uint16: uint16 = uint16(65535)
+    var a_uint32: uint32 = uint32(4294967295)
+    var a_float: float64 = 3.14
+    var a_float64: float64 = 3.141592653589793
+    var a_float32: float32 = float32(1.5)
+    var a_decimal: decimal = 123.456d
+    var a_string: string = "hello"
+
+    // 类型推断
+    var b_bool = true
+    var b_int = 42
+    var b_string = "inferred"
+    var b_float = 2.718
+
+    // 常量
+    const c_pi: float64 = 3.141592653589793
+    const c_max: int = 100
+
+    println("=== 变量与类型 ===")
+    println(a_bool)
+    println(a_int)
+    println(a_int64)
+    println(a_uint)
+    println(a_float64)
+    println(a_decimal)
+    println(a_string)
+    println(b_string)
+    println(b_float)
+    println(c_pi)
+    println(c_max)
+
+    // ========== 2. 流程控制：if/else if/else ==========
+    var score = 85
+    var grade = ""
+    if score >= 90 {
+        grade = "A"
+    } else if score >= 80 {
+        grade = "B"
+    } else if score >= 70 {
+        grade = "C"
+    } else {
+        grade = "D"
+    }
+    println("grade=")
+    println(grade)
+
+    // max 函数
+    println("max=")
+    println(max(10, 20))
+
+    // ========== 3. 循环体 ==========
+    println("=== 循环体 ===")
+
+    // for 条件循环（变量预先声明）
+    var sum = 0
+    var i = 0
+    for i < 5 {
+        sum = sum + i
+        i = i + 1
+    }
+    println("for_cond_sum=")
+    println(sum)
+
+    // for 范围循环：0..n.step(step)
+    var range_sum = 0
+    for x in 0..5.step(1) {
+        range_sum = range_sum + x
+    }
+    println("for_range_sum=")
+    println(range_sum)
+
+    // for 经典三表达式
+    var classic_sum = 0
+    var j = 0
+    for ; j < 3; j = j + 1 {
+        classic_sum = classic_sum + j
+    }
+    println("classic_sum=")
+    println(classic_sum)
+
+    // break / continue
+    var bc_sum = 0
+    var k = 0
+    for k < 10 {
+        k = k + 1
+        if k == 3 {
+            continue
+        }
+        if k == 7 {
+            break
+        }
+        bc_sum = bc_sum + k
+    }
+    println("break_continue_sum=")
+    println(bc_sum)
+
+    // ========== 4. match 模式匹配 ==========
+    println("=== match ===")
+
+    var v = 2
+    var x = match v {
+        1 => { 10 }
+        2 => { 20 }
+        _ => { 0 }
+    }
+    println("match_val=")
+    println(x)
+
+    // 多值分支
+    var aa = 0
+    var bb = 0
+    match v {
+        1 => { aa = 10 }
+        4,5,6 => {
+            aa = 1
+            bb = 2
+        }
+        _ => { aa = 99 }
+    }
+    println("match_multi_aa=")
+    println(aa)
+    println("match_multi_bb=")
+    println(bb)
+
+    // 字符串匹配
+    var s = "b"
+    var z = match s {
+        "a","b","c" => {
+            "string"
+        }
+        _ => { "other" }
+    }
+    println("match_str=")
+    println(z)
+
+    // enum 匹配
+    var c = Color.Green
+    var cx = match c {
+        Color.Red => { "red" }
+        Color.Green => { "green" }
+        Color.Blue => { "blue" }
+    }
+    println("match_enum=")
+    println(cx)
+
+    // ========== 5. 数组与切片 ==========
+    println("=== 数组与切片 ===")
+
+    // 动态数组
+    var arr = [1, 2, 3, 4, 5]
+    println("arr_len=")
+    println(arr.len())
+    println("arr_get=")
+    println(arr[0])
+    println("arr_last=")
+    println(arr[arr.len() - 1])
+
+    // 修改数组元素
+    arr[0] = 100
+    println("arr_modified=")
+    println(arr[0])
+
+    // 固定数组
+    var fixed: int[3] = [10, 20, 30]
+    println("fixed_get=")
+    println(fixed[1])
+
+    // 切片
+    slice<int> slc = arr[1..3]
+    println("slice_len=")
+    println(slc.len)
+
+    // ========== 6. 元组 ==========
+    println("=== 元组 ===")
+
+    var t = (1, "two", 3.0)
+    println("tuple_get0=")
+    println(t.0)
+    println("tuple_get1=")
+    println(t.1)
+    println("tuple_get2=")
+    println(t.2)
+
+    // 元组字段逐个赋值（代替解构）
+    var a = t.0
+    var b = t.1
+    var c_val = t.2
+    println("tuple_field_a=")
+    println(a)
+    println("tuple_field_b=")
+    println(b)
+    println("tuple_field_c=")
+    println(c_val)
+
+    // 元组交换
+    var x1 = 10
+    var y1 = 20
+    x1, y1 = y1, x1
+    println("tuple_swap_x=")
+    println(x1)
+    println("tuple_swap_y=")
+    println(y1)
+
+    println("lang_syntax_ok")
+    return 0
+}

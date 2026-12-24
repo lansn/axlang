@@ -1,0 +1,135 @@
+// tests/core/run/error_handling_comprehensive.ax
+// 错误处理综合测试：try/catch/throw/result/finally
+// 验证点：
+//   1. result<T> 返回类型（ok(v) 成功值，throw 失败值）
+//   2. try 块内的 result 隐式展开（implicit_try，需显式类型注解 var r: T = f()）
+//   3. throw 自动包装及 catch
+//   4. return throw 作为 Never 表达式
+//   5. 嵌套 try/catch，错误向上传播
+//   6. finally 块行为（有错误/无错误时均执行）
+//   7. catch 不同的错误变体（NotFound/Invalid/Money/IO）
+
+result<int> divide(int a, int b) {
+    if b == 0 {
+        throw error.Invalid("division by zero")
+    }
+    return ok(a / b)
+}
+
+result<int> risky_explicit() {
+    return throw error.Invalid("bad input")
+}
+
+result<string> risky_auto() {
+    return throw "auto wrap fail"
+}
+
+result<int> ok_value() {
+    return ok(42)
+}
+
+void test_divide_ok() {
+    try {
+        var r: int = divide(10, 2)
+        println("divide_ok=")
+        println(r)
+    } catch error.Invalid e {
+        println("divide_ok FAIL: " + e.msg)
+    }
+}
+
+void test_divide_err() {
+    try {
+        var r: int = divide(10, 0)
+        println("divide_err FAIL: should throw")
+    } catch error.Invalid e {
+        println("divide_err caught: " + e.msg)
+    }
+}
+
+void test_return_throw_explicit() {
+    try {
+        risky_explicit()
+        println("return_throw_explicit FAIL")
+    } catch error.Invalid e {
+        println("return_throw_explicit caught: " + e.msg)
+    }
+}
+
+void test_return_throw_auto() {
+    try {
+        risky_auto()
+        println("return_throw_auto FAIL")
+    } catch error.Invalid e {
+        println("return_throw_auto caught: " + e.msg)
+    }
+}
+
+void test_ok_value() {
+    try {
+        var r: int = ok_value()
+        println("ok_value=")
+        println(r)
+    } catch error.Invalid e {
+        println("ok_value FAIL: " + e.msg)
+    }
+}
+
+void test_nested_try() {
+    try {
+        try {
+            throw error.NotFound("nested throw")
+        }
+        // 无 catch/finally：错误继续向上传播
+    } catch error.NotFound e {
+        println("nested caught: " + e.msg)
+    }
+}
+
+void test_standalone_try() {
+    try {
+        println("standalone try normal")
+    }
+    // 无 catch/finally：无错误则什么都不发生
+
+    try {
+        throw error.Invalid("standalone throw")
+    } catch error.Invalid e {
+        println("standalone throw caught: " + e.msg)
+    }
+}
+
+void test_finally() {
+    // finally：有错误时也执行
+    try {
+        throw error.NotFound("test finally")
+    } catch error.NotFound e {
+        println("caught_finally_test=")
+        println(e.msg)
+    } finally {
+        println("finally_executed_1")
+    }
+
+    // finally：无错误时也执行
+    try {
+        println("no_error_in_try")
+    } finally {
+        println("finally_executed_2")
+    }
+}
+
+int main() {
+    println("=== 错误处理综合测试 ===")
+
+    test_divide_ok()
+    test_divide_err()
+    test_return_throw_explicit()
+    test_return_throw_auto()
+    test_ok_value()
+    test_nested_try()
+    test_standalone_try()
+    test_finally()
+
+    println("error_handling_ok")
+    return 0
+}

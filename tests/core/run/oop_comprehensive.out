@@ -1,0 +1,27 @@
+=== 类与构造函数 ===
+Circle:Circle
+r=
+5.0
+=== 静态方法 ===
+Circle.circleCount=
+1
+Shape.shapeCount=
+0
+=== 继承与多态 ===
+Circle:Circle
+=== 接口多态 ===
+draw circle
+circle_area=
+12
+draw square
+square_area=
+9
+=== 基类多态 ===
+rect_area=
+20
+rect_name=
+Rect
+=== this 字段访问 ===
+c2.r=
+10.0
+oop_ok

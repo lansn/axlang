@@ -1,0 +1,121 @@
+// tests/core/run/oop_comprehensive.ax
+// 面向对象综合测试：类、接口、继承、静态方法、构造函数、多态
+// 验证点：
+//   1. 类定义：字段、构造函数、实例方法
+//   2. 单继承：子类 : 父类，构造函数初始化列表 : Parent(args)
+//   3. 方法覆盖：override 关键字
+//   4. 多态：父类引用持子类对象，vtable 虚表派发
+//   5. 接口：interface 定义（方法以 ; 结束），类 : 接口 实现，接口引用多态
+//   6. 静态方法：static 关键字，ClassName.method() 调用
+//   7. this 指针：访问当前对象字段
+
+interface Drawable {
+    void draw();
+    float area();
+}
+
+class Shape {
+    string name
+    Shape(string n) {
+        this.name = n
+    }
+    string getName() {
+        return this.name
+    }
+    static int shapeCount() {
+        return 0
+    }
+}
+
+class Circle : Shape, Drawable {
+    float r
+    Circle(float r) : Shape("Circle") {
+        this.r = r
+    }
+    override string getName() {
+        return "Circle:" + this.name
+    }
+    void draw() {
+        println("draw circle")
+    }
+    float area() {
+        return 3.14 * this.r * this.r
+    }
+    static int circleCount() {
+        return 1
+    }
+}
+
+class Square : Shape, Drawable {
+    float s
+    Square(float s) : Shape("Square") {
+        this.s = s
+    }
+    void draw() {
+        println("draw square")
+    }
+    float area() {
+        return this.s * this.s
+    }
+}
+
+class Rect : Shape {
+    float w
+    float h
+    Rect(float w, float h) : Shape("Rect") {
+        this.w = w
+        this.h = h
+    }
+    float area() {
+        return this.w * this.h
+    }
+}
+
+int main() {
+    // ========== 1. 类与构造函数 ==========
+    println("=== 类与构造函数 ===")
+    var c = Circle(5.0)
+    println(c.getName())
+    println("r=")
+    println(c.r)
+
+    // ========== 2. 静态方法 ==========
+    println("=== 静态方法 ===")
+    println("Circle.circleCount=")
+    println(Circle.circleCount())
+    println("Shape.shapeCount=")
+    println(Shape.shapeCount())
+
+    // ========== 3. 继承与多态（父类引用持子类） ==========
+    println("=== 继承与多态 ===")
+    Shape s1 = Circle(3.0)
+    println(s1.getName())
+
+    // ========== 4. 接口多态 ==========
+    println("=== 接口多态 ===")
+    Drawable d1 = Circle(2.0)
+    Drawable d2 = Square(3.0)
+    d1.draw()
+    println("circle_area=")
+    println(int(d1.area()))
+    d2.draw()
+    println("square_area=")
+    println(int(d2.area()))
+
+    // ========== 5. 纯基类多态 ==========
+    println("=== 基类多态 ===")
+    Rect r = Rect(4.0, 5.0)
+    println("rect_area=")
+    println(int(r.area()))
+    println("rect_name=")
+    println(r.getName())
+
+    // ========== 6. this 访问字段 ==========
+    println("=== this 字段访问 ===")
+    var c2 = Circle(10.0)
+    println("c2.r=")
+    println(c2.r)
+
+    println("oop_ok")
+    return 0
+}

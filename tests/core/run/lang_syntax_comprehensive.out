@@ -1,0 +1,67 @@
+=== 变量与类型 ===
+true
+42
+9223372036854775807
+4294967295
+3.14159265358979
+123.456
+hello
+inferred
+2.718
+3.14159265358979
+100
+grade=
+B
+max=
+20
+=== 循环体 ===
+for_cond_sum=
+10
+for_range_sum=
+10
+classic_sum=
+3
+break_continue_sum=
+18
+=== match ===
+match_val=
+20
+match_multi_aa=
+99
+match_multi_bb=
+0
+match_str=
+string
+match_enum=
+green
+=== 数组与切片 ===
+arr_len=
+5
+arr_get=
+1
+arr_last=
+5
+arr_modified=
+100
+fixed_get=
+20
+slice_len=
+2
+=== 元组 ===
+tuple_get0=
+1
+tuple_get1=
+two
+tuple_get2=
+3.0
+tuple_field_a=
+1
+tuple_field_b=
+two
+tuple_field_c=
+3.0
+tuple_swap_x=
+20
+tuple_swap_y=
+10
+lang_syntax_ok
