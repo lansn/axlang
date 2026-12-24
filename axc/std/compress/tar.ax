@@ -9,10 +9,12 @@
  *
  * 注意：TAR 格式是未压缩的归档格式，常与 gzip 配合使用（.tar.gz）。
  * C 层 axrt_tar.c 提供完整的 TAR 读写实现，ax 层通过 extern "C" 调用。
+ *
+ * 修订日期：2026-12-24 —— 重写：统一文件头部为 JSDoc 风格，`extern "C"` 块注释改为 `//`；代码逻辑保持不变。
  */
 
 extern "C" {
-    /* TAR 归档读写 */
+    // TAR 归档读写
     int[] ax_tar_read(File f);
     int ax_tar_write(File f, string header, int[] data);
 }
