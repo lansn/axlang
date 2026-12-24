@@ -26,10 +26,12 @@
  *   }
  *   std.db.sqlite.finalize(stmt)
  *   std.db.sqlite.close(db)
+ *
+ * 修订日期：2026-12-24 —— 重写：统一文件头部为 JSDoc 风格，`extern "C"` 块注释改为 `//`；代码逻辑保持不变。
  */
 
 extern "C" {
-    /* axrt_sqlite 原语（axc/rtc/sqlite/axrt_sqlite.c） */
+    // axrt_sqlite 原语（axc/rtc/sqlite/axrt_sqlite.c）
     int   ax_sqlite_open(string dbPath);
     int   ax_sqlite_exec(int db, string sql);
     int   ax_sqlite_prepare(int db, string sql);
