@@ -1,12 +1,16 @@
-// axc/std/atomic.ax —— axlang 标准库 atomic 模块（ax 语法源码）
-// [EXT] 扩展标准库：基本可用，冻结，不追加新特性
-// 与用户库一样，由 ax 编译器直接解析，生成对应的 C 源码供 gcc 编译。
-//
-// 对标 Go sync/atomic。对 int 变量取地址做原子操作，无需构造对象。
-// 通过 extern "C" 声明 axrt C 原子原语，ax 层仅做包装。
-//
-// 导出函数命名采用 camelCase 风格，如 addInt / loadInt。
-// ax 代码中通过 std.atomic.addInt(&x, 1) 调用。
+/** axc/std/atomic.ax —— axlang 标准库 atomic 模块（ax 语法源码）
+ *
+ * [EXT] 扩展标准库：基本可用，冻结，不追加新特性
+ * 与用户库一样，由 ax 编译器直接解析，生成对应的 C 源码供 gcc 编译。
+ *
+ * 对标 Go sync/atomic。对 int 变量取地址做原子操作，无需构造对象。
+ * 通过 extern "C" 声明 axrt C 原子原语，ax 层仅做包装。
+ *
+ * 导出函数命名采用 camelCase 风格，如 addInt / loadInt。
+ * ax 代码中通过 std.atomic.addInt(&x, 1) 调用。
+ *
+ * 修订日期：2026-12-24 —— 重写：统一文件头部与函数注释为 JSDoc 风格（去除旧修订日期行，代码逻辑保持不变）；C 原语签名已为 ax 内建 int，无 int32 漂移。
+ */
 
 extern "C" {
     int ax_atomic_add_int(ref int addr, int delta);
@@ -22,20 +26,19 @@ extern "C" {
     bool ax_atomic_compare_and_swap_ord_int(ref int addr, int old, int replacement, int order);
 }
 
-// ---------------- 内存序常量（A6，与 C11 memory_order 枚举值一致） ----------------
-// 1=consume 不对外提供（C11 不鼓励使用）。
+/** ---------- 内存序常量（A6，与 C11 memory_order 枚举值一致） ----------
+ * 1=consume 不对外提供（C11 不鼓励使用）。
+ */
 const ordRelaxed = 0
 const ordAcquire = 2
 const ordRelease = 3
 const ordAcqRel = 4
 const ordSeqCst = 5
 
-/**
- * 函数名：addInt
+/** 函数名：addInt
  * 功能：原子地将 delta 加到 *addr
  * 输入参数：addr (ref int) - 目标整数变量的引用；delta (int) - 增量
  * 输出参数：int - 加法后的值
- * 修订日期：2026-11-27
  */
 int addInt(ref int addr, int delta) {
     unsafe {
@@ -43,12 +46,10 @@ int addInt(ref int addr, int delta) {
     }
 }
 
-/**
- * 函数名：loadInt
+/** 函数名：loadInt
  * 功能：原子地读取 *addr 的值
  * 输入参数：addr (ref int) - 目标整数变量的引用
  * 输出参数：int - *addr 的当前值
- * 修订日期：2026-11-27
  */
 int loadInt(ref int addr) {
     unsafe {
@@ -56,12 +57,10 @@ int loadInt(ref int addr) {
     }
 }
 
-/**
- * 函数名：storeInt
+/** 函数名：storeInt
  * 功能：原子地将 val 存入 *addr
  * 输入参数：addr (ref int) - 目标整数变量的引用；val (int) - 要存储的值
  * 输出参数：无
- * 修订日期：2026-11-27
  */
 void storeInt(ref int addr, int val) {
     unsafe {
@@ -69,12 +68,10 @@ void storeInt(ref int addr, int val) {
     }
 }
 
-/**
- * 函数名：compareAndSwapInt
+/** 函数名：compareAndSwapInt
  * 功能：原子比较并交换，*addr 等于 old 时替换为 replacement
  * 输入参数：addr (ref int) - 目标整数变量的引用；old (int) - 期望的旧值；replacement (int) - 新值
  * 输出参数：bool - true 表示交换成功，false 表示失败
- * 修订日期：2026-11-27
  */
 bool compareAndSwapInt(ref int addr, int old, int replacement) {
     unsafe {
@@ -82,12 +79,10 @@ bool compareAndSwapInt(ref int addr, int old, int replacement) {
     }
 }
 
-/**
- * 函数名：addIntOrd
+/** 函数名：addIntOrd
  * 功能：按指定内存序原子地将 delta 加到 *addr
  * 输入参数：addr (ref int) - 目标整数变量的引用；delta (int) - 增量；order (int) - 内存序（ordXxx 常量）
  * 输出参数：int - 加法后的值
- * 修订日期：2026-12-04
  */
 int addIntOrd(ref int addr, int delta, int order) {
     unsafe {
@@ -95,12 +90,10 @@ int addIntOrd(ref int addr, int delta, int order) {
     }
 }
 
-/**
- * 函数名：loadIntOrd
+/** 函数名：loadIntOrd
  * 功能：按指定内存序原子地读取 *addr（acquire 用于消费其他线程 release 发布的数据）
  * 输入参数：addr (ref int) - 目标整数变量的引用；order (int) - 内存序
  * 输出参数：int - *addr 的当前值
- * 修订日期：2026-12-04
  */
 int loadIntOrd(ref int addr, int order) {
     unsafe {
@@ -108,12 +101,10 @@ int loadIntOrd(ref int addr, int order) {
     }
 }
 
-/**
- * 函数名：storeIntOrd
+/** 函数名：storeIntOrd
  * 功能：按指定内存序原子地将 val 存入 *addr（release 用于向其他线程发布写入）
  * 输入参数：addr (ref int) - 目标整数变量的引用；val (int) - 要存储的值；order (int) - 内存序
  * 输出参数：无
- * 修订日期：2026-12-04
  */
 void storeIntOrd(ref int addr, int val, int order) {
     unsafe {
@@ -121,12 +112,10 @@ void storeIntOrd(ref int addr, int val, int order) {
     }
 }
 
-/**
- * 函数名：compareAndSwapIntOrd
+/** 函数名：compareAndSwapIntOrd
  * 功能：按指定内存序原子比较并交换，*addr 等于 old 时替换为 replacement
  * 输入参数：addr (ref int) - 目标整数变量的引用；old (int) - 期望的旧值；replacement (int) - 新值；order (int) - 内存序
  * 输出参数：bool - true 表示交换成功，false 表示失败
- * 修订日期：2026-12-04
  */
 bool compareAndSwapIntOrd(ref int addr, int old, int replacement, int order) {
     unsafe {
