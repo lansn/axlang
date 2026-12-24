@@ -71,7 +71,7 @@
 | Go 包 | axlang 对应模块 | 状态 | 优先级 | 备注 |
 |---|---|---|---|---|
 | container/heap | std.container.heap | ✅ | P1 | 已实现：int[] 最小堆 |
-| container/list | （缺失） | ❌ | P1 | 需补全 |
+| container/list | std.container.list | ✅ | P1 | 已实现：int 双向链表 |
 | container/ring | （缺失） | ❌ | P1 | 需补全 |
 
 ---
@@ -242,7 +242,7 @@
 | P0 | std.context | context | ✅ 已实现 |
 | P0 | std.io.fs | io/fs | ✅ 已实现 |
 | P1 | std.container.heap | container/heap | ✅ 已实现 |
-| P1 | std.container.list | container/list | ❌ 待做 |
+| P1 | std.container.list | container/list | ✅ 已实现 |
 | P1 | std.container.ring | container/ring | ❌ 待做 |
 | P1 | std.html.template | html/template | ❌ 待做 |
 | P2 | std.crypto.cipher | crypto/cipher | ❌ 待做 |

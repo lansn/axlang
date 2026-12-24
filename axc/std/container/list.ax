@@ -1,0 +1,259 @@
+/**
+ * axc/std/container/list.ax —— axlang 标准库 container.list 子模块（纯 ax 实现）
+ *
+ * [EXT] 扩展标准库：基本可用，按需 import。
+ *
+ * 对标 Go container/list：双向链表，针对 int 类型实现。
+ * 提供 List 类及 Element 类，支持 PushFront/PushBack/InsertAfter/InsertBefore/
+ * Remove/MoveToFront/MoveToBack/Front/Back/Next/Prev/Len 等操作。
+ *
+ * 纯 ax 实现：仅依赖 ax 层的类与对象引用，无 extern "C"，无 unsafe，
+ * 无需修改编译器 Rust 源码。
+ *
+ * 注意：axlang 当前无泛型，本模块针对 int 值实现双向链表。如需其他类型，
+ * 可复制同一套逻辑替换元素类型。
+ *
+ * 堆/链表节点使用对象引用串联，根节点为哨兵（sentinel），root.next 指向
+ * 第一个元素，root.prev 指向最后一个元素，空列表时 root.next/root.prev
+ * 均指向 root 自身。
+ *
+ * 导出函数命名采用 camelCase 风格，如 ListNew / ListPushFront。
+ * ax 代码中通过 std.container.list.ListNew(...) 调用模块级函数，或直接
+ * 使用 list.pushFront(v) 等方法调用形式。
+ *
+ * 修订日期：2026-12-24 —— 新建：参照 Go container/list 实现 int 双向链表。
+ */
+
+// ---------- Element：链表节点 ----------
+
+class Element {
+    int value
+    Element next
+    Element prev
+
+    Element(int v) {
+        this.value = v
+        this.next = null
+        this.prev = null
+    }
+}
+
+/**
+ * 函数名：ElementNew
+ * 功能：创建一个新的链表节点，值为 v。
+ * 输入参数：v (int) - 节点值
+ * 输出参数：Element - 新节点实例
+ */
+Element ElementNew(int v) {
+    return new Element(v)
+}
+
+// ---------- List：双向链表 ----------
+
+class List {
+    Element root
+    int len
+
+    List() {
+        this.init()
+    }
+
+    /**
+     * 函数名：Init
+     * 功能：初始化或清空列表，使其成为空列表。
+     * 输入参数：无
+     * 输出参数：无
+     */
+    void init() {
+        this.root = new Element(0)
+        this.root.next = this.root
+        this.root.prev = this.root
+        this.len = 0
+    }
+
+    /**
+     * 函数名：Len
+     * 功能：返回列表中的元素个数。
+     * 输入参数：无
+     * 输出参数：int - 元素个数
+     */
+    int len() {
+        return this.len
+    }
+
+    /**
+     * 函数名：Front
+     * 功能：返回列表的第一个元素；空列表返回 null。
+     * 输入参数：无
+     * 输出参数：Element - 第一个元素；空列表返回 null
+     */
+    Element front() {
+        if this.len == 0 {
+            return null
+        }
+        return this.root.next
+    }
+
+    /**
+     * 函数名：Back
+     * 功能：返回列表的最后一个元素；空列表返回 null。
+     * 输入参数：无
+     * 输出参数：Element - 最后一个元素；空列表返回 null
+     */
+    Element back() {
+        if this.len == 0 {
+            return null
+        }
+        return this.root.prev
+    }
+
+    /**
+     * 函数名：PushFront
+     * 功能：在列表头部插入值为 v 的新元素，返回该元素。
+     * 输入参数：v (int) - 待插入的值
+     * 输出参数：Element - 新插入的元素
+     */
+    Element pushFront(int v) {
+        Element e = new Element(v)
+        this.insertAfter(e, this.root)
+        return e
+    }
+
+    /**
+     * 函数名：PushBack
+     * 功能：在列表尾部插入值为 v 的新元素，返回该元素。
+     * 输入参数：v (int) - 待插入的值
+     * 输出参数：Element - 新插入的元素
+     */
+    Element pushBack(int v) {
+        Element e = new Element(v)
+        this.insertBefore(e, this.root)
+        return e
+    }
+
+    /**
+     * 函数名：InsertAfter
+     * 功能：在 mark 元素之后插入 e，返回 e。若 mark 为 null，则在头部插入。
+     * 输入参数：e (Element) - 待插入的元素；mark (Element) - 参考元素
+     * 输出参数：Element - 插入后的元素 e
+     */
+    Element insertAfter(Element e, Element mark) {
+        if mark == null {
+            mark = this.root
+        }
+        e.next = mark.next
+        e.prev = mark
+        mark.next.prev = e
+        mark.next = e
+        this.len = this.len + 1
+        return e
+    }
+
+    /**
+     * 函数名：InsertBefore
+     * 功能：在 mark 元素之前插入 e，返回 e。若 mark 为 null，则在尾部插入。
+     * 输入参数：e (Element) - 待插入的元素；mark (Element) - 参考元素
+     * 输出参数：Element - 插入后的元素 e
+     */
+    Element insertBefore(Element e, Element mark) {
+        if mark == null {
+            mark = this.root
+        }
+        e.prev = mark.prev
+        e.next = mark
+        mark.prev.next = e
+        mark.prev = e
+        this.len = this.len + 1
+        return e
+    }
+
+    /**
+     * 函数名：Remove
+     * 功能：从列表中移除元素 e，返回 e 的值。若列表为空或 e 无效，返回 0。
+     * 输入参数：e (Element) - 待移除的元素
+     * 输出参数：int - 被移除元素的值；无效时返回 0
+     */
+    int remove(Element e) {
+        if e == null || this.len == 0 {
+            return 0
+        }
+        e.prev.next = e.next
+        e.next.prev = e.prev
+        e.next = null
+        e.prev = null
+        this.len = this.len - 1
+        return e.value
+    }
+
+    /**
+     * 函数名：MoveToFront
+     * 功能：将元素 e 移动到列表头部。若 e 无效或已在头部，不做任何操作。
+     * 输入参数：e (Element) - 待移动的元素
+     * 输出参数：无
+     */
+    void moveToFront(Element e) {
+        if e == null || this.len == 0 || e == this.root.next {
+            return
+        }
+        e.prev.next = e.next
+        e.next.prev = e.prev
+        e.next = this.root.next
+        e.prev = this.root
+        this.root.next.prev = e
+        this.root.next = e
+    }
+
+    /**
+     * 函数名：MoveToBack
+     * 功能：将元素 e 移动到列表尾部。若 e 无效或已在尾部，不做任何操作。
+     * 输入参数：e (Element) - 待移动的元素
+     * 输出参数：无
+     */
+    void moveToBack(Element e) {
+        if e == null || this.len == 0 || e == this.root.prev {
+            return
+        }
+        e.prev.next = e.next
+        e.next.prev = e.prev
+        e.prev = this.root.prev
+        e.next = this.root
+        this.root.prev.next = e
+        this.root.prev = e
+    }
+
+    /**
+     * 函数名：Next
+     * 功能：返回元素 e 的下一个元素；若 e 为最后一个或无效，返回 null。
+     * 输入参数：e (Element) - 当前元素
+     * 输出参数：Element - 下一个元素；无效时返回 null
+     */
+    Element next(Element e) {
+        if e == null || this.len == 0 || e.next == this.root {
+            return null
+        }
+        return e.next
+    }
+
+    /**
+     * 函数名：Prev
+     * 功能：返回元素 e 的前一个元素；若 e 为第一个或无效，返回 null。
+     * 输入参数：e (Element) - 当前元素
+     * 输出参数：Element - 前一个元素；无效时返回 null
+     */
+    Element prev(Element e) {
+        if e == null || this.len == 0 || e.prev == this.root {
+            return null
+        }
+        return e.prev
+    }
+}
+
+/**
+ * 函数名：ListNew
+ * 功能：创建一个新的空双向链表。
+ * 输入参数：无
+ * 输出参数：List - 新列表实例
+ */
+List ListNew() {
+    return new List()
+}
