@@ -2694,8 +2694,17 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 *m == fmod.as_str() || m.ends_with(&format!(".{}", fmod))
             });
         if is_stdlib_def {
-            let ret_ty = self.ty_or_int(e.id);
-            let ret_c = self.cg.ct(&ret_ty);
+            // 返回类型必须取函数声明的类型（funcs[f].ret），不能取调用节点的槽类型
+            // ty_or_int(e.id)：① try 块内隐式 result 展开（如 `time t = f()`）会把节点槽
+            // 类型改写成解包后的内层类型 T（slot.implicit_try_res 保留原 result<T>）；
+            // ② 期望类型 / coerce 也可能改写槽类型。extern 声明必须与定义处 decl()
+            // 生成的返回类型一致（result<T> 为 axres_* 结构体），否则 gcc 报
+            // conflicting types（如 result<time> 被声明成 int64_t）。
+            let ret_ty = self.cg.s.funcs[f].ret.clone();
+            let mut ret_c = self.cg.ct(&ret_ty);
+            if self.cg.s.funcs[f].attrs.iter().any(|a| a.name == "ref") {
+                ret_c = format!("{}*", ret_c);
+            }
             let param_cs: Vec<String> = params
                 .iter()
                 .map(|(_, pt, is_ref)| {
