@@ -8,6 +8,25 @@ struct ax_thread {
     HANDLE h;
 };
 
+static DWORD WINAPI ax_thread_proc(LPVOID arg) {
+    ax_stack_thread_enter();  /* P2-2：子线程栈基准重置（_Thread_local） */
+    void (**func)(void*) = (void (**)(void*))arg;
+    void* user_arg = ((void**)arg)[1];
+    (*func)(user_arg);
+    ax_free(arg);
+    return 0;
+}
+
+ax_thread* ax_thread_create(void (*func)(void*), void* arg) {
+    ax_thread* t = (ax_thread*)ax_alloc((int64_t)sizeof(ax_thread));
+    void** pack = (void**)ax_alloc(2 * sizeof(void*));
+    pack[0] = (void*)func;
+    pack[1] = arg;
+    t->h = CreateThread(NULL, 0, ax_thread_proc, pack, 0, NULL);
+    if (t->h == NULL) ax_oom();
+    return t;
+}
+
 void ax_thread_join(ax_thread* t) {
     if (!t) return;
     WaitForSingleObject(t->h, INFINITE);

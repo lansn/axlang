@@ -9,7 +9,7 @@
 import std.sync
 
 var count = 0
-Mutex mu
+Mutex mu = Mutex()
 
 void worker(object ctx) {
     std.sync.mutexLock(&mut mu)
