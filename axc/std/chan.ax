@@ -9,6 +9,8 @@
  * 导出函数命名采用 camelCase 风格，如 channelInit / channelSend / channelReceive。
  * ax 代码中通过 std.chan.channelInit(ch, cap) 调用。
  *
+ * 修订日期：2026-12-24 —— 重写：统一文件头部与函数注释为 JSDoc 风格，大段说明块改为 /** ... */ 风格；代码逻辑保持不变。
+ *
  * 注：axc/std/sync.ax 中同样包含通道函数，两者可并存。chan 模块专注通道原语，
  * sync 模块专注同步原语（Mutex/RWMutex/WaitGroup/Once/Semaphore）。
  */
