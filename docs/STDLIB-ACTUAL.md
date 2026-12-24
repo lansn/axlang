@@ -2,7 +2,7 @@
 
 > **生成依据**：`axc/std/*.ax` 实际源码（v0.0.31），与编译器源码 `rust/src/sema/mod.rs` 的 `STDLIB_MODULES` 同步核对。
 > **修订日期**：2026-12-24
-> **本次更新**：`std.os` 重写——统一 `/** ... */` 文档注释与 C 风格显式类型，对外统一返回 `int`（C 桥接层 `int32` 显式转换），新增 `userConfigDir`（对标 Go `os.UserConfigDir`）/`exeDir`（可执行文件所在目录）/`envOr`（带默认值读环境变量）三个函数（函数数 21→24）；配套修正运行时 `axrt_os.c` 在 Windows 下的 UTF-8 一致性——`getwd/chdir/hostname/executable/tempDir/userCacheDir/userConfigDir/setenv/unsetenv/environ/getenv` 全部改走宽字符 API 再转 UTF-8（中文路径与中文环境变量不再乱码），Windows `getppid` 由固定返回 0 改为 `CreateToolhelp32Snapshot` 进程快照真实查询，`setenv/unsetenv` 同时同步 Win32 环境块与 CRT 环境块，`std.env.clearenv` 同步清理宽字符环境块。`std.net.url` 重写——纯 ax 实现百分号编解码/URL 拆解组装/相对引用解析/查询串工具：`parseUrl` 复用 `splitUrl`（剥离 userinfo/查询串/片段、支持 IPv6 方括号、按 scheme 推断默认端口），`urlEncode` 改按 UTF-8 字节编码并消除循环内字符串拼接 O(n²)，新增 `splitUrl/buildUrl/resolveUrl/urlDecode/queryEscape/queryUnescape/pathEscape/pathUnescape/parseQuery/queryGet/encodeQuery`（2→13 个函数）。此前更新：`std.regexp` 重写——由旧版 C `regex.h` 包装（Windows 全存根）改为纯 ax 正则引擎：递归下降解析模式 → 扁平 AST（`int[]` 节点表）→ Thompson NFA 字节码（`CHAR/ANY/CLASS/SPLIT/JMP/BOL/EOL/MATCH`）→ 有序 Pike VM（leftmost-first，线性时间 O(n·m)，无回溯爆炸），模式与主题均按 Unicode 码点处理，`.` 匹配单个码点、返回码点索引；支持 `[]`/`[^]` 字符类（区间、`\d\D\w\W\s\S`、转义）、`|`、`(...)`、`(?:...)`、内联/作用域标志 `(?i)(?m)(?s)(?i:...)(?-i)`、量词 `* + ? {n} {n,} {n,m}` 及惰性后缀 `?`、转义 `\n\r\t\f\v\a\xHH\uHHHH`；函数数 7→16，补全 `isValid/fullMatch/matches/findString/findAllIndex/findAll/replaceFirst/splitN/quoteMeta`，`replace/replaceFirst` 改为字面量替换，`split/splitN` 对齐 Go `regexp.Split` 语义（空主题/空匹配边界一致），`free` 保留为兼容空操作 `regexp_free`（句柄为纯 ax `int[]`，随作用域自动释放）。C 层仅新增 3 个线性 UTF-8 原语 `ax_regexp_utf8_codepoints/ax_regexp_utf8_offsets/ax_regexp_slice_bytes`（纯标准 C11），消除逐码点访问的 O(n²)。此前更新：`std.encoding.xml` 重写——补全文本级 XML 工具 `escape/escapeText/unescape/valid/cdata/wrap/parseAttrs/stripTags`（函数数 2→15，纯 ax 线性实现），对象级保留 C 原语桥接；同步修复运行时 `ax_str_data` 在 -O0 未内联时返回已失效形参副本栈地址的问题（改为取实参地址的 C11 宏 `ax_str_data_ptr(&(s))`，修复 `containsAny`/`indexAny`/`lastIndexAny` 多字符集误判，纯标准 C11）。此前更新：`std.sort` 重写为 O(n log n) 原地堆排序并补全 `float64sAreSorted`/`searchFloat64s`（新增 2.57 节）；`std.bufio` 重写并补全 `readAll`/`readLines`/`writeLines`；`std.csv` 重写为引号感知解析与按需转义写出（支持引号内逗号/换行/`""`/CRLF），补全 `parseLine`/`parseAll`/`formatLine`/`writeAll`；`std.slices` 重写——统一 `/** ... */` 文档注释与 C 风格显式类型，新建数组先 resize 到目标长度再一次直写，`insertInt/insertStr/deleteRangeInt/deleteRangeStr/sliceInt/sliceStr` 增加索引与区间越界钳制（区间统一为半开 [from, to)），补全 `lastIndexInt/lastIndexString/countInt/countString/equalInt/equalStr/sliceInt/sliceStr/copyInt/copyStr` 共 10 个函数（模块函数数 22→32）；`std.bytes`/`std.path`/`std.filepath` 重写——bytes 新增 `sliceBytes` 内部辅助统一单次 resize + 直写，`join` 参数由 `bytes[][]` 修正为 `bytes[]` 并预计算总长一次 resize，`split` 改用条件循环并支持空分隔符与末尾空段（Go bytes.Split 语义），补全 `lastIndex/clone/compare`；path 的 `join/clean` 改用 `string[]` 缓冲 + 线性 join、`clean` 的 `..` 回退改用 `resize(len-1)` 原地缩尾、`dir/base/ext` 改用 `lastIndexOf` + 单次切片；filepath 纯字符串函数委托 `std.path`，`split` 改用两次单次切片。`std.math.big` 性能重写——内部数值统一为低位在前 `int[]`，输入字符串仅解析一次；`divAbs/modAbs` 由逐位减法循环（O(10ⁿ)）改为竖式长除试商 0..9（O(n·m)），消除所有逐字符前置拼接与过时的 `+ ""` 副本 hack；核心字符串模块性能重写——`std.string.join` 直连 C 层 `ax_str_join`、`trimPrefix/trimSuffix/trimLeft/trimRight/fields` 改用 `ax_str_slice_cp` 单次切片、`codepointAt` 直连 `ax_str_codepoint_at`，新增 `slice`；`std.strconv` 整数格式化改为高位优先单次 join、解析/转义改用 `codepointAt`，修复 `unquote` 末尾 `\xNN` 与 `option<int>` 解包，补全 `formatHex/formatOct/formatBin/quoteRune/isValidInt`；`std.hex` 重写为缓冲 + join，补全 `encodeByte/decodeToString/isValid`。同步修复 C 层 `ax_str_join/ax_str_join_arena` 的 SSO 短字符串分隔符悬垂指针问题（纯 C11）。标准局部 `var` 声明已全部替换为显式类型声明；对 compress/zip、crypto/md5、os/exec、os/user、db/sqlite 等 stub 模块进行实质性重写，补全 isZip/readAndClose、sumHex/sumStringHex/sumFileHex、start/runAndOutput、homeDir/uid/gid/username 等函数；base64/base32/utf16 输出改为先积累 string[] 再 std.string.join，避免循环内 O(n²) 字符串拼接；flag.ax 模块级常量由 var 改为 const（const AX_FLAG_BOOL/INT/STRING/MAX），局部变量统一 C 风格显式类型，新增 usage() 返回帮助文本；net/http.ax、os/user.ax 适配新编译器移动检查与 int32 显式转换；新增 std.unicode.utf32（encode/decode/runeCount）；按 O-21 语义清除标准库全部已废除的 free() 调用（资源随作用域自动释放）。模块总数由 53 增至 61。
+> **本次更新**：`std.time` 重写——统一 `/** ... */` 文档注释与 C 风格显式类型，对外函数 14→29：新增时区/历法/格式化/解析函数 `dateLocal`（本地时区构造，自动夏令时）、`unixSeconds/unixMillis/unixMicros/unixNanos`、`parts/utcParts`（10 项 `int[]`：年月日时分秒毫秒/星期/年内天/时区偏移秒）、`formatTime/formatTimeUTC`（纯 ax 的 `strftime` 风格布局引擎，支持 `%Y %y %m %d %e %H %I %M %S %f %p %a %A %b %B %j %w %u %z %s %n %t %%` 及 `%F %T %R %D` 组合展开）、`toStringUTC`、`isoString`（RFC3339 毫秒 + 时区偏移）、`parseTime`（按布局解析为 Unix 毫秒，支持 `%z`/`%s`/12 小时制/月名星期名；成功返回 `[ms]`、失败返回 `[]`——因跨模块 `result<time>` 前向声明与模块内定义类型冲突的编译器限制未采用 result）、`isLeapYear/daysInMonth`、`formatDuration`（Go 风格时长 `1h2m3.5s`）。配套重写 C 运行时 `axrt_time.c`：纯 C11 民用历换算（Howard Hinnant 算法，O(1)，任意年份与负时间戳），`ax_time_parts`/`ax_time_make` 支持本地与 UTC，修复 Windows MS CRT `gmtime/localtime/mktime` 不支持负 `time_t` 导致 1970 年前时间错误的问题（改用纯算术 UTC + `FileTimeToSystemTime`/`SystemTimeToTzSpecificLocalTime`/`TzSpecificLocalTimeToSystemTime`），`ax_time_format` 改为动态扩容缓冲避免长格式截断；`date()` 保持 UTC、`toString/formatTime/parts/isoString` 为本地时区（`file_time_full_test` 基线不变）。此前更新：`std.os` 重写——统一 `/** ... */` 文档注释与 C 风格显式类型，对外统一返回 `int`（C 桥接层 `int32` 显式转换），新增 `userConfigDir`（对标 Go `os.UserConfigDir`）/`exeDir`（可执行文件所在目录）/`envOr`（带默认值读环境变量）三个函数（函数数 21→24）；配套修正运行时 `axrt_os.c` 在 Windows 下的 UTF-8 一致性——`getwd/chdir/hostname/executable/tempDir/userCacheDir/userConfigDir/setenv/unsetenv/environ/getenv` 全部改走宽字符 API 再转 UTF-8（中文路径与中文环境变量不再乱码），Windows `getppid` 由固定返回 0 改为 `CreateToolhelp32Snapshot` 进程快照真实查询，`setenv/unsetenv` 同时同步 Win32 环境块与 CRT 环境块，`std.env.clearenv` 同步清理宽字符环境块。`std.net.url` 重写——纯 ax 实现百分号编解码/URL 拆解组装/相对引用解析/查询串工具：`parseUrl` 复用 `splitUrl`（剥离 userinfo/查询串/片段、支持 IPv6 方括号、按 scheme 推断默认端口），`urlEncode` 改按 UTF-8 字节编码并消除循环内字符串拼接 O(n²)，新增 `splitUrl/buildUrl/resolveUrl/urlDecode/queryEscape/queryUnescape/pathEscape/pathUnescape/parseQuery/queryGet/encodeQuery`（2→13 个函数）。此前更新：`std.regexp` 重写——由旧版 C `regex.h` 包装（Windows 全存根）改为纯 ax 正则引擎：递归下降解析模式 → 扁平 AST（`int[]` 节点表）→ Thompson NFA 字节码（`CHAR/ANY/CLASS/SPLIT/JMP/BOL/EOL/MATCH`）→ 有序 Pike VM（leftmost-first，线性时间 O(n·m)，无回溯爆炸），模式与主题均按 Unicode 码点处理，`.` 匹配单个码点、返回码点索引；支持 `[]`/`[^]` 字符类（区间、`\d\D\w\W\s\S`、转义）、`|`、`(...)`、`(?:...)`、内联/作用域标志 `(?i)(?m)(?s)(?i:...)(?-i)`、量词 `* + ? {n} {n,} {n,m}` 及惰性后缀 `?`、转义 `\n\r\t\f\v\a\xHH\uHHHH`；函数数 7→16，补全 `isValid/fullMatch/matches/findString/findAllIndex/findAll/replaceFirst/splitN/quoteMeta`，`replace/replaceFirst` 改为字面量替换，`split/splitN` 对齐 Go `regexp.Split` 语义（空主题/空匹配边界一致），`free` 保留为兼容空操作 `regexp_free`（句柄为纯 ax `int[]`，随作用域自动释放）。C 层仅新增 3 个线性 UTF-8 原语 `ax_regexp_utf8_codepoints/ax_regexp_utf8_offsets/ax_regexp_slice_bytes`（纯标准 C11），消除逐码点访问的 O(n²)。此前更新：`std.encoding.xml` 重写——补全文本级 XML 工具 `escape/escapeText/unescape/valid/cdata/wrap/parseAttrs/stripTags`（函数数 2→15，纯 ax 线性实现），对象级保留 C 原语桥接；同步修复运行时 `ax_str_data` 在 -O0 未内联时返回已失效形参副本栈地址的问题（改为取实参地址的 C11 宏 `ax_str_data_ptr(&(s))`，修复 `containsAny`/`indexAny`/`lastIndexAny` 多字符集误判，纯标准 C11）。此前更新：`std.sort` 重写为 O(n log n) 原地堆排序并补全 `float64sAreSorted`/`searchFloat64s`（新增 2.57 节）；`std.bufio` 重写并补全 `readAll`/`readLines`/`writeLines`；`std.csv` 重写为引号感知解析与按需转义写出（支持引号内逗号/换行/`""`/CRLF），补全 `parseLine`/`parseAll`/`formatLine`/`writeAll`；`std.slices` 重写——统一 `/** ... */` 文档注释与 C 风格显式类型，新建数组先 resize 到目标长度再一次直写，`insertInt/insertStr/deleteRangeInt/deleteRangeStr/sliceInt/sliceStr` 增加索引与区间越界钳制（区间统一为半开 [from, to)），补全 `lastIndexInt/lastIndexString/countInt/countString/equalInt/equalStr/sliceInt/sliceStr/copyInt/copyStr` 共 10 个函数（模块函数数 22→32）；`std.bytes`/`std.path`/`std.filepath` 重写——bytes 新增 `sliceBytes` 内部辅助统一单次 resize + 直写，`join` 参数由 `bytes[][]` 修正为 `bytes[]` 并预计算总长一次 resize，`split` 改用条件循环并支持空分隔符与末尾空段（Go bytes.Split 语义），补全 `lastIndex/clone/compare`；path 的 `join/clean` 改用 `string[]` 缓冲 + 线性 join、`clean` 的 `..` 回退改用 `resize(len-1)` 原地缩尾、`dir/base/ext` 改用 `lastIndexOf` + 单次切片；filepath 纯字符串函数委托 `std.path`，`split` 改用两次单次切片。`std.math.big` 性能重写——内部数值统一为低位在前 `int[]`，输入字符串仅解析一次；`divAbs/modAbs` 由逐位减法循环（O(10ⁿ)）改为竖式长除试商 0..9（O(n·m)），消除所有逐字符前置拼接与过时的 `+ ""` 副本 hack；核心字符串模块性能重写——`std.string.join` 直连 C 层 `ax_str_join`、`trimPrefix/trimSuffix/trimLeft/trimRight/fields` 改用 `ax_str_slice_cp` 单次切片、`codepointAt` 直连 `ax_str_codepoint_at`，新增 `slice`；`std.strconv` 整数格式化改为高位优先单次 join、解析/转义改用 `codepointAt`，修复 `unquote` 末尾 `\xNN` 与 `option<int>` 解包，补全 `formatHex/formatOct/formatBin/quoteRune/isValidInt`；`std.hex` 重写为缓冲 + join，补全 `encodeByte/decodeToString/isValid`。同步修复 C 层 `ax_str_join/ax_str_join_arena` 的 SSO 短字符串分隔符悬垂指针问题（纯 C11）。标准局部 `var` 声明已全部替换为显式类型声明；对 compress/zip、crypto/md5、os/exec、os/user、db/sqlite 等 stub 模块进行实质性重写，补全 isZip/readAndClose、sumHex/sumStringHex/sumFileHex、start/runAndOutput、homeDir/uid/gid/username 等函数；base64/base32/utf16 输出改为先积累 string[] 再 std.string.join，避免循环内 O(n²) 字符串拼接；flag.ax 模块级常量由 var 改为 const（const AX_FLAG_BOOL/INT/STRING/MAX），局部变量统一 C 风格显式类型，新增 usage() 返回帮助文本；net/http.ax、os/user.ax 适配新编译器移动检查与 int32 显式转换；新增 std.unicode.utf32（encode/decode/runeCount）；按 O-21 语义清除标准库全部已废除的 free() 调用（资源随作用域自动释放）。模块总数由 53 增至 61。
 > **跨项目铁律**：所有涉及及生成的 C 代码 / GCC 源码，均必须使用标准 C（C11），不得使用任何 GNU/Clang 扩展。
 
 ---
@@ -25,7 +25,7 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 | `std.strconv` | `axc/std/strconv.ax` | 11 | 字符串转数值（itoa/formatUint/formatInt 等） |
 | `std.string` | `axc/std/string.ax` | 25 | 字符串操作（compare/contains/indexOf/toUpper/toLower 等） |
 | `std.sync` | `axc/std/sync.ax` | 10 | 同步原语（mutexLock/rwmutexLock/waitgroupAdd 等） |
-| `std.time` | `axc/std/time.ax` | 14 | 时间处理（nowMs/now/sleep/unix/date/toString/round/truncate 等） |
+| `std.time` | `axc/std/time.ax` | 29 | 时间处理（nowMs/now/sleep/unix/date/dateLocal/parts/utcParts/formatTime/formatTimeUTC/toString/toStringUTC/isoString/parseTime/round/truncate/formatDuration 等，纯 ax 格式化与解析） |
 | `std.bytes` | `axc/std/bytes.ax` | 21 | 字节数组操作（contains/equal/compare/index/lastIndex/clone/split/join 等，含内部 sliceBytes） |
 | `std.bufio` | `axc/std/bufio.ax` | 11 | 缓冲 I/O（newReader/newWriter/scanner/readLine/readAll/readLines/write/writeLine/writeLines/scan/close） |
 | `std.csv` | `axc/std/csv.ax` | 8 | CSV 读写（readAll/write/parseLine/parseAll/formatLine/writeAll，引号感知解析） |
@@ -339,26 +339,73 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 
 ### 2.11 std.time —— 时间处理
 
-源文件：`axc/std/time.ax`
+源文件：`axc/std/time.ax`（C 运行时：`axc/rtc/time/axrt_time.c`，声明见 `axc/rtc/axrt.h`）
 
-> 注：`time` 是 axlang 的内建具名类型（C 层 int64_t），与 int 在 ax 类型系统中不做隐式转换，且 ax 无显式 cast 语法。
+> 注 1：`time` 是 axlang 的内建具名类型（C 层 `int64_t`，值为 Unix 毫秒时间戳），与 `int` 在 ax 类型系统中不做隐式转换，且 ax 无显式 cast 语法；需要与 `int` 交互时使用 `unixMillis(t)` / `nowMs()`。`parseTime` 因此返回 `int[]` 而非 `time`。
+> 注 2：**时区约定**——`date()`、`utcParts()`、`formatTimeUTC()`、`toStringUTC()` 为 UTC；`dateLocal()`、`parts()`、`formatTime()`、`toString()`、`isoString()` 为**本地时区**（含夏令时偏移）。`parseTime` 布局含 `%z` 时按显式偏移、否则按本地时区解释。
 
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
-| `nowMs` | `nowMs() -> int` | 返回当前时间的毫秒时间戳（Unix 时间戳，整数） | 无 | `int` - 当前时间的毫秒时间戳 |
-| `now` | `now() -> time` | 返回当前的 time 值 | 无 | `time` - 当前时间值 |
-| `sleep` | `sleep(ms: int) -> void` | 休眠指定的毫秒数 | `ms` (int) - 休眠毫秒数 | 无 |
-| `unix` | `unix(sec: int, nsec: int) -> time` | 根据秒和纳秒构造 time 值 | `sec` (int) - 秒；`nsec` (int) - 纳秒 | `time` - 构造的时间值 |
-| `unixMilli` | `unixMilli(ms: int) -> time` | 根据毫秒时间戳构造 time 值 | `ms` (int) - 毫秒时间戳 | `time` - 构造的时间值 |
-| `fromUnixMs` | `fromUnixMs(ms: int) -> time` | 根据毫秒时间戳构造 time 值（与 unixMilli 相同） | `ms` (int) - 毫秒时间戳 | `time` - 构造的时间值 |
-| `unixMicro` | `unixMicro(us: int) -> time` | 根据微秒时间戳构造 time 值 | `us` (int) - 微秒时间戳 | `time` - 构造的时间值 |
-| `unixNano` | `unixNano(nsec: int) -> time` | 根据纳秒时间戳构造 time 值 | `nsec` (int) - 纳秒时间戳 | `time` - 构造的时间值 |
-| `since` | `since(t: time) -> int` | 返回从 t 到现在经过的毫秒数 | `t` (time) - 起始时间值 | `int` - 经过的毫秒数 |
-| `date` | `date(year: int, month: int, day: int, hour: int, min: int, sec: int, nsec: int) -> time` | 根据日期时间构造 time 值 | `year` (int) - 年；`month` (int) - 月；`day` (int) - 日；`hour` (int) - 时；`min` (int) - 分；`sec` (int) - 秒；`nsec` (int) - 纳秒 | `time` - 构造的时间值 |
-| `until` | `until(t: time) -> int` | 返回从现在到 t 的剩余毫秒数 | `t` (time) - 目标时间值 | `int` - 剩余毫秒数 |
-| `toString` | `toString(ms: int) -> string` | 按 "YYYY-MM-DD HH:MM:SS" 格式将毫秒时间戳格式化为字符串 | `ms` (int) - Unix 毫秒时间戳 | `string` - 格式化后的时间字符串 |
-| `round` | `round(t: time, d: int) -> time` | 将时间 t 四舍五入到 d 毫秒间隔的最近整数倍（d <= 0 时返回 t 本身） | `t` (time) - 起始时间值；`d` (int) - 间隔毫秒数 | `time` - 舍入后的时间值 |
-| `truncate` | `truncate(t: time, d: int) -> time` | 将时间 t 向零截断到 d 毫秒间隔的整数倍（d <= 0 时返回 t 本身） | `t` (time) - 起始时间值；`d` (int) - 间隔毫秒数 | `time` - 截断后的时间值 |
+| `nowMs` | `nowMs() -> int` | 返回当前时间的 Unix 毫秒时间戳 | 无 | `int` - 当前毫秒时间戳 |
+| `now` | `now() -> time` | 返回当前 time 值（即 `unixMilli(nowMs())`） | 无 | `time` - 当前时间 |
+| `sleep` | `sleep(ms: int) -> void` | 休眠指定毫秒数（C 原语 `ax_time_sleep`，`ms <= 0` 立即返回） | `ms` (int) - 休眠毫秒数 | 无 |
+| `unix` | `unix(sec: int, nsec: int) -> time` | 由秒 + 纳秒构造；纳秒按向下取整归一（支持负纳秒与纳秒溢出到秒） | `sec` (int) - Unix 秒；`nsec` (int) - 纳秒 | `time` - 构造的时间值 |
+| `unixMilli` | `unixMilli(ms: int) -> time` | 由毫秒时间戳构造 | `ms` (int) - 毫秒时间戳 | `time` - 构造的时间值 |
+| `fromUnixMs` | `fromUnixMs(ms: int) -> time` | 同 `unixMilli`（兼容别名） | `ms` (int) - 毫秒时间戳 | `time` - 构造的时间值 |
+| `unixMicro` | `unixMicro(us: int) -> time` | 由微秒时间戳构造（向负无穷取整到毫秒） | `us` (int) - 微秒时间戳 | `time` - 构造的时间值 |
+| `unixNano` | `unixNano(nsec: int) -> time` | 由纳秒时间戳构造（向负无穷取整到毫秒） | `nsec` (int) - 纳秒时间戳 | `time` - 构造的时间值 |
+| `since` | `since(t: time) -> int` | `t` 到现在经过的毫秒数（`t` 在未来为负） | `t` (time) - 起始时间 | `int` - 毫秒差 |
+| `date` | `date(year: int, month: int, day: int, hour: int, min: int, sec: int, nsec: int) -> time` | 按 **UTC** 由日期时间分量构造；越界字段自动归一化（如 13 月→次年 1 月），O(1) 纯算术，支持任意年份（含 1601/1500 等 1970 年前） | `year`/`month`/`day`/`hour`/`min`/`sec`/`nsec` (int) | `time` - 构造的时间值 |
+| `dateLocal` | `dateLocal(year: int, month: int, day: int, hour: int, min: int, sec: int, nsec: int) -> time` | 按**本地时区**构造（POSIX `mktime` 语义，Windows 走 `TzSpecificLocalTimeToSystemTime`，自动夏令时；字段越界先归一化） | 同上 | `time` - 构造的时间值 |
+| `until` | `until(t: time) -> int` | 现在到 `t` 还有多少毫秒（`t` 在过去为负） | `t` (time) - 目标时间 | `int` - 毫秒差 |
+| `round` | `round(t: time, d: int) -> time` | 四舍五入到 `d` 毫秒的最近整数倍（半数远离零，正负对称）；`d <= 0` 返回 `t` | `t` (time)；`d` (int) - 间隔毫秒 | `time` - 舍入后的时间 |
+| `truncate` | `truncate(t: time, d: int) -> time` | 向零截断到 `d` 毫秒的整数倍；`d <= 0` 返回 `t` | `t` (time)；`d` (int) - 间隔毫秒 | `time` - 截断后的时间 |
+| `unixSeconds` | `unixSeconds(t: time) -> int` | 取 Unix 秒（向下取整，负时间正确） | `t` (time) | `int` - Unix 秒 |
+| `unixMillis` | `unixMillis(t: time) -> int` | 取 Unix 毫秒（即 `time` 的底层值） | `t` (time) | `int` - Unix 毫秒 |
+| `unixMicros` | `unixMicros(t: time) -> int` | 取 Unix 微秒 | `t` (time) | `int` - Unix 微秒 |
+| `unixNanos` | `unixNanos(t: time) -> int` | 取 Unix 纳秒 | `t` (time) | `int` - Unix 纳秒 |
+| `parts` | `parts(t: time) -> int[]` | 按**本地时区**拆解日期时间分量 | `t` (time) | `int[]` 10 项：`[0]`年 `[1]`月(1-12) `[2]`日 `[3]`时 `[4]`分 `[5]`秒 `[6]`毫秒(0-999) `[7]`星期(0=周日) `[8]`年内第几天(0 起) `[9]`时区偏移秒（本地=UTC+偏移） |
+| `utcParts` | `utcParts(t: time) -> int[]` | 按 **UTC** 拆解日期时间分量（纯算术，支持负时间戳与任意年份） | `t` (time) | `int[]` 10 项，布局同 `parts`，其中 `[9]` 恒为 0 |
+| `formatTime` | `formatTime(t: time, layout: string) -> string` | 按布局格式化（**本地时区**）；`layout` 为空串等价 `"%Y-%m-%d %H:%M:%S"` | `t` (time)；`layout` (string) - 格式布局 | `string` - 格式化结果 |
+| `formatTimeUTC` | `formatTimeUTC(t: time, layout: string) -> string` | 按布局格式化（**UTC**），其余同 `formatTime` | `t` (time)；`layout` (string) | `string` - 格式化结果 |
+| `toString` | `toString(ms: int) -> string` | 毫秒时间戳按**本地时区**格式化为 `YYYY-MM-DD HH:MM:SS` | `ms` (int) - Unix 毫秒时间戳 | `string` - 时间字符串 |
+| `toStringUTC` | `toStringUTC(t: time) -> string` | 按 UTC 格式化为 `YYYY-MM-DD HH:MM:SS` | `t` (time) | `string` - 时间字符串 |
+| `isoString` | `isoString(t: time) -> string` | 本地时区 RFC3339 毫秒格式：`YYYY-MM-DDTHH:MM:SS.mmm+HH:MM`（负偏移带 `-`） | `t` (time) | `string` - ISO 8601 字符串 |
+| `parseTime` | `parseTime(s: string, layout: string) -> int[]` | 按布局解析日期时间，**必须消费完全部输入**；成功返回 `[unixMs]`，失败返回 `[]` | `s` (string) - 待解析文本；`layout` (string) - 格式布局 | `int[]` - 长度 1（毫秒）或 0（失败） |
+| `isLeapYear` | `isLeapYear(year: int) -> bool` | 公历闰年判断（能被 4 整除且不能被 100 整除，或能被 400 整除） | `year` (int) | `bool` - 是否闰年 |
+| `daysInMonth` | `daysInMonth(year: int, month: int) -> int` | 指定年月的天数；`month` 不在 1..12 时返回 0 | `year` (int)；`month` (int) - 1-12 | `int` - 天数，非法月份返回 0 |
+| `formatDuration` | `formatDuration(ms: int) -> string` | Go 风格时长格式化：`0s`、`500ms`、`1.5s`、`1.234s`、`1m0s`、`1m30.061s`、`1h1m1s`、`-1.5s`（≥1s 输出小时/分/秒，毫秒保留最多 3 位小数并去尾零；≥25h 输出总小时数如 `25h1m1s`） | `ms` (int) - 毫秒数（可为负） | `string` - 时长字符串 |
+
+**格式指令（`formatTime` / `formatTimeUTC` / `parseTime` 共用布局语法）**
+
+| 指令 | 含义 | 指令 | 含义 |
+|------|------|------|------|
+| `%Y` | 四位年（负年带 `-`） | `%y` | 两位年（`year % 100` 补零） |
+| `%m` | 月 01-12 | `%d` | 日 01-31 |
+| `%e` | 日，空格补位（` 5`） | `%H` | 时 00-23 |
+| `%I` | 12 小时制 01-12 | `%M` | 分 00-59 |
+| `%S` | 秒 00-59 | `%f` | 毫秒 000-999（解析时接受 1..9 位小数并截断到毫秒） |
+| `%p` | AM/PM（大小写不敏感解析） | `%a` / `%A` | 星期缩写 `Sun` / 全称 `Sunday` |
+| `%b` / `%B` | 月缩写 `Jan` / 全称 `January` | `%j` | 年内第几天 001-366 |
+| `%w` | 星期 0-6（0=周日） | `%u` | ISO 星期 1-7（1=周一，7=周日） |
+| `%z` | 时区偏移 `+HHMM`（格式化恒带符号；解析接受 `Z`/`+HHMM`/`+HH:MM`） | `%s` | Unix 秒（有符号 1..12 位；解析时忽略其他日期字段） |
+| `%n` / `%t` | 换行 / 制表符 | `%%` | 字面量 `%` |
+| `%F` | 组合展开 `%Y-%m-%d` | `%T` / `%R` / `%D` | 组合展开 `%H:%M:%S` / `%H:%M` / `%m/%d/%y` |
+
+**`parseTime` 解析规则**
+
+- 数字段允许少于布局位数（如 `%m` 可匹配 `5`，`readDigits` 1..2 位），但初始默认值保持 `1970-01-01 00:00:00.000`，未出现的字段取默认值；
+- 布局中的空白字符匹配输入中 **0 个或多个**空白，便于容错；
+- `%y`：`< 70` 记为 `2000 + y`，否则 `1900 + y`；
+- `%I` 12 小时制需配合 `%p`（`12 AM` → 0 时，`12 PM` → 12 时）；`%S` 接受闰秒 `60` 并钳到 `59`；
+- `%z` 的偏移直接参与计算（不做本地时区偏移），无 `%z` 时按本地时区解释；`%s` 直接取 `epochSec * 1000 + millis`；
+- 解析末尾校验：月份 1..12、`day <= daysInMonth(year, month)`、时 0..23、分/秒 0..59、未知指令、空小数、多余输入均判失败返回 `[]`。
+
+**实现要点**
+
+- 纯 ax 部分：全部格式化与解析逻辑（布局展开、指令分派、月名/星期名查表、数字读取、空格与名称跳过）均为 ax 代码，字符串拼接统一用 `string[]` 缓冲 + `std.string.join`（线性），无循环内 `+` 拼接；内部辅助函数（`floorDiv/padZero/padSpace/weekdayShort/weekdayFull/monthShort/monthFull/formatZone/expandLayout/formatDirective/formatCore/readDigits/skipSpacesAt/readMonthName/skipWeekdayName` 共 15 个）使用 `/** ... */` 文档注释与 `ref` 借用形参（`readDigits`/`skipSpacesAt`/`readMonthName`/`skipWeekdayName` 以 `ref string`/`ref int` 避免复制与所有权转移）。
+- C 运行时部分（`axrt_time.c`，纯标准 C11）：民用历 ⇄ 天数采用 Howard Hinnant 算法（`ax_time_days_from_civil` / `ax_time_civil_from_days`），O(1) 且对任意年份、负时间戳精确；`ax_time_parts(ms, utc)` 返回 10 项 `int64[]`；`ax_time_make(..., local)` 在 UTC 分支做纯算术 + 越界归一化，本地分支 POSIX 用 `mktime`（`tm_isdst = -1`）、Windows 先纯算术归一化再 `TzSpecificLocalTimeToSystemTime`（解决 MS CRT `mktime` 对 1970 年前返回 -1 的问题）；另含 `ax_time_format`（`strftime` + 128→65536 动态扩容缓冲，避免长格式截断）、`ax_time_round/truncate/after/before/equal/compare/sub/add/from_unix*/to_unix*` 等。
+- `parseTime` 返回 `int[]` 而非 `result<time>` 的原因：当前编译器（0.0.32）在跨模块调用处按 `ty_or_int` 生成 `extern int64_t time__parseTime(...)` 前向声明，与模块内 `ax_res_time time__parseTime(...)` 定义类型冲突（gcc `conflicting types`），且 `result<time>` 不支持 `.unixMs()` 之类方法，故改用 `[unixMs]` / `[]` 表达成功/失败。
 
 ---
 
