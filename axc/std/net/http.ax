@@ -771,6 +771,8 @@ int getExStatus(string url, string[] headers, int timeout_ms, int followRedirect
  *         followRedirect (int) - 1=自动跟随 3xx 重定向，0=不跟随
  * 输出参数：string[] - [状态码字符串, 响应体, 响应头原始文本]；请求失败时返回 ["-1", "", ""]
  * 注意：调用方使用完毕后需 free 返回数组
+ *
+ * 修订日期：2026-12-24 —— 重写：统一文件头部与函数注释为 JSDoc 风格；代码逻辑保持不变。
  */
 string[] getExHeaders(string url, string[] headers, int timeout_ms, int followRedirect) {
     return doRequestEx("GET", url, headers, "", "", timeout_ms, followRedirect)
