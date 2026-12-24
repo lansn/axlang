@@ -2694,33 +2694,51 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 *m == fmod.as_str() || m.ends_with(&format!(".{}", fmod))
             });
         if is_stdlib_def {
-            // 返回类型必须取函数声明的类型（funcs[f].ret），不能取调用节点的槽类型
-            // ty_or_int(e.id)：① try 块内隐式 result 展开（如 `time t = f()`）会把节点槽
-            // 类型改写成解包后的内层类型 T（slot.implicit_try_res 保留原 result<T>）；
-            // ② 期望类型 / coerce 也可能改写槽类型。extern 声明必须与定义处 decl()
-            // 生成的返回类型一致（result<T> 为 axres_* 结构体），否则 gcc 报
-            // conflicting types（如 result<time> 被声明成 int64_t）。
-            let ret_ty = self.cg.s.funcs[f].ret.clone();
+            // 返回/形参类型必须取函数声明的完整签名（funcs[f] 的 ret/params/borrow/varargs），
+            // 不能取调用节点的槽类型 ty_or_int(e.id)：① try 块内隐式 result 展开（如
+            // `time t = f()`）会把节点槽类型改写成解包后的内层类型 T（slot.implicit_try_res
+            // 保留原 result<T>）；② 期望类型 / coerce 也可能改写槽类型。
+            // extern 声明还必须与定义处 decl() 生成的 C 签名逐项一致，否则 gcc 报
+            // conflicting types：
+            //   - result<T> 定义处为 axres_* 结构体，不能写成 int64_t；
+            //   - @ref 返回定义处为 T*；
+            //   - ref const 形参定义处为 const T*，不能写成 T*（其他 ref 为 T*）；
+            //   - varargs 形参定义处末尾带 `...`；
+            //   - 无固定形参定义处为 `(void)`，extern 保持一致（避免 -Wstrict-prototypes）。
+            let (ret_ty, has_ref_attr, f_varargs) = {
+                let fi = &self.cg.s.funcs[f];
+                (
+                    fi.ret.clone(),
+                    fi.attrs.iter().any(|a| a.name == "ref"),
+                    fi.varargs,
+                )
+            };
             let mut ret_c = self.cg.ct(&ret_ty);
-            if self.cg.s.funcs[f].attrs.iter().any(|a| a.name == "ref") {
+            if has_ref_attr {
                 ret_c = format!("{}*", ret_c);
             }
-            let param_cs: Vec<String> = params
+            let mut param_cs: Vec<String> = params
                 .iter()
-                .map(|(_, pt, is_ref)| {
+                .map(|(_, pt, borrow)| {
                     let base = self.cg.ct(pt);
-                    if is_ref.is_some() {
-                        format!("{}*", base)
-                    } else {
-                        base
+                    match borrow {
+                        Some(BorrowKind::Const) => format!("const {}*", base),
+                        Some(_) => format!("{}*", base),
+                        None => base,
                     }
                 })
                 .collect();
+            if f_varargs {
+                param_cs.push("...".to_string());
+            }
+            let param_list = if param_cs.is_empty() {
+                "void".to_string()
+            } else {
+                param_cs.join(", ")
+            };
             self.cg.fn_decls.push(format!(
                 "extern {} {}({});",
-                ret_c,
-                nm,
-                param_cs.join(", ")
+                ret_c, nm, param_list
             ));
         }
         let mut a: Vec<String> = Vec::new();
