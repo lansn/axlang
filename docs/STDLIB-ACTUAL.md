@@ -644,7 +644,7 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 
 源文件：`axc/std/env.ax`
 
-> 与用户库一样，由 ax 编译器直接解析，生成对应的 C 源码供 gcc 编译。对标 Go os 环境变量增值功能。ax 层仅包装 axrt C 原语，通过 extern "C" 声明 + unsafe 块调用，不引入 ax 编译器内建能力。
+> 与用户库一样，由 ax 编译器直接解析，生成对应的 C 源码供 gcc 编译。对标 Go os 环境变量增值功能。ax 层仅包装 axrt C 原语，通过 extern "C" 声明 + unsafe 块调用，不引入 ax 编译器内建能力。2026-12-24 重写：extern "C" 块注释统一为 // 风格，`int32` 改为 ax 内建 `int`。
 > 注：`std.os` 已提供 `getenv`/`setenv`/`unsetenv`/`environ` 基础环境变量操作，`std.env` 互补提供展开、清除、存在性判断、全部枚举等增值功能。
 
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
