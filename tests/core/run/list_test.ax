@@ -1,0 +1,174 @@
+// tests/core/run/list_test.ax —— std.container.list 模块测试
+// 验证：ListNew/ElementNew/Init/Len/Front/Back/PushFront/PushBack/
+// InsertAfter/InsertBefore/Remove/MoveToFront/MoveToBack/Next/Prev
+import std.container.list
+
+int main() {
+    // ---------- 1. ListNew：空列表 ----------
+    List l = std.container.list.ListNew()
+    if l == null {
+        println("FAIL: ListNew returned null")
+        return 1
+    }
+    if l.len() != 0 {
+        println("FAIL: new list len should be 0")
+        return 1
+    }
+    if l.front() != null {
+        println("FAIL: new list front should be null")
+        return 1
+    }
+    if l.back() != null {
+        println("FAIL: new list back should be null")
+        return 1
+    }
+    println("PASS: ListNew ok")
+
+    // ---------- 2. ElementNew ----------
+    Element e = std.container.list.ElementNew(42)
+    if e == null {
+        println("FAIL: ElementNew returned null")
+        return 1
+    }
+    if e.value != 42 {
+        println("FAIL: ElementNew value should be 42")
+        return 1
+    }
+    println("PASS: ElementNew ok")
+
+    // ---------- 3. PushFront ----------
+    Element ef = l.pushFront(10)
+    if l.len() != 1 {
+        println("FAIL: after pushFront len should be 1")
+        return 1
+    }
+    if l.front() == null || l.front().value != 10 {
+        println("FAIL: after pushFront front.value should be 10")
+        return 1
+    }
+    if l.back() == null || l.back().value != 10 {
+        println("FAIL: after pushFront back.value should be 10")
+        return 1
+    }
+    println("PASS: pushFront ok")
+
+    // ---------- 4. PushBack ----------
+    Element eb = l.pushBack(20)
+    if l.len() != 2 {
+        println("FAIL: after pushBack len should be 2")
+        return 1
+    }
+    if l.front().value != 10 {
+        println("FAIL: front should still be 10")
+        return 1
+    }
+    if l.back().value != 20 {
+        println("FAIL: back should be 20")
+        return 1
+    }
+    println("PASS: pushBack ok")
+
+    // ---------- 5. InsertAfter / InsertBefore ----------
+    Element mid = l.insertAfter(std.container.list.ElementNew(15), ef)
+    if l.len() != 3 {
+        println("FAIL: after insertAfter len should be 3")
+        return 1
+    }
+    // 顺序应为：10(ef), 15(mid), 20(eb)
+    if l.front().value != 10 {
+        println("FAIL: front should be 10")
+        return 1
+    }
+    Element n = l.next(ef)
+    if n == null || n.value != 15 {
+        println("FAIL: next(ef) should be 15")
+        return 1
+    }
+    Element n2 = l.next(mid)
+    if n2 == null || n2.value != 20 {
+        println("FAIL: next(mid) should be 20")
+        return 1
+    }
+    println("PASS: insertAfter ok")
+
+    Element pre = l.insertBefore(std.container.list.ElementNew(12), eb)
+    if l.len() != 4 {
+        println("FAIL: after insertBefore len should be 4")
+        return 1
+    }
+    // 顺序应为：10, 15, 12, 20
+    Element p = l.prev(eb)
+    if p == null || p.value != 12 {
+        println("FAIL: prev(eb) should be 12")
+        return 1
+    }
+    println("PASS: insertBefore ok")
+
+    // ---------- 6. Next / Prev 遍历 ----------
+    int count = 0
+    Element cur = l.front()
+    while cur != null {
+        count = count + 1
+        cur = l.next(cur)
+    }
+    if count != 4 {
+        println("FAIL: forward traversal count should be 4, got ")
+        println(count)
+        return 1
+    }
+    count = 0
+    cur = l.back()
+    while cur != null {
+        count = count + 1
+        cur = l.prev(cur)
+    }
+    if count != 4 {
+        println("FAIL: backward traversal count should be 4, got ")
+        println(count)
+        return 1
+    }
+    println("PASS: Next/Prev traversal ok")
+
+    // ---------- 7. Remove ----------
+    int removed = l.remove(mid)
+    if removed != 15 {
+        println("FAIL: remove(mid) should return 15, got ")
+        println(removed)
+        return 1
+    }
+    if l.len() != 3 {
+        println("FAIL: after remove len should be 3")
+        return 1
+    }
+    println("PASS: Remove ok")
+
+    // ---------- 8. MoveToFront / MoveToBack ----------
+    Element first = l.front()
+    Element last = l.back()
+    l.moveToBack(first)
+    if l.front().value != last.value {
+        println("FAIL: after moveToBack(first), front should be old back")
+        return 1
+    }
+    l.moveToFront(last)
+    if l.front().value != last.value {
+        println("FAIL: after moveToFront(last), front should be last")
+        return 1
+    }
+    println("PASS: MoveToFront/MoveToBack ok")
+
+    // ---------- 9. Init 清空 ----------
+    l.init()
+    if l.len() != 0 {
+        println("FAIL: after init len should be 0")
+        return 1
+    }
+    if l.front() != null {
+        println("FAIL: after init front should be null")
+        return 1
+    }
+    println("PASS: Init ok")
+
+    println("ALL LIST TESTS PASSED")
+    return 0
+}
