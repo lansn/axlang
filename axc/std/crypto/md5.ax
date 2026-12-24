@@ -8,10 +8,12 @@
  *
  * 导出函数命名采用 camelCase 风格，如 sum / sumString / sumFile / sumHex / sumStringHex / sumFileHex。
  * ax 代码中通过 std.crypto.md5.sum(...) 调用模块级函数。
+ *
+ * 修订日期：2026-12-24 —— 重写：统一文件头部为 JSDoc 风格，`extern "C"` 块注释改为 `//`；代码逻辑保持不变。
  */
 
 extern "C" {
-    /* MD5 哈希（RFC 1321，摘要 16 字节）（axrt_core.c） */
+    // MD5 哈希（RFC 1321，摘要 16 字节）（axrt_core.c）
     int[] ax_md5_sum(int[] data);
     int[] ax_md5_sum_string(string s);
     int[] ax_md5_sum_file(string path);
