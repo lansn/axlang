@@ -485,7 +485,11 @@ pub struct TypeDef {
     pub methods: BTreeMap<String, usize>,
     pub ctors: HashMap<String, usize>,
     pub parent: Option<u32>,
-    /// 单继承已保留（parent）；多重继承与接口已砍掉，移除 impls/extends。
+    /// 实现的 interface 列表：(interface typedef id, 类型实参)。
+    /// class 头 `:` 后的 interface 由 sema 分拣到这里；单继承仍只允许一个 class parent。
+    pub impls: Vec<(u32, Vec<Ty>)>,
+    /// interface 自身继承的父 interface id 列表（仅 interface 非空）。
+    pub extends: Vec<u32>,
     pub variants: Vec<String>,
     /// enum 判别值：显式值或自动递增（前值 + 1，首个为 0）。与 variants 按下标对齐。
     pub variant_vals: Vec<i64>,
@@ -884,6 +888,7 @@ impl<'a> Sema<'a> {
             freestanding,
             interrupt_funcs: Vec::new(),
         };
+        sema.seed_builtin_ifaces();
         // 内建句柄类型（对标 Go sync，P2）：零字段结构体，支持 `Mutex()` / `RWMutex()` /
         // `WaitGroup()` / `Once()` / `Semaphore()` 零初始化构造，在表达式中作为类型名可被 lookup_type_name 解析。
         for name in ["Mutex", "RWMutex", "WaitGroup", "Once", "Semaphore", "Channel"] {
@@ -901,7 +906,8 @@ impl<'a> Sema<'a> {
                 methods: BTreeMap::new(),
                 ctors: HashMap::new(),
                 parent: None,
-                // 单继承已保留（parent）；多重继承与接口已砍掉，移除 impls/extends。
+                impls: Vec::new(),
+                extends: Vec::new(),
                 variants: Vec::new(),
                 variant_vals: Vec::new(),
                 is_packed: false,
@@ -920,6 +926,108 @@ impl<'a> Sema<'a> {
             sema.types.insert(name.to_string(), id);
         }
         sema
+    }
+
+    /// 内建 interface（文稿 7.1）：`Comparable` / `Hashable` / `Printable`
+    /// 预置在根模块，无需 import，用户不可重名声明（types 表占用 → E3018）。
+    /// 方法签名是占位 FuncInfo（无 body）：实现类必须提供实现，
+    /// `Comparable.compare(Self other)` 的 Self 在实现方写实现类类型即可（见
+    /// implement 签名对照处的 Self 放宽）。
+    fn seed_builtin_ifaces(&mut self) {
+        let mut ids: HashMap<&str, u32> = HashMap::new();
+        for name in ["Comparable", "Hashable", "Printable"] {
+            let id = self.typedefs.len() as u32;
+            self.next_type_id += 1;
+            self.typedefs.push(TypeDef {
+                id,
+                name: name.to_string(),
+                kind: "interface",
+                tok: dummy_tok(),
+                vis: "public".to_string(),
+                generics: Vec::new(),
+                class_kind: ClassKind::Abstract,
+                fields: Vec::new(),
+                methods: BTreeMap::new(),
+                ctors: HashMap::new(),
+                parent: None,
+                impls: Vec::new(),
+                extends: Vec::new(),
+                variants: Vec::new(),
+                variant_vals: Vec::new(),
+                is_packed: false,
+                alignment: None,
+                is_union: false,
+                bit_widths: Vec::new(),
+                field_volatile: Vec::new(),
+                field_inits: Vec::new(),
+                alias_target: None,
+                alias_node: None,
+                nested: BTreeMap::new(),
+                expanding: false,
+                is_data: false,
+            });
+            self.typedef_mod.push(None);
+            self.types.insert(name.to_string(), id);
+            ids.insert(name, id);
+        }
+        let sigs: [(&str, &str, Vec<(&str, Ty)>, Ty); 3] = [
+            (
+                "Comparable",
+                "compare",
+                vec![(
+                    "other",
+                    t_named(
+                        DefId::Id(*ids.get("Comparable").unwrap()),
+                        Vec::new(),
+                    ),
+                )],
+                t_int(),
+            ),
+            ("Hashable", "hash", vec![], t_uint()),
+            ("Printable", "toString", vec![], t_string()),
+        ];
+        for (iname, mname, params, ret) in sigs {
+            let owner = *ids.get(iname).unwrap();
+            let param_count = params.len();
+            let f = FuncInfo {
+                fn_attrs: None,
+                name: mname.to_string(),
+                tok: dummy_tok(),
+                module: String::new(),
+                owner: Some(owner),
+                params: params
+                    .iter()
+                    .map(|(n, t)| (n.to_string(), t.clone(), None))
+                    .collect(),
+                param_defaults: vec![None; param_count],
+                ret,
+                generics: Vec::new(),
+                vis: "public".to_string(),
+                method_kind: MethodKind::Abstract,
+                is_nogc: false,
+                is_deprecated: false,
+                attrs: Vec::new(),
+                body: None,
+                ctor_init: None,
+                implicit: false,
+                gdepth: 0,
+                mangle: None,
+                is_extern: false,
+                is_extension: false,
+                parent: None,
+                nested: BTreeMap::new(),
+                varargs: false,
+                varargs_pack: false,
+                acc_transform: None,
+                multi_rec_transform: None,
+                mutual_rec_transform: None,
+            };
+            self.funcs.push(f);
+            let fid = self.funcs.len() - 1;
+            self.typedefs[owner as usize]
+                .methods
+                .insert(mname.to_string(), fid);
+        }
     }
 
     // ------------------------------------------------------ 用户模块（文稿 9）
@@ -1325,7 +1433,8 @@ impl<'a> Sema<'a> {
             methods: BTreeMap::new(),
             ctors: HashMap::new(),
             parent: None,
-            // 单继承已保留（parent）；多重继承与接口已砍掉，移除 impls/extends。
+            impls: Vec::new(),
+            extends: Vec::new(),
             variants: Vec::new(),
                 variant_vals: Vec::new(),
                 is_packed: false,
@@ -1355,12 +1464,61 @@ impl<'a> Sema<'a> {
         false
     }
 
-    /// 该类型的值能否直接进字符串插值——在 interp_supported 之外，
-    /// class / struct（含可空形式）可直接插值（已无 interface，按具体类型判定）。
-    pub fn implements_printable(&self, _t: &Ty) -> bool {
-        // 接口已移除，Printable 不再作为内建 trait，此处保留为 false，
-        // 调用方应仅依赖 interp_supported。
+    /// class 是否实现了 interface（沿父类链查 impls，并展开 interface extends 链）。
+    pub fn implements(&self, class_id: u32, iface_id: u32) -> bool {
+        let mut cur = Some(class_id);
+        while let Some(c) = cur {
+            if let Some(d) = self.typedefs.get(c as usize) {
+                for &(iface_id_val, _) in &d.impls {
+                    if iface_id_val == iface_id {
+                        return true;
+                    }
+                    // interface extends 链：实现了子接口也视为实现父接口
+                    let mut stack = vec![iface_id_val];
+                    while let Some(x) = stack.pop() {
+                        if let Some(id) = self.typedefs.get(x as usize) {
+                            if id.extends.iter().any(|&e| e == iface_id) {
+                                return true;
+                            }
+                            for &e in &id.extends {
+                                stack.push(e);
+                            }
+                        }
+                    }
+                }
+                cur = d.parent;
+            } else {
+                cur = None;
+            }
+        }
         false
+    }
+
+    /// 该类型的值能否直接进字符串插值——在 interp_supported 之外，
+    /// class / struct（含可空形式）实现内建 `Printable`（`toString()`）即可
+    /// （文稿 7.1 / 11.2）。
+    pub fn implements_printable(&self, t: &Ty) -> bool {
+        let cid = match &**t {
+            TyS::Named(DefId::Id(i), _) => *i,
+            TyS::Nullable(inner) => match &**inner {
+                TyS::Named(DefId::Id(i), _) => *i,
+                _ => return false,
+            },
+            _ => return false,
+        };
+        let pd = match self.types.get("Printable") {
+            Some(&p) => p,
+            None => return false,
+        };
+        let td = match self.typedefs.get(cid as usize) {
+            Some(td) => td,
+            None => return false,
+        };
+        // Printable 类型变量本身（接口引用，动态派发 to_string）
+        if td.kind == "interface" && cid == pd {
+            return true;
+        }
+        (td.kind == "class" || td.kind == "struct") && self.implements(cid, pd)
     }
 
     // ---------------------------------------------------------------- 收集
@@ -1371,6 +1529,7 @@ impl<'a> Sema<'a> {
         match &item.k {
             ast::Item::FuncDecl { attrs, .. }
             | ast::Item::ConstDecl { attrs, .. }
+            | ast::Item::InterfaceDecl { attrs, .. }
             | ast::Item::EnumDecl { attrs, .. }
             | ast::Item::TypeAlias { attrs, .. }
             | ast::Item::ExternBlock { attrs, .. } => {
@@ -1441,6 +1600,7 @@ impl<'a> Sema<'a> {
                 let top_attrs: &[crate::frontend::ast::Attr] = match &item.k {
                     Item::FuncDecl { attrs, .. }
                     | Item::ClassDecl { attrs, .. }
+                    | Item::InterfaceDecl { attrs, .. }
                     | Item::StructDecl { attrs, .. }
                     | Item::ConstDecl { attrs, .. }
                     | Item::EnumDecl { attrs, .. }
@@ -1505,6 +1665,7 @@ impl<'a> Sema<'a> {
                         self.register_func(item);
                     }
                     Item::ClassDecl { .. }
+                    | Item::InterfaceDecl { .. }
                     | Item::StructDecl { .. }
                     | Item::EnumDecl { .. }
                     | Item::TypeAlias { .. } => {
@@ -1666,6 +1827,9 @@ impl<'a> Sema<'a> {
         let (name, vis, generics, kind, class_kind, attrs) = match &item.k {
             Item::ClassDecl { vis, name, generics, class_kind, attrs, .. } => {
                 (name, vis, generics, "class", *class_kind, Some(attrs.as_slice()))
+            }
+            Item::InterfaceDecl { vis, name, generics, attrs, .. } => {
+                (name, vis, generics, "interface", ClassKind::Abstract, Some(attrs.as_slice()))
             }
             Item::StructDecl { vis, name, generics, attrs, .. } => {
                 (name, vis, generics, "struct", ClassKind::Regular, Some(attrs.as_slice()))
@@ -2508,6 +2672,7 @@ impl<'a> Sema<'a> {
                     }
                 }
                 Item::ClassDecl { name, .. }
+                | Item::InterfaceDecl { name, .. }
                 | Item::StructDecl { name, .. }
                 | Item::EnumDecl { name, .. }
                 | Item::TypeAlias { name, .. } => {
@@ -2573,6 +2738,25 @@ impl<'a> Sema<'a> {
             ret_ty
         };
         self.funcs[f].ret = ret_ty;
+        // 声明期校验：约束必须是 interface 名（GX-07）
+        for gp in generics {
+            for c in &gp.constraints {
+                if matches!(c.as_str(), "Comparable" | "Hashable" | "Printable") {
+                    continue;
+                }
+                let d = self.lookup_type_name(c, &item.tok);
+                match d {
+                    None => {
+                        self.err("E4036", &item.tok, "T-31", "约束 `{0}` 必须是 interface", &[&c]);
+                    }
+                    Some(did) => {
+                        if self.typedefs[did as usize].kind != "interface" {
+                            self.err("E4036", &item.tok, "T-31", "约束 `{0}` 必须是 interface", &[&c]);
+                        }
+                    }
+                }
+            }
+        }
         self.generic_env = old;
     }
 
@@ -2595,56 +2779,104 @@ impl<'a> Sema<'a> {
         }
         let kind = self.typedefs[d as usize].kind;
         let generics: Vec<ast::TypeParam> = match &item.k {
-            Item::ClassDecl { generics, .. } | Item::StructDecl { generics, .. } => generics.clone(),
+            Item::ClassDecl { generics, .. }
+            | Item::InterfaceDecl { generics, .. }
+            | Item::StructDecl { generics, .. } => generics.clone(),
             _ => Vec::new(),
         };
         self.generic_env = generics
             .iter()
             .map(|g| (g.name.clone(), Rc::new(TyS::Param(g.name.clone())) as Ty))
             .collect();
+        // 类型参数约束校验：约束必须是 interface（#9 跨模块泛型约束）
+        for gp in &generics {
+            for c in &gp.constraints {
+                if matches!(c.as_str(), "Comparable" | "Hashable" | "Printable") {
+                    continue;
+                }
+                let did = self.lookup_type_name(c, &item.tok);
+                match did {
+                    None => {
+                        self.err("E4036", &item.tok, "T-31", "约束 `{0}` 必须是 interface", &[&c]);
+                    }
+                    Some(did) => {
+                        if self.typedefs[did as usize].kind != "interface" {
+                            self.err("E4036", &item.tok, "T-31", "约束 `{0}` 必须是 interface", &[&c]);
+                        }
+                    }
+                }
+            }
+        }
         self.cur_class = Some(d);
         if kind == "class" {
-            if let Item::ClassDecl { parent, .. } = &item.k {
-                // 单继承：`:` 后只允许一个 class 作为 parent（parser 已限制），
-                // 接口/多重继承已砍掉，不再处理 impls。
-                if let Some(p) = parent {
-                    let pt = self.resolve_type(p);
-                    match &*pt {
-                        TyS::Named(DefId::Id(pid), _) => {
-                            if let Some(td) = self.typedefs.get(*pid as usize) {
-                                if td.kind == "class" {
-                                    if td.class_kind.is_final() {
-                                        let parent_name = td.name.clone();
-                                        self.err(
-                                            "E3046",
-                                            &p.tok,
-                                            "文稿 6.2",
-                                            "不能继承 final 类 `{0}`",
-                                            &[&parent_name],
-                                        );
-                                    } else {
-                                        self.typedefs[d as usize].parent = Some(*pid);
+            if let Item::ClassDecl { impls, .. } = &item.k {
+                // 方案 A：`:` 后所有超类型统一在 impls 中，由 sema 层按 kind 分拣：
+                // class 类型 → parent（最多一个，单继承）；interface 类型 → impls。
+                let mut class_parent: Option<u32> = None;
+                for st in impls {
+                    let it = self.resolve_type(st);
+                    match &*it {
+                        TyS::Named(DefId::Id(id), args) => {
+                            match self.typedefs.get(*id as usize) {
+                                Some(td) => match td.kind {
+                                    "class" => {
+                                        if class_parent.is_some() {
+                                            self.err("E3020", &st.tok, "文稿 6.2", "一个类只能继承一个父类", &[]);
+                                        } else if td.class_kind.is_final() {
+                                            let parent_name = td.name.clone();
+                                            self.err(
+                                                "E3046",
+                                                &st.tok,
+                                                "文稿 6.2",
+                                                "不能继承 final 类 `{0}`",
+                                                &[&parent_name],
+                                            );
+                                        } else {
+                                            class_parent = Some(*id);
+                                        }
                                     }
-                                } else {
-                                    self.err(
-                                        "E3020",
-                                        &p.tok,
-                                        "文稿 6.2",
-                                        "`:` 后面必须是 class",
-                                        &[],
-                                    );
+                                    "interface" => {
+                                        self.typedefs[d as usize]
+                                            .impls
+                                            .push((*id, args.clone()));
+                                    }
+                                    _ => {
+                                        self.err(
+                                            "E3020",
+                                            &st.tok,
+                                            "文稿 6.2",
+                                            "`:` 后面必须是 class 或 interface",
+                                            &[],
+                                        );
+                                    }
+                                },
+                                None => {
+                                    self.err("E3020", &st.tok, "文稿 6.2", "无法解析类型", &[]);
                                 }
                             }
                         }
                         _ => {
-                            self.err(
-                                "E3020",
-                                &p.tok,
-                                "文稿 6.2",
-                                "无法解析父类类型",
-                                &[],
-                            );
+                            self.err("E3020", &st.tok, "文稿 6.2", "无法解析类型", &[]);
                         }
+                    }
+                }
+                self.typedefs[d as usize].parent = class_parent;
+            }
+        }
+        if kind == "interface" {
+            if let Item::InterfaceDecl { extends, .. } = &item.k {
+                for ext in extends {
+                    let it = self.resolve_type(ext);
+                    let idd = match &*it {
+                        TyS::Named(DefId::Id(id), _) => match self.typedefs.get(*id as usize) {
+                            Some(idd) if idd.kind == "interface" => Some(idd.id),
+                            _ => None,
+                        },
+                        _ => None,
+                    };
+                    match idd {
+                        Some(idd) => self.typedefs[d as usize].extends.push(idd),
+                        None => self.err("E3019", &ext.tok, "文稿 6.3", "interface 只能 extend interface", &[]),
                     }
                 }
             }
@@ -2940,7 +3172,7 @@ impl<'a> Sema<'a> {
         }
         // @data：自动生成 equals/hashCode/toString（用户若已显式定义同名方法则不覆盖）
         if self.typedefs[d as usize].is_data
-            && (kind == "class" || kind == "struct" || kind == "enum")
+            && (kind == "class" || kind == "struct" || kind == "interface" || kind == "enum")
         {
             // enum 在 C 层为 uint32_t，其 Ty 是 TyS::Enum；其余使用 TyS::Named
             let self_ty: Ty = if kind == "enum" {
@@ -2954,8 +3186,8 @@ impl<'a> Sema<'a> {
                 (
                     "equals".to_string(),
                     t_bool(),
-                    if kind == "enum" {
-                        // enum：C 层为 uint32_t，other 按值传递，不带 borrow
+                    if kind == "enum" || kind == "interface" {
+                        // enum：C 层为 uint32_t，interface：C 层为胖指针 struct，other 都按值传递，不带 borrow
                         vec![("other".to_string(), self_ty.clone(), None)]
                     } else {
                         vec![("other".to_string(), self_ty.clone(), Some(BorrowKind::Const))]
@@ -3003,6 +3235,53 @@ impl<'a> Sema<'a> {
                 self.typedefs[d as usize].methods.insert(mname.clone(), fid);
             }
         }
+        if kind == "interface" {
+            if let Item::InterfaceDecl { methods, .. } = &item.k {
+                for m in methods {
+                    let f = FuncInfo {
+                        fn_attrs: None,
+                        name: m.k.name.clone(),
+                        tok: m.tok.clone(),
+                        module: self.cur_mod_prefix.clone().unwrap_or_default(),
+                        owner: Some(d),
+                        params: Vec::new(),
+                        param_defaults: Vec::new(),
+                        ret: t_void(),
+                        generics: Vec::new(),
+                        vis: "public".to_string(),
+                        method_kind: MethodKind::Abstract,
+                        is_nogc: false,
+                        is_deprecated: false,
+                        attrs: Vec::new(),
+                        implicit: false,
+                        gdepth: 0,
+                        mangle: None,
+                        is_extern: false,
+                        is_extension: false,
+                        parent: Some(d as usize),
+                        nested: BTreeMap::new(),
+                        body: m.k.default_body.as_ref(),
+                        ctor_init: None,
+                        varargs: false,
+                        varargs_pack: false,
+                        acc_transform: None,
+                        multi_rec_transform: None,
+                        mutual_rec_transform: None,
+                    };
+                    self.funcs.push(f);
+                    let fid = self.funcs.len() - 1;
+                    let (ps, defaults, varargs, varargs_pack) = self.resolve_sig_params(&m.k.params);
+                    self.funcs[fid].params = ps;
+                    self.funcs[fid].param_defaults = defaults;
+                    self.funcs[fid].varargs = varargs;
+                    self.funcs[fid].varargs_pack = varargs_pack;
+                    self.funcs[fid].ret = self.resolve_type(&m.k.ret);
+                    self.typedefs[d as usize]
+                        .methods
+                        .insert(m.k.name.clone(), fid);
+                }
+            }
+        }
         // 嵌套类型
         let members_opt: Option<&Vec<ast::N<ast::Member>>> = match &item.k {
             Item::ClassDecl { members, .. } | Item::StructDecl { members, .. } => Some(members),
@@ -3014,6 +3293,9 @@ impl<'a> Sema<'a> {
                     let (name, kind, generics, class_kind) = match &inner.k {
                         Item::ClassDecl { name, generics, class_kind, .. } => {
                             (name, "class", generics, *class_kind)
+                        }
+                        Item::InterfaceDecl { name, generics, .. } => {
+                            (name, "interface", generics, ClassKind::Abstract)
                         }
                         Item::StructDecl { name, generics, .. } => (name, "struct", generics, ClassKind::Regular),
                         Item::EnumDecl { name, .. } => (name, "enum", &Vec::new(), ClassKind::Regular),
@@ -3072,7 +3354,7 @@ impl<'a> Sema<'a> {
             }
         };
         let td = &self.typedefs[target_id as usize];
-        if td.kind != "class" && td.kind != "struct" && td.kind != "enum" {
+        if td.kind != "class" && td.kind != "struct" && td.kind != "interface" && td.kind != "enum" {
             self.err("E3003", &item.tok, "N-7", "扩展目标必须是类/struct/interface/enum 类型", &[]);
             return;
         }
@@ -3986,7 +4268,14 @@ impl<'a> Sema<'a> {
                     self.err("E3009", &ctor_tok, "文稿 6.1", "constructor `{0}` 没有给字段 `{1}` 赋值", &[&ctor_name, &fn_]);
                 }
             }
-            // override 检查（父类方法优先）
+            // override 检查（父类方法优先，其次 interface 声明）
+            let mut iface_names = HashSet::new();
+            let impls = self.typedefs[d as usize].impls.clone();
+            for &(iface_id, _) in &impls {
+                for (n, _) in self.all_iface_methods(iface_id) {
+                    iface_names.insert(n);
+                }
+            }
             let parent = self.typedefs[d as usize].parent;
             let methods: Vec<(String, usize)> = self.typedefs[d as usize]
                 .methods
@@ -4033,8 +4322,8 @@ impl<'a> Sema<'a> {
                             self.err("E3019", &m_tok, "文稿 6.2", "覆写 `{0}` 的签名与父类不一致", &[&mname]);
                         }
                     }
-                } else if m_ov {
-                    self.err("E3016", &m_tok, "文稿 6.2", "`override` 没有对应的父类方法", &[]);
+                } else if m_ov && !iface_names.contains(mname) {
+                    self.err("E3016", &m_tok, "文稿 6.2", "`override` 没有对应的父类或 interface 方法", &[]);
                 }
             }
             // 非抽象类必须实现父类的所有抽象方法
@@ -4051,6 +4340,77 @@ impl<'a> Sema<'a> {
                         if !overridden {
                             let ptok = self.funcs[*pi].tok.clone();
                             self.err("E3047", &ptok, "文稿 6.2", "抽象方法 `{0}` 未在子类 `{1}` 中实现", &[pn, &name]);
+                        }
+                    }
+                }
+            }
+            // interface 实现
+            for &(iface_id, ref iface_args) in &impls {
+                // 构建接口类型形参 → 实参的替换映射（如 `I<T>` 中的 T → 具体类型）
+                let iface_td = &self.typedefs[iface_id as usize];
+                let subst: HashMap<String, Ty> = iface_td
+                    .generics
+                    .iter()
+                    .zip(iface_args.iter())
+                    .map(|((gname, _), arg)| (gname.clone(), arg.clone()))
+                    .collect();
+                for (iname, sig) in self.all_iface_methods(iface_id) {
+                    // 只沿父类链找实现——不能用 find_method：它的兜底会把
+                    // interface 方法签名本身返回回来（类接收者调 interface 独有方法的路径），
+                    // 缺实现检测会被它骗成 Some。
+                    let mut m: Option<usize> = None;
+                    let mut cur = Some(d);
+                    while let Some(c) = cur {
+                        let td = &self.typedefs[c as usize];
+                        if let Some(&x) = td.methods.get(&iname) {
+                            m = Some(x);
+                            break;
+                        }
+                        cur = td.parent;
+                    }
+                    let iface_func = &self.funcs[sig];
+                    let sub_params: Vec<(String, Ty, Option<BorrowKind>)> = iface_func
+                        .params
+                        .iter()
+                        .map(|(pn, ty, borrow)| {
+                            (pn.clone(), self.subst_ty(ty, &subst), borrow.clone())
+                        })
+                        .collect();
+                    let sub_ret = self.subst_ty(&iface_func.ret, &subst);
+                    match m {
+                        None => {
+                            if self.funcs[sig].body.is_none() {
+                                self.err("E3019", &tok, "文稿 6.3", "类 `{0}` 没有实现 interface 方法 `{1}`", &[&name, &iname]);
+                            }
+                        }
+                        Some(m) => {
+                            let same = {
+                                let a = &self.funcs[m];
+                                let params_match = a.params.len() == sub_params.len()
+                                    && a.params.iter().zip(sub_params.iter()).all(|(pa, pb)| {
+                                        if pa.1 == pb.1 {
+                                            return true;
+                                        }
+                                        // Self 适配：interface 方法参数声明为 Self（当前接口），
+                                        // 实现类方法写实现类类型，允许类 → 接口的参数位置替换。
+                                        match (&*pa.1, &*pb.1) {
+                                            (
+                                                TyS::Named(DefId::Id(c), _),
+                                                TyS::Named(DefId::Id(i), _),
+                                            ) => {
+                                                self.typedefs.get(*i as usize).map_or(false, |td| {
+                                                    td.kind == "interface"
+                                                }) && self.implements(*c, *i)
+                                            }
+                                            _ => false,
+                                        }
+                                    });
+                                params_match && a.ret == sub_ret
+                            };
+                            if !same {
+                                let m_tok = self.funcs[m].tok.clone();
+                                self.err("E3019", &m_tok, "文稿 6.3", "方法 `{0}` 与 interface 签名不一致", &[&iname]);
+                            }
                         }
                     }
                 }
@@ -4081,10 +4441,44 @@ impl<'a> Sema<'a> {
                 for &cf in self.typedefs[d as usize].ctors.values() {
                     holders.push(cf);
                 }
+                if kind == "interface" {
+                    for (_, sig) in self.all_iface_methods(d) {
+                        holders.push(sig);
+                    }
+                }
                 for f in holders {
                     self.check_func(f);
                 }
             }
+    }
+
+    pub fn all_iface_methods(&self, d: u32) -> Vec<(String, usize)> {
+        let mut out: Vec<(String, usize)> = Vec::new();
+        let mut seen = HashSet::new();
+        self.all_iface_methods_rec(d, &mut seen, &mut out);
+        out
+    }
+
+    fn all_iface_methods_rec(
+        &self,
+        d: u32,
+        seen: &mut HashSet<u32>,
+        out: &mut Vec<(String, usize)>,
+    ) {
+        if !seen.insert(d) {
+            return;
+        }
+        if let Some(td) = self.typedefs.get(d as usize) {
+            for (name, m) in &td.methods {
+                match out.iter_mut().find(|(n, _)| n == name) {
+                    Some(e) => e.1 = *m,
+                    None => out.push((name.clone(), *m)),
+                }
+            }
+            for &e in &td.extends {
+                self.all_iface_methods_rec(e, seen, out);
+            }
+        }
     }
 
     pub fn find_method(&self, d: u32, name: &str) -> Option<usize> {
@@ -4097,6 +4491,26 @@ impl<'a> Sema<'a> {
                 cur = td.parent;
             } else {
                 cur = None;
+            }
+        }
+        // interface 自身的 extends 链也是方法来源（B extends A 时 b.a_method()）
+        if let Some(td) = self.typedefs.get(d as usize) {
+            if td.kind == "interface" {
+                let exts = td.extends.clone();
+                for e in exts {
+                    if let Some(m) = self.find_method(e, name) {
+                        return Some(m);
+                    }
+                }
+            }
+        }
+        if let Some(td) = self.typedefs.get(d as usize) {
+            for &(i, _) in &td.impls {
+                for (n, m) in self.all_iface_methods(i) {
+                    if n == name {
+                        return Some(m);
+                    }
+                }
             }
         }
         None
@@ -4363,6 +4777,9 @@ impl<'a> AssignCtx for Sema<'a> {
     }
     fn is_subclass(&self, sub_id: u32, super_id: u32) -> bool {
         Sema::is_subclass(self, sub_id, super_id)
+    }
+    fn implements(&self, class_id: u32, iface_id: u32) -> bool {
+        Sema::implements(self, class_id, iface_id)
     }
 }
 

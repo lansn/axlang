@@ -489,6 +489,9 @@ impl<'a> Parser<'a> {
         if self.at("class") {
             return Ok(vec![self.parse_class(vis, class_kind, attrs)?]);
         }
+        if self.at("interface") {
+            return Ok(vec![self.parse_interface(vis, attrs.clone())?]);
+        }
         if self.at("struct") || self.at("union") {
             let is_union = self.at("union");
             return Ok(vec![self.parse_struct(vis, attrs, is_union)?]);
@@ -1140,12 +1143,17 @@ fn is_static_const_init(e: &Expr) -> bool {
         let t = self.expect("class", None)?;
         let name = self.expect_ident("类名")?;
         let generics = self.parse_generics()?;
-        let mut parent: Option<TPtr> = None;
-        // 方案 A（砍减后）：`:` 后只允许一个 class 父类（单继承），已砍掉多重继承与接口。
+        let mut impls: Vec<TPtr> = Vec::new();
+        // 方案 A：`:` 后是所有超类型的统一列表，由 sema 按 kind 分拣：
+        // class 类型 → parent（至多一个，单继承）；interface 类型 → impls（可多个）。
         self.nl();
         if self.at(":") {
             self.advance();
-            parent = Some(self.parse_type()?);
+            impls.push(self.parse_type()?);
+            while self.accept(",").is_some() {
+                self.nl();
+                impls.push(self.parse_type()?);
+            }
         }
         self.nl();
         self.expect("{", None)?;
@@ -1172,7 +1180,7 @@ fn is_static_const_init(e: &Expr) -> bool {
         self.expect("}", None)?;
         Ok(self.nn(
             t,
-            Item::ClassDecl { vis, class_kind, name: name.text().to_string(), generics, parent, members, attrs },
+            Item::ClassDecl { vis, class_kind, name: name.text().to_string(), generics, impls, members, attrs },
         ))
     }
 
@@ -1232,6 +1240,7 @@ fn is_static_const_init(e: &Expr) -> bool {
             return Ok(Some(self.nn(ctor_tok.clone(), Member::Ctor { name: class_name.to_string(), params, init, body })));
         }
         if self.at("class")
+            || self.at("interface")
             || self.at("struct")
             || self.at("union")
             || self.at("enum")
@@ -1250,6 +1259,8 @@ fn is_static_const_init(e: &Expr) -> bool {
             };
             let it = if self.at("class") {
                 self.parse_class(sub_vis, ClassKind::Regular, Vec::new())?
+            } else if self.at("interface") {
+                self.parse_interface(sub_vis, Vec::new())?
             } else if self.at("struct") {
                 self.parse_struct(sub_vis, Vec::new(), false)?
             } else if self.at("union") {
@@ -1400,6 +1411,7 @@ fn is_static_const_init(e: &Expr) -> bool {
             return Ok(None);
         }
         if self.at("class")
+            || self.at("interface")
             || self.at("struct")
             || self.at("union")
             || self.at("enum")
@@ -1407,6 +1419,8 @@ fn is_static_const_init(e: &Expr) -> bool {
         {
             let it = if self.at("class") {
                 self.parse_class(None, ClassKind::Regular, Vec::new())?
+            } else if self.at("interface") {
+                self.parse_interface(None, Vec::new())?
             } else if self.at("struct") {
                 self.parse_struct(None, Vec::new(), false)?
             } else if self.at("union") {
@@ -1494,6 +1508,69 @@ fn is_static_const_init(e: &Expr) -> bool {
         Ok(Some(self.nn(
             nm.clone(),
             Member::Field { vis: None, ty, name: nm.text().to_string(), init: None, bit_width, volatile },
+        )))
+    }
+
+    fn parse_interface(&mut self, vis: Option<String>, attrs: Vec<Attr>) -> PResult<N<Item>> {
+        let t = self.expect("interface", None)?;
+        let name = self.expect_ident("interface 名")?;
+        let generics = self.parse_generics()?;
+        let mut extends = Vec::new();
+        self.nl();
+        // 方案 A：interface 继承也统一用 `:`
+        if self.at(":") {
+            self.advance();
+            extends.push(self.parse_type()?);
+            while self.accept(",").is_some() {
+                self.nl();
+                extends.push(self.parse_type()?);
+            }
+        }
+        self.nl();
+        self.expect("{", None)?;
+        let mut methods = Vec::new();
+        loop {
+            self.nl();
+            if self.at("}") || self.at("EOF") {
+                break;
+            }
+            match self.parse_interface_member(name.text()) {
+                Ok(Some(m)) => methods.push(m),
+                Ok(None) => {}
+                Err(e) => {
+                    self.report(&e);
+                    self.sync();
+                }
+            }
+        }
+        self.expect("}", None)?;
+        Ok(self.nn(
+            t,
+            Item::InterfaceDecl { vis, name: name.text().to_string(), generics, extends, methods, attrs },
+        ))
+    }
+
+    fn parse_interface_member(&mut self, interface_name: &str) -> PResult<Option<N<MethodSig>>> {
+        // interface 成员一律 public，无需可见性修饰词
+        // 方案 B：interface 不能有构造函数（类名同名语法）
+        if self.tok(0).is("IDENT") && self.tok(0).text() == interface_name && self.tok(1).is("(") {
+            let bad = self.advance();
+            self.err("E3032", Some(&bad), "文稿 6.3", "interface 不能有构造函数", &[]);
+            self.parse_params()?;
+            return Ok(None);
+        }
+        let ty = self.parse_type()?;
+        let nm = self.expect_ident("方法名")?;
+        let params = self.parse_params()?;
+        let mut body = None;
+        self.nl();
+        if self.at("{") {
+            body = Some(self.parse_block()?);
+        }
+        self.expect_term();
+        Ok(Some(self.nn(
+            nm.clone(),
+            MethodSig { ret: ty, name: nm.text().to_string(), params, default_body: body },
         )))
     }
 

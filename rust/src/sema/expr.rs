@@ -1182,7 +1182,7 @@ impl<'a> Sema<'a> {
             } else if matches!(&*lt, TyS::Int(..) | TyS::Decimal | TyS::Str | TyS::Named(DefId::Name("time"), _)) {
                 // 内建可比类型直接放行（time 按 Unix 毫秒数值比较）
             } else if let TyS::Named(DefId::Id(_), _) = &*lt {
-                // 接口已移除，自定义类型比较按运行期处理，此处放行
+                // 自定义类型比较：由 codegen 按 Comparable.compare 或运行期处理
             } else {
                 // 其他类型（bool 等）按运行期处理，放行
             }
@@ -3165,7 +3165,7 @@ impl<'a> Sema<'a> {
     /// `is(T == Type)` / `is(T : Interface)` / `is(typeof(Expr) == Type)`：编译期类型查询，
     /// 返回 bool 常量，零运行期代价。
     fn check_is_type(&mut self, e: &ast::EPtr) -> Ty {
-        let (kind, ty_node, target_node, expr_node, _) = match &e.k {
+        let (kind, ty_node, target_node, expr_node, iface_path) = match &e.k {
             Expr::IsType { kind, ty, target, expr, interface } => {
                 (kind.clone(), ty.clone(), target.clone(), expr.clone(), interface.clone())
             }
@@ -3180,8 +3180,19 @@ impl<'a> Sema<'a> {
                 ConstVal::Bool(*lt == *rt)
             }
             IsTypeKind::Impl => {
-                // interface 已移除，is(impl I) 始终为 false
-                ConstVal::Bool(false)
+                let lt = self.resolve_type(ty_node.as_ref().unwrap());
+                let iface_name = iface_path.as_ref().unwrap().join(".");
+                // 查找 interface 定义，检查 lt 是否实现了该 interface
+                let mut found = false;
+                if let Some(d) = self.lookup_type_name(&iface_name, &e.tok) {
+                    let td = &self.typedefs[d as usize];
+                    if td.kind == "interface" {
+                        if let TyS::Named(DefId::Id(src), _) = &*lt {
+                            found = self.implements(*src, d);
+                        }
+                    }
+                }
+                ConstVal::Bool(found)
             }
             IsTypeKind::TypeofEq => {
                 // `is(typeof(x) == Type)`：先求值确保槽被填充，再读取 typeof 的 const_value（类型名字符串）
@@ -4019,8 +4030,7 @@ impl<'a> Sema<'a> {
                 }
                 if let Some(ctid) = constraint_def {
                     if let TyS::Named(DefId::Id(id), _) = &**ty {
-                        // 接口已移除，不再检查 interface 约束（implements 已废弃）。
-                        let impl_ok = false;
+                        let impl_ok = self.implements(*id, ctid);
                         if !impl_ok {
                             self.err("E4036", tok, "T-36", "{0} 不满足约束 `{1}`", &[&self.ts(ty), &c]);
                             ok = false;
@@ -4207,6 +4217,8 @@ impl<'a> Sema<'a> {
             methods: std::collections::BTreeMap::new(),
             ctors: HashMap::new(),
             parent: None,
+            impls: Vec::new(),
+            extends: Vec::new(),
             variants: Vec::new(),
             variant_vals: Vec::new(),
             is_packed: false,
@@ -4399,12 +4411,32 @@ impl<'a> Sema<'a> {
         for (_cname, &nfid) in &ctors {
             self.funcs[nfid].owner = Some(inst);
         }
+        // 将模板 impls 中的类型实参按替换映射展开（如 Box<T>：I<T> → Box$int：I<int>）
+        let new_impls: Vec<(u32, Vec<Ty>)> = tmpl
+            .impls
+            .iter()
+            .map(|&(iface_id, ref args)| {
+                (
+                    iface_id,
+                    args.iter().map(|arg| self.subst_ty(arg, &subst)).collect(),
+                )
+            })
+            .collect();
         {
             let d = &mut self.typedefs[inst as usize];
             d.fields = fields;
             d.methods = methods;
             d.ctors = ctors;
             d.parent = parent;
+            d.impls = new_impls;
+            d.extends = tmpl.extends.clone();
+            d.is_packed = tmpl.is_packed;
+            d.alignment = tmpl.alignment;
+            d.is_union = tmpl.is_union;
+            d.bit_widths = tmpl.bit_widths.clone();
+            d.field_volatile = tmpl.field_volatile.clone();
+            d.field_inits = tmpl.field_inits.clone();
+            d.is_data = tmpl.is_data;
         }
         self.mat_of.insert(inst, (tmpl_id, targs.to_vec()));
         self.cur_mat_depth = saved_depth;
@@ -4750,6 +4782,19 @@ impl<'a> Sema<'a> {
             }
             self.err("E4019", &e.tok, "C-17", "enum 只能从整数转换（写 `{0}(整数)`）", &[&dname]);
             return Rc::new(TyS::Enum(d));
+        }
+        if kind == "interface" {
+            if args.len() == 1 {
+                let at = self.check_expr(&args[0].k.expr, None);
+                if let TyS::Named(DefId::Id(src), _) = &*at {
+                    if self.implements(*src, d) {
+                        self.sl(e.id).conv = Some("upcast");
+                        return t_named(DefId::Id(d), Vec::new());
+                    }
+                }
+            }
+            self.err("E5003", &e.tok, "C-14", "interface 只能从实现它的类构造", &[]);
+            return t_named(DefId::Id(d), Vec::new());
         }
         self.err("E5004", &e.tok, "N-20", "`{0}` 不是可构造类型", &[&dname]);
         t_object()

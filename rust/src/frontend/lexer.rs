@@ -12,7 +12,7 @@
 use crate::diag::{Diags, Note};
 
 pub const KEYWORDS: &[&str] = &[
-    "var", "const", "class", "struct", "union", "override", "this", "enum", "type",
+    "var", "const", "class", "interface", "struct", "union", "override", "this", "enum", "type",
     "if", "else", "for", "in", "match", "return",
     "try", "catch", "finally", "throw", "defer", "import", "private",
     "static", "as", "break", "continue",

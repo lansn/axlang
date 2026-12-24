@@ -106,11 +106,20 @@ pub enum Item {
         class_kind: ClassKind,
         name: String,
         generics: Vec<TypeParam>,
-        /// 单一父类（单继承 `class Dog : Animal`）。None 表示无父类。
-        /// 多重继承与接口已砍掉，`:` 后只允许一个 class 类型，由 sema 填入 parent。
-        parent: Option<TPtr>,
+        /// `:` 后的超类型列表：最多一个 class 父类，其余只能是 interface。
+        /// 由 sema 按 kind 分拣：class → parent（单继承），interface → impls。
+        impls: Vec<TPtr>,
         members: Vec<N<Member>>,
         /// 顶层 @attr（P0-5：仅占位透传；@packed/@align 仅 struct 支持）
+        attrs: Vec<Attr>,
+    },
+    InterfaceDecl {
+        vis: Option<String>,
+        name: String,
+        generics: Vec<TypeParam>,
+        extends: Vec<TPtr>,
+        methods: Vec<N<MethodSig>>,
+        /// 顶层属性（如 #[cfg(target = "arm")] 条件编译）
         attrs: Vec<Attr>,
     },
     StructDecl {
@@ -1038,17 +1047,48 @@ fn dump_item(it: &Item, tok: &Tok, ind: usize, out: &mut Vec<String>) {
         Item::ClassDecl {
             vis,
             name,
-            parent,
+            impls,
             members,
             ..
         } => {
             let mut s = format!("CLASS {} vis={}", name, vis_s(vis));
-            if let Some(p) = &parent {
-                s += &format!(" : {}", ex_ty(p));
+            if !impls.is_empty() {
+                s += &format!(
+                    " : {}",
+                    impls.iter().map(ex_ty).collect::<Vec<_>>().join(",")
+                );
             }
             w(out, ind, s);
             for m in members {
                 dump_member(&m.k, ind + 1, out);
+            }
+        }
+        Item::InterfaceDecl {
+            name,
+            extends,
+            methods,
+            ..
+        } => {
+            w(
+                out,
+                ind,
+                format!(
+                    "INTERFACE {} :={}",
+                    name,
+                    extends.iter().map(ex_ty).collect::<Vec<_>>().join(",")
+                ),
+            );
+            for m in methods {
+                w(
+                    out,
+                    ind + 1,
+                    format!(
+                        "SIG {}{} ret={}",
+                        m.k.name,
+                        dump_params(&m.k.params),
+                        ex_ty(&m.k.ret)
+                    ),
+                );
             }
         }
         Item::StructDecl { name, members, is_union, .. } => {

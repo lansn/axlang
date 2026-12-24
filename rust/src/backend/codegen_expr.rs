@@ -241,6 +241,11 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         if matches!(&**src, TyS::Object) && !matches!(&**dst, TyS::Object) {
             return self.unbox(v, dst, tok);
         }
+        // 上转到 interface（GAP #13）：组装胖指针 { obj, vt }，vt 指向
+        // (类, interface) 专属 shim 虚表；接收者调用时经 tv.vt 动态派发。
+        if let Some(fat) = self.iface_upcast(&v, src, dst) {
+            return fat;
+        }
         // 上转（子类实例 → 父类指针）：布局兼容（父类字段排在最前），
         // 但 C 看到的是两个不同的 struct 指针类型，不显式强转会刷
         // -Wincompatible-pointer-types（GAP #14）。
@@ -307,6 +312,47 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             return rv;
         }
         v
+    }
+
+    /// src 类实现 dst interface 时返回 Some(胖指针 C 形态)；dst 也可以是
+    /// 可空 interface（外面包一层 axopt）。
+    fn iface_upcast(&mut self, v: &str, src: &Ty, dst: &Ty) -> Option<String> {
+        let (d, dst_args) = match &**dst {
+            TyS::Named(DefId::Id(i), args) => (*i, args.clone()),
+            TyS::Nullable(inner) => match &**inner {
+                TyS::Named(DefId::Id(i), args) => (*i, args.clone()),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        let s = match &**src {
+            TyS::Named(DefId::Id(c), _) => *c,
+            _ => return None,
+        };
+        if d == s {
+            return None;
+        }
+        let dd = self.cg.s.typedefs.get(d as usize)?;
+        if dd.kind != "interface" {
+            return None;
+        }
+        let sd = self.cg.s.typedefs.get(s as usize)?;
+        if sd.kind != "class" || !self.cg.s.implements(s, d) {
+            return None;
+        }
+        let fat_ct = self.cg.ct(dst);
+        let vt = format!(
+            "{}__{}__VT_",
+            san(&sd.name),
+            self.cg.iface_base_name(dd, &dst_args)
+        );
+        let fat = format!("({}){{ (void*){}, &{} }}", fat_ct, v, vt);
+        if matches!(&**dst, TyS::Nullable(_)) {
+            let outer = self.cg.ct(dst);
+            Some(format!("({}){{ 1, {} }}", outer, fat))
+        } else {
+            Some(fat)
+        }
     }
 
     /// src 是 dst 的严格子类时返回 Some(dst)，其余返回 None。仅限 class →
@@ -890,9 +936,45 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 TyS::Map(kt, vt) => self.push_map_interp(sb, val, kt, vt),
                 TyS::Tuple(elems) => self.push_tuple_interp(sb, val, elems),
                 TyS::Named(did, _) => {
-                    // 已无 interface，Printable 不再作为内建 trait；
-                    // 类/struct 插值由 interp_supported 在 sema 中判定。
-                    let handled = false;
+                    // Printable（文稿 7.1）：实现类/struct 直接调 toString；
+                    // Printable 类型变量本身经虚表动态派发。可空形式已在
+                    // 上面的 Nullable 分支拆包，落到这里的内层值。
+                    let printable = self.cg.s.types.get("Printable").copied();
+                    let handled = match (printable, did) {
+                        (Some(p), DefId::Id(c)) => {
+                            let c = *c;
+                            let td = self.cg.s.typedefs[c as usize].clone();
+                            if td.kind == "class" && self.cg.s.implements(c, p) {
+                                let fid = match td.methods.get("toString") {
+                                    Some(&f) => f,
+                                    None => 0,
+                                };
+                                let fname = self.cg.fn_name_idx(fid);
+                                self.emit(format!("ax_sb_push(&{}, {}({}));", sb, fname, val));
+                                true
+                            } else if td.kind == "struct" && self.cg.s.implements(c, p) {
+                                let fid = match td.methods.get("toString") {
+                                    Some(&f) => f,
+                                    None => 0,
+                                };
+                                let fname = self.cg.fn_name_idx(fid);
+                                self.emit(format!("ax_sb_push(&{}, {}(&{}));", sb, fname, val));
+                                true
+                            } else if td.kind == "interface" && c == p {
+                                let iname = format!("Iface_{}", san(&td.name));
+                                self.emit(format!(
+                                    "ax_sb_push(&{sb}, (({iname}_VT*){val}.vt)->toString((void*){val}.obj));",
+                                    sb = sb,
+                                    iname = iname,
+                                    val = val
+                                ));
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        _ => false,
+                    };
                     if !handled {
                         // 兜底：sema 应已拦下（E5006）。留注释而非静默 `?`，便于定位漏网类型。
                         let name = self.cg.ct(ty);
@@ -3137,6 +3219,61 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         out.extend(self.call_args_packed(fid, &params, args));
         let owner = sl.method_owner.unwrap_or(0);
         let od = self.cg.s.typedefs[owner as usize].clone();
+        if od.kind == "interface" {
+            // 方法落在 interface 上（接收者是 interface，或类接收者调用
+            // interface 独有方法——类虚表里没有这个条目）。
+            let (recv_def, recv_args) = match self.ty_opt(recv.id) {
+                Some(t) => match &*t {
+                    TyS::Named(DefId::Id(c), args) => (Some(*c), Some(args.clone())),
+                    _ => (None, None),
+                },
+                None => (None, None),
+            };
+            match recv_def {
+                Some(c) if self.cg.s.typedefs[c as usize].kind == "class" => {
+                    // 类接收者：直接取该类的 shim 地址（override 已按类静态落定）
+                    let cd = self.cg.s.typedefs[c as usize].clone();
+                    // 接口类型实参：从该类对 od 的 impls 查找（如 `Box<T>:I<T>` → T 的实参）
+                    let iface_args = cd
+                        .impls
+                        .iter()
+                        .find(|&&(fid, _)| fid == od.id)
+                        .map(|(_, a)| a.clone())
+                        .unwrap_or_default();
+                    let base = self.cg.iface_base_name(&od, &iface_args);
+                    let iname = format!("Iface_{}", base);
+                    let vt = format!("{}__{}__VT_", self.cg.class_name(&cd), base);
+                    return format!(
+                        "(({}_VT*)&{})->{}({})",
+                        iname,
+                        vt,
+                        san(&fname),
+                        out.join(", ")
+                    );
+                }
+                Some(i) => {
+                    // interface 接收者（胖指针）：按**接收者的静态 interface** 取
+                    // 虚表布局（方法可能来自其 extends 链，owner 与接收者不是同
+                    // 一个 interface，布局不能混用），经 tv.vt 运行时派发。
+                    // 泛型接口按接收者的静态类型实参单态化（如 `I<string>`）。
+                    let rd = &self.cg.s.typedefs[i as usize];
+                    let base = match &recv_args {
+                        Some(args) => self.cg.iface_base_name(rd, args),
+                        None => self.cg.iface_base_name(rd, &[]),
+                    };
+                    let iname = format!("Iface_{}", base);
+                    out[0] = format!("(void*){}.obj", tv);
+                    return format!(
+                        "(({}_VT*){}.vt)->{}({})",
+                        iname,
+                        tv,
+                        san(&fname),
+                        out.join(", ")
+                    );
+                }
+                _ => return "0".to_string(),
+            }
+        }
         if od.kind == "enum" {
             // enum：C 层为 uint32_t，直接调用 C 函数，无 vtable
             // 函数名与 gen_type_methods 中的 {}__{} 保持一致

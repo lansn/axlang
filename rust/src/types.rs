@@ -513,8 +513,9 @@ pub fn ty_str(t: &Ty, namer: Option<Namer>) -> String {
 /// sema 在赋值检查时回调的最小接口。
 pub trait AssignCtx {
     fn def_of(&self, id: u32) -> bool; // 是否存在该 typedef
-    fn def_kind(&self, id: u32) -> &'static str; // "class" | ...
+    fn def_kind(&self, id: u32) -> &'static str; // "class" | "interface" | ...
     fn is_subclass(&self, sub_id: u32, super_id: u32) -> bool;
+    fn implements(&self, class_id: u32, iface_id: u32) -> bool;
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -578,13 +579,24 @@ pub fn assignable(src: &Ty, dst: &Ty, ctx: &dyn AssignCtx, allow_unbox: bool) ->
     }
     if let (TyS::Named(did, dargs), TyS::Named(sid, sargs)) = (&**dst, &**src) {
         if let (DefId::Id(did), DefId::Id(sid)) = (did, sid) {
-            if dargs.is_empty() && sargs.is_empty() {
-                if ctx.is_subclass(*sid, *did) {
+            let dinfo_kind = ctx.def_kind(*did);
+            let sinfo_kind = ctx.def_kind(*sid);
+            let is_sub = ctx.is_subclass(*sid, *did);
+            // class → interface：目标接口，源类实现该接口
+            if dargs == sargs && dinfo_kind == "interface" && sinfo_kind == "class" && ctx.implements(*sid, *did)
+            {
+                return AssignResult::Yes;
+            }
+            if dargs.is_empty() && sargs.is_empty() && dinfo_kind == "class" && sinfo_kind == "class" {
+                if is_sub {
                     return AssignResult::Yes;
                 }
                 if ctx.is_subclass(*did, *sid) {
                     return AssignResult::Conv("downcast");
                 }
+            }
+            if dinfo_kind == "interface" && sinfo_kind == "class" && ctx.implements(*sid, *did) {
+                return AssignResult::Yes;
             }
             return AssignResult::No("类型不匹配");
         }

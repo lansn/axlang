@@ -286,6 +286,13 @@ pub struct CodeGen<'s, 'a> {
     pub kind: String,
     pub emitted: HashSet<Ty>,
     pub emitted_defs: HashSet<u32>,
+    /// 已生成胖指针 / vtable 类型的泛型接口实例：(接口 id, 类型实参)。
+    pub emitted_iface_inst: HashSet<(u32, Vec<Ty>)>,
+    /// 已 emit 到 type_defs 的接口 C 类型名（如 `Iface_Shape`）。
+    /// `need_iface_inst` 与 `need_typedef` 的 interface 分支是两条独立路径，
+    /// 同一接口可能两边都走到；若不去重会生成重复 typedef，C 报
+    /// `redefinition of 'struct Iface_X_VT'`。此处按最终 C 名做最后一道去重。
+    pub emitted_iface_defs: HashSet<String>,
     pub type_defs: Vec<String>,
     pub forward: Vec<String>,
     pub fn_decls: Vec<String>,
@@ -350,6 +357,8 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             cur_inst: 0,
             emitted: HashSet::new(),
             emitted_defs: HashSet::new(),
+            emitted_iface_inst: HashSet::new(),
+            emitted_iface_defs: HashSet::new(),
             type_defs: Vec::new(),
             forward: Vec::new(),
             fn_decls: Vec::new(),
@@ -836,6 +845,10 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                         }
                         if d.kind == "class" {
                             format!("{}*", self.class_name(&d))
+                        } else if d.kind == "interface" {
+                            // interface 是胖指针 { obj, vt }（GAP #13）；泛型实例按类型实参单态化
+                            //（如 `Iface_I_g_int`，与 `build_iface_vtables` 的结构体类名保持一致）
+                            format!("Iface_{}", self.iface_base_name(&d, args))
                         } else if d.kind == "enum" {
                             // enum 在 C 层为 uint32_t，无 typedef
                             "uint32_t".to_string()
@@ -865,6 +878,19 @@ impl<'s, 'a> CodeGen<'s, 'a> {
 
     pub fn struct_name(&self, d: &TypeDef) -> String {
         san(&d.name)
+    }
+
+    /// 将接口 typedef 及其类型实参映射为 C 层的“接口基名”（不含 `Iface_` 前缀和 `_VT` 后缀）。
+    /// 无实参时返回 `I`；有实参时返回 `I_g_int` / `I_g_Str` 等（与 `cn` 的具名类型规则一致），
+    /// 确保 ct()、胖指针组装、vtable 结构体类型与实例名完全对齐（GAP #13 泛型接口单态化）。
+    fn iface_base_name(&self, d: &TypeDef, args: &[Ty]) -> String {
+        let base = san(&d.name);
+        if args.is_empty() {
+            base
+        } else {
+            let parts: Vec<String> = args.iter().map(|a| self.cn(a)).collect();
+            format!("{}_g_{}", base, parts.join("_"))
+        }
     }
 
     pub fn need(&mut self, ty: &Ty) {
@@ -1039,10 +1065,77 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                 }
                 if let Some(d) = self.def_of(nm) {
                     let d = d.clone();
+                    // 泛型接口实例化（如 `I<int>`）：按 (接口, 实参) 生成胖指针类型与
+                    // vtable 结构体类型，字段按类型实参替换后的接口方法签名生成，
+                    // 避免把 `ax_str` 等非标量类型擦除为 `int64_t`（GAP #13）。
+                    if d.kind == "interface" && !args.is_empty() {
+                        self.need_iface_inst(&d, args);
+                    }
                     self.need_typedef(&d);
                 }
             }
         }
+    }
+
+    /// 为泛型接口的某个实例化（如 `I<int>`）生成胖指针类型与 vtable 结构体类型：
+    ///
+    ///   typedef struct Iface_I_g_int { void* obj; Iface_I_g_int_VT* vt; } Iface_I_g_int;
+    ///   typedef struct Iface_I_g_int_VT {
+    ///       int64_t (*getValue)(void*);
+    ///       void (*setValue)(void*, int64_t);
+    ///   } Iface_I_g_int_VT;
+    ///
+    /// 字段类型按类型实参替换后的接口方法签名生成，避免把 `ax_str` 等非标量类型
+    /// 擦除为 `int64_t`，从而与实现类的真实函数指针类型匹配（GAP #13）。
+    fn need_iface_inst(&mut self, d: &TypeDef, args: &[Ty]) {
+        let base = self.iface_base_name(d, args);
+        let iname = format!("Iface_{}", base);
+        // 按最终 C 类型名去重：与 need_typedef 的 interface 分支共用同一集合，
+        // 避免同名 Iface_X / Iface_X_VT 被 typedef 两次（C 层 redefinition）。
+        if !self.emitted_iface_defs.insert(iname.clone()) {
+            return;
+        }
+        let inst_key = (d.id, args.to_vec());
+        if self.emitted_iface_inst.contains(&inst_key) {
+            return;
+        }
+        self.emitted_iface_inst.insert(inst_key);
+
+        // 接口类型形参 -> 类型实参替换映射（如 `I<T>` 中 T → int / string）
+        let mut subst: HashMap<String, Ty> = HashMap::new();
+        for ((gname, _), arg) in d.generics.iter().zip(args.iter()) {
+            subst.insert(gname.clone(), arg.clone());
+        }
+
+        let entries = self.iface_entries(d);
+        let mut fields = Vec::new();
+        for (name, ret, ptys, _) in &entries {
+            let sub_ret = self.s.subst_ty(ret, &subst);
+            let sub_params: Vec<Ty> = ptys
+                .iter()
+                .map(|p| self.s.subst_ty(p, &subst))
+                .collect();
+            let mut ps = vec!["void*".to_string()];
+            ps.extend(sub_params.iter().map(|p| self.ct_conv(p, false)));
+            fields.push(format!(
+                "  {} (*{})({});",
+                self.ct(&sub_ret),
+                san(name),
+                ps.join(", ")
+            ));
+        }
+        if fields.is_empty() {
+            fields.push("  uint8_t _empty;".to_string());
+        }
+        self.type_defs.push(format!(
+            "typedef struct {0}_VT {{\n{1}\n}} {0}_VT;",
+            iname,
+            fields.join("\n")
+        ));
+        self.type_defs.push(format!(
+            "typedef struct {0} {{\n  void* obj;\n  {0}_VT* vt;\n}} {0};",
+            iname
+        ));
     }
 
     /// 继承链上的字段按「父类在前」拉平（C 布局前缀兼容）。
@@ -1170,7 +1263,62 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             }
         } else if d.kind == "enum" {
             // enum 落成 uint32_t，无 typedef
+        } else if d.kind == "interface" {
+            // interface 落成胖指针：obj 指向实现类实例，vt 指向该 (类, interface)
+            // 组合专属的 shim 虚表（GAP #13）。方法序 = all_iface_methods（自身在前、
+            // extend 的追加在后），与 shim 初始化、调用点按字段名访问保持一致。
+            let entries = self.iface_entries(&d);
+            for (_, ret, ptys, _) in &entries {
+                self.need(ret);
+                for p in ptys {
+                    self.need(p);
+                }
+            }
+            let iname = format!("Iface_{}", san(&d.name));
+            let mut lines: Vec<String> = Vec::new();
+            for (name, ret, ptys, _) in &entries {
+                let mut ps = vec!["void*".to_string()];
+                ps.extend(ptys.iter().map(|p| self.ct_conv(p, false)));
+                lines.push(format!(
+                    "  {} (*{})({});",
+                    self.ct_conv(ret, false),
+                    san(name),
+                    ps.join(", ")
+                ));
+            }
+            if lines.is_empty() {
+                lines.push("  uint8_t _empty;".to_string());
+            }
+            // 与 need_iface_inst 共用同一去重集合，避免同一接口 C 类型被 emit 两次。
+            if self.emitted_iface_defs.insert(iname.clone()) {
+                self.type_defs.push(format!(
+                    "typedef struct {0}_VT {{\n{1}\n}} {0}_VT;",
+                    iname,
+                    lines.join("\n")
+                ));
+                self.type_defs.push(format!(
+                    "typedef struct {0} {{\n  void* obj;\n  {0}_VT* vt;\n}} {0};",
+                    iname
+                ));
+            }
         }
+    }
+
+    /// interface 的虚表条目（拉平 extends 链）：方法名 → (返回类型，参数类型，签名 fid)。
+    pub fn iface_entries(&self, d: &TypeDef) -> Vec<(String, Ty, Vec<Ty>, usize)> {
+        self.s
+            .all_iface_methods(d.id)
+            .into_iter()
+            .map(|(name, fid)| {
+                let f = &self.s.funcs[fid];
+                (
+                    name,
+                    f.ret.clone(),
+                    f.params.iter().map(|p| p.1.clone()).collect(),
+                    fid,
+                )
+            })
+            .collect()
     }
 
     // ------------------------------------------------------------ 入口
@@ -1412,8 +1560,9 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                 }
             }
         }
-        // vtable 定义
+        // vtable 定义（含 (类, interface) shim 虚表）
         let mut vts = self.build_vtables();
+        vts.extend(self.build_iface_vtables());
         let base = std::path::Path::new(&self.path)
             .file_name()
             .map(|x| x.to_string_lossy().to_string())
@@ -3208,6 +3357,18 @@ void Reset_Handler(void) {
         }
         let method_ids: Vec<usize> = d.methods.values().copied().collect();
         for fid in &method_ids {
+            // 接口方法：抽象方法无 C 定义，默认方法由 run() 的 interface 默认方法
+            // 循环统一输出；仅 @data 自动生成的方法需在此生成。
+            if d.kind == "interface"
+                && !(d.is_data
+                    && self.s.funcs[*fid].body.is_none()
+                    && matches!(
+                        self.s.funcs[*fid].name.as_str(),
+                        "equals" | "hashCode" | "toString"
+                    ))
+            {
+                continue;
+            }
             // 标准库预编译时，只生成目标模块的方法
             if self.skip_stdlib && !self.should_gen_func(*fid) {
                 continue;
@@ -3308,6 +3469,7 @@ void Reset_Handler(void) {
         let is_class = d.kind == "class";
         let is_struct = d.kind == "struct";
         let is_enum = d.kind == "enum";
+        let is_interface = d.kind == "interface";
         let ret_c = self.ct(&f.ret);
         let fields: &[(String, Ty, Option<String>, u32)] = &d.fields;
 
@@ -3344,6 +3506,12 @@ void Reset_Handler(void) {
                     self_decl = "uint32_t* self = (uint32_t*)self_;".to_string();
                     other_decl = "uint32_t o = p_other;".to_string();
                     cmp_body = "return *self == o;".to_string();
+                } else if is_interface {
+                    // interface：胖指针 { void* obj; Iface_Xxx_VT* vt; }，按值传递
+                    let iface_name = format!("Iface_{}", self.iface_base_name(d, &[]));
+                    self_decl = format!("{}* self = ({}*)self_;", iface_name, iface_name);
+                    other_decl = format!("{} o = p_other;", iface_name);
+                    cmp_body = "return self->obj == o.obj && self->vt == o.vt;".to_string();
                 } else if is_struct {
                     // struct：按值传递 other，通过 .f_x 访问字段
                     let cn = self.class_name(d);
@@ -3397,6 +3565,12 @@ void Reset_Handler(void) {
                 if is_enum {
                     self_decl = "uint32_t* self = (uint32_t*)self_;".to_string();
                     body = "return (int64_t)*self;".to_string();
+                } else if is_interface {
+                    let iface_name = format!("Iface_{}", self.iface_base_name(d, &[]));
+                    self_decl = format!("{}* self = ({}*)self_;", iface_name, iface_name);
+                    body = format!(
+                        "return (int64_t)(uintptr_t)self->obj ^ (int64_t)(uintptr_t)self->vt;"
+                    );
                 } else {
                     let cn = self.class_name(d);
                     self_decl = format!("{}* self = ({}*)self_;", cn, cn);
@@ -3429,6 +3603,18 @@ void Reset_Handler(void) {
                     self_decl = "uint32_t* self = (uint32_t*)self_;".to_string();
                     body_lines = vec![
                         "ax_sb_push_int(&sb, (int64_t)*self);".to_string(),
+                        "return ax_sb_finish(&sb);".to_string(),
+                    ];
+                } else if is_interface {
+                    let iface_name = format!("Iface_{}", self.iface_base_name(d, &[]));
+                    self_decl = format!("{}* self = ({}*)self_;", iface_name, iface_name);
+                    body_lines = vec![
+                        format!("ax_sb_push(&sb, AX_S(\"{}{{\"));", iface_name),
+                        "ax_sb_push_cstr(&sb, \"obj=\");".to_string(),
+                        "ax_sb_push_int(&sb, (int64_t)(uintptr_t)self->obj);".to_string(),
+                        "ax_sb_push(&sb, AX_S(\", vt=\"));".to_string(),
+                        "ax_sb_push_int(&sb, (int64_t)(uintptr_t)self->vt);".to_string(),
+                        "ax_sb_push(&sb, AX_S(\"}}\"));".to_string(),
                         "return ax_sb_finish(&sb);".to_string(),
                     ];
                 } else {
@@ -3588,6 +3774,212 @@ void Reset_Handler(void) {
             }
             lines.push("};".to_string());
             out.push(lines.join("\n"));
+        }
+        out
+    }
+
+    /// (类, interface) shim 虚表：把实现类的方法（沿继承链找 override）按
+    /// interface 方法序填进 `Iface_X_VT`。interface 接收者调用时经
+    /// `tv.vt` 走到这里，实现动态派发（GAP #13）。
+    pub fn build_iface_vtables(&mut self) -> Vec<String> {
+        let mut out = Vec::new();
+        for d in &self.s.typedefs {
+            if d.kind != "class" || !d.generics.is_empty() {
+                continue;
+            }
+            let d = d.clone();
+            // 本类 + 各级父类直接 implement 的 interface 全集
+            let mut ifaces: Vec<u32> = Vec::new();
+            let mut cur = Some(d.id);
+            while let Some(c) = cur {
+                let cd = &self.s.typedefs[c as usize];
+                for &(i, _) in &cd.impls {
+                    ifaces.push(i);
+                }
+                cur = cd.parent;
+            }
+            ifaces.sort();
+            ifaces.dedup();
+            // implement Pet 蕴含也实现 Pet extends 链上的所有父 interface，
+            // 每个都要有 shim（`Animal a = new Dog()` 用的是 Dog__Animal__VT_）
+            let mut expanded: Vec<u32> = Vec::new();
+            for i in ifaces {
+                let mut stack = vec![i];
+                while let Some(x) = stack.pop() {
+                    if expanded.contains(&x) {
+                        continue;
+                    }
+                    expanded.push(x);
+                    if let Some(td) = self.s.typedefs.get(x as usize) {
+                        for &e in &td.extends {
+                            stack.push(e);
+                        }
+                    }
+                }
+            }
+            expanded.sort();
+            expanded.dedup();
+            // interface id → 类型实参映射（用于泛型接口单态化：Box$int64 : I<int>）
+            let impl_args_map: HashMap<u32, Vec<Ty>> = d
+                .impls
+                .iter()
+                .map(|&(iface_id, ref args)| (iface_id, args.clone()))
+                .collect();
+
+            for i in expanded {
+                let id = self.s.typedefs[i as usize].clone();
+                let entries = self.iface_entries(&id);
+                let args = impl_args_map
+                    .get(&i)
+                    .cloned()
+                    .unwrap_or_default();
+                // 确保 per-instantiation 接口胖指针类型与 vtable 结构体类型已生成
+                //（如 `Iface_I_g_int` / `Iface_I_g_int_VT`），字段按实参替换后的签名定型。
+                self.need_iface_inst(&id, &args);
+                let base = self.iface_base_name(&id, &args);
+                let iname = format!("Iface_{}", base);
+                let vt_name = format!("{}__{}__VT_", self.class_name(&d), base);
+                let mut lines = vec![format!(
+                    "static {}_VT {} = {{",
+                    iname, vt_name
+                )];
+
+                // 构建 interface 类型参数 → 实参替换映射（如 `I<int>` 中 T → int）
+                let subst: Option<HashMap<String, Ty>> = impl_args_map
+                    .get(&i)
+                    .and_then(|args| {
+                        let id_td = &self.s.typedefs[i as usize];
+                        if args.len() != id_td.generics.len() {
+                            return None;
+                        }
+                        let mut map = HashMap::new();
+                        for ((gname, _), arg) in id_td.generics.iter().zip(args.iter()) {
+                            map.insert(gname.clone(), arg.clone());
+                        }
+                        Some(map)
+                    });
+
+                for (k, (mname, sig_ret, sig_params, _sig_fid)) in entries.iter().enumerate() {
+                    let sep = if k + 1 < entries.len() { "," } else { "" };
+
+                    // 对接口方法签名应用类型实参替换（如 `I<int>::getValue()` 返回 int 而非 T）
+                    let (sub_ret, sub_params) = match &subst {
+                        Some(s) => (
+                            self.s.subst_ty(sig_ret, s),
+                            sig_params
+                                .iter()
+                                .map(|p| self.s.subst_ty(p, s))
+                                .collect::<Vec<_>>(),
+                        ),
+                        None => (sig_ret.clone(), sig_params.clone()),
+                    };
+
+                    let entry = match self.class_impl_owner(&d, mname) {
+                        Some(owner) => {
+                            let od = self.s.typedefs[owner as usize].clone();
+                            let impl_fid = match od.methods.get(mname) {
+                                Some(&f) => f,
+                                None => usize::MAX,
+                            };
+                            let direct = format!(
+                                "{}__{}",
+                                self.class_name(&od),
+                                san(mname)
+                            );
+                            // Self 适配（文稿 7.1）：签名参数声明为 interface
+                            // （Self），实现参数是实现类——C 函数指针类型不同，
+                            // 生成转换 thunk（取胖指针 obj 落到实现类指针）。
+                            let adapter = match (impl_fid != usize::MAX)
+                                .then(|| ())
+                                .map(|_| {
+                                    let impl_f = &self.s.funcs[impl_fid];
+                                    (
+                                        impl_f.params.iter().map(|p| p.1.clone()).collect::<Vec<_>>(),
+                                        sub_params.clone(),
+                                        sub_ret.clone(),
+                                    )
+                                }) {
+                                Some((ipts, spts, ret)) if ipts != spts => {
+                                    let ad = format!(
+                                        "{}__{}__ad",
+                                        self.class_name(&od),
+                                        san(mname)
+                                    );
+                                    let erase = self.is_erased_class(od.id);
+                                    let ret_c = self.ct_conv(&ret, erase);
+                                    let mut ps_decl = vec!["void* self_".to_string()];
+                                    let mut args = vec!["self_".to_string()];
+                                    for (j, (sp, ip)) in spts.iter().zip(ipts.iter()).enumerate() {
+                                        let pn = format!("p{}_{}", j, k);
+                                        ps_decl.push(format!("{} {}", self.ct_conv(sp, erase), pn));
+                                        let conv = match (&**sp, &**ip) {
+                                            (
+                                                TyS::Named(DefId::Id(i), _),
+                                                TyS::Named(DefId::Id(c), _),
+                                            ) => {
+                                                let is_iface = self
+                                                    .s
+                                                    .typedefs
+                                                    .get(*i as usize)
+                                                    .map_or(false, |td| td.kind == "interface");
+                                                let is_class = self
+                                                    .s
+                                                    .typedefs
+                                                    .get(*c as usize)
+                                                    .map_or(false, |td| td.kind == "class");
+                                                if is_iface && is_class {
+                                                    format!("({}){}.obj", self.ct(ip), pn)
+                                                } else {
+                                                    pn.clone()
+                                                }
+                                            }
+                                            _ => pn.clone(),
+                                        };
+                                        args.push(conv);
+                                    }
+                                    let proto = format!(
+                                        "static {} {}(void*, {});",
+                                        ret_c,
+                                        ad,
+                                        spts
+                                            .iter()
+                                            .map(|p| self.ct_conv(p, erase))
+                                            .collect::<Vec<_>>()
+                                            .join(", ")
+                                    );
+                                    let def = format!(
+                                        "static {} {}({}) {{\n  return {}({});\n}}",
+                                        ret_c,
+                                        ad,
+                                        ps_decl.join(", "),
+                                        direct,
+                                        args.join(", ")
+                                    );
+                                    self.fn_decls.push(proto);
+                                    self.extra_fns.push(def);
+                                    ad
+                                }
+                                _ => direct,
+                            };
+                            adapter
+                        }
+                        None => {
+                            // 类链上没有实现：用 interface 默认方法体
+                            format!(
+                                "{}__{}",
+                                self.class_name(&id),
+                                san(mname)
+                            )
+                        }
+                    };
+                    lines.push(format!("  {}{}", entry, sep));
+                }
+                if entries.is_empty() {
+                    lines.push("  0".to_string());
+                }
+                lines.push("};".to_string());
+                out.push(lines.join("\n"));
+            }
         }
         out
     }

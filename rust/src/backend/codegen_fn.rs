@@ -424,6 +424,13 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                             cn
                         ));
                     }
+                    "interface" => {
+                        let iface_name = format!("Iface_{}", self.cg.iface_base_name(od, &[]));
+                        self.emit(format!(
+                            "{0} self = *({0}*)self_; (void)self;",
+                            iface_name
+                        ));
+                    }
                     "enum" => {
                         self.emit("uint32_t self = *(uint32_t*)self_; (void)self;".to_string());
                     }
@@ -569,7 +576,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         // 这些初始化在用户构造函数体之前执行，确保字段有默认值。
         let field_count = d.fields.len();
         for idx in 0..field_count {
-            if let Some(init_expr) = &d.field_inits[idx] {
+            if let Some(init_expr) = d.field_inits.get(idx).and_then(|x| x.as_ref()) {
                 let fname = &d.fields[idx].0;
                 // gen 要求 &'a ast::EPtr，但 field_inits 中的 EPtr 由 TypeDef 拥有，
                 // 无 'a 生命周期。clone 后用 transmute 将栈帧引用展宽为 'a，
