@@ -721,6 +721,10 @@
     "E3034_04": {
       "zh": "`{0}` 不是 `{1}` 的直接父类",
       "en": "`{0}` 不是 `{1}` 的直接父类"
+    },
+    "E3034_05": {
+      "zh": "不支持同类委派构造函数 `: {0}(...)`：每个类只允许一个构造函数，初始化列表只能调用直接父类构造函数",
+      "en": "delegating constructors `: {0}(...)` are not supported: a class may only declare one constructor, and an initializer list may only call a direct parent constructor"
     }
   },
   "E3035": {

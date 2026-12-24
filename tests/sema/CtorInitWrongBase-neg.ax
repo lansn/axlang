@@ -1,0 +1,15 @@
+// EXPECT: E3034
+// 有父类但初始化列表指向非直接父类，报 E3034 且不再按父类构造函数误校验实参/崩溃
+class Base {
+    int a
+    Base(int a) { this.a = a }
+}
+class Derived : Base {
+    int b
+    Derived(int a) : Other(a) {
+        this.b = a
+    }
+}
+int main() {
+    return 0
+}

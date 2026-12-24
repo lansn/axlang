@@ -1,0 +1,14 @@
+// EXPECT: E3034
+// 同类委派构造函数不支持（每类仅一个构造函数），必须报诊断而不是编译器 panic
+class Robot {
+    int base
+    Robot(int base) : Robot(0) {
+        this.base = base
+    }
+    int count() { return this.base }
+}
+int main() {
+    var r = Robot(5)
+    println(r.count())
+    return 0
+}

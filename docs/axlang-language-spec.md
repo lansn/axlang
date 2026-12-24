@@ -492,7 +492,8 @@ class Person : Entity, Drawable {
 - Constructor is declared with the **same name as the class** `Name(params)`, default `public`, cannot write visibility modifiers (`E3011`), cannot be `static` or `override` (`E3011`).
 - Classes with fields but no constructor report `E3008`.
 - Constructor must assign all fields (`E3009`).
-- Duplicate constructor names report `E3010`.
+- Duplicate constructor names report `E3010` (a class may declare only one constructor).
+- An initializer list `: Base(args)` may only call a direct parent constructor; same-class delegation `: Self(...)` is not supported and reports `E3034`.
 - Subclass constructor's first statement must be `Base::ctor(...)` (`E3035`).
 - `Base::ctor(...)` can only be used inside subclass constructors (`E3034`).
 - `this` can only be used inside class/struct method bodies (`E3034`).

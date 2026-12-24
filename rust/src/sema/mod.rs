@@ -2896,23 +2896,38 @@ impl<'a> Sema<'a> {
                             self.funcs[fid].varargs = varargs;
                             self.funcs[fid].varargs_pack = varargs_pack;
                             // 验证 C++ 风格初始化列表 `: Base(args)`：在父类构造调用前做类型与签名校验
-                            if let Some((base, args)) = &init {
-                                let pd = match self.typedefs[d as usize].parent {
-                                    None => {
-                                        self.err("E3034", &m.tok, "G-8", "`: {0}(...)` 只能在有直接父类的类构造函数中使用", &[base]);
-                                        None
-                                    }
-                                    Some(p) => Some(p),
-                                };
-                                if let Some(pd) = pd {
-                                    let ptd = &self.typedefs[pd as usize];
-                                    let ptd_name = ptd.name.clone();
-                                    let base_matches = ptd_name == *base || ptd_name.starts_with(&format!("{}$", base));
-                                    if !base_matches {
-                                        self.err("E3034", &m.tok, "G-8", "`{0}` 不是 `{1}` 的直接父类", &[base, &ptd_name]);
-                                    } else {
-                                        // 基类名已匹配；`: Base(args)` 实参的类型与签名校验
-                                        // 推迟到 check_func（参数已进 scope 后）再做，避免 E3003
+                            if let Some((base, _args)) = &init {
+                                let self_name = self.typedefs[d as usize].name.clone();
+                                let is_self_delegation =
+                                    self_name == *base || self_name.starts_with(&format!("{}$", base));
+                                if is_self_delegation {
+                                    // 每个类只允许一个构造函数（同名重载报 E3010），
+                                    // 没有另一个构造函数可供委派；给出明确诊断而非崩溃。
+                                    self.err(
+                                        "E3034",
+                                        &m.tok,
+                                        "G-8",
+                                        "不支持同类委派构造函数 `: {0}(...)`：每个类只允许一个构造函数，初始化列表只能调用直接父类构造函数",
+                                        &[base],
+                                    );
+                                } else {
+                                    let pd = match self.typedefs[d as usize].parent {
+                                        None => {
+                                            self.err("E3034", &m.tok, "G-8", "`: {0}(...)` 只能在有直接父类的类构造函数中使用", &[base]);
+                                            None
+                                        }
+                                        Some(p) => Some(p),
+                                    };
+                                    if let Some(pd) = pd {
+                                        let ptd = &self.typedefs[pd as usize];
+                                        let ptd_name = ptd.name.clone();
+                                        let base_matches = ptd_name == *base || ptd_name.starts_with(&format!("{}$", base));
+                                        if !base_matches {
+                                            self.err("E3034", &m.tok, "G-8", "`{0}` 不是 `{1}` 的直接父类", &[base, &ptd_name]);
+                                        } else {
+                                            // 基类名已匹配；`: Base(args)` 实参的类型与签名校验
+                                            // 推迟到 check_func（参数已进 scope 后）再做，避免 E3003
+                                        }
                                     }
                                 }
                             }
@@ -3713,19 +3728,33 @@ impl<'a> Sema<'a> {
         // `: Base(args)` 实参中的标识符（如构造函数参数名）方可被解析。
         if let Some(owner_id) = owner {
             let ctor_init = self.funcs[f].ctor_init;
-            if let Some((_base, args)) = ctor_init {
-                let pd = self.typedefs[owner_id as usize].parent.expect("ctor class must have parent");
-                let ptd = &self.typedefs[pd as usize];
-                let parent_name = ptd.name.clone();
-                let pctor = self.typedefs[pd as usize].ctors.get(&parent_name).copied();
-                let ptypes: Vec<Ty> = pctor
-                    .map(|c| self.funcs[c].params.iter().map(|p| p.1.clone()).collect())
-                    .unwrap_or_default();
-                let borrows: Vec<Option<BorrowKind>> = pctor
-                    .map(|c| self.funcs[c].params.iter().map(|p| p.2.clone()).collect())
-                    .unwrap_or_default();
-                let pack_elem = pctor.and_then(|c| self.varargs_pack_elem(c));
-                self.check_call_args_ex(args, Some(&ptypes), Some(&borrows), pack_elem.as_ref(), 0);
+            if let Some((base, args)) = ctor_init {
+                // 仅当 `: Base(...)` 指向直接父类时才按父类构造函数校验实参。
+                // 同类委派 / 无父类 / 基类名不匹配已在注册阶段报 E3034，
+                // 这里不得对 `parent` 做 expect（历史上无父类会 panic）。
+                let parent_id = match self.typedefs[owner_id as usize].parent {
+                    Some(pd) => {
+                        let ptd_name = self.typedefs[pd as usize].name.clone();
+                        if ptd_name == *base || ptd_name.starts_with(&format!("{}$", base)) {
+                            Some(pd)
+                        } else {
+                            None
+                        }
+                    }
+                    None => None,
+                };
+                if let Some(pd) = parent_id {
+                    let parent_name = self.typedefs[pd as usize].name.clone();
+                    let pctor = self.typedefs[pd as usize].ctors.get(&parent_name).copied();
+                    let ptypes: Vec<Ty> = pctor
+                        .map(|c| self.funcs[c].params.iter().map(|p| p.1.clone()).collect())
+                        .unwrap_or_default();
+                    let borrows: Vec<Option<BorrowKind>> = pctor
+                        .map(|c| self.funcs[c].params.iter().map(|p| p.2.clone()).collect())
+                        .unwrap_or_default();
+                    let pack_elem = pctor.and_then(|c| self.varargs_pack_elem(c));
+                    self.check_call_args_ex(args, Some(&ptypes), Some(&borrows), pack_elem.as_ref(), 0);
+                }
             }
         }
         if let Some(b) = body {

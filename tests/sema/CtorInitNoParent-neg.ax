@@ -1,0 +1,11 @@
+// EXPECT: E3034
+// 无父类的类使用 `: Other(...)` 初始化列表应报 E3034，不得触发 panic
+class Lonely {
+    int x
+    Lonely(int x) : Other(x) {
+        this.x = x
+    }
+}
+int main() {
+    return 0
+}

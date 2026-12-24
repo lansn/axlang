@@ -229,6 +229,7 @@
 | `E3034` | `this` 只能在 class/struct 方法体内使用 | `this` 只能在 class/struct 方法体内使用 | G-8 |
 | `E3034` | `{0}::{1}` 只能用于有父类的类内 | `{0}::{1}` 只能用于有父类的类内 | G-8 |
 | `E3034` | `{0}` 不是 `{1}` 的直接父类 | `{0}` 不是 `{1}` 的直接父类 | G-8 |
+| `E3034` | 不支持同类委派构造函数 `: {0}(...)`：每个类只允许一个构造函数，初始化列表只能调用直接父类构造函数 | delegating constructors `: {0}(...)` are not supported: a class may only declare one constructor, and an initializer list may only call a direct parent constructor | G-8 |
 
 | `E3035` | 子类 constructor 必须以 `: Base(args)` 初始化列表调用父类构造函数 | 子类 constructor 必须以 `: Base(args)` 初始化列表调用父类构造函数 | 文稿 6.2 |
 
