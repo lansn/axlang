@@ -818,6 +818,17 @@ int64_t ax_time_until(int64_t t);   /* t - now */
 int64_t ax_time_round(int64_t t, int64_t d);   /* 四舍五入到 d 的最近整数倍 */
 int64_t ax_time_truncate(int64_t t, int64_t d); /* 向零截断到 d 的整数倍 */
 
+/* time.Parts / time.Make（分量拆解与组装，标准 C11，2026-12-24 新增）：
+ *   ax_time_parts 返回 10 项 int64[]：
+ *     [0]年 [1]月(1-12) [2]日 [3]时 [4]分 [5]秒 [6]毫秒(0-999)
+ *     [7]星期(0=周日) [8]年内第几天(0起) [9]时区偏移秒（本地=UTC+偏移；utc!=0 时恒为 0）
+ *   ax_time_make 组装 Unix 毫秒：local!=0 走 mktime 本地时区（自动夏令时）；
+ *     local==0 纯算术 UTC（O(1)，支持任意年份）；越界字段自动归一化。 */
+ax_arr  ax_time_parts(int64_t ms, int64_t utc);
+int64_t ax_time_make(int64_t year, int64_t month, int64_t day,
+                     int64_t hour, int64_t min, int64_t sec, int64_t nsec,
+                     int64_t local);
+
 /* json.Parse 的 result<map<string, object>> 形态（文稿 11.3）：
    ok 携带 ax_map（string → ax_box*），fail 携带解析错误（code=1 + 位置信息）。 */
 typedef struct { uint8_t tag; union { ax_map ok; ax_err err; } u; } ax_res_map;
