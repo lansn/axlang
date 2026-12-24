@@ -18,6 +18,7 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 | `std.errors` | `axc/std/errors.ax` | 3 | 错误类型定义（newError/Is/As，纯 ax，映射编译器内建 errors.new/is/as） |
 | `std.file` | `axc/std/file.ax` | 21 | 文件读写（open/create/append/read/writeLine/close/readLines/writeAllLines 等） |
 | `std.io` | `axc/std/io.ax` | 8 | 标准输入输出（readLine/readFile/write/writeLine/writeErr/readln/kbHit/getCh） |
+| `std.io.fs` | `axc/std/io/fs.ax` | 10 | 文件系统抽象（FS 接口/FSFile/Open/Stat/ReadDir/Glob/FileInfo/DirEntry/DirFS/ValidPath，纯 ax + std.file/std.filepath，对标 Go io/fs） |
 | `std.json` | `axc/std/json.ax` | 3 | JSON 解析与序列化（stringify/marshalIndent/valid） |
 | `std.math` | `axc/std/math.ax` | 36 | 数学函数（abs/sin/cos/sqrt/exp/log 等） |
 | `std.os` | `axc/std/os.ax` | 24 | 操作系统接口（getenv/envOr/userHomeDir/userCacheDir/userConfigDir/tempDir/getwd/chdir/getpid/getppid/hostname/setenv/unsetenv/getpagesize/getuid/getgid/geteuid/getegid/getgroups/executable/exeDir/exit/args/environ） |
@@ -80,7 +81,7 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 | `std.assert` | `axc/std/assert.ax` | 4 | 测试断言（assertTrue/assertFalse/assertEqInt/assertEqStr，纯 ax） |
 | `std.db.sqlite` | `axc/std/db/sqlite.ax` | 11 | SQLite 数据库（open/exec/prepare/bindText/bindInt/step/columnText/columnInt/columnCount/finalize/close，C 原语包装，需 libsqlite3） |
 
-**合计：59 个模块（STDLIB_MODULES 计数），约 596 个 public 函数（概览表求和基准）**
+**合计：60 个模块（STDLIB_MODULES 计数），约 606 个 public 函数（概览表求和基准）**
 
 ---
 

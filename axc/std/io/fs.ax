@@ -1,0 +1,297 @@
+/**
+ * axc/std/io/fs.ax —— axlang 标准库 io.fs 子模块（混合实现）
+ *
+ * [EXT] 扩展标准库：基本可用，按需 import。
+ *
+ * 对标 Go io/fs：文件系统抽象接口。
+ * 提供 FS 接口、FileInfo/DirEntry 信息类、osFS（基于 OS 目录的实现）、
+ * DirFS/ValidPath/ReadDir/Stat/Glob 等公开函数。
+ * 底层依赖 std.file（文件原语）、std.filepath（路径操作）、std.io（标准 IO）。
+ * 无需 C 原语包装，无需修改编译器 Rust 源码。
+ *
+ * FS 接口：
+ *   - Open(name string) -> FSFile：打开指定路径文件，返回 FSFile 包装器；
+ *     失败返回 null。
+ *   - Stat(name string) -> FileInfo：查询指定路径的文件信息。
+ *   - ReadDir(name string) -> DirEntry[]：读取目录下的直接子条目。
+ *   - Glob(pattern string) -> string[]：匹配路径模式，返回匹配的路径数组。
+ *
+ * FSFile 接口：
+ *   - Stat() -> FileInfo：查询当前打开文件的信息。
+ *   - Read(ref string out) -> int：读取文件全部内容到 out，返回字节数；
+ *     失败返回 -1。
+ *   - Close() -> int：关闭文件，0 表示成功，-1 表示失败。
+ *
+ * FileInfo：name/size/mode/modTime/isDir/sys
+ * DirEntry：name/isDir + info() -> FileInfo
+ *
+ * 错误约定：函数返回 0 表示成功，非 0 表示失败；指针/句柄返回 null 表示失败。
+ * ValidPath 禁止空路径、绝对路径（以 / 开头）及包含 .. 的路径元素。
+ *
+ * 导出函数命名采用 camelCase 风格，如 DirFS / ValidPath / ReadDir。
+ * ax 代码中通过 std.io.fs.DirFS("...") 调用模块级函数。
+ *
+ * 修订日期：2026-12-24 —— 新建：参照 Go io/fs 实现文件系统抽象。
+ */
+
+import std.file
+import std.filepath
+import std.io
+import std.time
+
+// ---------- 错误码 ----------
+
+const ErrInvalid = 1
+const ErrNotExist = 2
+const ErrPermission = 3
+const ErrIsDir = 4
+
+// ---------- FS 接口 ----------
+
+interface FS {
+    FSFile Open(string name)
+    FileInfo Stat(string name)
+    DirEntry[] ReadDir(string name)
+    string[] Glob(string pattern)
+}
+
+// ---------- FileInfo ----------
+
+class FileInfo {
+    string name
+    int size
+    int mode
+    int modTime
+    int isDir
+    object sys
+}
+
+// ---------- DirEntry ----------
+
+class DirEntry {
+    string name
+    int isDir
+
+    FileInfo info() {
+        return null
+    }
+}
+
+// ---------- FSFile 接口 ----------
+
+interface FSFile {
+    FileInfo Stat()
+    int Read(ref string out)
+    int Close()
+}
+
+// ---------- osFile：包装内建 File 的 FSFile ----------
+
+class osFile : FSFile {
+    File f
+    string path
+
+    osFile(File file, string p) {
+        this.f = file
+        this.path = p
+    }
+
+    FileInfo Stat() override {
+        if !std.file.exists(this.path) {
+            return null
+        }
+        FileInfo info = new FileInfo()
+        info.name = this.path
+        info.size = std.file.size(this.path)
+        info.modTime = std.file.modTime(this.path)
+        info.isDir = std.file.isDir(this.path)
+        info.mode = 420
+        info.sys = null
+        return info
+    }
+
+    int Read(ref string out) override {
+        if this.f == null {
+            return -1
+        }
+        string content = std.file.readAll(this.f)
+        out = content
+        return content.len()
+    }
+
+    int Close() override {
+        if this.f == null {
+            return -1
+        }
+        std.file.close(this.f)
+        this.f = null
+        return 0
+    }
+}
+
+// ---------- osDirEntry：目录条目 ----------
+
+class osDirEntry : DirEntry {
+    string fullPath
+
+    osDirEntry(string n, string fp) {
+        this.name = n
+        this.fullPath = fp
+        this.isDir = std.file.isDir(fp)
+    }
+
+    FileInfo info() override {
+        FileInfo info = new FileInfo()
+        info.name = this.name
+        info.size = std.file.size(this.fullPath)
+        info.modTime = std.file.modTime(this.fullPath)
+        info.isDir = this.isDir
+        info.mode = 420
+        info.sys = null
+        return info
+    }
+}
+
+// ---------- osFS：基于操作系统目录的文件系统 ----------
+
+class osFS : FS {
+    string root
+
+    osFS(string r) {
+        this.root = r
+        // 确保根目录以斜杠结尾，便于拼接子路径
+        if std.string.indexOf(this.root, "/") != this.root.len() - 1 {
+            this.root = this.root + "/"
+        }
+    }
+
+    FSFile Open(string name) override {
+        if !ValidPath(name) {
+            return null
+        }
+        string fullPath = this.root + name
+        File f = std.file.open(fullPath)
+        if f == null {
+            return null
+        }
+        return new osFile(f, fullPath)
+    }
+
+    FileInfo Stat(string name) override {
+        if !ValidPath(name) {
+            return null
+        }
+        string fullPath = this.root + name
+        if !std.file.exists(fullPath) {
+            return null
+        }
+        FileInfo info = new FileInfo()
+        info.name = name
+        info.size = std.file.size(fullPath)
+        info.modTime = std.file.modTime(fullPath)
+        info.isDir = std.file.isDir(fullPath)
+        info.mode = 420
+        info.sys = null
+        return info
+    }
+
+    DirEntry[] ReadDir(string name) override {
+        string basePath = this.root + name
+        string[] allPaths = std.filepath.walk(basePath)
+        DirEntry[] entries = []
+        for p in allPaths {
+            string rel = std.filepath.rel(basePath, p)
+            if rel == "" || rel == "." {
+                continue
+            }
+            // 直接子条目：相对路径不含斜杠
+            if std.string.indexOf(rel, "/") < 0 {
+                DirEntry entry = new osDirEntry(rel, p)
+                entries.push(entry)
+            }
+        }
+        return entries
+    }
+
+    string[] Glob(string pattern) override {
+        return std.filepath.glob(this.root + pattern)
+    }
+}
+
+// ---------- 公开函数 ----------
+
+/**
+ * 函数名：DirFS
+ * 功能：返回一个基于操作系统目录的文件系统，根目录为 root。
+ * 返回的 FS 可用于 Open/Stat/ReadDir/Glob 等操作，所有路径均相对于 root。
+ * 输入参数：root (string) - 根目录路径
+ * 输出参数：FS - 文件系统实例
+ */
+FS DirFS(string root) {
+    return new osFS(root)
+}
+
+/**
+ * 函数名：ValidPath
+ * 功能：判断路径是否合法（用于文件系统操作）。
+ * 禁止：空路径、绝对路径（以 / 开头）、包含 .. 的路径元素、包含空字符。
+ * 输入参数：path (string) - 待判断的路径
+ * 输出参数：bool - true 表示合法，false 表示非法
+ */
+bool ValidPath(string path) {
+    if path == "" {
+        return false
+    }
+    // 不能以 / 开头（绝对路径）
+    if std.string.indexOf(path, "/") == 0 {
+        return false
+    }
+    // 不能包含 .. 路径元素（防止目录遍历）
+    if path == ".." {
+        return false
+    }
+    if std.string.contains(path, "/..") {
+        return false
+    }
+    if std.string.contains(path, "../") {
+        return false
+    }
+    // 不能包含空字符
+    if std.string.contains(path, "\x00") {
+        return false
+    }
+    return true
+}
+
+/**
+ * 函数名：ReadDir
+ * 功能：读取文件系统中指定目录下的直接子条目。
+ * 等价于 fsys.ReadDir(name)。
+ * 输入参数：fsys (FS) - 文件系统；name (string) - 目录路径（相对于 fsys 根）
+ * 输出参数：DirEntry[] - 目录条目数组；失败返回空数组
+ */
+DirEntry[] ReadDir(FS fsys, string name) {
+    return fsys.ReadDir(name)
+}
+
+/**
+ * 函数名：Stat
+ * 功能：查询文件系统中指定路径的文件信息。
+ * 等价于 fsys.Stat(name)。
+ * 输入参数：fsys (FS) - 文件系统；name (string) - 路径（相对于 fsys 根）
+ * 输出参数：FileInfo - 文件信息；失败返回 null
+ */
+FileInfo Stat(FS fsys, string name) {
+    return fsys.Stat(name)
+}
+
+/**
+ * 函数名：Glob
+ * 功能：匹配文件系统中的路径模式，返回匹配的路径数组。
+ * 等价于 fsys.Glob(pattern)。
+ * 输入参数：fsys (FS) - 文件系统；pattern (string) - 路径模式
+ * 输出参数：string[] - 匹配的路径数组；失败返回空数组
+ */
+string[] Glob(FS fsys, string pattern) {
+    return fsys.Glob(pattern)
+}
