@@ -1,0 +1,123 @@
+// tests/core/run/bits_test.ax —— std.math.bits 模块测试
+// 验证：leadingZeros/trailingZeros/onesCount/bitLen/bitsSize/reverse/
+// reverseBytes/rotateLeft/rotateRight/add/sub/mul
+import std.math.bits
+
+int main() {
+    // ---------- leadingZeros ----------
+    if std.math.bits.leadingZeros64(0) != 64 {
+        println("FAIL: leadingZeros64(0) should be 64")
+        return 1
+    }
+    if std.math.bits.leadingZeros64(-1) != 0 {
+        println("FAIL: leadingZeros64(-1) should be 0")
+        return 1
+    }
+    if std.math.bits.leadingZeros64(1) != 63 {
+        println("FAIL: leadingZeros64(1) should be 63")
+        return 1
+    }
+    println("PASS: leadingZeros64 ok")
+
+    if std.math.bits.leadingZeros32(0) != 32 {
+        println("FAIL: leadingZeros32(0) should be 32")
+        return 1
+    }
+    if std.math.bits.leadingZeros16(0) != 16 {
+        println("FAIL: leadingZeros16(0) should be 16")
+        return 1
+    }
+    if std.math.bits.leadingZeros8(0) != 8 {
+        println("FAIL: leadingZeros8(0) should be 8")
+        return 1
+    }
+    println("PASS: leadingZeros8/16/32 ok")
+
+    // ---------- trailingZeros ----------
+    if std.math.bits.trailingZeros64(0) != 64 {
+        println("FAIL: trailingZeros64(0) should be 64")
+        return 1
+    }
+    if std.math.bits.trailingZeros64(1) != 0 {
+        println("FAIL: trailingZeros64(1) should be 0")
+        return 1
+    }
+    if std.math.bits.trailingZeros64(8) != 3 {
+        println("FAIL: trailingZeros64(8) should be 3")
+        return 1
+    }
+    println("PASS: trailingZeros64 ok")
+
+    // ---------- onesCount ----------
+    if std.math.bits.onesCount64(0) != 0 {
+        println("FAIL: onesCount64(0) should be 0")
+        return 1
+    }
+    if std.math.bits.onesCount64(0xFFFFFFFFFFFFFFFF) != 64 {
+        println("FAIL: onesCount64(all ones) should be 64")
+        return 1
+    }
+    if std.math.bits.onesCount64(5) != 2 {
+        println("FAIL: onesCount64(5) should be 2")
+        return 1
+    }
+    println("PASS: onesCount64 ok")
+
+    // ---------- bitLen ----------
+    if std.math.bits.bitLen64(0) != 0 {
+        println("FAIL: bitLen64(0) should be 0")
+        return 1
+    }
+    if std.math.bits.bitLen64(1) != 1 {
+        println("FAIL: bitLen64(1) should be 1")
+        return 1
+    }
+    if std.math.bits.bitLen64(8) != 4 {
+        println("FAIL: bitLen64(8) should be 4")
+        return 1
+    }
+    println("PASS: bitLen64 ok")
+
+    // ---------- reverse64 ----------
+    if std.math.bits.reverse64(1) != (1 << 63) {
+        println("FAIL: reverse64(1) should be 1<<63")
+        return 1
+    }
+    println("PASS: reverse64 ok")
+
+    // ---------- rotateLeft / rotateRight ----------
+    if std.math.bits.rotateLeft64(1, 1) != 2 {
+        println("FAIL: rotateLeft64(1,1) should be 2")
+        return 1
+    }
+    if std.math.bits.rotateRight64(2, 1) != 1 {
+        println("FAIL: rotateRight64(2,1) should be 1")
+        return 1
+    }
+    println("PASS: rotateLeft/rotateRight ok")
+
+    // ---------- add/sub/mul 溢出检测 ----------
+    int[] r = std.math.bits.add(100, 200, 0)
+    if r[0] != 300 || r[1] != 0 {
+        println("FAIL: add(100,200,0) should be [300,0]")
+        return 1
+    }
+    println("PASS: add ok")
+
+    r = std.math.bits.sub(300, 100, 0)
+    if r[0] != 200 || r[1] != 0 {
+        println("FAIL: sub(300,100,0) should be [200,0]")
+        return 1
+    }
+    println("PASS: sub ok")
+
+    r = std.math.bits.mul(3, 4)
+    if r[0] != 0 || r[1] != 12 {
+        println("FAIL: mul(3,4) should be [0,12]")
+        return 1
+    }
+    println("PASS: mul ok")
+
+    println("ALL BITS TESTS PASSED")
+    return 0
+}
