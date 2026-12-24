@@ -1,32 +1,32 @@
-// axc/std/slices.ax —— axlang 标准库 slices 模块（ax 语法源码）
-// [CORE] 核心标准库：必须扎实，E7013 零泄漏
-//
-// 与用户库一样，由 ax 编译器直接解析，生成对应的 C 源码供 gcc 编译。
-//
-// 对标 Go slices。本模块为纯 ax 实现，无 extern "C"，无 unsafe，
-// 所有函数仅依赖 ax 层的数组方法（len/push/resize/索引）和元素比较，
-// 不依赖 axrt C 原语，无需在 module_sig()、codegen_expr.rs、compile.rs 中注册。
-//
-// int[] 在 ax 层表现为 int[]，C 层对应 ax_arr（元素为 int64_t）。
-// string[] 在 ax 层表现为 string[]，C 层对应 ax_arr（元素为 ax_str）。
-// float[] 在 ax 层表现为 float[]，C 层对应 ax_arr（元素为 double）。
-//
-// 约定：
-//   - 查找类函数未命中返回 -1；contains 类返回 bool。
-//   - 原地修改类函数使用 ref 参数，调用方必须是左值。
-//   - 区间参数统一为半开区间 [from, to)，越界自动钳制到 [0, len]。
-//   - 新建数组一律先 resize 到目标长度再一次直写，避免逐元素 push 扩容。
+/** axc/std/slices.ax —— axlang 标准库 slices 模块（ax 语法源码）
+ *
+ * [CORE] 核心标准库：必须扎实，E7013 零泄漏
+ *
+ * 与用户库一样，由 ax 编译器直接解析，生成对应的 C 源码供 gcc 编译。
+ *
+ * 对标 Go slices。本模块为纯 ax 实现，无 extern "C"，无 unsafe，
+ * 所有函数仅依赖 ax 层的数组方法（len/push/resize/索引）和元素比较，
+ * 不依赖 axrt C 原语，无需在 module_sig()、codegen_expr.rs、compile.rs 中注册。
+ *
+ * int[] 在 ax 层表现为 int[]，C 层对应 ax_arr（元素为 int64_t）。
+ * string[] 在 ax 层表现为 string[]，C 层对应 ax_arr（元素为 ax_str）。
+ * float[] 在 ax 层表现为 float[]，C 层对应 ax_arr（元素为 double）。
+ *
+ * 约定：
+ *   - 查找类函数未命中返回 -1；contains 类返回 bool。
+ *   - 原地修改类函数使用 ref 参数，调用方必须是左值。
+ *   - 区间参数统一为半开区间 [from, to)，越界自动钳制到 [0, len]。
+ *   - 新建数组一律先 resize 到目标长度再一次直写，避免逐元素 push 扩容。
+ */
 
 import std.math
 
-// ---------- 查找 ----------
+/** ---------- 查找 ---------- */
 
-/**
- * 函数名：containsInt
+/** 函数名：containsInt
  * 功能：判断 int[] 是否包含指定值
  * 输入参数：s (int[]) - 整数数组；x (int) - 待查找的值
  * 输出参数：bool - true 表示包含，false 表示不包含
- * 修订日期：2026-12-23
  */
 bool containsInt(int[] s, int x) {
     int n = s.len()
@@ -38,12 +38,10 @@ bool containsInt(int[] s, int x) {
     return false
 }
 
-/**
- * 函数名：containsString
+/** 函数名：containsString
  * 功能：判断 string[] 是否包含指定值
  * 输入参数：s (string[]) - 字符串数组；x (string) - 待查找的值
  * 输出参数：bool - true 表示包含，false 表示不包含
- * 修订日期：2026-12-23
  */
 bool containsString(string[] s, string x) {
     int n = s.len()
@@ -55,12 +53,10 @@ bool containsString(string[] s, string x) {
     return false
 }
 
-/**
- * 函数名：indexInt
+/** 函数名：indexInt
  * 功能：在 int[] 中查找指定值首次出现的下标
  * 输入参数：s (int[]) - 整数数组；x (int) - 待查找的值
  * 输出参数：int - 找到返回下标，未找到返回 -1
- * 修订日期：2026-12-23
  */
 int indexInt(int[] s, int x) {
     int n = s.len()
@@ -72,12 +68,10 @@ int indexInt(int[] s, int x) {
     return -1
 }
 
-/**
- * 函数名：indexString
+/** 函数名：indexString
  * 功能：在 string[] 中查找指定值首次出现的下标
  * 输入参数：s (string[]) - 字符串数组；x (string) - 待查找的值
  * 输出参数：int - 找到返回下标，未找到返回 -1
- * 修订日期：2026-12-23
  */
 int indexString(string[] s, string x) {
     int n = s.len()
@@ -89,12 +83,10 @@ int indexString(string[] s, string x) {
     return -1
 }
 
-/**
- * 函数名：lastIndexInt
+/** 函数名：lastIndexInt
  * 功能：在 int[] 中查找指定值最后一次出现的下标
  * 输入参数：s (int[]) - 整数数组；x (int) - 待查找的值
  * 输出参数：int - 找到返回下标，未找到返回 -1
- * 修订日期：2026-12-23
  */
 int lastIndexInt(int[] s, int x) {
     int i = s.len() - 1
@@ -107,12 +99,10 @@ int lastIndexInt(int[] s, int x) {
     return -1
 }
 
-/**
- * 函数名：lastIndexString
+/** 函数名：lastIndexString
  * 功能：在 string[] 中查找指定值最后一次出现的下标
  * 输入参数：s (string[]) - 字符串数组；x (string) - 待查找的值
  * 输出参数：int - 找到返回下标，未找到返回 -1
- * 修订日期：2026-12-23
  */
 int lastIndexString(string[] s, string x) {
     int i = s.len() - 1
@@ -125,12 +115,10 @@ int lastIndexString(string[] s, string x) {
     return -1
 }
 
-/**
- * 函数名：countInt
+/** 函数名：countInt
  * 功能：统计 int[] 中指定值出现的次数
  * 输入参数：s (int[]) - 整数数组；x (int) - 待统计的值
  * 输出参数：int - 出现次数（空数组返回 0）
- * 修订日期：2026-12-23
  */
 int countInt(int[] s, int x) {
     int n = s.len()
@@ -143,12 +131,10 @@ int countInt(int[] s, int x) {
     return total
 }
 
-/**
- * 函数名：countString
+/** 函数名：countString
  * 功能：统计 string[] 中指定值出现的次数
  * 输入参数：s (string[]) - 字符串数组；x (string) - 待统计的值
  * 输出参数：int - 出现次数（空数组返回 0）
- * 修订日期：2026-12-23
  */
 int countString(string[] s, string x) {
     int n = s.len()
@@ -161,14 +147,12 @@ int countString(string[] s, string x) {
     return total
 }
 
-// ---------- 相等性比较 ----------
+/** ---------- 相等性比较 ---------- */
 
-/**
- * 函数名：equalInt
+/** 函数名：equalInt
  * 功能：判断两个 int[] 长度与元素是否完全相等
  * 输入参数：a (int[]) - 第一个整数数组；b (int[]) - 第二个整数数组
  * 输出参数：bool - true 表示相等，false 表示不相等
- * 修订日期：2026-12-23
  */
 bool equalInt(int[] a, int[] b) {
     int na = a.len()
@@ -183,12 +167,10 @@ bool equalInt(int[] a, int[] b) {
     return true
 }
 
-/**
- * 函数名：equalStr
+/** 函数名：equalStr
  * 功能：判断两个 string[] 长度与元素是否完全相等
  * 输入参数：a (string[]) - 第一个字符串数组；b (string[]) - 第二个字符串数组
  * 输出参数：bool - true 表示相等，false 表示不相等
- * 修订日期：2026-12-23
  */
 bool equalStr(string[] a, string[] b) {
     int na = a.len()
@@ -203,14 +185,12 @@ bool equalStr(string[] a, string[] b) {
     return true
 }
 
-// ---------- 反转 / 填充 ----------
+/** ---------- 反转 / 填充 ---------- */
 
-/**
- * 函数名：reverse
+/** 函数名：reverse
  * 功能：原地反转 int[] 数组
  * 输入参数：s (ref int[]) - 待反转的数组（必须是左值）
  * 输出参数：无
- * 修订日期：2026-12-23
  */
 void reverse(ref int[] s) {
     int i = 0
@@ -224,12 +204,10 @@ void reverse(ref int[] s) {
     }
 }
 
-/**
- * 函数名：reverseStr
+/** 函数名：reverseStr
  * 功能：原地反转 string[] 数组
  * 输入参数：s (ref string[]) - 待反转的数组（必须是左值）
  * 输出参数：无
- * 修订日期：2026-12-23
  */
 void reverseStr(ref string[] s) {
     int i = 0
@@ -243,12 +221,10 @@ void reverseStr(ref string[] s) {
     }
 }
 
-/**
- * 函数名：fillInt
+/** 函数名：fillInt
  * 功能：将 int[] 的所有元素设为指定值
  * 输入参数：s (ref int[]) - 待填充的数组（必须是左值）；v (int) - 填充值
  * 输出参数：无
- * 修订日期：2026-12-23
  */
 void fillInt(ref int[] s, int v) {
     int n = s.len()
@@ -257,12 +233,10 @@ void fillInt(ref int[] s, int v) {
     }
 }
 
-/**
- * 函数名：fillStr
+/** 函数名：fillStr
  * 功能：将 string[] 的所有元素设为指定值
  * 输入参数：s (ref string[]) - 待填充的数组（必须是左值）；v (string) - 填充值
  * 输出参数：无
- * 修订日期：2026-12-23
  */
 void fillStr(ref string[] s, string v) {
     int n = s.len()
@@ -271,14 +245,12 @@ void fillStr(ref string[] s, string v) {
     }
 }
 
-// ---------- 复制 / 切片 ----------
+/** ---------- 复制 / 切片 ---------- */
 
-/**
- * 函数名：cloneInt
+/** 函数名：cloneInt
  * 功能：返回 int[] 的独立副本
  * 输入参数：s (int[]) - 整数数组
  * 输出参数：int[] - 数组副本（空数组返回空副本）
- * 修订日期：2026-12-23
  */
 int[] cloneInt(int[] s) {
     int n = s.len()
@@ -290,12 +262,10 @@ int[] cloneInt(int[] s) {
     return result
 }
 
-/**
- * 函数名：cloneStr
+/** 函数名：cloneStr
  * 功能：返回 string[] 的独立副本
  * 输入参数：s (string[]) - 字符串数组
  * 输出参数：string[] - 数组副本（空数组返回空副本）
- * 修订日期：2026-12-23
  */
 string[] cloneStr(string[] s) {
     int n = s.len()
@@ -307,12 +277,10 @@ string[] cloneStr(string[] s) {
     return result
 }
 
-/**
- * 函数名：sliceInt
+/** 函数名：sliceInt
  * 功能：截取 int[] 的半开区间 [from, to) 作为新数组（越界自动钳制）
  * 输入参数：s (int[]) - 源数组；from (int) - 起始下标（含）；to (int) - 结束下标（不含）
  * 输出参数：int[] - 截取出的新数组；区间非法（to <= from）时返回空数组
- * 修订日期：2026-12-23
  */
 int[] sliceInt(int[] s, int from, int to) {
     int n = s.len()
@@ -336,12 +304,10 @@ int[] sliceInt(int[] s, int from, int to) {
     return result
 }
 
-/**
- * 函数名：sliceStr
+/** 函数名：sliceStr
  * 功能：截取 string[] 的半开区间 [from, to) 作为新数组（越界自动钳制）
  * 输入参数：s (string[]) - 源数组；from (int) - 起始下标（含）；to (int) - 结束下标（不含）
  * 输出参数：string[] - 截取出的新数组；区间非法（to <= from）时返回空数组
- * 修订日期：2026-12-23
  */
 string[] sliceStr(string[] s, int from, int to) {
     int n = s.len()
@@ -365,12 +331,10 @@ string[] sliceStr(string[] s, int from, int to) {
     return result
 }
 
-/**
- * 函数名：copyInt
+/** 函数名：copyInt
  * 功能：将 src 的元素复制到 dst，复制长度取两者较短者（对标 Go copy）
  * 输入参数：dst (ref int[]) - 目标数组（必须是左值）；src (int[]) - 源数组
  * 输出参数：int - 实际复制的元素个数
- * 修订日期：2026-12-23
  */
 int copyInt(ref int[] dst, int[] src) {
     int nd = dst.len()
@@ -384,12 +348,10 @@ int copyInt(ref int[] dst, int[] src) {
     return m
 }
 
-/**
- * 函数名：copyStr
+/** 函数名：copyStr
  * 功能：将 src 的元素复制到 dst，复制长度取两者较短者（对标 Go copy）
  * 输入参数：dst (ref string[]) - 目标数组（必须是左值）；src (string[]) - 源数组
  * 输出参数：int - 实际复制的元素个数
- * 修订日期：2026-12-23
  */
 int copyStr(ref string[] dst, string[] src) {
     int nd = dst.len()
@@ -403,12 +365,10 @@ int copyStr(ref string[] dst, string[] src) {
     return m
 }
 
-/**
- * 函数名：concatInt
+/** 函数名：concatInt
  * 功能：连接两个 int[] 数组，返回新数组（对标 Go slices.Concat）
  * 输入参数：a (int[]) - 第一个数组；b (int[]) - 第二个数组
  * 输出参数：int[] - 连接后的数组
- * 修订日期：2026-12-23
  */
 int[] concatInt(int[] a, int[] b) {
     int na = a.len()
@@ -424,12 +384,10 @@ int[] concatInt(int[] a, int[] b) {
     return result
 }
 
-/**
- * 函数名：concatStr
+/** 函数名：concatStr
  * 功能：连接两个 string[] 数组，返回新数组（对标 Go slices.Concat）
  * 输入参数：a (string[]) - 第一个数组；b (string[]) - 第二个数组
  * 输出参数：string[] - 连接后的数组
- * 修订日期：2026-12-23
  */
 string[] concatStr(string[] a, string[] b) {
     int na = a.len()
@@ -445,14 +403,12 @@ string[] concatStr(string[] a, string[] b) {
     return result
 }
 
-// ---------- 插入 / 删除 ----------
+/** ---------- 插入 / 删除 ---------- */
 
-/**
- * 函数名：insertInt
+/** 函数名：insertInt
  * 功能：在 int[] 指定索引处插入元素，后续元素后移（索引越界自动钳制到 [0, len]）
  * 输入参数：s (ref int[]) - 待插入的数组（必须是左值）；i (int) - 索引；v (int) - 插入值
  * 输出参数：无
- * 修订日期：2026-12-23
  */
 void insertInt(ref int[] s, int i, int v) {
     int n = s.len()
@@ -472,12 +428,10 @@ void insertInt(ref int[] s, int i, int v) {
     s[pos] = v
 }
 
-/**
- * 函数名：insertStr
+/** 函数名：insertStr
  * 功能：在 string[] 指定索引处插入元素，后续元素后移（索引越界自动钳制到 [0, len]）
  * 输入参数：s (ref string[]) - 待插入的数组（必须是左值）；i (int) - 索引；v (string) - 插入值
  * 输出参数：无
- * 修订日期：2026-12-23
  */
 void insertStr(ref string[] s, int i, string v) {
     int n = s.len()
@@ -497,12 +451,10 @@ void insertStr(ref string[] s, int i, string v) {
     s[pos] = v
 }
 
-/**
- * 函数名：deleteRangeInt
+/** 函数名：deleteRangeInt
  * 功能：删除 int[] 中索引 [i, j) 范围的元素（越界自动钳制）
  * 输入参数：s (ref int[]) - 待删除的数组（必须是左值）；i (int) - 起始索引；j (int) - 结束索引
  * 输出参数：无
- * 修订日期：2026-12-23
  */
 void deleteRangeInt(ref int[] s, int i, int j) {
     int n = s.len()
@@ -526,12 +478,10 @@ void deleteRangeInt(ref int[] s, int i, int j) {
     s.resize(n - removed)
 }
 
-/**
- * 函数名：deleteRangeStr
+/** 函数名：deleteRangeStr
  * 功能：删除 string[] 中索引 [i, j) 范围的元素（越界自动钳制）
  * 输入参数：s (ref string[]) - 待删除的数组（必须是左值）；i (int) - 起始索引；j (int) - 结束索引
  * 输出参数：无
- * 修订日期：2026-12-23
  */
 void deleteRangeStr(ref string[] s, int i, int j) {
     int n = s.len()
@@ -555,14 +505,12 @@ void deleteRangeStr(ref string[] s, int i, int j) {
     s.resize(n - removed)
 }
 
-// ---------- 聚合 ----------
+/** ---------- 聚合 ---------- */
 
-/**
- * 函数名：minInt
+/** 函数名：minInt
  * 功能：返回 int[] 中的最小值，空数组返回 0
  * 输入参数：s (int[]) - 整数数组
  * 输出参数：int - 最小值
- * 修订日期：2026-12-23
  */
 int minInt(int[] s) {
     int n = s.len()
@@ -578,12 +526,10 @@ int minInt(int[] s) {
     return m
 }
 
-/**
- * 函数名：maxInt
+/** 函数名：maxInt
  * 功能：返回 int[] 中的最大值，空数组返回 0
  * 输入参数：s (int[]) - 整数数组
  * 输出参数：int - 最大值
- * 修订日期：2026-12-23
  */
 int maxInt(int[] s) {
     int n = s.len()
@@ -599,12 +545,10 @@ int maxInt(int[] s) {
     return m
 }
 
-/**
- * 函数名：sumInt
+/** 函数名：sumInt
  * 功能：返回 int[] 的所有元素之和，空数组返回 0
  * 输入参数：s (int[]) - 整数数组
  * 输出参数：int - 元素之和
- * 修订日期：2026-12-23
  */
 int sumInt(int[] s) {
     int n = s.len()
@@ -615,12 +559,10 @@ int sumInt(int[] s) {
     return total
 }
 
-/**
- * 函数名：minFloat
+/** 函数名：minFloat
  * 功能：返回 float[] 中的最小值，空数组返回 0（NaN 参与比较时按 std.math.compare 语义）
  * 输入参数：s (float[]) - 浮点数数组
  * 输出参数：float - 最小值
- * 修订日期：2026-12-23
  */
 float minFloat(float[] s) {
     int n = s.len()
@@ -636,12 +578,10 @@ float minFloat(float[] s) {
     return m
 }
 
-/**
- * 函数名：maxFloat
+/** 函数名：maxFloat
  * 功能：返回 float[] 中的最大值，空数组返回 0（NaN 参与比较时按 std.math.compare 语义）
  * 输入参数：s (float[]) - 浮点数数组
  * 输出参数：float - 最大值
- * 修订日期：2026-12-23
  */
 float maxFloat(float[] s) {
     int n = s.len()
@@ -657,12 +597,10 @@ float maxFloat(float[] s) {
     return m
 }
 
-/**
- * 函数名：sumFloat
+/** 函数名：sumFloat
  * 功能：返回 float[] 的所有元素之和，空数组返回 0
  * 输入参数：s (float[]) - 浮点数数组
  * 输出参数：float - 元素之和
- * 修订日期：2026-12-23
  */
 float sumFloat(float[] s) {
     int n = s.len()
