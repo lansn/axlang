@@ -1,17 +1,19 @@
-// axc/std/os/exec.ax —— axlang 标准库 os.exec 子模块（ax 层薄包装，调用 axrt_os C 原语）
-// [EXT] 扩展标准库：基本可用，按需 import。
-//
-// 对标 Go os/exec，外部命令执行。
-// 底层通过 axrt_os.c 的 C 原语实现：ax_os_exec_command / ax_os_exec_run / ax_os_exec_output。
-// 通过 extern "C" 声明 + unsafe 块调用，无需修改编译器 Rust 源码。
-//
-// 导出函数命名采用 camelCase 风格，如 command / run / output / start。
-// ax 代码中通过 std.os.exec.command(...) 调用模块级函数。
-//
-// 错误码约定：
-//   command：>=0 表示成功创建句柄，-1 表示创建失败
-//   run：0 表示成功，非 0 表示执行失败，-1 表示句柄无效
-//   output：执行成功返回标准输出内容，句柄无效或执行失败返回空字符串
+/** axc/std/os/exec.ax —— axlang 标准库 os.exec 子模块（ax 层薄包装，调用 axrt_os C 原语）
+ *
+ * [EXT] 扩展标准库：基本可用，按需 import。
+ *
+ * 对标 Go os/exec，外部命令执行。
+ * 底层通过 axrt_os.c 的 C 原语实现：ax_os_exec_command / ax_os_exec_run / ax_os_exec_output。
+ * 通过 extern "C" 声明 + unsafe 块调用，无需修改编译器 Rust 源码。
+ *
+ * 导出函数命名采用 camelCase 风格，如 command / run / output / start。
+ * ax 代码中通过 std.os.exec.command(...) 调用模块级函数。
+ *
+ * 错误码约定：
+ *   command：>=0 表示成功创建句柄，-1 表示创建失败
+ *   run：0 表示成功，非 0 表示执行失败，-1 表示句柄无效
+ *   output：执行成功返回标准输出内容，句柄无效或执行失败返回空字符串
+ */
 
 extern "C" {
     /* axrt_os.c 原语 */
@@ -20,14 +22,12 @@ extern "C" {
     string ax_os_exec_output(int cmd);
 }
 
-// ---------- 模块级函数（camelCase 命名） ----------
+/** ---------- 模块级函数（camelCase 命名） ---------- */
 
-/**
- * 函数名：command
+/** 函数名：command
  * 功能：创建外部命令句柄
  * 输入参数：name (string) - 命令名；args (string[]) - 参数列表
  * 输出参数：int - 命令句柄（>=0 表示成功，-1 表示失败）
- * 修订日期：2026-12-24
  */
 int command(string name, string[] args) {
     unsafe {
@@ -36,23 +36,19 @@ int command(string name, string[] args) {
     }
 }
 
-/**
- * 函数名：start
+/** 函数名：start
  * 功能：command 的别名，创建外部命令句柄
  * 输入参数：name (string) - 命令名；args (string[]) - 参数列表
  * 输出参数：int - 命令句柄（>=0 表示成功，-1 表示失败）
- * 修订日期：2026-12-24
  */
 int start(string name, string[] args) {
     return command(name, args)
 }
 
-/**
- * 函数名：run
+/** 函数名：run
  * 功能：运行外部命令
  * 输入参数：cmd (int) - 命令句柄
  * 输出参数：int - 退出码（0 表示成功，非 0 表示失败，-1 表示句柄无效）
- * 修订日期：2026-12-24
  */
 int run(int cmd) {
     unsafe {
@@ -61,12 +57,10 @@ int run(int cmd) {
     }
 }
 
-/**
- * 函数名：output
+/** 函数名：output
  * 功能：运行命令并获取标准输出
  * 输入参数：cmd (int) - 命令句柄
  * 输出参数：string - 标准输出内容；句柄无效或执行失败返回空字符串
- * 修订日期：2026-12-24
  */
 string output(int cmd) {
     unsafe {
@@ -74,12 +68,10 @@ string output(int cmd) {
     }
 }
 
-/**
- * 函数名：runAndOutput
+/** 函数名：runAndOutput
  * 功能：运行命令并获取标准输出（与 output 同义，语义更明确）
  * 输入参数：cmd (int) - 命令句柄
  * 输出参数：string - 标准输出内容；句柄无效或执行失败返回空字符串
- * 修订日期：2026-12-24
  */
 string runAndOutput(int cmd) {
     return output(cmd)
