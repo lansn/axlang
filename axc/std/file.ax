@@ -1,15 +1,17 @@
-// axc/std/file.ax —— axlang 标准库 file 模块（ax 语法源码）
-// [CORE] 核心标准库：必须扎实，E7013 零泄漏
-// 与用户库一样，由 ax 编译器直接解析，生成对应的 C 源码供 gcc 编译。
-//
-// 对标 Go os / C stdio/stdlib。ax 层仅包装 axrt C 文件原语，
-// 通过 extern "C" 声明 + unsafe 块调用，不引入 ax 编译器内建能力。
-//
-// File 为 axlang 内建句柄类型，ax 源码层直接操作 File 值，
-// C 层对应 ax_file*。
-//
-// 导出函数命名采用 camelCase 风格，如 open / readAll / write。
-// ax 代码中通过 std.file.open("path") 调用模块级函数，通过 std.file.readAll(f) 调用实例风格函数。
+/** axc/std/file.ax —— axlang 标准库 file 模块（ax 语法源码）
+ *
+ * [CORE] 核心标准库：必须扎实，E7013 零泄漏
+ * 与用户库一样，由 ax 编译器直接解析，生成对应的 C 源码供 gcc 编译。
+ *
+ * 对标 Go os / C stdio/stdlib。ax 层仅包装 axrt C 文件原语，
+ * 通过 extern "C" 声明 + unsafe 块调用，不引入 ax 编译器内建能力。
+ *
+ * File 为 axlang 内建句柄类型，ax 源码层直接操作 File 值，
+ * C 层对应 ax_file*。
+ *
+ * 导出函数命名采用 camelCase 风格，如 open / readAll / write。
+ * ax 代码中通过 std.file.open("path") 调用模块级函数，通过 std.file.readAll(f) 调用实例风格函数。
+ */
 
 extern "C" {
     int ax_file_remove(string path);
@@ -28,6 +30,7 @@ extern "C" {
     File ax_file_append(string path);
     File ax_file_tempfile_handle(string dir, string prefix);
     string ax_file_read_all_val(File f);
+    int ax_file_read_line(File f, ref string out);
     int ax_file_write(File f, string s);
     int ax_file_write_line(File f, string s);
     void ax_file_close_ref(File f);
@@ -38,12 +41,10 @@ const FILE_MODE_READ = 0
 const FILE_MODE_WRITE = 1
 const FILE_MODE_APPEND = 2
 
-/**
- * 函数名：open
+/** 函数名：open
  * 功能：打开指定路径的文件
  * 输入参数：path (string) - 文件路径
- * 输出参数：File - 文件句柄
- * 修订日期：2026-11-27
+ * 输出参数：File - 文件句柄；打开失败返回 NULL 句柄
  */
 File open(string path) {
     unsafe {
@@ -51,12 +52,10 @@ File open(string path) {
     }
 }
 
-/**
- * 函数名：create
- * 功能：创建并打开指定路径的文件
+/** 函数名：create
+ * 功能：创建并打开指定路径的文件（若已存在则截断）
  * 输入参数：path (string) - 文件路径
- * 输出参数：File - 文件句柄
- * 修订日期：2026-11-27
+ * 输出参数：File - 文件句柄；创建失败返回 NULL 句柄
  */
 File create(string path) {
     unsafe {
@@ -64,12 +63,10 @@ File create(string path) {
     }
 }
 
-/**
- * 函数名：append
+/** 函数名：append
  * 功能：以追加模式打开指定路径的文件
  * 输入参数：path (string) - 文件路径
- * 输出参数：File - 文件句柄
- * 修订日期：2026-11-27
+ * 输出参数：File - 文件句柄；打开失败返回 NULL 句柄
  */
 File append(string path) {
     unsafe {
@@ -77,12 +74,10 @@ File append(string path) {
     }
 }
 
-/**
- * 函数名：remove
+/** 函数名：remove
  * 功能：删除指定路径的文件
  * 输入参数：path (string) - 文件路径
  * 输出参数：int - 0 表示成功，非 0 表示失败
- * 修订日期：2026-11-27
  */
 int remove(string path) {
     unsafe {
@@ -90,12 +85,10 @@ int remove(string path) {
     }
 }
 
-/**
- * 函数名：rename
+/** 函数名：rename
  * 功能：重命名文件
  * 输入参数：old_path (string) - 原文件路径；new_path (string) - 新文件路径
  * 输出参数：int - 0 表示成功，非 0 表示失败
- * 修订日期：2026-11-27
  */
 int rename(string old_path, string new_path) {
     unsafe {
@@ -103,12 +96,10 @@ int rename(string old_path, string new_path) {
     }
 }
 
-/**
- * 函数名：exists
+/** 函数名：exists
  * 功能：判断路径是否存在
  * 输入参数：path (string) - 待判断的路径
  * 输出参数：int - 1 表示存在，0 表示不存在
- * 修订日期：2026-11-27
  */
 int exists(string path) {
     unsafe {
@@ -116,12 +107,10 @@ int exists(string path) {
     }
 }
 
-/**
- * 函数名：mkdir
+/** 函数名：mkdir
  * 功能：创建目录
  * 输入参数：path (string) - 目录路径
  * 输出参数：int - 0 表示成功，非 0 表示失败
- * 修订日期：2026-11-27
  */
 int mkdir(string path) {
     unsafe {
@@ -129,12 +118,10 @@ int mkdir(string path) {
     }
 }
 
-/**
- * 函数名：isDir
+/** 函数名：isDir
  * 功能：判断路径是否为目录
  * 输入参数：path (string) - 待判断的路径
- * 输出参数：int - 1 表示是目录，0 表示不是
- * 修订日期：2026-11-27
+ * 输出参数：int - 1 表示是目录，0 表示不是或不存在
  */
 int isDir(string path) {
     unsafe {
@@ -142,12 +129,10 @@ int isDir(string path) {
     }
 }
 
-/**
- * 函数名：isFile
+/** 函数名：isFile
  * 功能：判断路径是否为普通文件
  * 输入参数：path (string) - 待判断的路径
- * 输出参数：int - 1 表示是普通文件，0 表示不是
- * 修订日期：2026-11-27
+ * 输出参数：int - 1 表示是普通文件，0 表示不是或不存在
  */
 int isFile(string path) {
     unsafe {
@@ -155,12 +140,10 @@ int isFile(string path) {
     }
 }
 
-/**
- * 函数名：size
+/** 函数名：size
  * 功能：返回文件大小（字节）
  * 输入参数：path (string) - 文件路径
  * 输出参数：int - 文件大小（字节），失败返回 -1
- * 修订日期：2026-11-27
  */
 int size(string path) {
     unsafe {
@@ -168,12 +151,10 @@ int size(string path) {
     }
 }
 
-/**
- * 函数名：modTime
+/** 函数名：modTime
  * 功能：返回文件修改时间（Unix 时间戳，秒）
  * 输入参数：path (string) - 文件路径
  * 输出参数：int - 修改时间（Unix 时间戳，秒），失败返回 -1
- * 修订日期：2026-11-27
  */
 int modTime(string path) {
     unsafe {
@@ -181,12 +162,10 @@ int modTime(string path) {
     }
 }
 
-/**
- * 函数名：writeAll
- * 功能：将字符串 s 写入指定路径的文件
+/** 函数名：writeAll
+ * 功能：将字符串 s 写入指定路径的文件（创建/截断）
  * 输入参数：path (string) - 文件路径；s (string) - 要写入的字符串
  * 输出参数：int - 0 表示成功，非 0 表示失败
- * 修订日期：2026-11-27
  */
 int writeAll(string path, string s) {
     unsafe {
@@ -194,12 +173,10 @@ int writeAll(string path, string s) {
     }
 }
 
-/**
- * 函数名：chmod
+/** 函数名：chmod
  * 功能：修改文件权限模式
  * 输入参数：path (string) - 文件路径；mode (int) - 权限模式
  * 输出参数：int - 0 表示成功，非 0 表示失败
- * 修订日期：2026-11-27
  */
 int chmod(string path, int mode) {
     unsafe {
@@ -207,12 +184,10 @@ int chmod(string path, int mode) {
     }
 }
 
-/**
- * 函数名：chtimes
+/** 函数名：chtimes
  * 功能：修改文件访问时间和修改时间
- * 输入参数：path (string) - 文件路径；atime (int) - 访问时间；mtime (int) - 修改时间
+ * 输入参数：path (string) - 文件路径；atime (int) - 访问时间（Unix 毫秒）；mtime (int) - 修改时间（Unix 毫秒）
  * 输出参数：int - 0 表示成功，非 0 表示失败
- * 修订日期：2026-11-27
  */
 int chtimes(string path, int atime, int mtime) {
     unsafe {
@@ -220,12 +195,10 @@ int chtimes(string path, int atime, int mtime) {
     }
 }
 
-/**
- * 函数名：tempFile
+/** 函数名：tempFile
  * 功能：在指定目录创建带前缀的临时文件
  * 输入参数：dir (string) - 目录路径；prefix (string) - 文件名前缀
- * 输出参数：File - 临时文件句柄
- * 修订日期：2026-11-27
+ * 输出参数：File - 临时文件句柄；创建失败返回 NULL 句柄
  */
 File tempFile(string dir, string prefix) {
     unsafe {
@@ -233,12 +206,10 @@ File tempFile(string dir, string prefix) {
     }
 }
 
-/**
- * 函数名：readAll
+/** 函数名：readAll
  * 功能：读取文件 f 的全部内容
  * 输入参数：f (File) - 文件句柄
- * 输出参数：string - 文件全部内容
- * 修订日期：2026-11-27
+ * 输出参数：string - 文件全部内容；失败返回空字符串
  */
 string readAll(File f) {
     unsafe {
@@ -246,12 +217,30 @@ string readAll(File f) {
     }
 }
 
-/**
- * 函数名：write
+/** 函数名：readLines
+ * 功能：逐行读取文件 f 的全部内容，每行不含换行符
+ * 输入参数：f (File) - 文件句柄
+ * 输出参数：string[] - 所有行的数组；读失败或 EOF 时返回已读部分
+ * 注意：输出用 string[] 缓冲，避免循环内字符串拼接导致 O(n²)；底层走 ax_file_read_line，
+ *       遇到 EOF（返回 1）时停止。
+ */
+string[] readLines(File f) {
+    string[] lines = []
+    string line = ""
+    for ;; {
+        int rc = ax_file_read_line(f, line)
+        if rc == 1 {
+            break
+        }
+        lines.push(line)
+    }
+    return lines
+}
+
+/** 函数名：write
  * 功能：将字符串 s 写入文件 f
- * 输入参数：f (ref File) - 文件句柄引用；s (string) - 要写入的字符串
- * 输出参数：int - 写入的字节数或状态码
- * 修订日期：2026-11-27
+ * 输入参数：f (File) - 文件句柄；s (string) - 要写入的字符串
+ * 输出参数：int - 写入的字节数，失败返回 -1
  */
 int write(File f, string s) {
     unsafe {
@@ -259,12 +248,10 @@ int write(File f, string s) {
     }
 }
 
-/**
- * 函数名：writeLine
+/** 函数名：writeLine
  * 功能：将字符串 s 换行写入文件 f
  * 输入参数：f (File) - 文件句柄；s (string) - 要写入的字符串
- * 输出参数：int - 写入的字节数或状态码
- * 修订日期：2026-11-27
+ * 输出参数：int - 写入的字节数（含换行符），失败返回 -1
  */
 int writeLine(File f, string s) {
     unsafe {
@@ -272,16 +259,33 @@ int writeLine(File f, string s) {
     }
 }
 
-/**
- * 函数名：close
- * 功能：关闭文件 f，并将调用方句柄置为失效
- * 输入参数：f (ref File) - 文件句柄引用；关闭后 f 失效，再次使用或重复 close
- *          为编译期错误（所有权 E7xxx）或安全 no-op（置 null 兜底）
- * 输出参数：无
- * 修订日期：2026-12-04（F-6：由按值改为 ref 语义，消除 double close UB）
+/** 函数名：writeAllLines
+ * 功能：将字符串数组 lines 的每一行写入文件 f，每行自动补换行符
+ * 输入参数：f (File) - 文件句柄；lines (string[]) - 要写入的行数组
+ * 输出参数：int - 写入的总字节数（含换行符），任意行失败返回 -1
+ * 注意：逐行调用 writeLine，失败时立即返回 -1。
  */
-void close(File f) {
+int writeAllLines(File f, string[] lines) {
+    int total = 0
+    int n = 0
+    for s in lines {
+        n = writeLine(f, s)
+        if n < 0 {
+            return -1
+        }
+        total = total + n
+    }
+    return total
+}
+
+/** 函数名：close
+ * 功能：关闭文件 f，并将调用方句柄置为 NULL
+ * 输入参数：f (ref File) - 文件句柄引用；关闭后 f 置 NULL，再次使用或重复 close
+ *          为安全 no-op（底层 ax_file_close_ptr 对 NULL 兜底）
+ * 输出参数：无
+ */
+void close(ref File f) {
     unsafe {
-        ax_file_close_ref(f)
+        ax_file_close_ptr(f)
     }
 }
