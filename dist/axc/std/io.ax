@@ -16,8 +16,8 @@ extern "C" {
     int ax_read_line(ref string out);
     int ax_read_file(string path, ref string out);
     void ax_write_stderr(string s);
-    int ax_kbhit(void);
-    int ax_getch(void);
+    int ax_kbhit();
+    int ax_getch();
 }
 
 // ---------- 模块级函数（camelCase 命名） ----------
