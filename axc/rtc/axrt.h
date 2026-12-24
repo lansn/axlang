@@ -841,6 +841,17 @@ ax_map ax_json_parse(ax_str s);
 int   ax_read_line(ax_str* out);          /* 0=读到, 1=EOF */
 int   ax_read_file(ax_str path, ax_str* out);
 
+/* ---------------- 非阻塞键盘输入（Rt-14） ----------------
+ * ax_kbhit：检查 stdin 是否有按键可读，非阻塞。
+ *   返回 1 = 有按键可读；0 = 无按键。
+ * ax_getch：读取一个字符，不等待 Enter，无按键时返回 -1。
+ *   两者均不改变 stdin 的阻塞属性，调用方负责在程序退出前恢复终端（如需要）。
+ * Windows 实现基于 <conio.h> 的 _kbhit() / _getch()；
+ * POSIX 实现基于 termios 将 stdin 设为非规范模式，配合 select() 检查可读性。
+ */
+int  ax_kbhit(void);      /* 0=无按键，1=有按键可读，非阻塞 */
+int  ax_getch(void);      /* 读取一个字符，无按键返回 -1，不等待 Enter */
+
 /* ---------------- 文件（Rt-13）
  * File 是内建句柄类型：语言层只允许 Read / ReadLine / Write / WriteLine / Close
  * 五个方法（文稿 11.3），不暴露 FILE*、不支持定位与模式切换。

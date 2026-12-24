@@ -310,14 +310,17 @@ static inline int64_t ax_str_len(ax_str s) {
     if (ax_str_is_heap(s)) return (int64_t)(s.tag & ~AX_STR_HEAP_FLAG);
     return (int64_t)(s.tag & 0x3F);
 }
-static inline const uint8_t* ax_str_data(ax_str s) {
-    /* GCC -O2 会误算按值传递的 ax_str 中 s.buf 的字段偏移（把 heap
-     * 指针当成 buf 起始），导致短字符串（SSO）数据被读错。通过对象
-     * 首地址 + offsetof 定位 buf，绕过字段访问的 SRA 优化缺陷。heap
-     * 指针为标量字段不受影响。纯标准 C11，无 GNU/Clang 扩展。 */
-    return ax_str_is_heap(s) ? s.heap
-        : (const uint8_t*)((const char*)(&s) + offsetof(ax_str, buf));
+/* ax_str_data：取 ax_str 字节数据指针（s 可为变量、形参、*p、a[i]、结构体字段等左值）。
+ * 必须以宏实现（取实参自身地址），不能写成按值传参的 inline 函数：
+ * -O0 下该函数不内联时，形参副本位于被调函数栈帧，其 buf 在返回后失效，
+ * 并会被同栈区的后续调用覆盖（曾导致 containsAny/indexAny 等多字符集误判、
+ * 同一函数内先后取两个 ax_str 数据指针时后者覆盖前者）。
+ * 纯标准 C11，不使用 GNU/Clang 扩展。 */
+static inline const uint8_t* ax_str_data_ptr(const ax_str* sp) {
+    if (sp->tag & AX_STR_HEAP_FLAG) return sp->heap;
+    return (const uint8_t*)((const char*)sp + offsetof(ax_str, buf));
 }
+#define ax_str_data(s) ax_str_data_ptr(&(s))
 static inline ax_str ax_str_make_heap(const uint8_t* p, int64_t len) {
     ax_str s; s.tag = AX_STR_HEAP_FLAG | (uint64_t)len; s.heap = p; return s;
 }
@@ -815,6 +818,17 @@ int64_t ax_time_until(int64_t t);   /* t - now */
 int64_t ax_time_round(int64_t t, int64_t d);   /* 四舍五入到 d 的最近整数倍 */
 int64_t ax_time_truncate(int64_t t, int64_t d); /* 向零截断到 d 的整数倍 */
 
+/* time.Parts / time.Make（分量拆解与组装，标准 C11，2026-12-24 新增）：
+ *   ax_time_parts 返回 10 项 int64[]：
+ *     [0]年 [1]月(1-12) [2]日 [3]时 [4]分 [5]秒 [6]毫秒(0-999)
+ *     [7]星期(0=周日) [8]年内第几天(0起) [9]时区偏移秒（本地=UTC+偏移；utc!=0 时恒为 0）
+ *   ax_time_make 组装 Unix 毫秒：local!=0 走 mktime 本地时区（自动夏令时）；
+ *     local==0 纯算术 UTC（O(1)，支持任意年份）；越界字段自动归一化。 */
+ax_arr  ax_time_parts(int64_t ms, int64_t utc);
+int64_t ax_time_make(int64_t year, int64_t month, int64_t day,
+                     int64_t hour, int64_t min, int64_t sec, int64_t nsec,
+                     int64_t local);
+
 /* json.Parse 的 result<map<string, object>> 形态（文稿 11.3）：
    ok 携带 ax_map（string → ax_box*），fail 携带解析错误（code=1 + 位置信息）。 */
 typedef struct { uint8_t tag; union { ax_map ok; ax_err err; } u; } ax_res_map;
@@ -826,6 +840,17 @@ ax_map ax_json_parse(ax_str s);
 /* 输入 / 解析 */
 int   ax_read_line(ax_str* out);          /* 0=读到, 1=EOF */
 int   ax_read_file(ax_str path, ax_str* out);
+
+/* ---------------- 非阻塞键盘输入（Rt-14） ----------------
+ * ax_kbhit：检查 stdin 是否有按键可读，非阻塞。
+ *   返回 1 = 有按键可读；0 = 无按键。
+ * ax_getch：读取一个字符，不等待 Enter，无按键时返回 -1。
+ *   两者均不改变 stdin 的阻塞属性，调用方负责在程序退出前恢复终端（如需要）。
+ * Windows 实现基于 <conio.h> 的 _kbhit() / _getch()；
+ * POSIX 实现基于 termios 将 stdin 设为非规范模式，配合 select() 检查可读性。
+ */
+int  ax_kbhit(void);      /* 0=无按键，1=有按键可读，非阻塞 */
+int  ax_getch(void);      /* 读取一个字符，无按键返回 -1，不等待 Enter */
 
 /* ---------------- 文件（Rt-13）
  * File 是内建句柄类型：语言层只允许 Read / ReadLine / Write / WriteLine / Close
@@ -906,9 +931,9 @@ int     ax_os_chdir(ax_str path);
 
 /* os 进程/环境扩展（对标 Go os）： */
 int     ax_os_getpid(void);     /* 当前进程 ID */
-int     ax_os_getppid(void);    /* 父进程 ID（Windows 下返回 0） */
+int     ax_os_getppid(void);    /* 父进程 ID（Windows 走进程快照，Unix getppid） */
 ax_str  ax_os_hostname(void);   /* 主机名，失败返回空串 */
-ax_arr  ax_os_environ(void);    /* 环境变量列表 "KEY=VALUE"，元素为 ax_str */
+ax_arr  ax_os_environ(void);    /* 环境变量列表 "KEY=VALUE"，元素为 ax_str（Windows 遍历宽字符环境块，UTF-8 输出） */
 /* 环境变量读写（对标 Go os.Setenv/os.Unsetenv）：0=成功，1=失败 */
 int     ax_os_setenv(ax_str name, ax_str value);  /* 设置环境变量 */
 int     ax_os_unsetenv(ax_str name);              /* 删除环境变量 */
@@ -916,6 +941,7 @@ int     ax_os_unsetenv(ax_str name);              /* 删除环境变量 */
 /* os 缓存目录 / 页面 / 用户身份 / 可执行文件扩展（对标 Go os.UserCacheDir 等，
  * Windows 下 uid/gid/getgroups 暂无对应，返回 0 / 空数组；标准 C11 + 平台 API，无 GNU/Clang 扩展） */
 ax_str  ax_os_user_cache_dir(void);    /* 用户缓存目录：Windows LOCALAPPDATA/USERPROFILE，Unix XDG_CACHE_HOME/$HOME/.cache */
+ax_str  ax_os_user_config_dir(void);   /* 用户配置目录：Windows APPDATA/USERPROFILE，Unix XDG_CONFIG_HOME/$HOME/.config */
 ax_str  ax_os_temp_dir(void);          /* 临时目录：Windows TEMP/TMP，Unix TMPDIR 回退 /tmp（对标 Go os.TempDir） */
 int     ax_os_getpagesize(void);       /* 系统页面大小（字节） */
 int     ax_os_getuid(void);            /* 用户 ID（Windows 返回 0） */
