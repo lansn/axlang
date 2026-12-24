@@ -861,6 +861,7 @@ sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`
 源文件：`axc/std/crypto/sha1.ax`
 
 > 对标 Go crypto/sha1（RFC 3174，摘要 20 字节）。ax 层仅定义接口，C 层负责 SHA-1 哈希计算。
+> 2026-12-24 重写：统一文件头部为 JSDoc 风格，`extern "C"` 块注释改为 `//`；代码逻辑保持不变。
 
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
@@ -875,6 +876,7 @@ sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`
 源文件：`axc/std/crypto/sha256.ax`
 
 > 对标 Go crypto/sha256（FIPS 180-4，摘要 32 字节）。ax 层仅定义接口，C 层负责 SHA-256 哈希计算。
+> 2026-12-24 重写：统一文件头部为 JSDoc 风格，`extern "C"` 块注释改为 `//`；代码逻辑保持不变。
 
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
@@ -890,6 +892,8 @@ sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`
 
 > 对标 Go crypto/sha512（FIPS 180-4）。ax 层仅包装 axrt C 原语，通过 extern "C" 声明 + unsafe 块调用，不引入 ax 编译器内建能力。
 > int[] 在 ax 层用于表示字节数组，C 层对应 ax_arr（元素为 uint8_t）。sum 返回 64 字节的 SHA512 摘要（int[]，长度为 64）。
+> 2026-12-24 重写：统一文件头部为 JSDoc 风格；代码逻辑保持不变。
+> 2026-12-24 重写：统一文件头部为 JSDoc 风格；代码逻辑保持不变。
 
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
@@ -905,6 +909,7 @@ sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`
 
 > 对标 Go crypto/md5（RFC 1321，摘要 16 字节）。ax 层仅定义接口，C 层负责 MD5 哈希计算。
 > 当前为 stub 实现，sum/sumString/sumFile 均返回空数组（len=0）。后续如需真实实现，可在 axrt_md5.c 中填充 MD5 核心算法。
+> 2026-12-24 重写：统一文件头部为 JSDoc 风格，`extern "C"` 块注释改为 `//`；代码逻辑保持不变。
 
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
@@ -920,6 +925,7 @@ sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`
 
 > 对标 Go crypto/aes（FIPS 197，AES 加密标准）。ax 层仅定义接口，C 层依赖 OpenSSL 或类似密码库实现 AES。
 > 注意：本模块需要链接密码库（如 -lssl -lcrypto），使用前请确保系统已安装 OpenSSL 开发库。
+> 2026-12-24 重写：统一文件头部为 JSDoc 风格，`extern "C"` 块注释改为 `//`；代码逻辑保持不变。
 
 密钥长度常量（字节）：`AES_KEY_128 = 16`，`AES_KEY_192 = 24`，`AES_KEY_256 = 32`。
 块大小（字节）：`AES_BLOCK_SIZE = 16`。
@@ -940,6 +946,7 @@ sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`
 
 > 对标 Go crypto/hmac（FIPS 198-1，基于哈希的消息认证码）。ax 层仅定义接口，C 层依赖 OpenSSL 或类似密码库实现 HMAC。
 > 注意：本模块需要链接密码库（如 -lssl -lcrypto），使用前请确保系统已安装 OpenSSL 开发库。
+> 2026-12-24 重写：统一文件头部为 JSDoc 风格，`extern "C"` 块注释改为 `//`；代码逻辑保持不变。
 
 哈希类型常量：`HMAC_MD5 = 0`，`HMAC_SHA1 = 1`，`HMAC_SHA256 = 2`，`HMAC_SHA512 = 3`。
 
@@ -959,6 +966,7 @@ sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`
 > 对标 Go crypto/tls，提供 TLS 客户端能力（底层基于 OpenSSL SSL）。
 > 需要在 axc.toml / 发行包中启用 OpenSSL（HAVE_OPENSSL）；未安装 OpenSSL 时所有函数返回错误码/空，不崩溃。
 > 句柄约定：ctx/ssl 均以 int 作为 opaque 句柄（底层 SSL_CTX* / ax_tls_conn*）。
+> 2026-12-24 重写：统一文件头部为 JSDoc 风格，`extern "C"` 块注释改为 `//`；代码逻辑保持不变。
 
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
@@ -978,6 +986,7 @@ sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`
 
 > 对标 Go crypto/rand（加密安全随机数）。ax 层仅包装 axrt C 原语，通过 extern "C" 声明 + unsafe 块调用，不引入 ax 编译器内建能力。
 > int[] 在 ax 层用于表示字节数组，C 层对应 ax_arr（元素为 uint8_t）。
+> 2026-12-24 重写：统一文件头部为 JSDoc 风格；代码逻辑保持不变。
 
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
