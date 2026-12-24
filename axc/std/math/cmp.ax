@@ -8,12 +8,14 @@
  * ax 代码中通过 std.math.cmp.compare(...) 调用模块级函数。
  *
  * C 层实现在 axc/rt/math/cmp/，通过 axrt.h 声明 ax_std_math_cmp_* 原语。
+ *
+ * 修订日期：2026-12-24 —— 重写：统一文件头部为 JSDoc 风格，`extern "C"` 块注释改为 `//`，`int32` 统一改为 ax 内建 `int`；代码逻辑保持不变。
  */
 
 extern "C" {
-    /* 有序值比较（对标 Go cmp.Compare / cmp.Less） */
-    int32 ax_std_math_cmp_compare(object a, object b);
-    int32 ax_std_math_cmp_less(object a, object b);
+    // 有序值比较（对标 Go cmp.Compare / cmp.Less）
+    int ax_std_math_cmp_compare(object a, object b);
+    int ax_std_math_cmp_less(object a, object b);
 }
 
 /** ---------- 模块级函数（camelCase 命名） ---------- */
@@ -23,7 +25,7 @@ extern "C" {
  * 输入参数：a (object) - 第一个值；b (object) - 第二个值
  * 输出参数：int - -1 表示 a < b，0 表示 a == b，1 表示 a > b
  */
-int32 compare(object a, object b) {
+int compare(object a, object b) {
     unsafe {
         return ax_std_math_cmp_compare(a, b)
     }
@@ -32,9 +34,9 @@ int32 compare(object a, object b) {
 /** 函数名：less
  * 功能：判断 a 是否小于 b
  * 输入参数：a (object) - 第一个值；b (object) - 第二个值
- * 输出参数：int32 - 1 表示 a < b，0 表示 a >= b
+ * 输出参数：int - 1 表示 a < b，0 表示 a >= b
  */
-int32 less(object a, object b) {
+int less(object a, object b) {
     unsafe {
         return ax_std_math_cmp_less(a, b)
     }
