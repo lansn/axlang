@@ -166,8 +166,7 @@ DESC = {
     ("Row", "getInt"):    ("row.getInt(col: string) -> int", "取整数列"),
     ("Row", "getDecimal"): ("row.getDecimal(col: string) -> decimal", "取金额列"),
 
-    # file File
-    ("File", "close"):    ("f.close()", "关闭文件"),
+    # file File（"close" 已从 check_builtin_instance 移除，统一走模块形式 file.close(&f)）
     ("File", "read"):     ("f.read() -> result<string>", "读全部内容"),
     ("File", "readLine"): ("f.readLine() -> string?", "读一行；EOF 返回 null"),
     ("File", "write"):    ("f.write(s: string) -> result<int>", "写入，返回字节数"),

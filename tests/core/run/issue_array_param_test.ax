@@ -1,0 +1,16 @@
+// tests/core/run/issue_array_param_test.ax
+// 复现问题 3：定长数组 int[3] 作为函数参数，codegen 把它当成 slice
+
+void inner(int[3] arr) {
+    println(arr[0])
+}
+
+void outer(int[3] arr) {
+    inner(arr)
+}
+
+int main() {
+    var a: int[3] = [1, 2, 3]
+    outer(a)
+    return 0
+}

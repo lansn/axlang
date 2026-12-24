@@ -4,7 +4,7 @@ import std.file
 
 int main() {
     // ---------- 写入阶段 ----------
-    File f = file.create("tar_test.tar")
+    var f = file.create("tar_test.tar")
 
     // 写入第一条记录：hello.txt
     println("tar.write1=")
@@ -18,31 +18,27 @@ int main() {
     println(r2)
     println("tar.write2 end")
 
-    unsafe {
-        file.close(&f)
-    }
+    file.close(&f)
 
     // ---------- 读取阶段 ----------
     f = file.open("tar_test.tar")
 
     println("tar.read1=")
-    int[] d1 = tar.read(f)
+    var d1 = tar.read(f)
     println(d1.len())
     println("tar.read1 end")
 
     println("tar.read2=")
-    int[] d2 = tar.read(f)
+    var d2 = tar.read(f)
     println(d2.len())
     println("tar.read2 end")
 
     println("tar.read3=")
-    int[] d3 = tar.read(f)
+    var d3 = tar.read(f)
     println(d3.len())  // 应为 0（TAR 结束标记）
     println("tar.read3 end")
 
-    unsafe {
-        file.close(&f)
-    }
+    file.close(&f)
 
     // 清理临时文件
     println("ok")
