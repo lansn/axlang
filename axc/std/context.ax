@@ -1,0 +1,295 @@
+/**
+ * axc/std/context.ax —— axlang 标准库 context 子模块（纯 ax 实现，无 extern "C"）
+ *
+ * [EXT] 扩展标准库：上下文传递与取消，对标 Go context
+ * 提供 Context 接口及 Background/TODO/WithCancel/WithDeadline/WithTimeout/WithValue。
+ * 纯 ax 实现：依赖 std.time（睡眠/当前时间）、Channel（取消信号）、go 协程（取消传播与定时器）。
+ * 无需 C 原语包装，无需修改编译器 Rust 源码。
+ *
+ * Context 接口约定：
+ *   - deadline()：返回截止时间的 Unix 毫秒时间戳；0 表示无截止
+ *   - done()：返回取消信号 Channel；取消时 channel 被关闭；无信号时返回 null
+ *   - err()：返回 0(无错误) / 1(Canceled) / 2(DeadlineExceeded)
+ *   - value(key)：按键查找值，未找到返回 null
+ *
+ * 取消传播：cancelCtx 在 WithCancel/WithDeadline/WithTimeout 时启动 goroutine 轮询 parent.done()，
+ * parent 被取消时子 context 自动取消。定时器取消：timerCtx 启动 goroutine 睡眠至 deadline，
+ * 到期自动取消（DeadlineExceeded）。doCancel 幂等：重复调用 cancel() 仅第一次生效。
+ *
+ * 导出函数命名采用 camelCase 风格，如 WithCancel / WithTimeout。
+ * ax 代码中通过 std.context.WithCancel(...) 调用模块级函数。
+ *
+ * 修订日期：2026-12-24 —— 新建：参照 Go context 实现上下文传递与取消。
+ */
+
+import std.time
+
+// ---------- 错误码 ----------
+
+const Canceled = 1
+const DeadlineExceeded = 2
+
+// ---------- Context 接口 ----------
+
+interface Context {
+    int deadline()
+    Channel done()
+    int err()
+    object value(string key)
+}
+
+// ---------- emptyCtx：Background / TODO ----------
+
+/**
+ * 函数名：Background
+ * 功能：返回一个非 nil 的空 Context，不可取消、无截止、无值。
+ * 通常用于 main 函数、初始化和测试作为最顶层的 Context。
+ * 输入参数：无
+ * 输出参数：Context - 空上下文实例
+ */
+Context Background() {
+    return new emptyCtx()
+}
+
+/**
+ * 函数名：TODO
+ * 功能：返回一个非 nil 的空 Context，语义上表示“此处尚未确定使用哪个 Context”。
+ * 与 Background 一致：不可取消、无截止、无值。
+ * 输入参数：无
+ * 输出参数：Context - 空上下文实例
+ */
+Context TODO() {
+    return new emptyCtx()
+}
+
+/**
+ * 函数名：emptyCtx 类（内部）
+ * 功能：空 Context 实现，所有方法返回默认值（deadline=0，done=null，err=0，value=null）。
+ */
+class emptyCtx : Context {
+    int deadline() {
+        return 0
+    }
+    Channel done() {
+        return null
+    }
+    int err() {
+        return 0
+    }
+    object value(string key) {
+        return null
+    }
+}
+
+// ---------- cancelCtx：WithCancel ----------
+
+/**
+ * 函数名：WithCancel
+ * 功能：返回 parent 的可取消副本。调用返回的 cancelCtx.cancel() 会从 parent 与其子 context 中移除。
+ * 返回的 cancelCtx 既可作为 Context 使用，也可直接调用 cancel() 触发取消。
+ * 取消会传播：parent 被取消时，所有子 context 自动取消。
+ * 输入参数：parent (Context) - 父上下文
+ * 输出参数：cancelCtx - 可取消的上下文（含 cancel() 方法）
+ */
+cancelCtx WithCancel(Context parent) {
+    cancelCtx ctx = new cancelCtx(parent)
+    ctx.doneChan.init(0)
+    if parent.done() != null {
+        go watchParentLoop(parent, ctx)
+    }
+    return ctx
+}
+
+/**
+ * 函数名：cancelCtx 类（内部）
+ * 功能：可取消的 Context 实现。维护一个 done Channel，取消时关闭该 Channel；
+ * 启动 goroutine 监听父 context 的取消信号，实现取消传播。
+ */
+class cancelCtx : Context {
+    Context parent
+    Channel doneChan
+    int canceled
+    int cancelReason
+
+    cancelCtx(Context p) {
+        this.parent = p
+        this.canceled = 0
+        this.cancelReason = 0
+    }
+
+    int deadline() override {
+        if this.parent != null {
+            return this.parent.deadline()
+        }
+        return 0
+    }
+
+    Channel done() override {
+        return this.doneChan
+    }
+
+    int err() override {
+        if this.canceled != 0 {
+            return this.cancelReason
+        }
+        if this.parent != null {
+            return this.parent.err()
+        }
+        return 0
+    }
+
+    object value(string key) override {
+        if this.parent != null {
+            return this.parent.value(key)
+        }
+        return null
+    }
+
+    // 执行取消（幂等），reason 为 Canceled 或 DeadlineExceeded
+    void doCancel(int reason) {
+        if this.canceled == 0 {
+            this.canceled = 1
+            this.cancelReason = reason
+            this.doneChan.close()
+        }
+    }
+
+    // 公开取消 API：将 cancelReason 设为 Canceled
+    void cancel() override {
+        this.doCancel(Canceled)
+    }
+}
+
+// ---------- timerCtx：WithDeadline / WithTimeout ----------
+
+/**
+ * 函数名：WithDeadline
+ * 功能：返回 parent 的副本，并在截止时间 d 到达时自动取消。
+ * d 为 Unix 毫秒时间戳。返回的 cancelCtx 可直接调用 cancel() 提前取消。
+ * 输入参数：parent (Context) - 父上下文；d (time) - 截止时间（Unix 毫秒时间戳）
+ * 输出参数：cancelCtx - 带定时器自动取消的上下文
+ */
+cancelCtx WithDeadline(Context parent, time d) {
+    cancelCtx ctx = new timerCtx(parent, d)
+    ctx.doneChan.init(0)
+    if parent.done() != null {
+        go watchParentLoop(parent, ctx)
+    }
+    return ctx
+}
+
+/**
+ * 函数名：WithTimeout
+ * 功能：返回 parent 的副本，并在 timeout 毫秒后自动取消。
+ * 等价于 WithDeadline(parent, now + timeout)。
+ * 输入参数：parent (Context) - 父上下文；timeout (int) - 超时时长（毫秒，>=0）
+ * 输出参数：cancelCtx - 带定时器自动取消的上下文
+ */
+cancelCtx WithTimeout(Context parent, int timeout) {
+    int nowMs = std.time.nowMs()
+    time d = std.time.fromUnixMs(nowMs + timeout)
+    cancelCtx ctx = new timerCtx(parent, d)
+    ctx.doneChan.init(0)
+    if parent.done() != null {
+        go watchParentLoop(parent, ctx)
+    }
+    return ctx
+}
+
+/**
+ * 函数名：timerCtx 类（内部）
+ * 功能：带定时器的可取消 Context。在 deadline 到达时自动调用 doCancel(DeadlineExceeded)。
+ * deadline() 返回自身截止时间（不委托给 parent）。
+ */
+class timerCtx : cancelCtx {
+    time deadlineTime
+
+    timerCtx(Context p, time d) : cancelCtx(p) {
+        this.deadlineTime = d
+        go watchTimerLoop(d, this)
+    }
+
+    int deadline() override {
+        return this.deadlineTime
+    }
+}
+
+// ---------- 与 parent 取消联动的 goroutine（模块级函数） ----------
+
+/**
+ * 函数名：watchParentLoop（内部）
+ * 功能：在独立 goroutine 中轮询 parent.done()，父 context 被取消时调用 ctx.doCancel(Canceled)。
+ * 输入参数：parent (Context) - 父上下文；ctx (cancelCtx) - 待取消的子上下文
+ * 输出参数：无
+ */
+void watchParentLoop(Context parent, cancelCtx ctx) {
+    Channel d = parent.done()
+    while (d != null && !d.closed()) {
+        std.time.sleep(50)
+    }
+    ctx.doCancel(Canceled)
+}
+
+/**
+ * 函数名：watchTimerLoop（内部）
+ * 功能：在独立 goroutine 中睡眠至 deadline，到期后调用 ctx.doCancel(DeadlineExceeded)。
+ * 输入参数：deadline (time) - 截止时间（Unix 毫秒时间戳）；ctx (cancelCtx) - 待取消的子上下文
+ * 输出参数：无
+ */
+void watchTimerLoop(time deadline, cancelCtx ctx) {
+    while (std.time.since(deadline) < 0) {
+        std.time.sleep(100)
+    }
+    ctx.doCancel(DeadlineExceeded)
+}
+
+// ---------- valueCtx：WithValue ----------
+
+/**
+ * 函数名：WithValue
+ * 功能：返回 parent 的副本，并将键值对 (key, val) 关联到返回的 Context。
+ * 对同一 key 的后续 WithValue 会覆盖前一个（查找时先命中更近的层）。
+ * 输入参数：parent (Context) - 父上下文；key (string) - 键；val (object) - 值
+ * 输出参数：Context - 携带键值对的上下文
+ */
+Context WithValue(Context parent, string key, object val) {
+    return new valueCtx(parent, key, val)
+}
+
+/**
+ * 函数名：valueCtx 类（内部）
+ * 功能：携带单个键值对的 Context。value() 先查本层，再递归查 parent。
+ */
+class valueCtx : Context {
+    Context parent
+    string key
+    object val
+
+    valueCtx(Context p, string k, object v) {
+        this.parent = p
+        this.key = k
+        this.val = v
+    }
+
+    int deadline() override {
+        return this.parent.deadline()
+    }
+
+    Channel done() override {
+        return this.parent.done()
+    }
+
+    int err() override {
+        return this.parent.err()
+    }
+
+    object value(string key) override {
+        if this.key == key {
+            return this.val
+        }
+        if this.parent != null {
+            return this.parent.value(key)
+        }
+        return null
+    }
+}

@@ -69,6 +69,7 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 | `std.compress.flate` | `axc/std/compress/flate.ax` | 2 | DEFLATE 压缩（compress/decompress，C 原语包装，需 zlib） |
 | `std.compress.zip` | `axc/std/compress/zip.ax` | 3 | ZIP 归档（open/read/close，C 原语包装，stub） |
 | `std.compress.tar` | `axc/std/compress/tar.ax` | 2 | TAR 归档（read/write，C 原语包装，stub） |
+| `std.context` | `axc/std/context.ax` | 6 | 上下文传递与取消（Background/TODO/WithCancel/WithDeadline/WithTimeout/WithValue，纯 ax，对标 Go context） |
 | `std.math.big` | `axc/std/math/big.ax` | 14 | 任意精度整数（bigStripSign/bigStripLeadingZeros/bigCmpAbs/bigAddAbs/bigSubAbs/bigMulAbs/bigDivAbs/bigSignOf/add/mul/div/mod/bigModAbs/gcd，纯 ax） |
 | `std.math.bits` | `axc/std/math/bits.ax` | 47 | 整数位操作（leadingZeros/trailingZeros/onesCount/bitLen/bitsSize/reverse/reverseBytes/rotateLeft/rotateRight 的 8/16/32/64 位变体，以及 add/sub/mul 溢出检测，纯 ax，对标 Go math/bits） |
 | `std.iter` | `axc/std/iter.ax` | 4 | 迭代器（seq/rangeSeq/mapIter/filter，纯 ax） |
@@ -79,7 +80,7 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 | `std.assert` | `axc/std/assert.ax` | 4 | 测试断言（assertTrue/assertFalse/assertEqInt/assertEqStr，纯 ax） |
 | `std.db.sqlite` | `axc/std/db/sqlite.ax` | 11 | SQLite 数据库（open/exec/prepare/bindText/bindInt/step/columnText/columnInt/columnCount/finalize/close，C 原语包装，需 libsqlite3） |
 
-**合计：58 个模块（STDLIB_MODULES 计数），约 590 个 public 函数（概览表求和基准）**
+**合计：59 个模块（STDLIB_MODULES 计数），约 596 个 public 函数（概览表求和基准）**
 
 ---
 

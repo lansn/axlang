@@ -31,7 +31,7 @@
 | bufio | std.bufio | ✅ | — | |
 | bytes | std.bytes | ✅ | — | |
 | cmp | std.math.cmp | ✅ | — | |
-| context | （缺失） | ❌ | P0 | 需补全：上下文传递与取消 |
+| context | std.context | ✅ | P0 | 已实现：上下文传递与取消 |
 | errors | std.errors | ✅ | — | |
 | flag | std.flag | ✅ | — | |
 | fmt | — | — | — | 编译器内建 INTERNAL_BUILTINS |
@@ -239,7 +239,7 @@
 
 | 阶段 | 模块 | 对应 Go 包 | 状态 |
 |---|---|---|---|
-| P0 | std.context | context | ❌ 待做 |
+| P0 | std.context | context | ✅ 已实现 |
 | P0 | std.io.fs | io/fs | ❌ 待做 |
 | P1 | std.container.heap | container/heap | ❌ 待做 |
 | P1 | std.container.list | container/list | ❌ 待做 |
