@@ -18,10 +18,12 @@
  * 修订日期：2026-12-23 —— 重写：补全 escape / escapeText / unescape / valid /
  * cdata / wrap / parseAttrs / stripTags，统一函数文档注释与 C 风格显式类型，
  * 去除 free() 调用（作用域退出自动释放）。
+ *
+ * 修订日期：2026-12-24 —— 重写：统一文件头部为 JSDoc 风格，`extern "C"` 块注释改为 `//`；代码逻辑保持不变。
  */
 
 extern "C" {
-    /* axrt_core.c 对象级 XML 原语 */
+    // axrt_core.c 对象级 XML 原语
     string ax_std_encoding_xml_marshal(object v);
     int    ax_std_encoding_xml_unmarshal(string s, ref object v);
 }
