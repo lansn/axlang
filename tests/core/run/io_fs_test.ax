@@ -1,0 +1,172 @@
+// tests/core/run/io_fs_test.ax —— std.io.fs 模块测试
+// 验证：ValidPath/DirFS/Stat/Open/Read/Close/ReadDir/Glob
+import std.io.fs
+import std.file
+import std.io
+
+int main() {
+    // ---------- 1. ValidPath ----------
+    if std.io.fs.ValidPath("") {
+        println("FAIL: ValidPath(\"\") should be false")
+        return 1
+    }
+    if std.io.fs.ValidPath("/abs/path") {
+        println("FAIL: ValidPath(\"/abs\") should be false")
+        return 1
+    }
+    if std.io.fs.ValidPath("../x") {
+        println("FAIL: ValidPath(\"../x\") should be false")
+        return 1
+    }
+    if std.io.fs.ValidPath("a/../b") {
+        println("FAIL: ValidPath(\"a/../b\") should be false")
+        return 1
+    }
+    if !std.io.fs.ValidPath("normal/path.txt") {
+        println("FAIL: ValidPath(\"normal/path.txt\") should be true")
+        return 1
+    }
+    println("PASS: ValidPath ok")
+
+    // ---------- 2. 准备测试目录 ----------
+    string root = "./io_fs_test_root"
+    // 先清理可能残留
+    std.file.remove(root + "/hello.txt")
+    std.file.remove(root + "/sub")
+    std.file.remove(root)
+    if std.file.mkdir(root) != 0 {
+        println("FAIL: mkdir root failed")
+        return 1
+    }
+    if std.file.mkdir(root + "/sub") != 0 {
+        println("FAIL: mkdir sub failed")
+        return 1
+    }
+    if std.file.writeAll(root + "/hello.txt", "hello world") != 0 {
+        println("FAIL: writeAll hello.txt failed")
+        return 1
+    }
+    if std.file.writeAll(root + "/sub/nested.txt", "nested") != 0 {
+        println("FAIL: writeAll nested.txt failed")
+        return 1
+    }
+    println("PASS: test dir prepared")
+
+    // ---------- 3. DirFS ----------
+    FS fs = std.io.fs.DirFS(root)
+    if fs == null {
+        println("FAIL: DirFS returned null")
+        return 1
+    }
+    println("PASS: DirFS ok")
+
+    // ---------- 4. Stat ----------
+    FileInfo info = fs.Stat("hello.txt")
+    if info == null {
+        println("FAIL: Stat(hello.txt) returned null")
+        return 1
+    }
+    if info.isDir != 0 {
+        println("FAIL: hello.txt isDir should be 0")
+        return 1
+    }
+    if info.size != 11 {
+        println("FAIL: hello.txt size should be 11, got ")
+        println(info.size)
+        return 1
+    }
+    println("PASS: Stat(hello.txt) ok, size=")
+    println(info.size)
+
+    // Stat 不存在的文件
+    if fs.Stat("nope.txt") != null {
+        println("FAIL: Stat(nope.txt) should return null")
+        return 1
+    }
+    println("PASS: Stat missing file ok")
+
+    // ---------- 5. Open + Read + Close ----------
+    FSFile f = fs.Open("hello.txt")
+    if f == null {
+        println("FAIL: Open(hello.txt) returned null")
+        return 1
+    }
+    string content = ""
+    int rc = f.Read(content)
+    if rc < 0 {
+        println("FAIL: Read failed")
+        return 1
+    }
+    if content != "hello world" {
+        println("FAIL: Read content mismatch, got=")
+        println(content)
+        return 1
+    }
+    if f.Close() != 0 {
+        println("FAIL: Close failed")
+        return 1
+    }
+    println("PASS: Open/Read/Close ok")
+
+    // ---------- 6. ReadDir ----------
+    DirEntry[] entries = fs.ReadDir("")
+    if entries == null {
+        println("FAIL: ReadDir returned null")
+        return 1
+    }
+    int count = 0
+    for i in 0..entries.len() {
+        count = count + 1
+    }
+    if count < 2 {
+        println("FAIL: ReadDir should have at least 2 entries (hello.txt, sub), got ")
+        println(count)
+        return 1
+    }
+    println("PASS: ReadDir ok, count=")
+    println(count)
+
+    // ---------- 7. Glob ----------
+    string[] matches = fs.Glob("*.txt")
+    if matches == null {
+        println("FAIL: Glob returned null")
+        return 1
+    }
+    int matchCount = 0
+    for i in 0..matches.len() {
+        matchCount = matchCount + 1
+    }
+    if matchCount < 1 {
+        println("FAIL: Glob should match at least hello.txt, got ")
+        println(matchCount)
+        return 1
+    }
+    println("PASS: Glob ok, count=")
+    println(matchCount)
+
+    // ---------- 8. 级联公开函数 ReadDir/Stat/Glob ----------
+    DirEntry[] e2 = std.io.fs.ReadDir(fs, "")
+    if e2 == null {
+        println("FAIL: std.io.fs.ReadDir returned null")
+        return 1
+    }
+    FileInfo info2 = std.io.fs.Stat(fs, "hello.txt")
+    if info2 == null {
+        println("FAIL: std.io.fs.Stat returned null")
+        return 1
+    }
+    string[] g2 = std.io.fs.Glob(fs, "*.txt")
+    if g2 == null {
+        println("FAIL: std.io.fs.Glob returned null")
+        return 1
+    }
+    println("PASS: package-level ReadDir/Stat/Glob ok")
+
+    // ---------- 清理（仅删除文件，目录留空不入库） ----------
+    std.file.remove(root + "/sub/nested.txt")
+    std.file.remove(root + "/hello.txt")
+    println("PASS: cleanup ok")
+
+    println("ALL IO_FS TESTS PASSED")
+    return 0
+}
