@@ -11,10 +11,12 @@
  *
  * 注意：ZIP 格式基于 DEFLATE 压缩（RFC 1951）。当前 C 层仅支持 STORED（方式 0）
  * 条目；DEFLATE 方式的条目读取返回空数组，调用方可先用 isZip 预检。
+ *
+ * 修订日期：2026-12-24 —— 重写：统一文件头部为 JSDoc 风格，`extern "C"` 块注释改为 `//`；代码逻辑保持不变。
  */
 
 extern "C" {
-    /* ZIP 归档读取（axrt_zip.c） */
+    // ZIP 归档读取（axrt_zip.c）
     int ax_zip_open(string path);
     int[] ax_zip_read(int z, string name);
     void ax_zip_close(int z);
