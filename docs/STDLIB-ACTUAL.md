@@ -630,7 +630,7 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 
 源文件：`axc/std/log.ax`
 
-> 对标 Go log / C stdio 日志输出。ax 层仅包装 axrt C 原语，通过 extern "C" 声明 + unsafe 块调用。
+> 对标 Go log / C stdio 日志输出。ax 层仅包装 axrt C 原语，通过 extern "C" 声明 + unsafe 块调用；2026-12-24 重写统一 `/** ... */` 风格，修正源文件路径，`setFlags` 参数 `int32` 改为 ax 内建 `int`。
 
 日志级别标志位（与 C 层 axrt 保持一致）：
 
