@@ -790,7 +790,7 @@ sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`
 
 > 对标 Go slices。本模块为纯 ax 实现，无 extern "C"，无 unsafe，所有函数仅依赖 ax 层的数组方法（len/push/resize/索引）和元素比较，不依赖 axrt C 原语，无需在编译器 Rust 源码中注册。
 > int[] 在 ax 层表现为 int[]，C 层对应 ax_arr（元素为 int64_t）。string[] 在 ax 层表现为 string[]，C 层对应 ax_arr（元素为 ax_str）。float[] 在 ax 层表现为 float[]，C 层对应 ax_arr（元素为 double）。
-> 本次重写：新建数组一律先 resize 到目标长度再一次直写；insert/deleteRange/slice 对索引与区间做越界钳制（区间统一为半开区间 [from, to)）；补全 lastIndex/count/equal/slice/copy 系列共 10 个函数。
+> 本次重写：新建数组一律先 resize 到目标长度再一次直写；insert/deleteRange/slice 对索引与区间做越界钳制（区间统一为半开区间 [from, to)）；补全 lastIndex/count/equal/slice/copy 系列共 10 个函数。2026-12-24 重写：统一文件头部与函数注释为 JSDoc 风格，`int32` 强制转换改为 ax 内建 `int`（`float32(0.0)` 改为 `0.0`）；代码逻辑保持不变。
 
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
@@ -1429,6 +1429,7 @@ sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`
 源文件：`axc/std/sort.ax`
 
 > 2026-12-23 重写：选择排序（O(n²)）全部改为原地堆排序 Heapsort（O(n log n) 最坏成立、O(1) 额外空间、迭代实现不依赖递归栈）；补全 `float64sAreSorted` 与 `searchFloat64s`；float64 比较改用 `std.math.compare` 保证 NaN 语义可控；二分中点改用 `lo + (hi - lo) / 2` 避免溢出。
+> 2026-12-24 重写：统一文件头部与函数注释为 JSDoc 风格，`int32` 强制转换改为 ax 内建 `int`；代码逻辑保持不变。
 > 注意：与编译器内建 `sort` 模块（裸名 `sort.ints(arr)`）不同，本模块通过 `import std.sort` 使用，排序函数为 `ref` 参数，调用写 `std.sort.ints(&mut arr)`。
 
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
