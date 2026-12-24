@@ -170,6 +170,8 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 
 源文件：`axc/std/math.ax`
 
+> 对标 Go math / C math.h。ax 层仅包装 axrt C 原语及 C 标准库 math.h 函数，通过 extern "C" 声明 + unsafe 块调用。2026-12-24 重写统一 `/** ... */` 风格，所有 ax 层签名中的 `int32` 改为 ax 内建 `int`（sign/equals/compare/isNaN/isInf/signbit/ldexp/frexp 等）。
+
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
 | `abs` | `abs(x: float) -> float` | 返回 x 的绝对值 | `x` (float) - 输入浮点数 | `float` - x 的绝对值 |
