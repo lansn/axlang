@@ -9,10 +9,12 @@
  *
  * 注意：本模块需要链接 libbzip2（-lbz2），使用前请确保系统已安装 bzip2 开发库。
  * 若系统未安装 libbzip2，compress/decompress 将返回空数组或错误码。
+ *
+ * 修订日期：2026-12-24 —— 重写：统一文件头部为 JSDoc 风格，`extern "C"` 块注释改为 `//`；代码逻辑保持不变。
  */
 
 extern "C" {
-    /* bzip2 压缩与解压（libbzip2） */
+    // bzip2 压缩与解压（libbzip2）
     int[] ax_bzip2_compress(int[] data);
     int[] ax_bzip2_decompress(int[] data);
 }
