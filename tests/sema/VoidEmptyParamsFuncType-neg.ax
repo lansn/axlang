@@ -1,0 +1,7 @@
+// EXPECT: E4007
+// 函数类型中 `void` 也不能与其他参数并用
+void h(func(void, int) int fp) {
+}
+int main() {
+    return 0
+}

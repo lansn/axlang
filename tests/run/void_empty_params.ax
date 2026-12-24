@@ -1,0 +1,92 @@
+// tests/run/void_empty_params.ax —— C 兼容：`void` 作为空参数列表（`f(void)` ≡ `f()`）
+// 覆盖：extern "C" 声明 / 顶层函数 / main(void) / 实例方法 / 静态方法 / 构造函数 /
+//       抽象类方法签名与 override / 函数类型 func(void) R / 函数类型变量与作形参
+
+extern "C" {
+    void abort(void);
+}
+
+abstract class Shape {
+    Shape() {}
+    abstract int area(void);
+}
+
+class Square : Shape {
+    int s
+    Square(int s) : Shape() {
+        this.s = s
+    }
+    override int area(void) {
+        return this.s * this.s
+    }
+}
+
+class Robot {
+    int base
+    Robot(int base) {
+        this.base = base
+    }
+    int count(void) {
+        return this.base
+    }
+    void say(void) {
+        println("robot")
+    }
+}
+
+class Clock {
+    int tick
+    Clock(void) {
+        this.tick = 9
+    }
+    int now(void) {
+        return this.tick
+    }
+    static int id(void) {
+        return 5
+    }
+}
+
+string hello(void) {
+    return "hi"
+}
+
+int ping(void) {
+    return 42
+}
+
+int globalValue(void) {
+    return 7
+}
+
+int apply(func(void) int f) {
+    return f()
+}
+
+int main(void) {
+    println(hello())
+    println(ping())
+    println(apply(ping))
+
+    // 函数类型 func(void) int 变量
+    func(void) int fp = ping
+    println(fp())
+
+    // 抽象类方法以 (void) 声明、子类以 (void) override
+    Shape sp = Square(4)
+    println(sp.area())
+
+    // 实例方法 / 构造函数
+    var r = Robot(3)
+    println(r.count())
+    r.say()
+
+    // 构造函数 (void) / 实例方法 / 静态方法
+    var c = Clock()
+    println(c.tick)
+    println(c.now())
+    println(Clock.id())
+
+    println(globalValue())
+    return 0
+}

@@ -606,7 +606,7 @@ int main() {
 - Constructors: named packed variadics are readable in the constructor body (`Logger`'s `levels`); bare `...` constructor arguments remain unreadable and only affect callability and the generated C signature.
 - Ownership: trailing arguments of a named packed variadic follow the element type's move rules when packed (reference-typed elements move into the temporary array; strings/numbers are copied by value). The temporary array is released when the caller's scope exits, so source locals remain safe to read after the call.
 - Virtual dispatch: a named packed variadic method has `T[]` as its last parameter, so its vtable function pointer is a plain `T[]` parameter (no C `...`); `override` requires parent and child to agree on the variadic flag and parameter types including `T[]` (`E3019`). Bare `...` virtual methods carry `...` in the vtable function pointer.
-- Function types: `func(T1, T2, ...) R` denotes a C variadic function type (no fixed parameters: `func(...) R`), emitted as `typedef R (*axfn_xxx)(T1, T2, ...);`. A variadic function used as a value infers a function type with `...`; assigning it to a non-variadic function type reports `E4001` (function signature mismatch).
+- Function types: `func(T1, T2, ...) R` denotes a C variadic function type (no fixed parameters: `func(...) R`), emitted as `typedef R (*axfn_xxx)(T1, T2, ...);`. A variadic function used as a value infers a function type with `...`; assigning it to a non-variadic function type reports `E4001` (function signature mismatch). The empty parameter list of `func()` may also be written C-style as `func(void)`; the two are equivalent.
 - C backend: bare `...` signatures emit `...` directly (e.g. `static int64_t sum(int64_t p_first, ...)`), forwarding extra arguments verbatim at call sites. Named packed signatures emit a trailing `ax_arr` parameter and call sites pass a temporary `ax_arr_of` array, or `((ax_arr){0, 0, NULL})` when no extra arguments are given.
 
 ### 3.3 Expressions
@@ -990,7 +990,7 @@ ch <- v            // expression form: send v to channel ch, as part of a larger
 | `decimal` | `ax_dec` | Fixed-point decimal, suitable for amounts, literal suffix `d`/`D` |
 | `string` | `ax_str` | UTF-8 string |
 | `object` | `ax_box*` | Boxed reference type |
-| `void` | `void` | Empty type: only allowed as function return type and `void*` base type (see below) |
+| `void` | `void` | Empty type: only allowed as function return type, `void*` base type, and the sole empty-parameter marker `(void)` (C compatibility, see below) |
 | `null` | — | Null literal |
 | `never` | — | Never-return type |
 | `range` | `int64_t` | Range type (for header only) |
@@ -1002,18 +1002,23 @@ ch <- v            // expression form: send v to channel ch, as part of a larger
 
 #### Valid positions of `void`
 
-`void` means "no value", allowed only in two positions:
+`void` means "no value", allowed only in three positions:
 
 1. **Function / method return type**: `void writeLine(string s)` — returns normally but produces no value.
 2. **`void*` base type**: C interoperability (`void*` cannot be dereferenced or used for pointer arithmetic).
+3. **Empty parameter-list marker (C compatibility)**: when `void` is the sole element of a parameter list it is equivalent to an empty parameter list — `f(void)` ≡ `f()`, `func(void) R` ≡ `func() R`, `main(void)` ≡ `main()` — so C declarations and definitions can be transcribed directly (applies to top-level functions, methods, static methods, constructors, `extern "C"` declarations, and abstract methods). `void` must stand alone: it cannot name a parameter (`void v`) and cannot be combined with other parameters (`f(int a, void)`, `func(void, int)`), both report `E4007`; `f(void, int)` with a comma after `void` reports `E2001` at the syntax stage.
 
 All other "value-needed" positions report `E4007`. The criterion is **recursive**: `T[]`, `(T, U)`, `map<K, V>`, `T?`, `result<T>`, `Box<T>` containing `void` inside are all rejected wholesale; no separate check needed for newly added composite types; generic arguments are intercepted at the materialization entry (instantiation absorbs arguments into signatures, upper layers no longer see `void`).
 
 ```ax
 extern "C" {
     void* malloc(int size);         // legal: return type is void* (C interop)
+    int getpid(void);               // legal: sole `void` ≡ empty parameter list, C-style
 }
-void f(void v)         // E4007: parameter is value position
+int legacy(void)       // legal: equivalent to `int legacy()`
+func(void) int fp      // legal: equivalent to `func() int`
+void f(void v)         // E4007: parameter is value position (void cannot name a parameter)
+int g(int a, void)     // E4007: void must be the sole element of the parameter list
 struct S { void x }    // E4007: field is value position
 void[] a = []          // E4007: array element is value position
 void x = 5             // E4007: local variable is value position

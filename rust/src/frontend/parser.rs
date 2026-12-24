@@ -1031,6 +1031,30 @@ fn is_static_const_init(e: &Expr) -> bool {
         let mut prev_borrow: Option<BorrowKind> = None;
         while !self.at(")") {
             self.nl();
+            // C 兼容：`void` 作为参数表唯一元素（`f(void)`）等价于空参数表 `f()`，
+            // 便于 C 头文件/源码转写。仅在 `void` 为首个参数且其后紧跟 `)` 时生效；
+            // 非首位裸 `void`（`f(int a, void)`）仍按 void 值位置报 E4007，
+            // `void v` 保持原有 E4007（由 sema 检查形参类型）。
+            if self.at("IDENT") && self.tok(0).text() == "void" {
+                let vtok = self.tok(0).clone();
+                let save = self.p;
+                self.advance();
+                self.nl();
+                if self.at(")") {
+                    if ps.is_empty() {
+                        break;
+                    }
+                    self.err(
+                        "E4007",
+                        Some(&vtok),
+                        "T-11",
+                        "形参的类型不能包含 void（void 只允许作函数返回类型或 void* 的基类型），得到 void",
+                        &[],
+                    );
+                    break;
+                }
+                self.p = save;
+            }
             // 可变参数标记 `...`：须为最后一个参数，后面紧跟 `)`
             if self.at("...") {
                 self.advance(); // 吃掉 "..."
@@ -1752,6 +1776,16 @@ fn is_static_const_init(e: &Expr) -> bool {
             let mut variadic = false;
             while !self.at(")") {
                 self.nl();
+                // C 兼容：`func(void) R` 等价于 `func() R`（`void` 是唯一参数时）
+                if ps.is_empty() && self.at("IDENT") && self.tok(0).text() == "void" {
+                    let save = self.p;
+                    self.advance();
+                    self.nl();
+                    if self.at(")") {
+                        break;
+                    }
+                    self.p = save;
+                }
                 // 函数类型末尾 `...`：C 变参函数类型（如 `func(string, ...) int`）
                 if self.at("...") {
                     self.advance();

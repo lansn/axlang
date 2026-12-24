@@ -1,0 +1,6 @@
+// EXPECT: E4007
+// `void` 只能作为参数表唯一元素（`f(void)`）；不能出现在其他形参之前/之后
+int f(int a, void) { return a }
+int main() {
+    return 0
+}

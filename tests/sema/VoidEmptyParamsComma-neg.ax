@@ -1,0 +1,6 @@
+// EXPECT: E2001
+// `void` 后跟逗号不是空参数列表，仍按语法错误处理
+int f(void, int) { return 0 }
+int main() {
+    return 0
+}
