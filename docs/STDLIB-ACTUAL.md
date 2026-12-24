@@ -131,6 +131,8 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 
 源文件：`axc/std/io.ax`
 
+> 对标 Go io / C 标准 I/O。ax 层优先使用编译器内建能力（print / println / readln / readFile / writeFile，无需 import），仅在内建无法覆盖的场景下通过 extern "C" 声明 + unsafe 块调用 axrt C 原语。2026-12-24 重写：统一文件头部为 JSDoc 风格；代码逻辑保持不变。
+
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
 | `readLine` | `readLine(out: ref string) -> int` | 从标准输入读取一行，存入 out | `out` (ref string) - 存储读取内容的输出参数 | `int` - 0 表示成功，1 表示 EOF 且未读取任何字符 |
@@ -1036,6 +1038,7 @@ sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`
 
 > 对标 Go encoding/base32（RFC 4648 标准 Base32 编码，无换行）。Base32 字母表：A-Z2-7，输出长度始终为 8 的倍数，不足补 '='。
 > 纯 ax 实现：仅依赖 string/int 类型、string.at()、string.indexOf()、字符串拼接、int[] 数组、位运算。无需 C 原语包装。
+> 2026-12-24 重写：统一文件头部为 JSDoc 风格；代码逻辑保持不变。
 
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
@@ -1050,6 +1053,7 @@ sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`
 
 > 对标 Go encoding/xml，XML 解析与生成。分两层：对象级（object ↔ XML）由 axrt_core.c 的 C 原语 `ax_std_encoding_xml_marshal` / `ax_std_encoding_xml_unmarshal` 承担，ax 层通过 extern "C" + unsafe 调用；文本级（转义/反转义/CDATA/属性解析/去标签/良构校验）全部为纯 ax 实现，仅依赖 C 层线性字符串原语（split/replace/join/indexOf/indexAny/count），不做逐字符拼接，整体 O(n)。
 > 2026-12-23 重写：补全 escape/escapeText/unescape/valid/cdata/wrap/parseAttrs/stripTags，函数数 2→15；同步修复运行时 `ax_str_data` 在 -O0 未内联时返回已失效形参副本地址的问题（改为取实参地址的宏实现，并修正 `axrt_syms.c` 内部同类用法）。
+> 2026-12-24 重写：统一文件头部为 JSDoc 风格，`extern "C"` 块注释改为 `//`；代码逻辑保持不变。
 
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
