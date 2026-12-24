@@ -37,7 +37,7 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 | `std.flag` | `axc/std/flag.ax` | 12 | 命令行标志解析（defineBool/defineInt/defineString/parse/getBool/getInt/getString/nFlag/arg/nArg/args/cleanup，纯 ax） |
 | `std.env` | `axc/std/env.ax` | 4 | 环境变量增值（expand/clearenv/exists/all，C 原语包装） |
 | `std.log` | `axc/std/log.ax` | 10 | 日志输出（print/println/printf/fatal/fatalf/panic/panicf/setPrefix/setFlags/setOutput，C 原语包装） |
-| `std.signal` | `axc/std/signal.ax` | 6 | 信号处理（signal/ignore/reset/raise/kill/sigprocmask，C 原语包装） |
+| `std.signal` | `axc/std/signal.ax` | 7 | 信号处理（signal/ignore/reset/raise/kill/sigprocmask/signalName，C 原语包装 + 纯 ax 查表） |
 | `std.slices` | `axc/std/slices.ax` | 32 | 切片操作（contains/index/lastIndex/count/equal/reverse/clone/slice/copy/fill/insert/deleteRange/min/max/sum/concat 的 int/string/float 变体，纯 ax） |
 | `std.base64` | `axc/std/base64.ax` | 2 | Base64 编解码（encode/decode，纯 ax） |
 | `std.hex` | `axc/std/hex.ax` | 2 | 十六进制编解码（encode/decode，纯 ax） |
@@ -74,7 +74,7 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 | `std.assert` | `axc/std/assert.ax` | 4 | 测试断言（assertTrue/assertFalse/assertEqInt/assertEqStr，纯 ax） |
 | `std.db.sqlite` | `axc/std/db/sqlite.ax` | 11 | SQLite 数据库（open/exec/prepare/bindText/bindInt/step/columnText/columnInt/columnCount/finalize/close，C 原语包装，需 libsqlite3） |
 
-**合计：53 个模块，约 382 个 public 函数**
+**合计：53 个模块，约 383 个 public 函数**
 
 ---
 
@@ -663,7 +663,7 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 
 源文件：`axc/std/signal.ax`
 
-> 对标 Go os/signal，以及 C signal.h 信号处理。ax 层仅包装 axrt C 原语，通过 extern "C" 声明 + unsafe 块调用。
+> 对标 Go os/signal，以及 C signal.h 信号处理。ax 层仅包装 axrt C 原语，通过 extern "C" 声明 + unsafe 块调用；新增纯 ax 的 signalName() 查表函数。
 
 标准信号常量（对标 C signal.h / Go os/signal）：
 
@@ -706,6 +706,7 @@ sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`
 | `raise` | `raise(signum: int) -> int` | 向当前进程发送指定信号 | `signum` (int) - 信号编号 | `int` - 0 表示成功，非 0 表示失败 |
 | `kill` | `kill(pid: int, signum: int) -> int` | 向指定 PID 的进程发送信号 | `pid` (int) - 目标进程 ID；`signum` (int) - 信号编号 | `int` - 0 表示成功，非 0 表示失败 |
 | `sigprocmask` | `sigprocmask(how: int, set: int[], old_set: int[]) -> int` | 检查或修改当前线程的信号掩码 | `how` (int) - 操作方式（SIG_BLOCK/SIG_UNBLOCK/SIG_SETMASK）；`set` (int[]) - 新掩码集合；`old_set` (int[]) - 输出旧掩码集合 | `int` - 0 表示成功，非 0 表示失败 |
+| `signalName` | `signalName(signum: int) -> string` | 根据信号编号返回信号名称字符串（纯 ax 查表） | `signum` (int) - 信号编号 | `string` - 信号名称（如 "SIGINT"），未知编号返回 "SIGUNKNOWN" |
 
 ---
 
