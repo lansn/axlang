@@ -110,8 +110,9 @@ impl<'a> Sema<'a> {
                     if self.funcs[m].method_kind.is_static() {
                         let ps: Vec<Ty> = self.funcs[m].params.iter().map(|p| p.1.clone()).collect();
                         let ret = self.funcs[m].ret.clone();
+                        let va = self.funcs[m].varargs && !self.funcs[m].varargs_pack;
                         self.sl(e.id).res = Some(Res::Func(m));
-                        return t_fn(ps, ret);
+                        return t_fn_va(ps, ret, va);
                     }
                 }
             }
@@ -743,9 +744,18 @@ impl<'a> Sema<'a> {
             };
             let borrows: Vec<Option<BorrowKind>> =
                 self.funcs[m].params.iter().map(|p| p.2.clone()).collect();
-            self.check_call_args(args, Some(&ptypes), Some(&borrows), e.id);
+            let pack_elem: Option<Ty> = if self.funcs[m].varargs_pack {
+                match ptypes.last().map(|t| &**t) {
+                    Some(TyS::Array(e, _)) => Some(e.clone()),
+                    _ => None,
+                }
+            } else {
+                None
+            };
+            self.check_call_args_ex(args, Some(&ptypes), Some(&borrows), pack_elem.as_ref(), e.id);
             if !self.arity_ok(m, args.len()) {
-                self.err("E4031", &e.tok, "N-20", "`{0}` 需要 {1} 个实参，得到 {2}", &[&name, &ptypes.len(), &args.len()]);
+                let fixed = self.fixed_param_count(m);
+                self.err("E4031", &e.tok, "N-20", "`{0}` 需要 {1} 个实参，得到 {2}", &[&name, &fixed, &args.len()]);
             }
             let is_ginst = self.funcs[m].mangle.is_some();
             let owner = self.funcs[m].owner.unwrap_or(d);
@@ -965,9 +975,18 @@ impl<'a> Sema<'a> {
         let ptypes: Vec<Ty> = self.funcs[m].params.iter().map(|p| p.1.clone()).collect();
         let borrows: Vec<Option<BorrowKind>> =
             self.funcs[m].params.iter().map(|p| p.2.clone()).collect();
-        self.check_call_args(args, Some(&ptypes), Some(&borrows), e.id);
+        let pack_elem: Option<Ty> = if self.funcs[m].varargs_pack {
+            match ptypes.last().map(|t| &**t) {
+                Some(TyS::Array(e, _)) => Some(e.clone()),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        self.check_call_args_ex(args, Some(&ptypes), Some(&borrows), pack_elem.as_ref(), e.id);
         if !self.arity_ok(m, args.len()) {
-            self.err("E4031", &e.tok, "N-20", "`{0}` 需要 {1} 个实参，得到 {2}", &[&name, &self.funcs[m].params.len(), &args.len()]);
+            let fixed = self.fixed_param_count(m);
+            self.err("E4031", &e.tok, "N-20", "`{0}` 需要 {1} 个实参，得到 {2}", &[&name, &fixed, &args.len()]);
         }
         let ret = self.funcs[m].ret.clone();
         let s = self.sl(e.id);
@@ -1955,9 +1974,10 @@ impl<'a> Sema<'a> {
                 // 函数引用（不加括号）→ 函数值（文稿 4.1）
                 self.sl(e.id).res = Some(Res::Func(f));
                 let fi = &self.funcs[f];
-                t_fn(
+                t_fn_va(
                     fi.params.iter().map(|p| p.1.clone()).collect(),
                     fi.ret.clone(),
+                    fi.varargs && !fi.varargs_pack,
                 )
             }
             None => {

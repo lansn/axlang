@@ -1,0 +1,35 @@
+// tests/run/varargs_functype.ax —— 变参函数类型 `func(T1, ...) R`
+// 覆盖：函数名作为值推断变参类型 / 显式变参函数类型变量 / 零固定参数 `func(...)` /
+//       变参函数类型作形参传递 / 通过函数指针调用变参函数
+
+void show(...) {
+    println("show")
+}
+
+int sum(int first, ...) {
+    return first * 10
+}
+
+int apply(func(int, ...) int f, int a) {
+    return f(a, 1, 2, 3)
+}
+
+int main() {
+    // 推断类型含 `...`
+    var f = sum
+    println(f(7))
+    println(f(7, 8, 9))
+
+    // 显式声明变参函数类型
+    func(int, ...) int fp = sum
+    println(fp(3, 4, 5))
+
+    // 零固定参数：func(...) void
+    func(...) void gp = show
+    gp()
+    gp(1, "x", 3.5)
+
+    // 变参函数类型作为参数传递
+    println(apply(sum, 6))
+    return 0
+}

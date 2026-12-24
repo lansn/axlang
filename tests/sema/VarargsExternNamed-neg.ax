@@ -1,0 +1,7 @@
+// EXPECT: E2001
+extern "C" {
+    int printf(string fmt, ... int rest);
+}
+int main() {
+    return 0
+}

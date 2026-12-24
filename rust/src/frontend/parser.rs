@@ -1749,8 +1749,18 @@ fn is_static_const_init(e: &Expr) -> bool {
             self.expect("(", None)?;
             self.nl();
             let mut ps = Vec::new();
+            let mut variadic = false;
             while !self.at(")") {
                 self.nl();
+                // 函数类型末尾 `...`：C 变参函数类型（如 `func(string, ...) int`）
+                if self.at("...") {
+                    self.advance();
+                    variadic = true;
+                    self.nl();
+                    let _ = self.accept(",");
+                    self.nl();
+                    break;
+                }
                 ps.push(self.parse_type()?);
                 self.nl();
                 if self.accept(",").is_none() {
@@ -1761,7 +1771,7 @@ fn is_static_const_init(e: &Expr) -> bool {
             self.expect(")", None)?;
             self.nl();
             let ret = self.parse_type()?;
-            return self.ne(t, Ty::Func { params: ps, ret });
+            return self.ne(t, Ty::Func { params: ps, ret, varargs: variadic });
         }
         // P0：`auto` 关键字已废除，类型推断统一使用 `var`
         if self.at("auto") || (self.at("IDENT") && self.tok(0).text() == "auto") {

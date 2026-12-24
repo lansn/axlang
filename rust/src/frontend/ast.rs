@@ -757,7 +757,8 @@ pub enum Ty {
     Named { path: Vec<String>, args: Vec<TPtr> },
     Array { elem: TPtr, len: Option<EPtr> },
     Nullable { inner: TPtr },
-    Func { params: Vec<TPtr>, ret: TPtr },
+    /// 函数类型 `func(T1, ...) R`：`varargs` 为 true 表示末尾带 `...`
+    Func { params: Vec<TPtr>, ret: TPtr, varargs: bool },
     /// P6 异步编程：`Future<T>` 类型，表示一个异步计算的句柄
     Future { inner: TPtr },
     /// 指针类型 `T*`
@@ -1471,9 +1472,10 @@ pub fn ex_ty(t: &TPtr) -> String {
             Some(e) => format!("{}[{}]", ex_ty(elem), ex(e)),
         },
         Ty::Nullable { inner } => format!("{}?", ex_ty(inner)),
-        Ty::Func { params, ret } => format!(
-            "func({}) {}",
+        Ty::Func { params, ret, varargs } => format!(
+            "func({}{}) {}",
             params.iter().map(ex_ty).collect::<Vec<_>>().join(","),
+            if *varargs { ",..." } else { "" },
             ex_ty(ret)
         ),
         /// P6 异步编程：`Future<T>`

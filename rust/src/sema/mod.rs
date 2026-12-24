@@ -436,6 +436,9 @@ impl std::fmt::Debug for ConstCell {
     pub nested: BTreeMap<String, usize>,
     /// 可变参数：最后一个形参为 `...` 时为 true，调用时允许任意数量实参
     pub varargs: bool,
+    /// 命名可变参数 `... T name` 打包模式：调用点把尾部实参收集成 `T[]`
+    /// 作为末形参传入（函数体内可读）；false 表示裸 `...` 直接透传 C 变参。
+    pub varargs_pack: bool,
     /// 累加器自动引入转换信息（Scheme A）：None 表示不适用或未检测到线性递归
     pub acc_transform: Option<AccTransform>,
     /// 多递归显式栈转换信息（Scheme B）：None 表示不适用或未检测到多递归
@@ -1914,6 +1917,7 @@ impl<'a> Sema<'a> {
             parent: None,
             nested: BTreeMap::new(),
             varargs: false,
+            varargs_pack: false,
             acc_transform: None,
             multi_rec_transform: None,
             mutual_rec_transform: None,
@@ -1955,6 +1959,20 @@ impl<'a> Sema<'a> {
         let mut param_defaults: Vec<Option<EPtr>> = Vec::new();
         let mut varargs = false;
         for p in params {
+            if p.k.varargs {
+                let bare = p.k.name == "args"
+                    && matches!(&p.k.ty.k, ast::Ty::Named { path, args }
+                        if args.is_empty() && path.len() == 1 && path[0] == "void");
+                if !bare {
+                    self.err(
+                        "E2001",
+                        &p.k.ty.tok,
+                        "G-1",
+                        "`extern \"C\"` 变参只支持匿名 `...`，不支持命名可变参数 `{0}`（C 层无法打包）",
+                        &[&p.k.name],
+                    );
+                }
+            }
             let pt = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, p.k.varargs);
             param_tys.push((p.k.name.clone(), pt, p.k.borrow.clone()));
             param_defaults.push(p.k.default.clone());
@@ -1993,6 +2011,7 @@ impl<'a> Sema<'a> {
             parent: None,
             nested: BTreeMap::new(),
             varargs,
+            varargs_pack: false,
             acc_transform: None,
             multi_rec_transform: None,
             mutual_rec_transform: None,
@@ -2350,10 +2369,10 @@ impl<'a> Sema<'a> {
                 }
                 t_nullable(inner)
             }
-            ast::Ty::Func { params, ret } => {
+            ast::Ty::Func { params, ret, varargs } => {
                 let ps: Vec<Ty> = params.iter().map(|p| self.resolve_type_g(p, env)).collect();
                 let r = self.resolve_type_g(ret, env);
-                t_fn(ps, r)
+                t_fn_va(ps, r, *varargs)
             }
             /// P6 异步编程：`Future<T>`
             ast::Ty::Future { inner } => {
@@ -2540,26 +2559,11 @@ impl<'a> Sema<'a> {
             .iter()
             .map(|g| (g.name.clone(), Rc::new(TyS::Param(g.name.clone())) as Ty))
             .collect();
-        let mut ps = Vec::new();
-        let mut defaults: Vec<Option<EPtr>> = Vec::new();
-        let mut varargs = false;
-        for p in params {
-            let ty = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, p.k.varargs);
-            ps.push((p.k.name.clone(), ty, p.k.borrow.clone()));
-            defaults.push(p.k.default.clone());
-            if p.k.varargs {
-                varargs = true;
-            }
-        }
-        // 可变参数占位符（void 类型）仅用于标记 varargs，不进入 C 形参列表；
-        // C 层通过 `...` 后缀表达，调用时超出固定参数的实参直接透传。
-        if varargs {
-            ps.pop();
-            defaults.pop();
-        }
+        let (ps, defaults, varargs, varargs_pack) = self.resolve_sig_params(params);
         self.funcs[f].params = ps;
         self.funcs[f].param_defaults = defaults;
         self.funcs[f].varargs = varargs;
+        self.funcs[f].varargs_pack = varargs_pack;
         let ret_ty = self.resolve_type(ret);
         // P6 异步编程：async 函数的返回类型自动包装为 Future<T>
         // 例如 `async fn foo() int` 的 sema 层签名为 `Future<int>`
@@ -2816,6 +2820,7 @@ impl<'a> Sema<'a> {
                                 parent: Some(d as usize),
                                 nested: BTreeMap::new(),
                                 varargs: false,
+                                varargs_pack: false,
                                 acc_transform: None,
                                 multi_rec_transform: None,
                                 mutual_rec_transform: None,
@@ -2824,9 +2829,6 @@ impl<'a> Sema<'a> {
                             };
                             self.funcs.push(f);
                             let fid = self.funcs.len() - 1;
-                            let mut ps = Vec::new();
-                            let mut defaults: Vec<Option<EPtr>> = Vec::new();
-                            let mut varargs = false;
                             // 方法级类型形参进 generic_env（类形参已在环境里，
                             // P2 泛型方法在类环境上叠加方法形参），签名期
                             // `T`/`U` 解析为 Param 占位
@@ -2837,24 +2839,12 @@ impl<'a> Sema<'a> {
                                     Rc::new(TyS::Param(tp.name.clone())) as Ty,
                                 );
                             }
-                            for p in params {
-                                let ty = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, p.k.varargs);
-                                ps.push((p.k.name.clone(), ty, p.k.borrow.clone()));
-                                defaults.push(p.k.default.clone());
-                                if p.k.varargs {
-                                    varargs = true;
-                                }
-                            }
-                            // 与顶层函数一致：可变参数占位（void 类型）仅用于标记
-                            // varargs，不进入固定形参列表；C 层通过 `...` 后缀表达，
-                            // 调用时超出固定形参的实参直接透传。
-                            if varargs {
-                                ps.pop();
-                                defaults.pop();
-                            }
+                            let (ps, defaults, varargs, varargs_pack) =
+                                self.resolve_sig_params(params);
                             self.funcs[fid].params = ps;
                             self.funcs[fid].param_defaults = defaults;
                             self.funcs[fid].varargs = varargs;
+                            self.funcs[fid].varargs_pack = varargs_pack;
                             self.funcs[fid].ret = self.resolve_type(ret);
                             self.generic_env = saved_env;
                             let dup = self.typedefs[d as usize].methods.contains_key(name);
@@ -2890,6 +2880,7 @@ impl<'a> Sema<'a> {
                                 parent: Some(d as usize),
                                 nested: BTreeMap::new(),
                                 varargs: false,
+                                varargs_pack: false,
                                 acc_transform: None,
                                 multi_rec_transform: None,
                                 mutual_rec_transform: None,
@@ -2898,26 +2889,12 @@ impl<'a> Sema<'a> {
                             };
                             self.funcs.push(f);
                             let fid = self.funcs.len() - 1;
-                            let mut ps = Vec::new();
-                            let mut defaults: Vec<Option<EPtr>> = Vec::new();
-                            let mut varargs = false;
-                            for p in params {
-                                let ty = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, p.k.varargs);
-                                ps.push((p.k.name.clone(), ty, p.k.borrow.clone()));
-                                defaults.push(p.k.default.clone());
-                                if p.k.varargs {
-                                    varargs = true;
-                                }
-                            }
-                            // 构造函数同样支持可变参数：占位形参 pop 掉，由 `varargs`
-                            // 标记驱动 C 层 `Class__new_Class(..., ...)` 生成。
-                            if varargs {
-                                ps.pop();
-                                defaults.pop();
-                            }
+                            let (ps, defaults, varargs, varargs_pack) =
+                                self.resolve_sig_params(params);
                             self.funcs[fid].params = ps;
                             self.funcs[fid].param_defaults = defaults;
                             self.funcs[fid].varargs = varargs;
+                            self.funcs[fid].varargs_pack = varargs_pack;
                             // 验证 C++ 风格初始化列表 `: Base(args)`：在父类构造调用前做类型与签名校验
                             if let Some((base, args)) = &init {
                                 let pd = match self.typedefs[d as usize].parent {
@@ -2999,6 +2976,7 @@ impl<'a> Sema<'a> {
                     parent: Some(d as usize),
                     nested: BTreeMap::new(),
                     varargs: false,
+                    varargs_pack: false,
                     acc_transform: None,
                     multi_rec_transform: None,
                     mutual_rec_transform: None,
@@ -3149,6 +3127,7 @@ impl<'a> Sema<'a> {
                 parent: Some(target_id as usize),
                 nested: BTreeMap::new(),
                 varargs: false,
+                varargs_pack: false,
                 acc_transform: None,
                 multi_rec_transform: None,
                 mutual_rec_transform: None,
@@ -3156,16 +3135,12 @@ impl<'a> Sema<'a> {
             self.funcs.push(f);
             let fid = self.funcs.len() - 1;
 
-            // 解析参数类型
-            let mut ps: Vec<(String, Ty, Option<BorrowKind>)> = Vec::new();
-            let mut defaults: Vec<Option<EPtr>> = Vec::new();
-            for p in params {
-                let ty = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, p.k.varargs);
-                ps.push((p.k.name.clone(), ty, p.k.borrow.clone()));
-                defaults.push(p.k.default.clone());
-            }
+            // 解析参数类型（与普通方法一致：支持 `...` / `... T name`）
+            let (ps, defaults, varargs, varargs_pack) = self.resolve_sig_params(params);
             self.funcs[fid].params = ps;
             self.funcs[fid].param_defaults = defaults;
+            self.funcs[fid].varargs = varargs;
+            self.funcs[fid].varargs_pack = varargs_pack;
             self.funcs[fid].ret = self.resolve_type(ret);
 
             self.typedefs[target_id as usize]
@@ -3516,7 +3491,7 @@ impl<'a> Sema<'a> {
             // `void*`：基类型放行。函数类型：只查参数（值位置），返回类型放行
             // ——`func(int) void` 是合法的回调类型。
             TyS::Ptr(_) => false,
-            TyS::Func(ps, _) => ps.iter().any(|p| self.ty_void_in_value(p)),
+            TyS::Func(ps, _, _) => ps.iter().any(|p| self.ty_void_in_value(p)),
             TyS::Array(e, _) => self.ty_void_in_value(e),
             TyS::Nullable(i) | TyS::Result(i) => self.ty_void_in_value(i),
             TyS::Tuple(es) => es.iter().any(|e| self.ty_void_in_value(e)),
@@ -3538,6 +3513,42 @@ impl<'a> Sema<'a> {
         let t = self.resolve_type(ast);
         let rejected = self.reject_void_value(&t, tok, what);
         (t, rejected)
+    }
+
+    /// 解析形参列表为函数签名：
+    /// - 普通参数：`(name, T, borrow)` + default；
+    /// - 裸 `...`：占位不进形参表，`varargs=true`，C 层透传；
+    /// - 命名 `... T name`：打包模式，末形参为 `T[]`（函数体内可读），
+    ///   `varargs=true, varargs_pack=true`。
+    fn resolve_sig_params(
+        &mut self,
+        params: &[ast::N<ast::Param>],
+    ) -> (Vec<(String, Ty, Option<BorrowKind>)>, Vec<Option<EPtr>>, bool, bool) {
+        let mut ps = Vec::new();
+        let mut defaults: Vec<Option<EPtr>> = Vec::new();
+        let mut varargs = false;
+        let mut varargs_pack = false;
+        for p in params {
+            if p.k.varargs {
+                let bare = p.k.name == "args"
+                    && matches!(&p.k.ty.k, ast::Ty::Named { path, args }
+                        if args.is_empty() && path.len() == 1 && path[0] == "void");
+                varargs = true;
+                if bare {
+                    continue;
+                }
+                // 命名可变参数：元素类型为 T，形参类型 T[]（调用点打包）
+                let elem = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, false);
+                ps.push((p.k.name.clone(), t_array(elem, None), None));
+                defaults.push(None);
+                varargs_pack = true;
+                continue;
+            }
+            let ty = self.resolve_param_type(&p.k.ty, &p.k.ty.tok, false);
+            ps.push((p.k.name.clone(), ty, p.k.borrow.clone()));
+            defaults.push(p.k.default.clone());
+        }
+        (ps, defaults, varargs, varargs_pack)
     }
 
     /// 形参类型解析入口：`...`（varargs）占位不查 void，其余按值位置拒绝。
@@ -3706,13 +3717,15 @@ impl<'a> Sema<'a> {
                 let pd = self.typedefs[owner_id as usize].parent.expect("ctor class must have parent");
                 let ptd = &self.typedefs[pd as usize];
                 let parent_name = ptd.name.clone();
-                let ptypes: Vec<Ty> = self.typedefs[pd as usize].ctors.get(&parent_name)
-                    .map(|&c| self.funcs[c].params.iter().map(|p| p.1.clone()).collect())
+                let pctor = self.typedefs[pd as usize].ctors.get(&parent_name).copied();
+                let ptypes: Vec<Ty> = pctor
+                    .map(|c| self.funcs[c].params.iter().map(|p| p.1.clone()).collect())
                     .unwrap_or_default();
-                let borrows: Vec<Option<BorrowKind>> = self.typedefs[pd as usize].ctors.get(&parent_name)
-                    .map(|&c| self.funcs[c].params.iter().map(|p| p.2.clone()).collect())
+                let borrows: Vec<Option<BorrowKind>> = pctor
+                    .map(|c| self.funcs[c].params.iter().map(|p| p.2.clone()).collect())
                     .unwrap_or_default();
-                self.check_call_args(args, Some(&ptypes), Some(&borrows), 0);
+                let pack_elem = pctor.and_then(|c| self.varargs_pack_elem(c));
+                self.check_call_args_ex(args, Some(&ptypes), Some(&borrows), pack_elem.as_ref(), 0);
             }
         }
         if let Some(b) = body {

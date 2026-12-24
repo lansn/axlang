@@ -104,6 +104,75 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
 
     /// method_call 各子分支（static / gmethod / super / virtual）的实参转换：
     /// ref 形参统一走 ref_arg_c，非 ref 维持原 gen 转换。
+    /// 命名可变参数 `... T name` 打包：把 `args[from..]` 按元素类型 `T` 收集为
+    /// `T[]` 临时数组（`ax_arr_of`），无额外实参时传空数组。
+    /// `temp_decls = Some` 时声明收集到调用前的批次，否则立即 emit；
+    /// 临时数组登记当前块退出时 drop。
+    fn pack_varargs_c(
+        &mut self,
+        elem: &Ty,
+        args: &'a [ast::N<ast::Arg>],
+        from: usize,
+        mut temp_decls: Option<&mut Vec<String>>,
+    ) -> String {
+        let n = args.len().saturating_sub(from);
+        if n == 0 {
+            return "((ax_arr){0, 0, NULL})".to_string();
+        }
+        let etc = self.cg.ct(elem);
+        let mut vals = Vec::with_capacity(n);
+        for a in &args[from..] {
+            vals.push(self.gen(&a.k.expr, Some(elem), false, false));
+        }
+        let lit = format!(
+            "ax_arr_of(({}[]){{ {} }}, {}, (int64_t)sizeof({}))",
+            etc,
+            vals.join(", "),
+            n,
+            etc
+        );
+        let arr_ty = t_array(elem.clone(), None);
+        let (temp, decl) = self.declare_deferred(&arr_ty, &lit);
+        match temp_decls.as_deref_mut() {
+            Some(v) => v.push(decl),
+            None => self.emit(decl),
+        }
+        if let Some(h) = self.cg.drop_helper(&arr_ty) {
+            if let Some(d) = self.defers.last_mut() {
+                d.push(DeferAction::DropHelper(h, temp.clone()));
+            }
+        }
+        temp
+    }
+
+    /// 方法/构造/父类方法调用的实参列表：固定形参按原有 `method_arg_c` 生成，
+    /// 命名可变参数（`varargs_pack`）把尾部实参打包为末位 `T[]` 实参。
+    fn call_args_packed(
+        &mut self,
+        fid: usize,
+        params: &[(String, Ty, Option<BorrowKind>)],
+        args: &'a [ast::N<ast::Arg>],
+    ) -> Vec<String> {
+        let pack = self.cg.s.funcs[fid].varargs_pack;
+        let fixed = if pack {
+            params.len().saturating_sub(1)
+        } else {
+            params.len()
+        };
+        let mut out = Vec::new();
+        for (i, a) in args.iter().take(fixed).enumerate() {
+            out.push(self.method_arg_c(params.get(i), &a.k.expr));
+        }
+        if pack {
+            let elem = match params.last().map(|p| &*p.1) {
+                Some(TyS::Array(e, _)) => e.clone(),
+                _ => t_object(),
+            };
+            out.push(self.pack_varargs_c(&elem, args, fixed, None));
+        }
+        out
+    }
+
     fn method_arg_c(
         &mut self,
         p: Option<&(String, Ty, Option<BorrowKind>)>,
@@ -1874,14 +1943,28 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 Some(c) => self.cg.s.funcs[c].params.clone(),
                 None => Vec::new(),
             };
+            let ctor_pack = ctor_fid.map_or(false, |c| self.cg.s.funcs[c].varargs_pack);
+            let ctor_fixed = if ctor_pack {
+                params.len().saturating_sub(1)
+            } else {
+                params.len()
+            };
             let mut out = Vec::new();
-            for (i, arg) in args.iter().enumerate() {
+            for (i, arg) in args.iter().take(ctor_fixed).enumerate() {
                 self.record_move_zero(&arg.k.expr);
                 let wt = params.get(i).map(|p| p.1.clone());
                 let v = match wt {
                     Some(w) => self.gen(&arg.k.expr, Some(&w), false, false),
                     None => self.gen(&arg.k.expr, None, false, false),
                 };
+                out.push(v);
+            }
+            if ctor_pack {
+                let elem = match params.last().map(|p| &*p.1) {
+                    Some(TyS::Array(e, _)) => e.clone(),
+                    _ => t_object(),
+                };
+                let v = self.pack_varargs_c(&elem, args, ctor_fixed, None);
                 out.push(v);
             }
             return format!("{}({})", nm, out.join(", "));
@@ -1923,10 +2006,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             let pd = sl.method_owner.unwrap_or(0);
             let ptd = self.cg.s.typedefs[pd as usize].clone();
             let mut out = vec!["(void*)self".to_string()];
-            for (i, a) in args.iter().enumerate() {
-                let v = self.method_arg_c(params.get(i), &a.k.expr);
-                out.push(v);
-            }
+            out.extend(self.call_args_packed(fid, &params, args));
             return format!(
                 "{}__{}({})",
                 self.cg.class_name(&ptd),
@@ -2203,7 +2283,12 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             let ret_is_str = matches!(&*f.ret, TyS::Str);
             let params = f.params.clone();
             let f_varargs = f.varargs;
-            let fixed_param_count = params.len();
+            let f_pack = f.varargs_pack;
+            let fixed_param_count = if f_pack {
+                params.len().saturating_sub(1)
+            } else {
+                params.len()
+            };
             // axrt 函数的 extern 声明由 axrt.h 提供（已通过 #include 引入），
             // 无需在生成代码中重复声明，避免与 axrt.h 中的类型不一致（如 int vs int64_t、缺少 volatile）。
             // C 库函数（如 puts）已在标准头文件中声明，同样无需重复声明。
@@ -2213,9 +2298,13 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             // 避免声明与参数值生成交织，使生成的 C 代码更紧凑。
             let mut temp_decls: Vec<String> = Vec::new();
             for (i, arg) in args.iter().enumerate() {
+                // 命名可变参数打包区：由 pack_varargs_c 统一收集为末位数组实参
+                if f_pack && i >= fixed_param_count {
+                    continue;
+                }
                 self.record_move_zero(&arg.k.expr);
-                // 可变参数位置（含 varargs 形参本身及超出实参）：不做类型期望，直接传递
-                let expect_ty = if f_varargs && i >= fixed_param_count {
+                // 裸可变参数位置（超出固定形参的实参）：不做类型期望，直接传递
+                let expect_ty = if f_varargs && !f_pack && i >= fixed_param_count {
                     None
                 } else {
                     params.get(i).map(|p| p.1.clone())
@@ -2457,6 +2546,15 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     };
                     out.push(v);
                 }
+            }
+            // 命名可变参数：尾部实参打包成 T[] 追加为末位实参
+            if f_pack {
+                let elem = match params.last().map(|p| &*p.1) {
+                    Some(TyS::Array(e, _)) => e.clone(),
+                    _ => t_object(),
+                };
+                let v = self.pack_varargs_c(&elem, args, fixed_param_count, Some(&mut temp_decls));
+                out.push(v);
             }
             // P3 函数重载优化：一次性 emit 所有参数临时变量声明，再生成函数调用，
             // 使声明集中在调用语句之前，C 代码更紧凑。
@@ -2892,11 +2990,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 let f = &self.cg.s.funcs[fid];
                 (f.params.clone(), self.cg.fn_name_idx(fid))
             };
-            let mut out = Vec::new();
-            for (i, a) in args.iter().enumerate() {
-                let v = self.method_arg_c(params.get(i), &a.k.expr);
-                out.push(v);
-            }
+            let out = self.call_args_packed(fid, &params, args);
             return format!("{}({})", cname, out.join(", "));
         }
         if mk == "gmethod" {
@@ -2927,10 +3021,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 }
             }
             let mut out = vec![format!("(void*){}", tv)];
-            for (i, a) in args.iter().enumerate() {
-                let v = self.method_arg_c(params.get(i), &a.k.expr);
-                out.push(v);
-            }
+            out.extend(self.call_args_packed(fid, &params, args));
             return format!("{}({})", cname, out.join(", "));
         }
         if mk == "super" {
@@ -2942,10 +3033,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             let pd = sl.method_owner.unwrap_or(0);
             let ptd = self.cg.s.typedefs[pd as usize].clone();
             let mut out = vec!["(void*)self".to_string()];
-            for (i, a) in args.iter().enumerate() {
-                let v = self.method_arg_c(params.get(i), &a.k.expr);
-                out.push(v);
-            }
+            out.extend(self.call_args_packed(fid, &params, args));
             return format!(
                 "{}__{}({})",
                 self.cg.class_name(&ptd),
@@ -3042,17 +3130,11 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 _ => format!("&{}", tv),
             };
             let mut out = vec![recv_arg];
-            for (i, a) in args.iter().enumerate() {
-                let v = self.method_arg_c(params.get(i), &a.k.expr);
-                out.push(v);
-            }
+            out.extend(self.call_args_packed(fid, &params, args));
             return format!("{}__{}({})", cname, san(&fname), out.join(", "));
         }
         let mut out = vec![format!("(void*){}", tv)];
-        for (i, a) in args.iter().enumerate() {
-            let v = self.method_arg_c(params.get(i), &a.k.expr);
-            out.push(v);
-        }
+        out.extend(self.call_args_packed(fid, &params, args));
         let owner = sl.method_owner.unwrap_or(0);
         let od = self.cg.s.typedefs[owner as usize].clone();
         if od.kind == "enum" {

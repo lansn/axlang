@@ -269,7 +269,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             ps.insert(0, sp);
         }
         // 可变参数：固定参数后追加 C 的 `...`
-        if self.f.varargs {
+        if self.f.varargs && !self.f.varargs_pack {
             ps.push("...".to_string());
         }
         if ps.is_empty() {
@@ -328,7 +328,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             ps.push(format!("{} {}", ct_str, self.pv(&name)));
         }
         // 可变参数：固定参数后追加 C 的 `...`
-        if self.f.varargs {
+        if self.f.varargs && !self.f.varargs_pack {
             ps.push("...".to_string());
         }
         if ps.is_empty() {

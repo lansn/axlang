@@ -990,13 +990,17 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                 self.type_defs
                     .push(format!("typedef struct {{\n{}\n}} {};", fs.join("\n"), name));
             }
-            TyS::Func(ps, ret) => {
+            TyS::Func(ps, ret, va) => {
                 for p in ps {
                     self.need(p);
                 }
                 self.need(ret);
                 let name = format!("axfn_{}", self.cn(ty));
-                let pnames: Vec<String> = ps.iter().map(|p| self.ct(p)).collect();
+                let mut pnames: Vec<String> = ps.iter().map(|p| self.ct(p)).collect();
+                if *va {
+                    // 可变参数函数类型：C 函数指针末尾带 `...`；无固定参数时即 `(...)`
+                    pnames.push("...".to_string());
+                }
                 let ps2 = if pnames.is_empty() {
                     "void".to_string()
                 } else {
@@ -3467,7 +3471,7 @@ void Reset_Handler(void) {
         // 槽键：实例类的 ctor 是实例函数，用它的实例号；普通类回 0
         self.cur_inst = self.s.inst_slot_of.get(&ctor_fid).copied().unwrap_or(0);
         let ctor_params: Vec<(String, Ty, Option<BorrowKind>)> = self.s.funcs[ctor_fid].params.clone();
-        let ctor_varargs = self.s.funcs[ctor_fid].varargs;
+        let ctor_varargs = self.s.funcs[ctor_fid].varargs && !self.s.funcs[ctor_fid].varargs_pack;
         let erase = self.shared_class_name(d).is_some();
         let mut ps = vec!["void* self_".to_string()];
         for (n, t, _b) in &ctor_params {
@@ -3637,7 +3641,7 @@ void Reset_Handler(void) {
                     name.clone(),
                     f.params.iter().map(|p| p.1.clone()).collect(),
                 );
-                vars.insert(name.clone(), f.varargs);
+                vars.insert(name.clone(), f.varargs && !f.varargs_pack);
             }
         }
         names

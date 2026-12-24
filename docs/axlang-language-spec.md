@@ -559,49 +559,55 @@ map<int,string> mp = {1: "a"}; // generic map global variable, C-style explicit 
 Top-level functions, instance methods, static methods, constructors, and `extern "C"` declarations all support appending `...` at the end of the fixed parameter list:
 
 ```ax
-int sum(int first, ...) {       // at least 1 fixed argument, any number after it
-    return first
+int sum(int first, ... int rest) {   // named variadic: trailing args packed into int[]
+    int t = first
+    for int i = 0; i < rest.len(); i++ { t = t + rest[i] }
+    return t
 }
 
-void trace(...) {               // 0 fixed parameters, any number of arguments
+void trace(...) {                    // bare `...`: 0 fixed params, any args forwarded
     println("trace")
 }
 
 class Logger {
     string name
-    Logger(string name, ...) {
+    int level
+    Logger(string name, ... int levels) {
         this.name = name
+        this.level = levels.len()
     }
-    void info(string tag, ...) {
-        println(this.name + ":" + tag)
+    int info(string tag, ... int xs) {
+        return xs.len()
     }
-    static void warn(string tag, ...) {
-        println("WARN:" + tag)
+    static int warn(string tag, ... int xs) {
+        return xs.len()
     }
 }
 
 int main() {
     trace()
     trace(1, "x", 3.5)
-    var log = Logger("app", 1, 2)
-    log.info("hi")
-    log.info("hi", 1, 2, 3)
-    Logger.warn("w", 42)
+    println(sum(10, 1, 2, 3))        // 16
+    var log = Logger("app", 1, 2)    // packed as levels = [1, 2]
+    println(log.level)               // 2
+    println(log.info("hi", 1, 2, 3)) // 3
+    println(Logger.warn("w", 42))    // 1
     return 0
 }
 ```
 
 - `...` must be the last element of the parameter list; no fixed parameter may follow it (`E2001`).
 - Two forms:
-  - bare `...`: anonymous variadic parameter, accepts any number of arguments and forwards them;
-  - `... T name`: typed and named variadic parameter (ax extension, same call rules as bare `...`).
-- Arity rules: all fixed parameters must be supplied (otherwise `E4031`); arguments beyond the fixed list are forwarded verbatim as variadic arguments to C `...`, with no type checking or implicit conversion (variadic positions do not participate in coercion).
-- Reading restriction: variadic arguments currently **cannot be read** inside function/method bodies (named variadic parameters do not enter scope, and there is no `va_arg` builtin). Variadic parameters are intended for declaration and forwarding (to C or built-in variadic functions); use an array parameter `T[]` when every argument must be processed.
-- Overloads: variadic functions participate in overload resolution with viable range `[required fixed count, ∞)`; alongside fixed-arity overloads, arguments are matched by type (`pick(1)` hits `pick(int)`, `pick("x")` hits `pick(string, ...)`).
-- Constructors: variadic arguments are likewise unreadable inside the constructor body and only affect callability and the generated C signature.
-- Ownership: reference-typed arguments in variadic positions do not trigger a move (same as borrowed-view parameters), so source variables remain usable after the call.
-- Virtual dispatch: variadic virtual methods carry `...` in the vtable function pointer; `override` requires parent and child to agree on the variadic flag (`E3019`).
-- C backend: the signature emits `...` directly (e.g. `static int64_t sum(int64_t p_first, ...)`), and arguments beyond the fixed parameters are listed verbatim at call sites.
+  - bare `...`: anonymous variadic parameter, accepts any number of arguments and forwards them verbatim to C `...`. It is **unreadable** inside the body (no `va_arg` builtin); it is meant for declaring and forwarding to external variadic functions (e.g. `extern "C"` `printf`).
+  - named `... T name`: packed form. At the call site, arguments beyond the fixed parameter list are type-checked and coerced to the element type `T`, then collected into a temporary array `T[]` passed as the last parameter. Inside the function/method body `name` is an ordinary `T[]` (`name.len()`, `name[i]`, passing it to functions taking `T[]`, etc.); with no extra arguments it is an empty array (`len() == 0`).
+- Argument rules: all fixed parameters must be supplied (otherwise `E4031`); named packed positions participate in type checking and coercion (`sum(1, "bad")` reports `E4001`); bare `...` positions are neither checked nor converted.
+- `extern "C"` restriction: only anonymous `...` is supported (emitted as C `...`); a named `... T name` in an `extern "C"` declaration reports `E2001`.
+- Overloads: variadic functions participate in overload resolution with viable range `[required fixed count, ∞)`; a fixed-arity candidate is preferred over a variadic candidate with the same prefix (`pick(int)` and `pick(int, ... int rest)`: `pick(5)` picks the former, `pick(5, 6, 7)` picks the latter).
+- Constructors: named packed variadics are readable in the constructor body (`Logger`'s `levels`); bare `...` constructor arguments remain unreadable and only affect callability and the generated C signature.
+- Ownership: trailing arguments of a named packed variadic follow the element type's move rules when packed (reference-typed elements move into the temporary array; strings/numbers are copied by value). The temporary array is released when the caller's scope exits, so source locals remain safe to read after the call.
+- Virtual dispatch: a named packed variadic method has `T[]` as its last parameter, so its vtable function pointer is a plain `T[]` parameter (no C `...`); `override` requires parent and child to agree on the variadic flag and parameter types including `T[]` (`E3019`). Bare `...` virtual methods carry `...` in the vtable function pointer.
+- Function types: `func(T1, T2, ...) R` denotes a C variadic function type (no fixed parameters: `func(...) R`), emitted as `typedef R (*axfn_xxx)(T1, T2, ...);`. A variadic function used as a value infers a function type with `...`; assigning it to a non-variadic function type reports `E4001` (function signature mismatch).
+- C backend: bare `...` signatures emit `...` directly (e.g. `static int64_t sum(int64_t p_first, ...)`), forwarding extra arguments verbatim at call sites. Named packed signatures emit a trailing `ax_arr` parameter and call sites pass a temporary `ax_arr_of` array, or `((ax_arr){0, 0, NULL})` when no extra arguments are given.
 
 ### 3.3 Expressions
 
@@ -1033,7 +1039,7 @@ Difference from `never`: `void` is "returns normally but no value", code after f
 | Record | `{k: T, ...}` | `axrec_*` |
 | Nullable | `T?` | `axopt_T` |
 | Result | `result<T>` | `axres_T` |
-| Func | `func(P...) R` | `axfn_*` |
+| Func | `func(P...) R` / `func(P..., ...) R` | `axfn_*` |
 
 ### 4.3 Type Assignability (`assignable`)
 
@@ -1565,7 +1571,7 @@ String interpolation (§2.7) can also be used for simple formatting, e.g. `fmt.p
 | `map<K, V>` | `ax_map` |
 | `T?` | `axopt_T` |
 | `result<T>` | `axres_T` |
-| `func(P...) R` | `axfn_*` (`typedef R (*name)(P...)`) |
+| `func(P...) R` / `func(P..., ...) R` | `axfn_*` (`typedef R (*name)(P...)` / `typedef R (*name)(P..., ...)`) |
 | Class instance | `ClassName*` |
 | Interface | `Iface_Name` (fat pointer `{obj, vt}`) |
 | Struct | `struct Name` |

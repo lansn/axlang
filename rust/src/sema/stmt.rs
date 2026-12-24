@@ -2098,11 +2098,11 @@ impl<'a> Sema<'a> {
             } else {
                 let names: Vec<String> = generics.iter().map(|g| g.0.clone()).collect();
                 let (dst_ps, dst_ret) = match &**dst {
-                    TyS::Func(ps, ret) => (ps, ret),
+                    TyS::Func(ps, ret, _) => (ps, ret),
                     _ => unreachable!(),
                 };
                 let (src_ps, src_ret) = match &*src {
-                    TyS::Func(ps, ret) => (ps, ret),
+                    TyS::Func(ps, ret, _) => (ps, ret),
                     _ => unreachable!(),
                 };
                 let mut subst: HashMap<String, Ty> = HashMap::new();
@@ -2176,6 +2176,7 @@ impl<'a> Sema<'a> {
                                     parent,
                                     nested: BTreeMap::new(),
                                     varargs: false,
+                                    varargs_pack: false,
                                     acc_transform: None,
                                     multi_rec_transform: None,
                                     mutual_rec_transform: None,

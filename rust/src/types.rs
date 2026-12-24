@@ -40,7 +40,8 @@ pub enum TyS {
     Slice(Ty),
     Map(Ty, Ty),
     Tuple(Vec<Ty>),
-    Func(Vec<Ty>, Ty),
+    /// 函数类型：形参类型列表、返回类型、是否 C 变参（末尾 `...`）
+    Func(Vec<Ty>, Ty, bool),
     Nullable(Ty),
     Result(Ty),
     Named(DefId, Vec<Ty>),
@@ -180,7 +181,12 @@ pub fn t_named(defid: DefId, args: Vec<Ty>) -> Ty {
 }
 
 pub fn t_fn(params: Vec<Ty>, ret: Ty) -> Ty {
-    Rc::new(TyS::Func(params, ret))
+    Rc::new(TyS::Func(params, ret, false))
+}
+
+/// 构造函数类型：`varargs = true` 表示形参表末尾带 C 可变参数 `...`。
+pub fn t_fn_va(params: Vec<Ty>, ret: Ty, varargs: bool) -> Ty {
+    Rc::new(TyS::Func(params, ret, varargs))
 }
 
 pub fn is_int(t: &Ty) -> bool {
@@ -351,13 +357,14 @@ pub fn canonical(t: &Ty, namer: Option<Namer>) -> String {
                         .collect::<Vec<_>>()
                         .join("_")
                 ),
-                TyS::Func(ps, ret) => format!(
-                    "fn_{}_{}",
+                TyS::Func(ps, ret, va) => format!(
+                    "fn_{}_{}{}",
                     ps.iter()
                         .map(|x| canonical(x, namer))
                         .collect::<Vec<_>>()
                         .join("_"),
-                    canonical(ret, namer)
+                    canonical(ret, namer),
+                    if *va { "_va" } else { "" }
                 ),
                 TyS::Nullable(inner) => format!("opt_{}", canonical(inner, namer)),
                 TyS::Result(inner) => format!("res_{}", canonical(inner, namer)),
@@ -446,14 +453,13 @@ pub fn ty_str(t: &Ty, namer: Option<Namer>) -> String {
                         .collect::<Vec<_>>()
                         .join(", ")
                 ),
-                TyS::Func(ps, ret) => format!(
-                    "func({}) {}",
-                    ps.iter()
-                        .map(|x| ty_str(x, namer))
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                    ty_str(ret, namer)
-                ),
+                TyS::Func(ps, ret, va) => {
+                    let mut parts: Vec<String> = ps.iter().map(|x| ty_str(x, namer)).collect();
+                    if *va {
+                        parts.push("...".to_string());
+                    }
+                    format!("func({}) {}", parts.join(", "), ty_str(ret, namer))
+                }
                 TyS::Nullable(inner) => format!("{}?", ty_str(inner, namer)),
                 TyS::Result(inner) => format!("result<{}>", ty_str(inner, namer)),
                 TyS::Record(fields) => format!(

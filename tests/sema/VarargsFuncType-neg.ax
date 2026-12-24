@@ -1,0 +1,6 @@
+// EXPECT: E4001
+int sum(int first, ...) { return first }
+int main() {
+    func(int) int fp = sum
+    return 0
+}

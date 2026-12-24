@@ -1,0 +1,6 @@
+// EXPECT: E4001
+int sum(int a, ... int rest) { return a + rest.len() }
+int main() {
+    println(sum(1, "bad"))
+    return 0
+}

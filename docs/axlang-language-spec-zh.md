@@ -594,49 +594,55 @@ map<int,string> mp = {1: "a"}; // 泛型 map 全局变量，C 风格显式类型
 顶层函数、实例方法、静态方法、构造函数与 `extern "C"` 声明均支持在固定参数表末尾追加 `...`：
 
 ```ax
-int sum(int first, ...) {       // 至少 1 个固定实参，其后可接任意多个
-    return first
+int sum(int first, ... int rest) {   // 命名可变参数：尾部实参打包成 int[] 传入
+    int t = first
+    for int i = 0; i < rest.len(); i++ { t = t + rest[i] }
+    return t
 }
 
-void trace(...) {               // 0 个固定参数，任意个实参
+void trace(...) {                    // 裸 `...`：0 个固定参数，任意数量实参透传
     println("trace")
 }
 
 class Logger {
     string name
-    Logger(string name, ...) {
+    int level
+    Logger(string name, ... int levels) {
         this.name = name
+        this.level = levels.len()
     }
-    void info(string tag, ...) {
-        println(this.name + ":" + tag)
+    int info(string tag, ... int xs) {
+        return xs.len()
     }
-    static void warn(string tag, ...) {
-        println("WARN:" + tag)
+    static int warn(string tag, ... int xs) {
+        return xs.len()
     }
 }
 
 int main() {
     trace()
     trace(1, "x", 3.5)
-    var log = Logger("app", 1, 2)
-    log.info("hi")
-    log.info("hi", 1, 2, 3)
-    Logger.warn("w", 42)
+    println(sum(10, 1, 2, 3))        // 16
+    var log = Logger("app", 1, 2)    // 打包为 levels = [1, 2]
+    println(log.level)               // 2
+    println(log.info("hi", 1, 2, 3)) // 3
+    println(Logger.warn("w", 42))    // 1
     return 0
 }
 ```
 
 - `...` 必须是参数表的最后一个元素，其后不能再跟固定参数（`E2001`）。
 - 两种形式：
-  - 裸 `...`：匿名可变参数，只接受任意数量实参并透传；
-  - `... T name`：带类型与名字的可变参数（ax 扩展，调用规则与裸 `...` 相同）。
-- 实参规则：固定参数必须完整传入（不足报 `E4031`）；超出固定参数表的实参作为可变实参原样透传到 C 层 `...`，不做类型检查与隐式转换（变参位置不参与 coerce）。
-- 读取限制：函数/方法体内目前**不能读取**可变实参（命名可变形参不进入作用域，也没有 `va_arg` 内建）。可变参数用于声明与透传（转调 C 或内建变参函数）；需要逐项处理实参时改用数组参数 `T[]`。
-- 重载：变参函数参与重载解析，可行区间为 `[必填固定参数数, ∞)`；与固定参重载共存时按实参类型匹配（`pick(1)` 命中 `pick(int)`，`pick("x")` 命中 `pick(string, ...)`）。
-- 构造函数：可变实参在构造函数中同样不可读取，仅影响可调用性与生成的 C 签名。
-- 所有权：可变位置的引用型实参不触发 move（与借用视图参数一致），调用后源变量仍可继续使用。
-- 虚派发：变参虚方法在虚表成员函数指针中包含 `...`；`override` 要求父子方法的可变参数标记一致（`E3019`）。
-- C 后端：签名直接生成 `...`（如 `static int64_t sum(int64_t p_first, ...)`），调用点超出固定形参的实参原样列出。
+  - 裸 `...`：匿名可变参数，只接受任意数量实参并原样透传到 C 层 `...`；函数体内不可读取（无 `va_arg` 内建），用于声明与转调外部变参函数（如 `extern "C"` 的 `printf`）。
+  - 命名 `... T name`：打包模式。调用点把超出固定形参表的实参按元素类型 `T` 逐项检查、隐式转换并收集成临时数组 `T[]`，作为末位形参传入；函数/方法体内 `name` 可正常读取（`name.len()`、`name[i]`、传给需要 `T[]` 的函数等），未传变参时为空数组（`len() == 0`）。
+- 实参规则：固定参数必须完整传入（不足报 `E4031`）；命名打包位置参与类型检查与 coerce（`sum(1, "bad")` 报 `E4001`）；裸 `...` 位置不做类型检查与转换。
+- `extern "C"` 限制：只支持匿名 `...`（C 层直接生成 `...` 透传）；写命名 `... T name` 报 `E2001`。
+- 重载：变参函数参与重载解析，可行区间为 `[必填固定参数数, ∞)`；同前缀的固定参数候选优先于变参候选（`pick(int)` 与 `pick(int, ... int rest)` 共存时 `pick(5)` 选前者，`pick(5, 6, 7)` 选后者）。
+- 构造函数：命名打包变参在构造函数体内可读（如 `Logger` 的 `levels`）；裸 `...` 构造实参仍不可读，仅影响可调用性与 C 签名。
+- 所有权：命名打包的尾部实参在打包时遵循元素类型的 move 规则（引用型元素 move 进临时数组，字符串/数值按值拷贝）；临时数组由调用方作用域退出时释放，调用后源局部变量仍可安全读取。
+- 虚派发：命名打包变参方法的末位形参是 `T[]`，虚表成员函数指针按普通 `T[]` 形参生成（不带 C `...`）；`override` 要求父子方法的可变参数标记与形参类型（含 `T[]`）一致（`E3019`）。裸 `...` 虚方法在虚表指针中带 `...`。
+- 函数类型：`func(T1, T2, ...) R` 表示 C 变参函数类型（无固定参数写 `func(...) R`），C 层生成 `typedef R (*axfn_xxx)(T1, T2, ...);`。变参函数作为值推断为带 `...` 的函数类型；赋给不带 `...` 的函数类型报 `E4001`（函数签名不一致）。
+- C 后端：裸 `...` 签名直接生成 `...`（如 `static int64_t sum(int64_t p_first, ...)`），调用点超出固定形参的实参原样列出；命名打包签名生成末位 `ax_arr` 形参，调用点用 `ax_arr_of` 临时数组传入，无额外实参时传 `((ax_arr){0, 0, NULL})`。
 
 ### 3.3 表达式
 
@@ -1080,7 +1086,7 @@ func(void, int) f      // E4007：函数类型的参数位置
 | Record | `{k: T, ...}` | `axrec_*` |
 | Nullable | `T?` | `axopt_T` |
 | Result | `result<T>` | `axres_T` |
-| Func | `func(P...) R` | `axfn_*` |
+| Func | `func(P...) R` / `func(P..., ...) R` | `axfn_*` |
 
 ### 4.3 类型可赋值性（assignable）
 
@@ -1609,7 +1615,7 @@ fmt.print(s)
 | `map<K, V>` | `ax_map` |
 | `T?` | `axopt_T` |
 | `result<T>` | `axres_T` |
-| `func(P...) R` | `axfn_*` (`typedef R (*name)(P...)`) |
+| `func(P...) R` / `func(P..., ...) R` | `axfn_*` (`typedef R (*name)(P...)` / `typedef R (*name)(P..., ...)`) |
 | 类实例 | `ClassName*` |
 | interface | `Iface_Name`（胖指针 `{obj, vt}`） |
 | 结构体 | `struct Name` |

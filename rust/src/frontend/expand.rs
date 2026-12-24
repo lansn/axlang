@@ -950,7 +950,7 @@ fn walk_ty(t: &mut crate::frontend::ast::N<Ty>, f: &mut dyn FnMut(&mut EPtr)) {
                 walk_ty(e, f);
             }
         }
-        Ty::Func { params, ret } => {
+        Ty::Func { params, ret, .. } => {
             for p in params {
                 walk_ty(p, f);
             }

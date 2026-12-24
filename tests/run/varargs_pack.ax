@@ -1,0 +1,133 @@
+// tests/run/varargs_pack.ax —— 命名可变参数 `... T name` 打包可读回归
+// 覆盖：顶层函数（0/1 个固定参数、默认参数、重载偏好）/ 字符串元素 /
+//       数组所有权不破坏调用方 / 实例方法 / 静态方法 / 构造函数（含单实参）/
+//       父类方法 / override 虚派发 / 泛型方法
+
+string join(string sep, ... string parts) {
+    string s = ""
+    for int i = 0; i < parts.len(); i++ {
+        if i > 0 { s = s + sep }
+        s = s + parts[i]
+    }
+    return s
+}
+
+int count(... int xs) {
+    return xs.len()
+}
+
+int withDefault(int a = 7, ... int rest) {
+    int t = a
+    for int i = 0; i < rest.len(); i++ { t = t + rest[i] }
+    return t
+}
+
+int pick(int a) { return 10 + a }
+int pick(int a, ... int rest) {
+    int r = a
+    for int i = 0; i < rest.len(); i++ { r = r + rest[i] }
+    return r
+}
+
+class Bag {
+    int total
+    int n
+    Bag(int base, ... int nums) {
+        this.total = base
+        this.n = nums.len()
+        for int i = 0; i < nums.len(); i++ {
+            this.total = this.total + nums[i]
+        }
+    }
+    int add(int n, ... int xs) {
+        this.total = this.total + n
+        for int i = 0; i < xs.len(); i++ {
+            this.total = this.total + xs[i]
+        }
+        return this.total
+    }
+    static int mul(int a, ... int xs) {
+        int r = a
+        for int i = 0; i < xs.len(); i++ { r = r * xs[i] }
+        return r
+    }
+}
+
+class Base {
+    int v
+    Base(int v) { this.v = v }
+    int score(string tag, ... int xs) {
+        int r = this.v
+        for int i = 0; i < xs.len(); i++ { r = r + xs[i] }
+        return r
+    }
+}
+
+class Derived : Base {
+    Derived(int v) : Base(v) {}
+    override int score(string tag, ... int xs) {
+        int r = this.v * 10
+        for int i = 0; i < xs.len(); i++ { r = r + xs[i] }
+        return r
+    }
+    int parentScore(... int xs) {
+        return Base::score("p", xs[0], xs[1])
+    }
+}
+
+class Gen {
+    Gen() {}
+    T first<T>(T head, ... T tail) {
+        if tail.len() == 0 { return head }
+        return tail[tail.len() - 1]
+    }
+}
+
+int main() {
+    println(join("-", "a", "b", "c"))
+    println(join("-"))
+    println(count())
+    println(count(5, 6, 7))
+    println(withDefault())
+    println(withDefault(3))
+    println(withDefault(3, 4, 5))
+
+    // 固定参数重载优先于同前缀变参重载
+    println(pick(5))
+    println(pick(5, 6, 7))
+
+    // 变参实参不破坏调用方局部字符串
+    string a = "hello"
+    string b = "world"
+    println(join("|", a, b, "end"))
+    println(a)
+    println(b)
+
+    // 类：构造 / 实例方法 / 静态方法
+    var bag = Bag(10, 1, 2, 3)
+    println(bag.total)
+    println(bag.n)
+    var single = Bag(7)
+    println(single.total)
+    println(single.n)
+    println(bag.add(5))
+    println(bag.add(5, 6, 7))
+    println(Bag.mul(2, 3, 4))
+
+    // override 虚派发 + 父类方法打包调用
+    var d = Derived(4)
+    println(d.score("t", 1, 2))
+    println(d.parentScore(5, 6))
+    Base bb = d
+    println(bb.score("x", 100))
+
+    // 泛型方法打包
+    var g = Gen()
+    println(g.first<int>(1, 2, 3))
+    println(g.first<int>(9))
+    println(g.first<string>("a", "b"))
+
+    // 嵌套打包调用
+    println(join("-", join("+", "a", "b"), "c"))
+    return 0
+}

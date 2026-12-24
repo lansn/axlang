@@ -709,7 +709,12 @@ impl<'a> Sema<'a> {
                 // 完整检查函数体；codegen 为它生成一个合成的顶层函数。
                 let (ps, ret) = match expected {
                     Some(t) if matches!(&**t, TyS::Func(..)) => match &**t {
-                        TyS::Func(wps, wret) => (wps.clone(), wret.clone()),
+                        TyS::Func(wps, wret, wva) => {
+                            if *wva {
+                                self.err("E4001", &e.tok, "文稿 4.1", "匿名函数不支持可变参数函数类型 `{0}`", &[&self.ts(t)]);
+                            }
+                            (wps.clone(), wret.clone())
+                        }
                         _ => unreachable!(),
                     },
                     _ => {
@@ -754,6 +759,7 @@ impl<'a> Sema<'a> {
                 parent: None,
                 nested: BTreeMap::new(),
                     varargs: false,
+                    varargs_pack: false,
                     acc_transform: None,
                     multi_rec_transform: None,
                     mutual_rec_transform: None,
@@ -1362,7 +1368,7 @@ impl<'a> Sema<'a> {
         if let Some(fids) = self.func_by_name.get(name) {
             // P6-P1-T1 函数重载：函数作为值时，取首个同名 fid（跨模块可见性由下方 vis 检查）
             let f = fids[0];
-            let (vis, module, is_deprecated, params, ret) = {
+            let (vis, module, is_deprecated, params, ret, va) = {
                 let fi = &self.funcs[f];
                 (
                     fi.vis.clone(),
@@ -1370,6 +1376,7 @@ impl<'a> Sema<'a> {
                     fi.is_deprecated,
                     fi.params.clone(),
                     fi.ret.clone(),
+                    fi.varargs && !fi.varargs_pack,
                 )
             };
             if vis != "public" && module != self.cur_mod_path {
@@ -1379,14 +1386,14 @@ impl<'a> Sema<'a> {
             if is_deprecated {
                 self.warn("W1004", &e.tok, "文稿 9.3", "符号 `{0}` 不支持（@deprecated）", &[&name]);
             }
-            return t_fn(params.iter().map(|p| p.1.clone()).collect(), ret);
+            return t_fn_va(params.iter().map(|p| p.1.clone()).collect(), ret, va);
         }
         // 具名导入兜底：`import m.{f}` 之后裸 `f` 也要能解析；多模块同名时报 E3045（文稿 9.2，#15）。
         else if let Some(canon) = self.named_import_canon(name, &e.tok) {
             if let Some(fids) = self.func_by_name.get(&format!("{}__{}", canon, name)) {
                 // P6-P1-T1：函数作为值，取首个 fid
                 let f = fids[0];
-                let (vis, module, is_deprecated, params, ret) = {
+                let (vis, module, is_deprecated, params, ret, va) = {
                     let fi = &self.funcs[f];
                     (
                         fi.vis.clone(),
@@ -1394,6 +1401,7 @@ impl<'a> Sema<'a> {
                         fi.is_deprecated,
                         fi.params.clone(),
                         fi.ret.clone(),
+                        fi.varargs && !fi.varargs_pack,
                     )
                 };
                 if vis != "public" && module != self.cur_mod_path {
@@ -1403,7 +1411,7 @@ impl<'a> Sema<'a> {
                 if is_deprecated {
                     self.warn("W1004", &e.tok, "文稿 9.3", "符号 `{0}` 不支持（@deprecated）", &[&name]);
                 }
-                return t_fn(params.iter().map(|p| p.1.clone()).collect(), ret);
+                return t_fn_va(params.iter().map(|p| p.1.clone()).collect(), ret, va);
             }
         }
         if let Some(d) = self.lookup_type_name(name, &e.tok) {
@@ -1451,9 +1459,10 @@ impl<'a> Sema<'a> {
                         Some(ExportSym::Func(f)) => {
                             self.sl(e.id).res = Some(Res::Func(f));
                             let fi = &self.funcs[f];
-                            t_fn(
+                            t_fn_va(
                                 fi.params.iter().map(|p| p.1.clone()).collect(),
                                 fi.ret.clone(),
+                                fi.varargs && !fi.varargs_pack,
                             )
                         }
                         Some(ExportSym::Type(d)) => {
@@ -1651,13 +1660,40 @@ impl<'a> Sema<'a> {
                             }
                             let mut best: Option<usize> = None;
                             let mut match_count = 0usize;
+                            let mut fixed_match: Option<usize> = None;
+                            let mut fixed_count = 0usize;
                             for &f in &viable {
                                 let fi = &self.funcs[f];
                                 let params = &fi.params;
                                 let mut ok = true;
+                                let fixed_len = if fi.varargs_pack {
+                                    params.len().saturating_sub(1)
+                                } else {
+                                    params.len()
+                                };
+                                let pack_el: Option<Ty> = if fi.varargs_pack {
+                                    match params.last().map(|p| &*p.1) {
+                                        Some(TyS::Array(e, _)) => Some(e.clone()),
+                                        _ => None,
+                                    }
+                                } else {
+                                    None
+                                };
                                 for (i, at) in arg_tys.iter().enumerate() {
-                                    if i >= params.len() {
-                                        if fi.varargs { break; } else { ok = false; break; }
+                                    if i >= fixed_len {
+                                        if fi.varargs {
+                                            if let Some(el) = &pack_el {
+                                                if el != at {
+                                                    ok = false;
+                                                    break;
+                                                }
+                                                continue;
+                                            }
+                                            break;
+                                        } else {
+                                            ok = false;
+                                            break;
+                                        }
                                     }
                                     let pt = &params[i].1;
                                     if pt != at {
@@ -1668,7 +1704,15 @@ impl<'a> Sema<'a> {
                                 if ok {
                                     match_count += 1;
                                     best = Some(f);
+                                    // 固定参数候选优先于同签名的可变参数候选
+                                    if !fi.varargs {
+                                        fixed_count += 1;
+                                        fixed_match = Some(f);
+                                    }
                                 }
+                            }
+                            if fixed_count == 1 {
+                                return self.call_func(e, fixed_match.unwrap(), args, targs);
                             }
                             if match_count == 1 {
                                 return self.call_func(e, best.unwrap(), args, targs);
@@ -1730,13 +1774,40 @@ impl<'a> Sema<'a> {
                             }
                             let mut best: Option<usize> = None;
                             let mut match_count = 0usize;
+                            let mut fixed_match: Option<usize> = None;
+                            let mut fixed_count = 0usize;
                             for &f in &viable {
                                 let fi = &self.funcs[f];
                                 let params = &fi.params;
                                 let mut ok = true;
+                                let fixed_len = if fi.varargs_pack {
+                                    params.len().saturating_sub(1)
+                                } else {
+                                    params.len()
+                                };
+                                let pack_el: Option<Ty> = if fi.varargs_pack {
+                                    match params.last().map(|p| &*p.1) {
+                                        Some(TyS::Array(e, _)) => Some(e.clone()),
+                                        _ => None,
+                                    }
+                                } else {
+                                    None
+                                };
                                 for (i, at) in arg_tys.iter().enumerate() {
-                                    if i >= params.len() {
-                                        if fi.varargs { break; } else { ok = false; break; }
+                                    if i >= fixed_len {
+                                        if fi.varargs {
+                                            if let Some(el) = &pack_el {
+                                                if el != at {
+                                                    ok = false;
+                                                    break;
+                                                }
+                                                continue;
+                                            }
+                                            break;
+                                        } else {
+                                            ok = false;
+                                            break;
+                                        }
                                     }
                                     let pt = &params[i].1;
                                     if pt != at {
@@ -1747,7 +1818,15 @@ impl<'a> Sema<'a> {
                                 if ok {
                                     match_count += 1;
                                     best = Some(f);
+                                    // 固定参数候选优先于同签名的可变参数候选
+                                    if !fi.varargs {
+                                        fixed_count += 1;
+                                        fixed_match = Some(f);
+                                    }
                                 }
+                            }
+                            if fixed_count == 1 {
+                                return self.call_func(e, fixed_match.unwrap(), args, targs);
                             }
                             if match_count == 1 {
                                 return self.call_func(e, best.unwrap(), args, targs);
@@ -2039,7 +2118,7 @@ impl<'a> Sema<'a> {
                 }
             }
         }
-        if let TyS::Func(ps, ret) = &*t {
+        if let TyS::Func(ps, ret, _va) = &*t {
             self.check_call_args(args, Some(ps.as_slice()), None, e.id);
             return ret.clone();
         }
@@ -2068,15 +2147,43 @@ impl<'a> Sema<'a> {
         t_object()
     }
 
+    /// 固定形参个数（不含打包可变参数的 `T[]` 末形参）。
+    pub fn fixed_param_count(&self, fid: usize) -> usize {
+        let f = &self.funcs[fid];
+        if f.varargs_pack {
+            f.params.len().saturating_sub(1)
+        } else {
+            f.params.len()
+        }
+    }
+
+    /// 命名可变参数 `... T name` 的打包元素类型；裸 `...` / 非变参返回 None。
+    pub fn varargs_pack_elem(&self, fid: usize) -> Option<Ty> {
+        let f = &self.funcs[fid];
+        if !f.varargs_pack {
+            return None;
+        }
+        match f.params.last().map(|p| &*p.1) {
+            Some(TyS::Array(e, _)) => Some(e.clone()),
+            _ => None,
+        }
+    }
+
     /// 重载解析的可行实参区间 `(min_required, max_allowed)`：
-    /// - `min_required`：最后一个无默认值形参的下标 + 1（全有默认值为 0）
+    /// - `min_required`：最后一个无默认值固定形参的下标 + 1（全有默认值为 0）
     /// - `max_allowed`：固定形参数量；可变参数函数为 `usize::MAX`（无上限）
-    /// `funcs[fid].params` / `param_defaults` 均已排除可变参数占位。
+    /// 裸 `...` 占位不进入 `params`；打包变参的末位 `T[]` 形参不计入固定形参。
     pub fn arity_bounds(&self, fid: usize) -> (usize, usize) {
         let f = &self.funcs[fid];
+        let fixed = if f.varargs_pack {
+            f.params.len().saturating_sub(1)
+        } else {
+            f.param_defaults.len()
+        };
         let min_required = f
             .param_defaults
             .iter()
+            .take(fixed)
             .rposition(|d| d.is_none())
             .map(|i| i + 1)
             .unwrap_or(0);
@@ -2085,15 +2192,11 @@ impl<'a> Sema<'a> {
     }
 
     /// 可变参数感知的实参个数校验（方法 / 静态方法 / 构造函数 / 父类方法）。
-    ///
-    /// `funcs[fid].params` 已排除可变参数占位（resolver 阶段 pop）。
-    /// - 非变参：实参个数必须与固定形参数量相等；
-    /// - 变参（`...`）：实参个数不少于固定形参数量即合法，超出部分作为
-    ///   可变实参交给 C 层 `...` 透传（与顶层函数的调用规则一致）。
     pub fn arity_ok(&self, fid: usize, argc: usize) -> bool {
         let f = &self.funcs[fid];
         if f.varargs {
-            argc >= f.params.len()
+            let (min_required, _) = self.arity_bounds(fid);
+            argc >= min_required
         } else {
             argc == f.params.len()
         }
@@ -2104,14 +2207,37 @@ impl<'a> Sema<'a> {
         args: &[ast::N<ast::Arg>],
         want: Option<&[Ty]>,
         borrows: Option<&[Option<BorrowKind>]>,
+        eid: u32,
+    ) {
+        self.check_call_args_ex(args, want, borrows, None, eid);
+    }
+
+    /// 同 `check_call_args`，额外支持命名可变参数打包：`pack_elem = Some(T)` 时
+    /// 超出固定形参表的实参按元素类型 `T` 检查与 coerce（打包为 `T[]` 传入）。
+    pub fn check_call_args_ex(
+        &mut self,
+        args: &[ast::N<ast::Arg>],
+        want: Option<&[Ty]>,
+        borrows: Option<&[Option<BorrowKind>]>,
+        pack_elem: Option<&Ty>,
         _eid: u32,
     ) {
-        let fixed_len = want.map_or(0, |w| w.len());
+        // 打包变参时末位形参是 `T[]` 容器，不计入固定形参表
+        let fixed_len = want.map_or(0, |w| {
+            if pack_elem.is_some() {
+                w.len().saturating_sub(1)
+            } else {
+                w.len()
+            }
+        });
         for (i, a) in args.iter().enumerate() {
             let exp = if i < fixed_len {
                 want.and_then(|w| w.get(i)).cloned()
+            } else if let Some(elem) = pack_elem {
+                // 命名可变参数打包区：实参按元素类型 T 检查并 coerce
+                Some(elem.clone())
             } else {
-                // 可变参数位置：不做类型期望与 coerce
+                // 裸可变参数位置：不做类型期望与 coerce
                 None
             };
             self.check_expr(&a.k.expr, exp.as_ref());
@@ -3412,6 +3538,7 @@ impl<'a> Sema<'a> {
         // 参数替换
         let mut params = self.funcs[f].params.clone();
         let f_varargs = self.funcs[f].varargs;
+        let f_pack = self.funcs[f].varargs_pack;
         let ret;
         if !generics.is_empty() && !generic_args.is_empty() {
             let subst: HashMap<String, Ty> = generics
@@ -3483,6 +3610,7 @@ impl<'a> Sema<'a> {
                         parent: None,
                         nested: BTreeMap::new(),
                         varargs: fi.varargs,
+                        varargs_pack: fi.varargs_pack,
                         acc_transform: None,
                         multi_rec_transform: None,
                         mutual_rec_transform: None,
@@ -3506,14 +3634,22 @@ impl<'a> Sema<'a> {
                 }
             }
         }
-        // 实参个数：必填参数 = 最后一个"无默认值"参数之后（含）的数量；
-        // 所有参数都有默认值时 min_required = 0（可 0 实参调用）
-        let min_required = self.funcs[f]
-            .param_defaults
-            .iter()
-            .rposition(|d| d.is_none())
-            .map(|i| i + 1)
-            .unwrap_or(0);
+        // 实参个数：必填参数 = 最后一个"无默认值"固定参数之后（含）的数量；
+        // 所有固定参数都有默认值时 min_required = 0（可 0 实参调用）
+        let fixed_count = if f_pack {
+            params.len().saturating_sub(1)
+        } else {
+            params.len()
+        };
+        let pack_elem: Option<Ty> = if f_pack {
+            match params.last().map(|p| &*p.1) {
+                Some(TyS::Array(e, _)) => Some(e.clone()),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        let min_required = self.arity_bounds(f).0;
         if args.len() < min_required {
             self.err("E4031", &e.tok, "N-20", "`{0}` 至少需要 {1} 个实参，得到 {2}", &[&fname, &min_required, &args.len()]);
         }
@@ -3531,8 +3667,11 @@ impl<'a> Sema<'a> {
             }
         }
         for (i, a) in all_args.iter().enumerate() {
-            // 可变参数位置及之后：不做类型期望与 coerce
-            let exp = if f_varargs && i >= params.len() {
+            // 命名可变参数打包区：按元素类型 T 检查并 coerce；裸 `...` 位置：
+            // 不做类型期望与 coerce
+            let exp = if f_pack && i >= fixed_count {
+                pack_elem.clone()
+            } else if f_varargs && !f_pack && i >= params.len() {
                 None
             } else {
                 params.get(i).map(|p| p.1.clone())
@@ -3682,7 +3821,7 @@ impl<'a> Sema<'a> {
             );
             self.depth_err_reported = true;
         }
-        let (f_tok, f_mod, f_params, f_ret, f_vis, f_method_kind, f_nogc, f_deprecated, f_attrs, f_body, f_parent, f_varargs) = {
+        let (f_tok, f_mod, f_params, f_ret, f_vis, f_method_kind, f_nogc, f_deprecated, f_attrs, f_body, f_parent, f_varargs, f_varargs_pack) = {
             let fi = &self.funcs[m];
             (
                 fi.tok.clone(),
@@ -3697,6 +3836,7 @@ impl<'a> Sema<'a> {
                 fi.body,
                 fi.parent,
                 fi.varargs,
+                fi.varargs_pack,
             )
         };
         // pure / notthrow / ref 返回：从 attrs 查询，不再读取独立 bool 字段。
@@ -3735,6 +3875,7 @@ impl<'a> Sema<'a> {
             parent: f_parent,
             nested: BTreeMap::new(),
             varargs: f_varargs,
+            varargs_pack: f_varargs_pack,
             acc_transform: None,
             multi_rec_transform: None,
             mutual_rec_transform: None,
@@ -3779,9 +3920,12 @@ impl<'a> Sema<'a> {
                 let ps: Vec<String> = elems.iter().map(|t| self.mangle_ty(t)).collect();
                 format!("tuple_{}", ps.join("_"))
             }
-            TyS::Func(ps, r) => {
+            TyS::Func(ps, r, va) => {
                 let mut all: Vec<String> = ps.iter().map(|t| self.mangle_ty(t)).collect();
                 all.push(self.mangle_ty(r));
+                if *va {
+                    all.push("va".to_string());
+                }
                 format!("fn_{}", all.join("_"))
             }
             TyS::Named(DefId::Id(id), as_) => {
@@ -3942,7 +4086,7 @@ impl<'a> Sema<'a> {
             }
             (TyS::Nullable(p1), TyS::Nullable(a1)) => self.unify(p1, a1, names, subst),
             (TyS::Result(p1), TyS::Result(a1)) => self.unify(p1, a1, names, subst),
-            (TyS::Func(ps, r), TyS::Func(ps2, r2)) => {
+            (TyS::Func(ps, r, _), TyS::Func(ps2, r2, _)) => {
                 for (p, a) in ps.iter().zip(ps2.iter()) {
                     self.unify(p, a, names, subst);
                 }
@@ -3963,7 +4107,7 @@ impl<'a> Sema<'a> {
             TyS::Nullable(i) => self.ty_contains_param(i),
             TyS::Result(i) => self.ty_contains_param(i),
             TyS::Tuple(elems) => elems.iter().any(|a| self.ty_contains_param(a)),
-            TyS::Func(ps, r) => {
+            TyS::Func(ps, r, _) => {
                 ps.iter().any(|a| self.ty_contains_param(a)) || self.ty_contains_param(r)
             }
             _ => false,
@@ -4153,6 +4297,7 @@ impl<'a> Sema<'a> {
                 parent: None,
                 nested: BTreeMap::new(),
                 varargs: false,
+                varargs_pack: false,
                 acc_transform: None,
                 multi_rec_transform: None,
                 mutual_rec_transform: None,
@@ -4219,6 +4364,7 @@ impl<'a> Sema<'a> {
                 parent: None,
                 nested: BTreeMap::new(),
                 varargs: false,
+                varargs_pack: false,
                 acc_transform: None,
                 multi_rec_transform: None,
                 mutual_rec_transform: None,
@@ -4275,9 +4421,10 @@ impl<'a> Sema<'a> {
             TyS::Tuple(elems) => Rc::new(TyS::Tuple(
                 elems.iter().map(|x| self.subst_ty(x, subst)).collect(),
             )),
-            TyS::Func(ps, r) => t_fn(
+            TyS::Func(ps, r, va) => t_fn_va(
                 ps.iter().map(|x| self.subst_ty(x, subst)).collect(),
                 self.subst_ty(r, subst),
+                *va,
             ),
             TyS::Named(id, args) => t_named(
                 id.clone(),
@@ -4323,9 +4470,10 @@ impl<'a> Sema<'a> {
         let f = &self.funcs[fid];
         let ptypes: Vec<Ty> = f.params.iter().map(|p| p.1.clone()).collect();
         let borrows: Vec<Option<BorrowKind>> = f.params.iter().map(|p| p.2.clone()).collect();
-        let param_count = f.params.len();
+        let param_count = self.fixed_param_count(fid);
         let ret = f.ret.clone();
-        self.check_call_args(args, Some(&ptypes), Some(&borrows), e.id);
+        let pack_elem = self.varargs_pack_elem(fid);
+        self.check_call_args_ex(args, Some(&ptypes), Some(&borrows), pack_elem.as_ref(), e.id);
         if !self.arity_ok(fid, args.len()) {
             self.err("E4031", &e.tok, "文稿 6.2", "`{0}::{1}` 需要 {2} 个实参，得到 {3}", &[&base, &member, &param_count, &args.len()]);
         }
@@ -4502,7 +4650,9 @@ impl<'a> Sema<'a> {
             let td = &self.typedefs[d as usize];
             if let Some(&ctor_fid) = td.ctors.get(&dname) {
                 let params = &self.funcs[ctor_fid].params;
-                if args.len() == params.len() {
+                // 变参构造函数（裸 `...` 或命名打包）一律走 construct 校验实参；
+                // 避免单实参调用被下面的上/下转分支抢走
+                if args.len() == params.len() || self.funcs[ctor_fid].varargs {
                     return self.construct(e, args, d, &dname);
                 }
             }
@@ -4640,11 +4790,22 @@ impl<'a> Sema<'a> {
                 }
             };
             let params: Vec<(String, Ty, Option<BorrowKind>)> = self.funcs[ctor_fid].params.clone();
+            let ctor_pack = self.funcs[ctor_fid].varargs_pack;
+            let fixed_count = if ctor_pack {
+                params.len().saturating_sub(1)
+            } else {
+                params.len()
+            };
+            let pack_elem = self.varargs_pack_elem(ctor_fid);
             if !self.arity_ok(ctor_fid, args.len()) {
-                self.err("E4031", &e.tok, "N-20", "`{0}` 的构造函数 `{1}` 需要 {2} 个实参，得到 {3}", &[&dname, &ctor_name, &params.len(), &args.len()]);
+                self.err("E4031", &e.tok, "N-20", "`{0}` 的构造函数 `{1}` 需要 {2} 个实参，得到 {3}", &[&dname, &ctor_name, &fixed_count, &args.len()]);
             }
             for (i, a) in args.iter().enumerate() {
-                let exp = params.get(i).map(|p| p.1.clone());
+                let exp = if ctor_pack && i >= fixed_count {
+                    pack_elem.clone()
+                } else {
+                    params.get(i).map(|p| p.1.clone())
+                };
                 self.check_expr(&a.k.expr, exp.as_ref());
                 if let Some(ex) = &exp {
                     self.coerce(&a.k.expr, ex, "构造实参");
