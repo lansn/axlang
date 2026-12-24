@@ -32,7 +32,7 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 | `std.sort` | `axc/std/sort.ax` | 9 | 原地堆排序 O(n log n)（ints/strings/float64s/intsAreSorted/stringsAreSorted/float64sAreSorted/searchInts/searchStrings/searchFloat64s，纯 ax） |
 | `std.filepath` | `axc/std/filepath.ax` | 12 | 路径操作（rel/join/dir/base/ext/split/clean/abs 等） |
 | `std.atomic` | `axc/std/atomic.ax` | 4 | 原子操作（addInt/loadInt/storeInt/compareAndSwapInt） |
-| `std.alloc` | `axc/std/alloc.ax` | 3 | 自定义分配器（use/reset/release：bump 静态池切换全局分配后端） |
+| `std.alloc` | `axc/std/alloc.ax` | 11 | 自定义分配器（use/reset/release：bump 静态池；arena_create/alloc/free 等：per-container 区域分配） |
 | `std.net.url` | `axc/std/net/url.ax` | 13 | URL 解析/组装/相对引用解析与百分号编解码（parseUrl/splitUrl/buildUrl/resolveUrl/urlEncode/urlDecode/queryEscape/queryUnescape/pathEscape/pathUnescape/parseQuery/queryGet/encodeQuery，纯 ax 实现） |
 | `std.flag` | `axc/std/flag.ax` | 12 | 命令行标志解析（defineBool/defineInt/defineString/parse/getBool/getInt/getString/nFlag/arg/nArg/args/cleanup，纯 ax） |
 | `std.env` | `axc/std/env.ax` | 4 | 环境变量增值（expand/clearenv/exists/all，C 原语包装） |
@@ -74,7 +74,7 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 | `std.assert` | `axc/std/assert.ax` | 4 | 测试断言（assertTrue/assertFalse/assertEqInt/assertEqStr，纯 ax） |
 | `std.db.sqlite` | `axc/std/db/sqlite.ax` | 11 | SQLite 数据库（open/exec/prepare/bindText/bindInt/step/columnText/columnInt/columnCount/finalize/close，C 原语包装，需 libsqlite3） |
 
-**合计：53 个模块，约 383 个 public 函数**
+**合计：53 个模块，约 391 个 public 函数**
 
 ---
 
@@ -538,6 +538,8 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 
 > 把全局 `ax_alloc/ax_calloc/ax_free` 的底层从 malloc/free 整体切换为静态 bump 池。
 > 适合嵌入式固定内存 / 帧循环批量回收场景：use 后池内分配零 malloc，reset 一次性 O(1) 归还。
+> 此外提供 per-container arena（arena_create/alloc/free/arr_alloc/adopt/map_alloc/map_idx_alloc/map_put），
+> 适合“批量分配、统一释放”的场景，避免碎片化 free。
 > C 层另有 `ax_alloc_set_backend`（自定义三回调）与 `ax_bump_use`（用户自备缓冲区，纯嵌入式无 malloc 场景）。
 
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
@@ -545,6 +547,14 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 | `use` | `use(size: int) -> void` | 建立全局 bump 静态池并切换分配后端（池内存由运行时一次性 malloc） | `size` (int) - 池大小（字节） | 无 |
 | `reset` | `reset() -> void` | 一次性归还全局池全部分配（O(1)，bump 下单次 free 为空操作，必须靠 reset 整体归还） | 无 | 无 |
 | `release` | `release() -> void` | 恢复默认 malloc/free 后端（池内存不随 release 释放，池上对象仍有效） | 无 | 无 |
+| `arena_create` | `arena_create() -> Arena` | 创建 per-container arena 句柄 | 无 | `Arena` - 新建的 arena 句柄 |
+| `arena_alloc` | `arena_alloc(ar: Arena, size: int) -> Arena` | 在 arena 内按 bump 指针分配 size 字节（8 字节对齐） | `ar` (Arena) - arena 句柄；`size` (int) - 分配字节数 | `Arena` - 分配到的内存指针 |
+| `arena_free` | `arena_free(ar: Arena) -> void` | 释放 arena 内全部分配并释放 arena 自身 | `ar` (Arena) - arena 句柄 | 无 |
+| `arena_arr_alloc` | `arena_arr_alloc(ar: Arena, cap: int, esz: int) -> Arena` | 在 arena 内分配 cap 个元素、每元素 esz 字节的连续缓冲区 | `ar` (Arena) - arena 句柄；`cap` (int) - 元素个数；`esz` (int) - 单元素字节数 | `Arena` - 分配到的缓冲区指针 |
+| `arena_adopt` | `arena_adopt(ar: Arena, p: Arena) -> Arena` | 把外部内存块 p 收养到 arena，随 arena_free 一次性回收 | `ar` (Arena) - arena 句柄；`p` (Arena) - 待收养的内存指针 | `Arena` - 返回被收养的指针 p |
+| `arena_map_alloc` | `arena_map_alloc(ar: Arena, cap: int) -> Arena` | 在 arena 内分配 map entries 缓冲区（cap 个条目） | `ar` (Arena) - arena 句柄；`cap` (int) - 条目容量 | `Arena` - 分配到的 entries 缓冲区指针 |
+| `arena_map_idx_alloc` | `arena_map_idx_alloc(ar: Arena, cap: int) -> int*` | 在 arena 内分配 map 开放寻址 idx 缓冲区（cap 个 int32） | `ar` (Arena) - arena 句柄；`cap` (int) - 索引容量 | `int*` - 分配到的 idx 缓冲区指针 |
+| `arena_map_put` | `arena_map_put(ar: Arena, m: Arena, k: Arena, v: Arena) -> void` | 把 key/value 放入 arena 内并关联到 map 容器 | `ar` (Arena) - arena 句柄；`m` (Arena) - map 底层存储；`k` (Arena) - key 指针；`v` (Arena) - value 指针 | 无 |
 
 语义约束：
 
