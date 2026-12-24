@@ -34,7 +34,9 @@ static int tar_parse_octal(const char* field, int len, int64_t* out) {
 }
 
 /* tar_read: 从 TAR 文件中读取下一条记录的内容。
- * 返回文件数据字节数组；文件结束或失败时返回空数组。 */
+ * 返回 int[]（int64_t 数组，每个元素存一个字节值 0-255），
+ * 与 ax 层 int[] 类型对齐（int=int64_t，元素大小 8 字节）。
+ * 文件结束或失败时返回空数组。 */
 ax_arr ax_tar_read(ax_file* f) {
     if (!f || !f->fp) {
         ax_arr empty; empty.len = 0; empty.cap = 0; empty.data = NULL;
@@ -62,10 +64,17 @@ ax_arr ax_tar_read(ax_file* f) {
     int64_t file_size = 0;
     tar_parse_octal(header + 124, 12, &file_size);
 
-    /* 读取文件数据 */
-    int64_t alloc_size = file_size > 0 ? file_size : 1;
-    uint8_t* buf = (uint8_t*)ax_alloc(alloc_size);
-    size_t data_rd = fread(buf, 1, (size_t)file_size, f->fp);
+    /* 读取原始字节到临时缓冲 */
+    int64_t alloc_count = file_size > 0 ? file_size : 1;
+    uint8_t* tmp = (uint8_t*)ax_alloc(alloc_count);
+    size_t data_rd = fread(tmp, 1, (size_t)file_size, f->fp);
+
+    /* 转换为 int64_t 数组：每个字节存为一个 int64 元素 */
+    int64_t* buf = (int64_t*)ax_alloc(alloc_count * sizeof(int64_t));
+    for (size_t i = 0; i < data_rd; i++) {
+        buf[i] = (int64_t)tmp[i];
+    }
+    ax_free(tmp);
 
     /* 跳过填充到 512 字节倍数 */
     int64_t pad = (TAR_BLOCK_SIZE - (file_size % TAR_BLOCK_SIZE)) % TAR_BLOCK_SIZE;
@@ -81,13 +90,14 @@ ax_arr ax_tar_read(ax_file* f) {
 
     ax_arr out;
     out.data = buf;
-    out.len = (int64_t)data_rd;
-    out.cap = alloc_size;
+    out.len = (int64_t)data_rd;   /* int64 元素个数 = 字节数 */
+    out.cap = alloc_count;
     return out;
 }
 
 /* tar_write: 向 TAR 文件写入一条记录。
- * header_str 为文件名，data 为文件内容。成功返回 1，失败返回 0。 */
+ * header_str 为文件名，data 为 int[]（int64_t 数组，每个元素存一个字节值 0-255）。
+ * 成功返回 1，失败返回 0。 */
 int ax_tar_write(ax_file* f, ax_str header_str, ax_arr data) {
     if (!f || !f->fp) return 0;
 
@@ -109,6 +119,7 @@ int ax_tar_write(ax_file* f, ax_str header_str, ax_arr data) {
     header[124] = '\0';
 
     /* 文件大小（八进制 ASCII，字节 124-135，共 12 字节：11 位数字 + NUL） */
+    /* data.len 是 int64 元素个数，每个元素对应 1 字节数据 */
     {
         char size_buf[12];
         int64_t size = data.len > 0 ? data.len : 0;
@@ -153,12 +164,16 @@ int ax_tar_write(ax_file* f, ax_str header_str, ax_arr data) {
     /* 写入头块 */
     if (fwrite(header, 1, TAR_BLOCK_SIZE, f->fp) != TAR_BLOCK_SIZE) return 0;
 
-    /* 写入文件数据 */
+    /* 写入文件数据：从 int64_t 数组提取每个元素的低字节写入 */
     if (data.len > 0 && data.data != NULL) {
-        if (fwrite(data.data, 1, (size_t)data.len, f->fp) != (size_t)data.len) return 0;
+        int64_t* int_data = (int64_t*)data.data;
+        for (int64_t i = 0; i < data.len; i++) {
+            uint8_t byte = (uint8_t)(int_data[i] & 0xFF);
+            if (fwrite(&byte, 1, 1, f->fp) != 1) return 0;
+        }
     }
 
-    /* 填充到 512 字节倍数 */
+    /* 填充到 512 字节倍数（按字节数 data.len 计算） */
     int64_t pad = (TAR_BLOCK_SIZE - (data.len % TAR_BLOCK_SIZE)) % TAR_BLOCK_SIZE;
     if (pad > 0) {
         char zeros[TAR_BLOCK_SIZE];

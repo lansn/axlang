@@ -192,6 +192,96 @@ ax_arr ax_regexp_split(ax_arr re, ax_str s) {
 #endif
 }
 
+/* ================================================================
+ * 纯 ax 正则引擎的 UTF-8 线性辅助（纯标准 C11，跨平台一致）
+ *
+ * 背景：ax 字符串方法 codepointAt / chars / len() 每次调用都要从头
+ * 扫描 UTF-8，循环内逐码点访问会退化为 O(n²)。正则匹配需要按码点
+ * 随机访问全文与按码点区间切片，故在此提供 3 个 O(n) 线性原语：
+ *   - ax_regexp_utf8_codepoints(s): 一次解码得到码点 int[]（O(n)）
+ *   - ax_regexp_utf8_offsets(s):    每个码点的字节偏移 int[]（n+1 项，O(n)）
+ *   - ax_regexp_slice_bytes(s,a,b): 按字节偏移 [a,b) 切片（O(切片长度)）
+ * 仅依赖 axrt 基础类型与 ax_alloc/ax_str_from_bytes，不依赖 regex.h，
+ * Windows/Linux/macOS 行为完全一致。
+ * ================================================================ */
+
+static int regexp_u8_decode(const uint8_t* p, int64_t len, int32_t* cp) {
+    if (len <= 0) return 0;
+    uint8_t c = p[0];
+    if (c < 0x80) { *cp = c; return 1; }
+    if ((c & 0xE0) == 0xC0 && len >= 2) {
+        *cp = ((int32_t)(c & 0x1F) << 6) | (int32_t)(p[1] & 0x3F);
+        return 2;
+    }
+    if ((c & 0xF0) == 0xE0 && len >= 3) {
+        *cp = ((int32_t)(c & 0x0F) << 12) | ((int32_t)(p[1] & 0x3F) << 6) |
+              (int32_t)(p[2] & 0x3F);
+        return 3;
+    }
+    if ((c & 0xF8) == 0xF0 && len >= 4) {
+        *cp = ((int32_t)(c & 0x07) << 18) | ((int32_t)(p[1] & 0x3F) << 12) |
+              ((int32_t)(p[2] & 0x3F) << 6) | (int32_t)(p[3] & 0x3F);
+        return 4;
+    }
+    *cp = 0xFFFD;
+    return 1;
+}
+
+/* 字符串 s 的 UTF-8 码点数组（长度 = 码点数） */
+ax_arr ax_regexp_utf8_codepoints(ax_str s) {
+    int64_t len = ax_str_len(s);
+    const uint8_t* data = ax_str_data(s);
+    int64_t cap = len > 0 ? len : 1;
+    int64_t* buf = (int64_t*)ax_alloc(cap * (int64_t)sizeof(int64_t));
+    int64_t n = 0;
+    int64_t i = 0;
+    while (i < len) {
+        int32_t cp = 0;
+        int k = regexp_u8_decode(data + i, len - i, &cp);
+        if (k <= 0) { cp = 0xFFFD; k = 1; }
+        buf[n++] = (int64_t)cp;
+        i += k;
+    }
+    ax_arr r;
+    r.len = n;
+    r.cap = cap;
+    r.data = buf;
+    return r;
+}
+
+/* 每个码点在原串中的字节起始偏移数组（长度 = 码点数 + 1，末项为字节长度） */
+ax_arr ax_regexp_utf8_offsets(ax_str s) {
+    int64_t len = ax_str_len(s);
+    const uint8_t* data = ax_str_data(s);
+    int64_t cap = len + 2;
+    int64_t* buf = (int64_t*)ax_alloc(cap * (int64_t)sizeof(int64_t));
+    int64_t n = 0;
+    buf[n++] = 0;
+    int64_t i = 0;
+    while (i < len) {
+        int32_t cp = 0;
+        int k = regexp_u8_decode(data + i, len - i, &cp);
+        if (k <= 0) k = 1;
+        i += k;
+        buf[n++] = i;
+    }
+    ax_arr r;
+    r.len = n;
+    r.cap = cap;
+    r.data = buf;
+    return r;
+}
+
+/* 按字节偏移 [from, to) 截取子串，越界自动钳制 */
+ax_str ax_regexp_slice_bytes(ax_str s, int64_t from, int64_t to) {
+    int64_t len = ax_str_len(s);
+    if (from < 0) from = 0;
+    if (to > len) to = len;
+    if (from >= to) return ax_str_empty();
+    const uint8_t* data = ax_str_data(s);
+    return ax_str_from_bytes(data + from, to - from);
+}
+
 /* 显式释放：只释放 regex_t 本体（regfree + ax_free）。句柄包装块由
    作用域自动 drop 释放（Phase 3：标量元素数组可安全 drop）——两者
    释放不同的分配，显式 free 与自动 drop 共存不双重释放。 */

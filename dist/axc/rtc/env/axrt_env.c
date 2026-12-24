@@ -4,6 +4,9 @@
 
 #include "axrt.h"
 #include "axrt_internal.h"
+#if defined(_WIN32)
+#include <wchar.h>   /* wcslen：遍历宽字符环境块 */
+#endif
 
 /* ---------------- env_expand：展开 $VAR 和 ${VAR} ---------------- */
 
@@ -80,36 +83,56 @@ ax_str ax_env_expand(ax_str s) {
 
 int ax_env_clearenv(void) {
 #if defined(_WIN32)
-    /* Windows 没有 clearenv，需要遍历 _environ 并逐个删除 */
-    char **env = _environ;
-    /* 先收集所有变量名，避免在遍历时修改 _environ 导致问题 */
-    /* 简单做法：逐个读取并删除（_environ 会随 _putenv 变化，但通常可行） */
-    for (char **p = env; p && *p; ) {
-        char *eq = strchr(*p, '=');
-        if (eq) {
-            size_t namelen = (size_t)(eq - *p);
-            char *namebuf = (char*)malloc(namelen + 1);
-            if (namebuf) {
-                memcpy(namebuf, *p, namelen);
-                namebuf[namelen] = 0;
-                /* 构造 "NAME=" 以删除 */
-                size_t buflen = namelen + 2;
-                char *delbuf = (char*)malloc(buflen);
-                if (delbuf) {
-                    memcpy(delbuf, namebuf, namelen);
-                    delbuf[namelen] = '=';
-                    delbuf[namelen + 1] = 0;
-                    _putenv(delbuf);
-                    ax_free(delbuf);
-                }
-                ax_free(namebuf);
-            }
-            /* 删除后 _environ 可能变化，从头重新开始（简单但低效，正确） */
-            p = _environ;
-        } else {
-            p++;
-        }
+    /* Windows 无 clearenv：先快照宽字符环境块的变量名（跳过 '=' 开头的盘符当前目录项），
+       再逐个删除 Win32 环境变量并同步清空 CRT 环境块（与 ax_os_environ/ax_os_setenv 保持一致）。 */
+    wchar_t* env = GetEnvironmentStringsW();
+    if (!env) return 0;
+    int cap = 64;
+    int cnt = 0;
+    wchar_t** names = (wchar_t**)malloc((size_t)cap * sizeof(wchar_t*));
+    if (!names) {
+        FreeEnvironmentStringsW(env);
+        return 1;
     }
+    const wchar_t* p = env;
+    while (*p) {
+        int len = (int)wcslen(p);
+        if (p[0] != L'=') {
+            const wchar_t* eq = wcschr(p, L'=');
+            int nlen = eq ? (int)(eq - p) : len;
+            if (nlen > 0) {
+                if (cnt >= cap) {
+                    int ncap = cap * 2;
+                    wchar_t** nn = (wchar_t**)realloc(names, (size_t)ncap * sizeof(wchar_t*));
+                    if (!nn) break;
+                    names = nn;
+                    cap = ncap;
+                }
+                wchar_t* copy = (wchar_t*)malloc(((size_t)nlen + 1) * sizeof(wchar_t));
+                if (copy) {
+                    memcpy(copy, p, (size_t)nlen * sizeof(wchar_t));
+                    copy[nlen] = L'\0';
+                    names[cnt++] = copy;
+                }
+            }
+        }
+        p += len + 1;
+    }
+    FreeEnvironmentStringsW(env);
+    for (int i = 0; i < cnt; i++) {
+        SetEnvironmentVariableW(names[i], NULL);
+        size_t nl = wcslen(names[i]);
+        wchar_t* kv = (wchar_t*)malloc((nl + 2) * sizeof(wchar_t));
+        if (kv) {
+            memcpy(kv, names[i], nl * sizeof(wchar_t));
+            kv[nl] = L'=';
+            kv[nl + 1] = L'\0';
+            _wputenv(kv);
+            free(kv);
+        }
+        free(names[i]);
+    }
+    free(names);
     return 0;
 #else
     /* Unix/POSIX：使用 clearenv()（POSIX.1-2008） */

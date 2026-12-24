@@ -246,7 +246,8 @@ int ax_signal_kill(int pid, int signum);
 int ax_signal_sigprocmask(int how, ax_arr set, ax_arr old_set);
 
 /* ================================================================
- * regexp 模块（对标 Go regexp，C regex.h POSIX）
+ * regexp 模块（纯 ax 正则引擎，UTF-8 线性辅助原语）
+ * 旧 POSIX 包装保留声明以兼容既有链接目标，新 ax 层不再调用
  * ================================================================ */
 
 ax_arr ax_regexp_compile(ax_str pattern);
@@ -256,6 +257,11 @@ ax_arr ax_regexp_find_index(ax_arr re, ax_str s);
 ax_str ax_regexp_replace(ax_arr re, ax_str s, ax_str replacement);
 ax_arr ax_regexp_split(ax_arr re, ax_str s);
 void ax_regexp_free(ax_arr re);
+
+/* 纯 ax 正则引擎的 UTF-8 线性辅助（跨平台，axrt_regexp.c） */
+ax_arr ax_regexp_utf8_codepoints(ax_str s);
+ax_arr ax_regexp_utf8_offsets(ax_str s);
+ax_str ax_regexp_slice_bytes(ax_str s, int64_t from, int64_t to);
 
 /* ================================================================
  * compress.gzip 子模块（对标 Go compress/gzip，RFC 1952，zlib）

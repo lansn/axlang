@@ -1031,7 +1031,14 @@ int ax_str_is_alnum(ax_str s) {
 ax_str ax_str_join(ax_str sep, ax_str* parts, int64_t n) {
     if (n <= 0) return ax_str_empty();
     int64_t sepl = ax_str_len(sep);
+    uint8_t sep_buf[AX_STR_SSO_MAX];
     const uint8_t* sepd = ax_str_data(sep);
+    /* ax_str_data 对按值传入的 s 返回其栈内副本的 buf 地址；SSO 分隔符必须
+     * 立即拷贝到稳定缓冲，避免循环内 ax_str_data(parts[i]) 复用同一栈槽。 */
+    if (sepl > 0 && sepl <= AX_STR_SSO_MAX) {
+        memcpy(sep_buf, sepd, (size_t)sepl);
+        sepd = sep_buf;
+    }
     int64_t total = 0;
     for (int64_t i = 0; i < n; i++) {
         total += ax_str_len(parts[i]);
@@ -1062,7 +1069,12 @@ ax_str ax_str_join(ax_str sep, ax_str* parts, int64_t n) {
 ax_str ax_str_join_arena(ax_arena* ar, ax_str sep, ax_str* parts, int64_t n) {
     if (n <= 0) return ax_str_empty();
     int64_t sepl = ax_str_len(sep);
+    uint8_t sep_buf[AX_STR_SSO_MAX];
     const uint8_t* sepd = ax_str_data(sep);
+    if (sepl > 0 && sepl <= AX_STR_SSO_MAX) {
+        memcpy(sep_buf, sepd, (size_t)sepl);
+        sepd = sep_buf;
+    }
     int64_t total = 0;
     for (int64_t i = 0; i < n; i++) {
         total += ax_str_len(parts[i]);
