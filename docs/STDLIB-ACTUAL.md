@@ -55,6 +55,7 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 | `std.hash` | `axc/std/hash.ax` | 10 | 哈希算法（adler32/crc32/crc64/fnv32/fnv64 及其 Update/String 变体，纯 ax） |
 | `std.math.cmp` | `axc/std/math/cmp.ax` | 2 | 有序值比较（compare/less，C 原语包装） |
 | `std.encoding.base32` | `axc/std/encoding/base32.ax` | 2 | Base32 编解码（encode/decode，纯 ax） |
+| `std.encoding.binary` | `axc/std/encoding/binary.ax` | 20 | 二进制读写（size/putUint*/getUint*/putInt*/getInt*/putUvarint/getUvarint/uvarintSize/putVarint/getVarint/varintSize，纯 ax，对标 Go encoding/binary） |
 | `std.encoding.xml` | `axc/std/encoding/xml.ax` | 15 | XML 序列化与文本工具（marshal/unmarshal/escape/escapeText/unescape/valid/cdata/wrap/parseAttrs/stripTags + 内部辅助，纯 ax + 对象级 C 原语） |
 | `std.path` | `axc/std/path.ax` | 6 | 斜杠分隔路径操作（join/dir/base/ext/clean/isAbs，纯 ax） |
 | `std.locale` | `axc/std/locale.ax` | 2 | 本地化（setlocale/localeconv，C 原语包装） |
@@ -69,6 +70,7 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 | `std.compress.zip` | `axc/std/compress/zip.ax` | 3 | ZIP 归档（open/read/close，C 原语包装，stub） |
 | `std.compress.tar` | `axc/std/compress/tar.ax` | 2 | TAR 归档（read/write，C 原语包装，stub） |
 | `std.math.big` | `axc/std/math/big.ax` | 14 | 任意精度整数（bigStripSign/bigStripLeadingZeros/bigCmpAbs/bigAddAbs/bigSubAbs/bigMulAbs/bigDivAbs/bigSignOf/add/mul/div/mod/bigModAbs/gcd，纯 ax） |
+| `std.math.bits` | `axc/std/math/bits.ax` | 47 | 整数位操作（leadingZeros/trailingZeros/onesCount/bitLen/bitsSize/reverse/reverseBytes/rotateLeft/rotateRight 的 8/16/32/64 位变体，以及 add/sub/mul 溢出检测，纯 ax，对标 Go math/bits） |
 | `std.iter` | `axc/std/iter.ax` | 4 | 迭代器（seq/rangeSeq/mapIter/filter，纯 ax） |
 | `std.net.http` | `axc/std/net/http.ax` | 4 | HTTP/HTTPS 客户端（get/post/getStatus/postStatus，纯 ax，依赖 std.net.socket + std.crypto.tls） |
 | `std.net.socket` | `axc/std/net/socket.ax` | 4 | TCP Socket（connect/send/recv/close，C 原语包装） |
@@ -77,7 +79,7 @@ axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子�
 | `std.assert` | `axc/std/assert.ax` | 4 | 测试断言（assertTrue/assertFalse/assertEqInt/assertEqStr，纯 ax） |
 | `std.db.sqlite` | `axc/std/db/sqlite.ax` | 11 | SQLite 数据库（open/exec/prepare/bindText/bindInt/step/columnText/columnInt/columnCount/finalize/close，C 原语包装，需 libsqlite3） |
 
-**合计：55 个模块，约 408 个 public 函数**
+**合计：58 个模块（STDLIB_MODULES 计数），约 590 个 public 函数（概览表求和基准）**
 
 ---
 

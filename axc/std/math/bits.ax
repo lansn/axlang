@@ -1,0 +1,813 @@
+/**
+ * axc/std/math/bits.ax —— axlang 标准库 math.bits 子模块（纯 ax 实现，无 extern "C"）
+ *
+ * [EXT] 扩展标准库：基本可用，按需 import。
+ *
+ * 对标 Go math/bits：整数位操作，包括前导零/尾随零/人口数（OnesCount）、
+ * 位长度、位大小、位反转、字节序反转、循环移位，以及带进位/借位的加减乘。
+ * 纯 ax 实现：仅依赖 int 类型、位运算、比较与循环，无需 C 原语包装，
+ * 无需修改编译器 Rust 源码。
+ *
+ * ax int 默认为 64 位有符号整数，按补码位模式操作。所有函数对输入值
+ * 先按目标位宽掩码（x & 0xFF / 0xFFFF / 0xFFFFFFFF），因此传入超出位宽
+ * 的值会被截断为该位宽的低位位模式。
+ *
+ * 加减乘的进位/借位/溢出标志采用“有符号溢出”指示（两进制补码环绕语义）：
+ * c = 1 表示运算结果超出 int64 有符号范围。如需无符号进位，请先将输入
+ * 掩码到目标位宽再判断。
+ *
+ * 导出函数命名采用 camelCase 风格，带位宽后缀，如 leadingZeros32 / onesCount64。
+ * ax 代码中通过 std.math.bits.leadingZeros64(...) 调用模块级函数。
+ *
+ * 修订日期：2026-12-24 —— 新建：参照 Go math/bits 实现整数位操作。
+ */
+
+// ---------- 位宽常量 ----------
+
+const IntSize = 64
+
+// ---------- 内部辅助：按位宽掩码 ----------
+
+/**
+ * 函数名：mask8
+ * 功能：返回 x 的 8 位低位位模式（0..255）
+ * 输入参数：x (int)
+ * 输出参数：int
+ */
+int mask8(int x) {
+    return x & 0xFF
+}
+
+/**
+ * 函数名：mask16
+ * 功能：返回 x 的 16 位低位位模式（0..65535）
+ * 输入参数：x (int)
+ * 输出参数：int
+ */
+int mask16(int x) {
+    return x & 0xFFFF
+}
+
+/**
+ * 函数名：mask32
+ * 功能：返回 x 的 32 位低位位模式（0..2^32-1）
+ * 输入参数：x (int)
+ * 输出参数：int
+ */
+int mask32(int x) {
+    return x & 0xFFFFFFFF
+}
+
+// ---------- LeadingZeros（前导零） ----------
+
+/**
+ * 函数名：leadingZeros64
+ * 功能：返回 64 位整数 x 的前导零位数；x = 0 时返回 64
+ * 输入参数：x (int)
+ * 输出参数：int - 前导零位数（0..64）
+ */
+int leadingZeros64(int x) {
+    if x == 0 {
+        return 64
+    }
+    if x < 0 {
+        return 0
+    }
+    int n = 1
+    for i in 0..62 {
+        int threshold = 1 << (62 - i)
+        if x >= threshold {
+            return n
+        }
+        n = n + 1
+    }
+    return 63
+}
+
+/**
+ * 函数名：leadingZeros32
+ * 功能：返回 32 位整数 x 的前导零位数；x = 0 时返回 32
+ * 输入参数：x (int)
+ * 输出参数：int - 前导零位数（0..32）
+ */
+int leadingZeros32(int x) {
+    return leadingZeros64(mask32(x)) - 32
+}
+
+/**
+ * 函数名：leadingZeros16
+ * 功能：返回 16 位整数 x 的前导零位数；x = 0 时返回 16
+ * 输入参数：x (int)
+ * 输出参数：int - 前导零位数（0..16）
+ */
+int leadingZeros16(int x) {
+    return leadingZeros64(mask16(x)) - 48
+}
+
+/**
+ * 函数名：leadingZeros8
+ * 功能：返回 8 位整数 x 的前导零位数；x = 0 时返回 8
+ * 输入参数：x (int)
+ * 输出参数：int - 前导零位数（0..8）
+ */
+int leadingZeros8(int x) {
+    return leadingZeros64(mask8(x)) - 56
+}
+
+/**
+ * 函数名：leadingZeros
+ * 功能：返回 int（64 位）整数 x 的前导零位数，等同于 leadingZeros64
+ * 输入参数：x (int)
+ * 输出参数：int - 前导零位数（0..64）
+ */
+int leadingZeros(int x) {
+    return leadingZeros64(x)
+}
+
+// ---------- TrailingZeros（尾随零） ----------
+
+/**
+ * 函数名：trailingZeros64
+ * 功能：返回 64 位整数 x 的尾随零位数；x = 0 时返回 64
+ * 输入参数：x (int)
+ * 输出参数：int - 尾随零位数（0..64）
+ */
+int trailingZeros64(int x) {
+    if x == 0 {
+        return 64
+    }
+    for n in 0..64 {
+        if (x >> n) & 1 != 0 {
+            return n
+        }
+    }
+    return 64
+}
+
+/**
+ * 函数名：trailingZeros32
+ * 功能：返回 32 位整数 x 的尾随零位数；x = 0 时返回 32
+ * 输入参数：x (int)
+ * 输出参数：int - 尾随零位数（0..32）
+ */
+int trailingZeros32(int x) {
+    int v = mask32(x)
+    if v == 0 {
+        return 32
+    }
+    return trailingZeros64(v)
+}
+
+/**
+ * 函数名：trailingZeros16
+ * 功能：返回 16 位整数 x 的尾随零位数；x = 0 时返回 16
+ * 输入参数：x (int)
+ * 输出参数：int - 尾随零位数（0..16）
+ */
+int trailingZeros16(int x) {
+    int v = mask16(x)
+    if v == 0 {
+        return 16
+    }
+    return trailingZeros64(v)
+}
+
+/**
+ * 函数名：trailingZeros8
+ * 功能：返回 8 位整数 x 的尾随零位数；x = 0 时返回 8
+ * 输入参数：x (int)
+ * 输出参数：int - 尾随零位数（0..8）
+ */
+int trailingZeros8(int x) {
+    int v = mask8(x)
+    if v == 0 {
+        return 8
+    }
+    return trailingZeros64(v)
+}
+
+/**
+ * 函数名：trailingZeros
+ * 功能：返回 int（64 位）整数 x 的尾随零位数，等同于 trailingZeros64
+ * 输入参数：x (int)
+ * 输出参数：int - 尾随零位数（0..64）
+ */
+int trailingZeros(int x) {
+    return trailingZeros64(x)
+}
+
+// ---------- OnesCount（人口数 / 二进制中 1 的个数） ----------
+
+/**
+ * 函数名：onesCount64
+ * 功能：返回 64 位整数 x 中二进制 1 的个数
+ * 输入参数：x (int)
+ * 输出参数：int - 1 的个数（0..64）
+ */
+int onesCount64(int x) {
+    int n = 0
+    for i in 0..64 {
+        if (x >> i) & 1 != 0 {
+            n = n + 1
+        }
+    }
+    return n
+}
+
+/**
+ * 函数名：onesCount32
+ * 功能：返回 32 位整数 x 中二进制 1 的个数
+ * 输入参数：x (int)
+ * 输出参数：int - 1 的个数（0..32）
+ */
+int onesCount32(int x) {
+    return onesCount64(mask32(x))
+}
+
+/**
+ * 函数名：onesCount16
+ * 功能：返回 16 位整数 x 中二进制 1 的个数
+ * 输入参数：x (int)
+ * 输出参数：int - 1 的个数（0..16）
+ */
+int onesCount16(int x) {
+    return onesCount64(mask16(x))
+}
+
+/**
+ * 函数名：onesCount8
+ * 功能：返回 8 位整数 x 中二进制 1 的个数
+ * 输入参数：x (int)
+ * 输出参数：int - 1 的个数（0..8）
+ */
+int onesCount8(int x) {
+    return onesCount64(mask8(x))
+}
+
+/**
+ * 函数名：onesCount
+ * 功能：返回 int（64 位）整数 x 中二进制 1 的个数，等同于 onesCount64
+ * 输入参数：x (int)
+ * 输出参数：int - 1 的个数（0..64）
+ */
+int onesCount(int x) {
+    return onesCount64(x)
+}
+
+// ---------- BitLen / BitSize（位长度与位大小） ----------
+
+/**
+ * 函数名：bitLen64
+ * 功能：返回 64 位整数 x 的最小位长度（能表示 x 所需的位数）；x = 0 时返回 0
+ * 输入参数：x (int)
+ * 输出参数：int - 位长度（0..64）
+ */
+int bitLen64(int x) {
+    if x == 0 {
+        return 0
+    }
+    return 64 - leadingZeros64(x)
+}
+
+/**
+ * 函数名：bitLen32
+ * 功能：返回 32 位整数 x 的最小位长度；x = 0 时返回 0
+ * 输入参数：x (int)
+ * 输出参数：int - 位长度（0..32）
+ */
+int bitLen32(int x) {
+    int v = mask32(x)
+    if v == 0 {
+        return 0
+    }
+    return 64 - leadingZeros64(v)
+}
+
+/**
+ * 函数名：bitLen16
+ * 功能：返回 16 位整数 x 的最小位长度；x = 0 时返回 0
+ * 输入参数：x (int)
+ * 输出参数：int - 位长度（0..16）
+ */
+int bitLen16(int x) {
+    int v = mask16(x)
+    if v == 0 {
+        return 0
+    }
+    return 64 - leadingZeros64(v)
+}
+
+/**
+ * 函数名：bitLen8
+ * 功能：返回 8 位整数 x 的最小位长度；x = 0 时返回 0
+ * 输入参数：x (int)
+ * 输出参数：int - 位长度（0..8）
+ */
+int bitLen8(int x) {
+    int v = mask8(x)
+    if v == 0 {
+        return 0
+    }
+    return 64 - leadingZeros64(v)
+}
+
+/**
+ * 函数名：bitLen
+ * 功能：返回 int（64 位）整数 x 的最小位长度，等同于 bitLen64
+ * 输入参数：x (int)
+ * 输出参数：int - 位长度（0..64）
+ */
+int bitLen(int x) {
+    return bitLen64(x)
+}
+
+/**
+ * 函数名：bitsSize64
+ * 功能：返回 64 位整数的位大小（恒为 64）
+ * 输入参数：无
+ * 输出参数：int - 64
+ */
+int bitsSize64() {
+    return 64
+}
+
+/**
+ * 函数名：bitsSize32
+ * 功能：返回 32 位整数的位大小（恒为 32）
+ * 输入参数：无
+ * 输出参数：int - 32
+ */
+int bitsSize32() {
+    return 32
+}
+
+/**
+ * 函数名：bitsSize16
+ * 功能：返回 16 位整数的位大小（恒为 16）
+ * 输入参数：无
+ * 输出参数：int - 16
+ */
+int bitsSize16() {
+    return 16
+}
+
+/**
+ * 函数名：bitsSize8
+ * 功能：返回 8 位整数的位大小（恒为 8）
+ * 输入参数：无
+ * 输出参数：int - 8
+ */
+int bitsSize8() {
+    return 8
+}
+
+/**
+ * 函数名：bitsSize
+ * 功能：返回 int（64 位）整数的位大小，等同于 bitsSize64
+ * 输入参数：无
+ * 输出参数：int - 64
+ */
+int bitsSize() {
+    return 64
+}
+
+// ---------- Reverse（位反转） ----------
+
+/**
+ * 函数名：reverse64
+ * 功能：返回 64 位整数 x 的位反转（bit i 移到 bit 63-i）
+ * 输入参数：x (int)
+ * 输出参数：int - 位反转后的值
+ */
+int reverse64(int x) {
+    int result = 0
+    for i in 0..64 {
+        int bit = (x >> i) & 1
+        int pos = i
+        // bit i 移到 pos = 63 - i
+        pos = 63 - i
+        if bit != 0 {
+            result = result | (1 << pos)
+        }
+    }
+    return result
+}
+
+/**
+ * 函数名：reverse32
+ * 功能：返回 32 位整数 x 的位反转（bit i 移到 bit 31-i），高 32 位清零
+ * 输入参数：x (int)
+ * 输出参数：int - 位反转后的值
+ */
+int reverse32(int x) {
+    int v = mask32(x)
+    int result = 0
+    for i in 0..32 {
+        int bit = (v >> i) & 1
+        int pos = 31 - i
+        if bit != 0 {
+            result = result | (1 << pos)
+        }
+    }
+    return result
+}
+
+/**
+ * 函数名：reverse16
+ * 功能：返回 16 位整数 x 的位反转（bit i 移到 bit 15-i），高 48 位清零
+ * 输入参数：x (int)
+ * 输出参数：int - 位反转后的值
+ */
+int reverse16(int x) {
+    int v = mask16(x)
+    int result = 0
+    for i in 0..16 {
+        int bit = (v >> i) & 1
+        int pos = 15 - i
+        if bit != 0 {
+            result = result | (1 << pos)
+        }
+    }
+    return result
+}
+
+/**
+ * 函数名：reverse8
+ * 功能：返回 8 位整数 x 的位反转（bit i 移到 bit 7-i），高 56 位清零
+ * 输入参数：x (int)
+ * 输出参数：int - 位反转后的值
+ */
+int reverse8(int x) {
+    int v = mask8(x)
+    int result = 0
+    for i in 0..8 {
+        int bit = (v >> i) & 1
+        int pos = 7 - i
+        if bit != 0 {
+            result = result | (1 << pos)
+        }
+    }
+    return result
+}
+
+/**
+ * 函数名：reverse
+ * 功能：返回 int（64 位）整数 x 的位反转，等同于 reverse64
+ * 输入参数：x (int)
+ * 输出参数：int - 位反转后的值
+ */
+int reverse(int x) {
+    return reverse64(x)
+}
+
+// ---------- ReverseBytes（字节序反转） ----------
+
+/**
+ * 函数名：reverseBytes64
+ * 功能：返回 64 位整数 x 的字节序反转（b0 b1 ... b7 -> b7 b6 ... b0）
+ * 输入参数：x (int)
+ * 输出参数：int - 字节序反转后的值
+ */
+int reverseBytes64(int x) {
+    int b0 = (x >> 0) & 0xFF
+    int b1 = (x >> 8) & 0xFF
+    int b2 = (x >> 16) & 0xFF
+    int b3 = (x >> 24) & 0xFF
+    int b4 = (x >> 32) & 0xFF
+    int b5 = (x >> 40) & 0xFF
+    int b6 = (x >> 48) & 0xFF
+    int b7 = (x >> 56) & 0xFF
+    return (b0 << 56) | (b1 << 48) | (b2 << 40) | (b3 << 32) |
+           (b4 << 24) | (b5 << 16) | (b6 << 8) | b7
+}
+
+/**
+ * 函数名：reverseBytes32
+ * 功能：返回 32 位整数 x 的字节序反转，高 32 位清零
+ * 输入参数：x (int)
+ * 输出参数：int - 字节序反转后的值
+ */
+int reverseBytes32(int x) {
+    int v = mask32(x)
+    int b0 = (v >> 0) & 0xFF
+    int b1 = (v >> 8) & 0xFF
+    int b2 = (v >> 16) & 0xFF
+    int b3 = (v >> 24) & 0xFF
+    return (b0 << 24) | (b1 << 16) | (b2 << 8) | b3
+}
+
+/**
+ * 函数名：reverseBytes16
+ * 功能：返回 16 位整数 x 的字节序反转，高 48 位清零
+ * 输入参数：x (int)
+ * 输出参数：int - 字节序反转后的值
+ */
+int reverseBytes16(int x) {
+    int v = mask16(x)
+    int b0 = (v >> 0) & 0xFF
+    int b1 = (v >> 8) & 0xFF
+    return (b0 << 8) | b1
+}
+
+/**
+ * 函数名：reverseBytes
+ * 功能：返回 int（64 位）整数 x 的字节序反转，等同于 reverseBytes64
+ * 输入参数：x (int)
+ * 输出参数：int - 字节序反转后的值
+ */
+int reverseBytes(int x) {
+    return reverseBytes64(x)
+}
+
+// ---------- RotateLeft / RotateRight（循环移位） ----------
+
+/**
+ * 函数名：rotateLeft64
+ * 功能：返回 64 位整数 x 循环左移 k 位（k 取 k & 63）
+ * 输入参数：x (int) - 待移位值；k (int) - 移位位数
+ * 输出参数：int - 循环左移后的值
+ */
+int rotateLeft64(int x, int k) {
+    k = k & 63
+    if k == 0 {
+        return x
+    }
+    int result = 0
+    for i in 0..64 {
+        int bit = (x >> i) & 1
+        int pos = i + k
+        if pos >= 64 {
+            pos = pos - 64
+        }
+        if bit != 0 {
+            result = result | (1 << pos)
+        }
+    }
+    return result
+}
+
+/**
+ * 函数名：rotateLeft32
+ * 功能：返回 32 位整数 x 循环左移 k 位（k 取 k & 31），高 32 位清零
+ * 输入参数：x (int) - 待移位值；k (int) - 移位位数
+ * 输出参数：int - 循环左移后的值
+ */
+int rotateLeft32(int x, int k) {
+    int v = mask32(x)
+    k = k & 31
+    if k == 0 {
+        return v
+    }
+    int result = 0
+    for i in 0..32 {
+        int bit = (v >> i) & 1
+        int pos = i + k
+        if pos >= 32 {
+            pos = pos - 32
+        }
+        if bit != 0 {
+            result = result | (1 << pos)
+        }
+    }
+    return result
+}
+
+/**
+ * 函数名：rotateLeft16
+ * 功能：返回 16 位整数 x 循环左移 k 位（k 取 k & 15），高 48 位清零
+ * 输入参数：x (int) - 待移位值；k (int) - 移位位数
+ * 输出参数：int - 循环左移后的值
+ */
+int rotateLeft16(int x, int k) {
+    int v = mask16(x)
+    k = k & 15
+    if k == 0 {
+        return v
+    }
+    int result = 0
+    for i in 0..16 {
+        int bit = (v >> i) & 1
+        int pos = i + k
+        if pos >= 16 {
+            pos = pos - 16
+        }
+        if bit != 0 {
+            result = result | (1 << pos)
+        }
+    }
+    return result
+}
+
+/**
+ * 函数名：rotateLeft8
+ * 功能：返回 8 位整数 x 循环左移 k 位（k 取 k & 7），高 56 位清零
+ * 输入参数：x (int) - 待移位值；k (int) - 移位位数
+ * 输出参数：int - 循环左移后的值
+ */
+int rotateLeft8(int x, int k) {
+    int v = mask8(x)
+    k = k & 7
+    if k == 0 {
+        return v
+    }
+    int result = 0
+    for i in 0..8 {
+        int bit = (v >> i) & 1
+        int pos = i + k
+        if pos >= 8 {
+            pos = pos - 8
+        }
+        if bit != 0 {
+            result = result | (1 << pos)
+        }
+    }
+    return result
+}
+
+/**
+ * 函数名：rotateLeft
+ * 功能：返回 int（64 位）整数 x 循环左移 k 位，等同于 rotateLeft64
+ * 输入参数：x (int) - 待移位值；k (int) - 移位位数
+ * 输出参数：int - 循环左移后的值
+ */
+int rotateLeft(int x, int k) {
+    return rotateLeft64(x, k)
+}
+
+/**
+ * 函数名：rotateRight64
+ * 功能：返回 64 位整数 x 循环右移 k 位（k 取 k & 63）
+ * 输入参数：x (int) - 待移位值；k (int) - 移位位数
+ * 输出参数：int - 循环右移后的值
+ */
+int rotateRight64(int x, int k) {
+    k = k & 63
+    if k == 0 {
+        return x
+    }
+    int result = 0
+    for i in 0..64 {
+        int bit = (x >> i) & 1
+        int pos = i - k
+        if pos < 0 {
+            pos = pos + 64
+        }
+        if bit != 0 {
+            result = result | (1 << pos)
+        }
+    }
+    return result
+}
+
+/**
+ * 函数名：rotateRight32
+ * 功能：返回 32 位整数 x 循环右移 k 位（k 取 k & 31），高 32 位清零
+ * 输入参数：x (int) - 待移位值；k (int) - 移位位数
+ * 输出参数：int - 循环右移后的值
+ */
+int rotateRight32(int x, int k) {
+    int v = mask32(x)
+    k = k & 31
+    if k == 0 {
+        return v
+    }
+    int result = 0
+    for i in 0..32 {
+        int bit = (v >> i) & 1
+        int pos = i - k
+        if pos < 0 {
+            pos = pos + 32
+        }
+        if bit != 0 {
+            result = result | (1 << pos)
+        }
+    }
+    return result
+}
+
+/**
+ * 函数名：rotateRight16
+ * 功能：返回 16 位整数 x 循环右移 k 位（k 取 k & 15），高 48 位清零
+ * 输入参数：x (int) - 待移位值；k (int) - 移位位数
+ * 输出参数：int - 循环右移后的值
+ */
+int rotateRight16(int x, int k) {
+    int v = mask16(x)
+    k = k & 15
+    if k == 0 {
+        return v
+    }
+    int result = 0
+    for i in 0..16 {
+        int bit = (v >> i) & 1
+        int pos = i - k
+        if pos < 0 {
+            pos = pos + 16
+        }
+        if bit != 0 {
+            result = result | (1 << pos)
+        }
+    }
+    return result
+}
+
+/**
+ * 函数名：rotateRight8
+ * 功能：返回 8 位整数 x 循环右移 k 位（k 取 k & 7），高 56 位清零
+ * 输入参数：x (int) - 待移位值；k (int) - 移位位数
+ * 输出参数：int - 循环右移后的值
+ */
+int rotateRight8(int x, int k) {
+    int v = mask8(x)
+    k = k & 7
+    if k == 0 {
+        return v
+    }
+    int result = 0
+    for i in 0..8 {
+        int bit = (v >> i) & 1
+        int pos = i - k
+        if pos < 0 {
+            pos = pos + 8
+        }
+        if bit != 0 {
+            result = result | (1 << pos)
+        }
+    }
+    return result
+}
+
+/**
+ * 函数名：rotateRight
+ * 功能：返回 int（64 位）整数 x 循环右移 k 位，等同于 rotateRight64
+ * 输入参数：x (int) - 待移位值；k (int) - 移位位数
+ * 输出参数：int - 循环右移后的值
+ */
+int rotateRight(int x, int k) {
+    return rotateRight64(x, k)
+}
+
+// ---------- Add / Sub / Mul（带溢出检测的加减乘） ----------
+
+/**
+ * 函数名：add
+ * 功能：返回 [sum, carry]，其中 sum = x + y + carry（两进制补码环绕），
+ * carry = 1 表示有符号溢出（结果超出 int64 范围）
+ * 输入参数：x (int)；y (int)；carry (int) - 进位，0 或 1
+ * 输出参数：int[] - [sum, carry]
+ */
+int[] add(int x, int y, int carry) {
+    int sum = x + y + carry
+    int c = 0
+    if carry == 0 {
+        if (x > 0 && y > 0 && sum < 0) || (x < 0 && y < 0 && sum > 0) {
+            c = 1
+        }
+    } else {
+        if (x > 0 && y > 0 && sum < 0) || (x < 0 && y < 0 && sum >= 0) {
+            c = 1
+        }
+    }
+    return [sum, c]
+}
+
+/**
+ * 函数名：sub
+ * 功能：返回 [diff, borrow]，其中 diff = x - y - borrow（两进制补码环绕），
+ * borrow = 1 表示有符号溢出（结果超出 int64 范围）
+ * 输入参数：x (int)；y (int)；borrow (int) - 借位，0 或 1
+ * 输出参数：int[] - [diff, borrow]
+ */
+int[] sub(int x, int y, int borrow) {
+    int diff = x - y - borrow
+    int b = 0
+    if borrow == 0 {
+        if (x > 0 && y < 0 && diff < 0) || (x < 0 && y > 0 && diff > 0) {
+            b = 1
+        }
+    } else {
+        if (x > 0 && y < 0 && diff < 0) || (x < 0 && y > 0 && diff >= 0) {
+            b = 1
+        }
+    }
+    return [diff, b]
+}
+
+/**
+ * 函数名：mul
+ * 功能：返回 [hi, lo]，其中 lo = x * y 的低 64 位（两进制补码环绕），
+ * hi = 1 表示有符号溢出（乘积超出 int64 范围，高位被截断）
+ * 输入参数：x (int)；y (int)
+ * 输出参数：int[] - [hi, lo]
+ */
+int[] mul(int x, int y) {
+    int lo = x * y
+    int hi = 0
+    if x != 0 && y != 0 {
+        // 无溢出时 lo / x == y；溢出时通常不相等（作为溢出指示）
+        if lo / x != y {
+            hi = 1
+        }
+    }
+    return [hi, lo]
+}
