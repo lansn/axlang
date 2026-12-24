@@ -1,0 +1,127 @@
+// tests/core/run/ring_test.ax —— container.ring 模块测试
+// 验证：RingNew/Len/Next/Prev/Link/Unlink/Move/Each
+import std.container.ring
+
+// 回调：每个节点访问时累计计数
+int visitCount = 0
+void visit(Ring r) {
+    visitCount = visitCount + 1
+}
+
+int main() {
+    // ---------- 1. RingNew 创建 5 节点环 ----------
+    Ring r = std.container.ring.RingNew(5)
+    if r == null {
+        println("FAIL: RingNew(5) returned null")
+        return 1
+    }
+    int n = r.len()
+    println("len=")
+    println(n)
+    if n != 5 {
+        println("FAIL: expected len 5, got ")
+        println(n)
+        return 1
+    }
+    println("PASS: RingNew(5) len=5")
+
+    // ---------- 2. 单节点环 ----------
+    Ring one = std.container.ring.RingNew(1)
+    if one == null {
+        println("FAIL: RingNew(1) returned null")
+        return 1
+    }
+    if one.len() != 1 {
+        println("FAIL: single node len should be 1")
+        return 1
+    }
+    Ring nxt = one.next()
+    Ring prv = one.prev()
+    if nxt == null || prv == null {
+        println("FAIL: single node next/prev should not be null")
+        return 1
+    }
+    // 单节点环：next/prev 指向自身（比较引用）
+    if nxt != one || prv != one {
+        println("FAIL: single node next/prev should point to self")
+        return 1
+    }
+    println("PASS: single node ring ok")
+
+    // ---------- 3. RingNew(0) 返回 null ----------
+    Ring empty = std.container.ring.RingNew(0)
+    if empty != null {
+        println("FAIL: RingNew(0) should return null")
+        return 1
+    }
+    println("PASS: RingNew(0) returns null")
+
+    // ---------- 4. Next/Prev 遍历 ----------
+    Ring p = r
+    int steps = 0
+    for i in 0..6 {
+        p = p.next()
+        if p == null {
+            println("FAIL: next() returned null during traversal")
+            return 1
+        }
+        steps = steps + 1
+    }
+    // 绕一圈后应回到 r
+    if p != r {
+        println("FAIL: after 6 steps should return to start")
+        return 1
+    }
+    println("PASS: next() traversal ok")
+
+    // ---------- 5. Link 插入另一个环 ----------
+    Ring r2 = std.container.ring.RingNew(3)
+    if r2 == null {
+        println("FAIL: RingNew(3) returned null")
+        return 1
+    }
+    r.link(r2)
+    if r.len() != 8 {
+        println("FAIL: after link len should be 8, got ")
+        println(r.len())
+        return 1
+    }
+    println("PASS: link ok, len=8")
+
+    // ---------- 6. Unlink 移除 2 个节点 ----------
+    Ring after = r.unlink(2)
+    if after == null {
+        println("FAIL: unlink returned null")
+        return 1
+    }
+    if r.len() != 6 {
+        println("FAIL: after unlink len should be 6, got ")
+        println(r.len())
+        return 1
+    }
+    println("PASS: unlink ok, len=6")
+
+    // ---------- 7. Move 移动 ----------
+    Ring m = r.move(3)
+    if m == null {
+        println("FAIL: move returned null")
+        return 1
+    }
+    println("PASS: move ok")
+
+    // ---------- 8. Each 遍历回调 ----------
+    visitCount = 0
+    r.each(visit)
+    if visitCount != r.len() {
+        println("FAIL: each visit count mismatch, visited=")
+        println(visitCount)
+        println(" len=")
+        println(r.len())
+        return 1
+    }
+    println("PASS: each traversal ok, visited=")
+    println(visitCount)
+
+    println("ALL RING TESTS PASSED")
+    return 0
+}

@@ -12,8 +12,10 @@
  * 注意：axlang 当前无泛型，Ring 节点的 value 字段为 object 类型（对标 Go interface{}），
  * 可存储任意引用类型值。如需存储 int 等标量，请在调用端自行装箱。
  *
- * 环形链表设计：每个节点均为环的一部分，next 指向下一个节点，prev 指向前一个节点。
- * 单节点环时，next 和 prev 均指向自身。无哨兵节点，与 Go container/ring 语义一致。
+ * 环形链表设计：每个节点均为环的一部分，succ 指向下一个节点，pred 指向前一个节点。
+ * 单节点环时，succ 和 pred 均指向自身。无哨兵节点，与 Go container/ring 语义一致。
+ *
+ * 字段名使用 succ/pred，避免与 next()/prev() 方法同名。
  *
  * 导出函数命名采用 camelCase 风格，如 RingNew / RingLink。
  * ax 代码中通过 std.container.ring.RingNew(...) 调用模块级函数，或直接使用
@@ -26,13 +28,13 @@
 
 class Ring {
     object value
-    Ring next
-    Ring prev
+    Ring succ
+    Ring pred
 
     Ring(object v) {
         this.value = v
-        this.next = null
-        this.prev = null
+        this.succ = null
+        this.pred = null
     }
 
     /**
@@ -43,10 +45,16 @@ class Ring {
      */
     int len() {
         int n = 1
-        Ring p = this.next
-        while p != null && p != this {
+        Ring p = this.succ
+        for ;; {
+            if p == null {
+                break
+            }
+            if p == this {
+                break
+            }
             n = n + 1
-            p = p.next
+            p = p.succ
         }
         return n
     }
@@ -58,7 +66,7 @@ class Ring {
      * 输出参数：Ring - 下一个节点；单节点环返回自身
      */
     Ring next() {
-        return this.next
+        return this.succ
     }
 
     /**
@@ -68,12 +76,12 @@ class Ring {
      * 输出参数：Ring - 前一个节点；单节点环返回自身
      */
     Ring prev() {
-        return this.prev
+        return this.pred
     }
 
     /**
      * 函数名：Link
-     * 功能：将环 r 插入到 this 节点之后（this 和 this.next 之间）。
+     * 功能：将环 r 插入到 this 节点之后（this 和 this.succ 之间）。
      * 若 r 为 null 或空环，不做任何操作，返回 r。
      * 输入参数：r (Ring) - 待插入的环节点
      * 输出参数：Ring - 插入后的环节点 r
@@ -82,12 +90,12 @@ class Ring {
         if r == null {
             return r
         }
-        Ring rLast = r.prev
+        Ring rLast = r.pred
         // 断开 r 环自身的首尾连接
-        rLast.next = this.next
-        this.next.prev = rLast
-        this.next = r
-        r.prev = this
+        rLast.succ = this.succ
+        this.succ.pred = rLast
+        this.succ = r
+        r.pred = this
         return r
     }
 
@@ -99,29 +107,30 @@ class Ring {
      * 输出参数：Ring - 移除后 this 的下一个节点；若全部移除返回 null
      */
     Ring unlink(int n) {
-        if n <= 0 || this.next == null {
+        if n <= 0 || this.succ == null {
             return this
         }
         int len = this.len()
         if n >= len {
             // 全部移除，断开环
-            this.prev.next = null
-            this.next = null
-            this.prev = null
+            this.pred.succ = null
+            this.succ = null
+            this.pred = null
             return null
         }
         Ring tail = this
-        for int i = 0; i < n - 1; i = i + 1 {
-            tail = tail.next
+        int limit = n - 1
+        for i in 0..limit {
+            tail = tail.succ
         }
         Ring head = this
-        Ring nextNode = tail.next
+        Ring nextNode = tail.succ
         // 断开 [head, tail] 段与剩余环的连接
-        head.prev.next = nextNode
-        nextNode.prev = head.prev
+        head.pred.succ = nextNode
+        nextNode.pred = head.pred
         // 清理移除段的首尾引用（可选，避免悬垂）
-        head.prev = null
-        tail.next = null
+        head.pred = null
+        tail.succ = null
         return nextNode
     }
 
@@ -135,39 +144,40 @@ class Ring {
     Ring move(int n) {
         Ring p = this
         if n >= 0 {
-            for int i = 0; i < n; i = i + 1 {
-                if p.next == null {
+            for i in 0..n {
+                if p.succ == null {
                     break
                 }
-                p = p.next
+                p = p.succ
             }
         } else {
-            for int i = 0; i < -n; i = i + 1 {
-                if p.prev == null {
+            int m = -n
+            for i in 0..m {
+                if p.pred == null {
                     break
                 }
-                p = p.prev
+                p = p.pred
             }
         }
         return p
     }
 
     /**
-     * 函数名：Do
+     * 函数名：Each
      * 功能：遍历环，对每个节点依次调用 f。
      * 若 f 在遍历中修改了环结构，行为未定义。
      * 输入参数：f (func(Ring)void) - 对每个节点调用的回调函数
      * 输出参数：无
      */
-    void do(func(Ring)void f) {
-        if this.next == null {
+    void each(func(Ring)void f) {
+        if this.succ == null {
             return
         }
         Ring p = this
         int n = this.len()
-        for int i = 0; i < n; i = i + 1 {
+        for i in 0..n {
             f(p)
-            p = p.next
+            p = p.succ
             if p == null {
                 break
             }
@@ -188,14 +198,14 @@ Ring RingNew(int n) {
     }
     Ring head = new Ring(null)
     Ring prev = head
-    for int i = 1; i < n; i = i + 1 {
+    for i in 1..n {
         Ring node = new Ring(null)
-        prev.next = node
-        node.prev = prev
+        prev.succ = node
+        node.pred = prev
         prev = node
     }
     // 首尾相连成环
-    prev.next = head
-    head.prev = prev
+    prev.succ = head
+    head.pred = prev
     return head
 }
