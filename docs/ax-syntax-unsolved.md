@@ -87,28 +87,37 @@
 
 ---
 
-## T-1 变量声明四种写法并存（P2）
+## T-1 变量声明四种写法并存（P2）—— 已解决（方案 A）
 
-### 现状
-`var x = 1`（推断，必须初值） / `int x = 1`（显式类型） / `x := 1`（短变量，仅语句级） / `const x = 1`（常量）四种并存。`Stmt::VarDecl` 的 `is_var`/`explicit_ty` 字段（`ast.rs` 约 265-275 行），`parser.rs` `parse_stmt` 中有三条分支（约 2227-2340 行）。
+### 现状（已统一）
+`var x = 1`（推断，必须初值） / `int x = 1`（C 风格显式类型） / `const x = 1`（常量）三种并存。`:=` 短变量声明已彻底废除。`Stmt::VarDecl` 的 `is_var`/`explicit_ty` 字段（`ast.rs` 约 265-275 行），`parser.rs` `parse_stmt` 中 `var`、显式类型、const 三条分支（`:=` 分支已移除）。
 
-### 问题
-Go 仅 `var`/`:=`；Rust 仅 `let`/`let mut`/`const`；Swift 仅 `var`/`let`。ax 四种写法认知负担高，且 `var` 与 `:=` 功能高度重复。
+### 问题（已解决）
+Go 仅 `var`/`:=`；Rust 仅 `let`/`let mut`/`const`；Swift 仅 `var`/`let`。ax 四种写法认知负担高，且 `var` 与 `:=` 功能高度重复。现按方案 A，`:=` 已彻底移除。
 
-### 建议方案
-- 方案 A：砍掉 `:=`，统一用 `var x = 1`（推断）+` var`+`const`；`:=` 作语法糖保留或彻底移除。
-- 方案 B：统一为 `let`/`var` + `const`（Rust/Swift 风格），砍掉 `var` 与 `:=` 并存。
+### 方案
+方案 A（已落地）：砍掉 `:=`，统一用 `var x = 1`（推断）+` int x = 1`（C 风格显式类型）+` const x = 1`（常量）。
 
-推荐方案 A（改动最小，兼容现有代码）。
+### 落地进度
+- `rust/src/frontend/parser.rs` `parse_stmt`：移除 `:=` 短变量声明分支；`IDENT` 开头的 `name := init` 现统一按表达式路径处理（会报 `E4001` 显式类型声明已废除，或按普通赋值表达式处理）
+- `rust/src/frontend/parser.rs` `parse_for_init`：`for` 三段式 init 支持 `for var i = 0;`（类型推断）、`for int i = 0;`（C 风格显式类型，含 `int[]`/`int*`/`int[][]`/`map<K,V>` 等复合类型）、`for i = 0;`（i 外层已声明）、或空 init；不再支持废除的 `for i := 0;`
+- `rust/src/frontend/parser.rs` `parse_top_item`：模块级 C 风格显式类型变量声明支持 `int g = 10`、`string[] names = []`、`int* p = &a`、`map<int,string> mp = {1: "a"}` 等，通过试探性 `parse_type()` + `mark()`/`reset()` 回溯解析，匹配后生成 `Item::VarDecl`（真正的全局变量），否则回退为顶层语句（隐式 main 内局部变量）
+- `rust/src/frontend/parser.rs` `parse_module_var`：保留 `var name [: type] = init` 写法，无变更
+- `rust/src/frontend/ast.rs` `Stmt::VarDecl` / `Stmt::Const` / `Item::VarDecl`：保留现有结构，无变更
+- `rust/src/sema/` `check_var_decl` / `check_local_const`：无变更
+- `rust/src/backend/codegen_fn.rs` 变量声明代码生成：无变更
+- `docs/axlang-language-spec-zh.md` / `docs/axlang-language-spec.md` §3.2.1：移除 `:=` 相关说明，改为 `var name = init` / `Type name = init`
+- `docs/axlang-language-spec-zh.md` / `docs/axlang-language-spec.md` §3.2.9：补充模块级 C 风格显式类型声明说明（`int* p = &a`、`map<K,V> mp = {1:"a"}` 等）
+- `docs/axlang-language-spec-zh.md` §3.4.1：`for` 三段式 init 示例同步更新，包含 `for var i = 0;` 和 `for int i = 0;`
 
-### 涉及文件
-- `rust/src/frontend/parser.rs` `parse_stmt` 中 `var`、`:=`、`const` 三条分支
-- `rust/src/frontend/ast.rs` `Stmt::VarDecl` / `Stmt::Const`
-- `rust/src/sema/` `check_var_decl` / `check_local_const`
-- `rust/src/backend/codegen_fn.rs` 变量声明代码生成
-
-### 验收标准
-选定方案后，相关写法能正常编译；回归测试无新失败；`docs/axlang-language-spec-zh.md` 同步更新声明语法章节。
+### 验收
+- `cargo build` 通过
+- `x := 1` 不再被识别为变量声明，改为表达式/赋值处理
+- `var x = 1`、`int x = 1`、`const x = 1` 正常编译
+- `for var i = 0; i < 5; i++ { }` 正常工作；`for int i = 0; i < 5; i++ { }` 正常工作；`for i := 0; ...` 不再被识别
+- 模块级 `int g = 10;`、`string[] names = [];`、`int* p = &a;` 等 C 风格显式类型声明正常编译为全局变量（`Item::VarDecl`）
+- 回归测试无新失败
+- `docs/axlang-language-spec-zh.md` §3.2.1、§3.2.9、§3.4.1 已同步更新
 
 ---
 
@@ -291,8 +300,8 @@ Go 仅 `defer`；Zig `defer` / `errdefer` 两种。ax 原三种作用域语义�
 
 ## 建议优先落地顺序
 
-1. **T-1** 变量声明合并 —— P2，认知负担高
 已解决（供参考，不再重复落地）：
+- **T-1** 变量声明合并（P2）—— 方案 A 已落地，`:=` 已彻底废除，统一用 `var x = 1` / `int x = 1` / `const x = 1`
 - **T-2** 条件循环关键字统一（P2）—— 只保留 `for` 一个循环关键字，`while` 移出保留字列表，可作普通标识符
 - **T-3** match 分支语法（P1）—— 全四步已落地（表达式形式、臂体块、enum 穷尽性检查、结构体/元组解构模式）
 - **T-4** match 与 select 分工（P3）—— `match` 唯一条件分支，`select` 保留通道多路复用

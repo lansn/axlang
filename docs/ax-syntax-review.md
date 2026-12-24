@@ -189,7 +189,7 @@ spec §2.3 关键字表含 `while`（43 个）；§3.4.1 表述为 `for cond {}`
 
 | 编号 | 繁琐点 | 现状（源码位置） | 对主流语言的对比 | 简化建议 | 优先级 |
 |---|---|---|---|---|---|
-| T-1 | 变量声明四种写法并存 | `var x = 1`（推断，必须初值）/ `int x = 1`（显式类型）/ `x := 1`（短变量，仅语句级）/ `const x = 1`（常量）；`Stmt::VarDecl` 的 `is_var`/`explicit_ty`（ast.rs:265-275），parser.rs parse_stmt 三条分支（2227-2340） | Go 仅 `var`/`:=`；Rust 仅 `let`/`let mut`/`const`；Swift 仅 `var`/`let` | `var` 与 `:=` 合并：`var x = 1` 已可推断，`:=` 作为语法糖保留或砍掉；或统一为 `let`/`var` + `const` | P2 |
+| T-1 | 变量声明四种写法并存 | `var x = 1`（推断，必须初值）/ `int x = 1`（C 风格显式类型）/ `const x = 1`（常量）三种并存；`:=` 短变量声明已彻底废除；`Stmt::VarDecl` 的 `is_var`/`explicit_ty`（ast.rs:265-275），parser.rs parse_stmt 三条分支（2227-2340） | Go 仅 `var`/`:=`；Rust 仅 `let`/`let mut`/`const`；Swift 仅 `var`/`let` | 方案 A 已落地：砍掉 `:=`，统一用 `var x = 1` / `int x = 1` / `const x = 1` | P2 已解决 |
 | T-2 | 条件循环两个关键字完全等价 | `for cond { }` 与 `while cond { }` 并入同一 `Stmt::While { cond, body }`（ast.rs:308-311；parser.rs parse_for 2814-2824，parse_while 2596-2608） | Go 只用 `for` 一种关键字覆盖全部循环；Rust `loop`/`while`/`for` 三种各有区别 | 砍掉 `for cond { }`，统一用 `while cond { }`；或砍掉 `while`，统一用 `for`（Go 风格，源码层面一个关键字覆盖死循环/条件循环） | P2 |
 | T-3 | match 臂体只能是单表达式 | `match expr { pat => expr }`，parser.rs parse_match 2945 用 `parse_expr` 解析臂体，无法直接写多语句块 | Rust/Swift/Kotlin 的 `match`/`switch` 臂体均为块 `{ ... }` | match 臂体允许块 `{ ... }`（与 switch 臂体统一），或引入块表达式 | P1 |
 | T-4 | switch 与 match 分工重叠 | switch：值/类型 switch，块臂体，fallthrough；match：模式匹配，单表达式臂体；两者都做条件分支 | 各语言通常只有一种分支语句（Rust match，Go switch，Swift switch） | 明确分工：match = 代数数据类型/模式匹配（表达式臂体）；switch = 整数/enum 值分派（块臂体，fallthrough）；或逐步统一 | P3 |
