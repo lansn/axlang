@@ -11,12 +11,14 @@
  *
  * 导出函数命名采用 camelCase 风格，如 futureIsDone / futureDestroy。
  * ax 代码中通过 std.future.futureIsDone(...) 调用模块级函数。
+ *
+ * 修订日期：2026-12-24 —— 重写：extern "C" 块 int32 签名改为 ax 内建 int；代码逻辑保持不变。
  */
 
 extern "C" {
     // ax_future* 是 opaque 句柄指针，在 ax 层用 Future<T> 类型表示（C 层映射为 ax_future*）
-    // 注意：ax_future_is_done 返回 C int（32 位），ax 层用 int32 对应
-    int32 ax_future_is_done(Future<int> f);
+    // 注意：ax_future_is_done 返回 C int（32 位），ax 层用 int 对应
+    int ax_future_is_done(Future<int> f);
     void ax_future_destroy(Future<int> f);
     // ax_future_result_int：获取 int64_t 结果，阻塞等待直至完成
     // ax 层 ref int 参数在 C 层映射为 int64_t*，与 ax_future_result_int 的 out 参数一致
