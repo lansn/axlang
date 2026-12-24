@@ -1012,7 +1012,7 @@ sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`
 
 源文件：`axc/std/math/cmp.ax`
 
-> 对标 Go cmp 包，提供有序值比较。ax 层仅包装 axrt C 原语，通过 extern "C" 声明 + unsafe 块调用。C 层实现在 axc/rt/math/cmp/，通过 axrt.h 声明 ax_std_math_cmp_* 原语。
+> 对标 Go cmp 包，提供有序值比较。ax 层仅包装 axrt C 原语，通过 extern "C" 声明 + unsafe 块调用。C 层实现在 axc/rt/math/cmp/，通过 axrt.h 声明 ax_std_math_cmp_* 原语。2026-12-24 重写：统一文件头部为 JSDoc 风格，`extern "C"` 块注释改为 `//`，`int32` 统一改为 ax 内建 `int`；代码逻辑保持不变。
 
 | 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
 |--------|------|------|----------|----------|
@@ -1327,7 +1327,7 @@ sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`
 
 源文件：`axc/std/net/http.ax`
 
-> 对标 Go net/http，提供 HTTP/HTTPS GET/POST 客户端能力。底层使用 std.net.socket 的 TCP Socket 原语（http://）及 std.crypto.tls 的 TLS 原语（https://）实现 HTTP 协议收发，无需在编译器 Rust 源码中注册。
+> 对标 Go net/http，提供 HTTP/HTTPS GET/POST 客户端能力。底层使用 std.net.socket 的 TCP Socket 原语（http://）及 std.crypto.tls 的 TLS 原语（https://）实现 HTTP 协议收发，无需在编译器 Rust 源码中注册。2026-12-24 重写：统一文件头部为 JSDoc 风格；代码逻辑保持不变。
 > URL 格式支持 http://host[:port]/path 和 https://host[:port]/path；默认端口 http=80，https=443。响应按 Connection: close 读取，不支持 Keep-Alive、分块传输。
 > HTTPS 需要系统安装 OpenSSL（HAVE_OPENSSL）；未安装时 https 请求返回状态码 -1 空体。
 
@@ -1344,7 +1344,7 @@ sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`
 
 源文件：`axc/std/net/socket.ax`
 
-> 对标 Go net。本模块为 axrt C Socket 原语的 ax 层薄包装，使用 extern "C" 声明 + unsafe 块调用 C 原语，是 net/http 纯 ax 实现的底层依赖。
+> 对标 Go net。本模块为 axrt C Socket 原语的 ax 层薄包装，使用 extern "C" 声明 + unsafe 块调用 C 原语，是 net/http 纯 ax 实现的底层依赖。2026-12-24 重写：统一文件头部为 JSDoc 风格，`extern "C"` 块注释改为 `//`；代码逻辑保持不变。
 > Socket 句柄在 ax 层映射为 int（底层 fd / SOCKET，int64_t）。
 > 错误码约定（与 axrt_net.c 一致）：connect：成功返回 socket 句柄（>=0），失败返回 -1；send：成功返回已发送字节数，失败返回 -1；recv：成功返回已接收字节数 (>0)，连接关闭返回 0，失败返回 -1；close：成功返回 0，失败返回 1。
 
