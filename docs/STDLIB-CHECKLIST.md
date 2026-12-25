@@ -61,7 +61,7 @@
 | compress/bzip2 | std.compress.bzip2 | ✅ | — | |
 | compress/flate | std.compress.flate | ✅ | — | |
 | compress/gzip | std.compress.gzip | ✅ | — | |
-| compress/lzw | （缺失） | ❌ | P2 | 需补全 |
+| compress/lzw | std.compress.lzw | ✅ | P2 | 已实现：LZW 变长字典压缩/解缩压，纯 ax，compress/decompress |
 | compress/zlib | std.compress.zlib | ✅ | — | |
 
 ---
@@ -160,7 +160,7 @@
 |---|---|---|---|---|
 | math | std.math | ✅ | — | |
 | math/bits | std.math.bits | ✅ | — | 已实现（整数位操作） |
-| math/cmplx | （缺失） | ❌ | P3 | 需补全：复数运算 |
+| math/cmplx | std.math.cmplx | ✅ | P3 | 已实现：Cmplx 类与 Conj/Abs2/Add/Sub/Mul/Div 模块级函数，纯 ax 实现 |
 | math/rand | std.rand | △ | — | 基础随机数，无独立 rand 包 |
 | math/big | std.math.big | ✅ | — | |
 
@@ -170,9 +170,9 @@
 
 | Go 包 | axlang 对应模块 | 状态 | 优先级 | 备注 |
 |---|---|---|---|---|
-| mime | （缺失） | ❌ | P3 | |
-| mime/multipart | （缺失） | ❌ | P3 | |
-| mime/quotedprintable | （缺失） | ❌ | P3 | |
+| mime | std.mime | ✅ | P3 | 已实现：TypeByExtension/ExtensionsByType 查表，纯 ax |
+| mime/multipart | std.mime.multipart | ✅ | P3 | 已实现：Writer 类与 NewWriter，multipart 分段构造，纯 ax |
+| mime/quotedprintable | std.mime.quotedprintable | ✅ | P3 | 已实现：Encode/Decode Quoted-Printable，纯 ax |
 
 ---
 
@@ -191,7 +191,7 @@
 | net/mail | std.net.mail | ✅ | P2 | 已实现：Address 类、Message 类、parseAddress/parseAddressList、formatAddress/formatAddressList、newMessage（纯 ax，依赖 std.string.slice） |
 | net/rpc | （缺失） | ❌ | — | |
 | net/rpc/jsonrpc | （缺失） | ❌ | — | |
-| net/smtp | （缺失） | ❌ | P2 | 需补全 |
+| net/smtp | std.net.smtp | ✅ | P2 | 已实现：Client 类、dial/send 便捷函数，依赖 std.net.socket 和 std.net.mail |
 | net/textproto | （缺失） | ❌ | — | |
 | net/url | std.net.url | ✅ | — | |
 
@@ -202,9 +202,9 @@
 | Go 包 | axlang 对应模块 | 状态 | 优先级 | 备注 |
 |---|---|---|---|---|
 | os | std.os | ✅ | — | |
-| os/exec | os.exec | ✅ | — | |
+| os/exec | std.os.exec | ✅ | — | |
 | os/signal | std.signal | ✅ | — | |
-| os/user | os.user | ✅ | — | |
+| os/user | std.os.user | ✅ | — | |
 | path | std.path | ✅ | — | |
 | path/filepath | std.filepath | ✅ | — | |
 | plugin | （缺失） | ❌ | — | |
@@ -248,20 +248,20 @@
 | P2 | std.crypto.cipher | crypto/cipher | ✅ 已实现（Block 接口、CBC/CTR/CFB/OFB 模式、XOR 辅助） |
 | P2 | std.crypto.subtle | crypto/subtle | ✅ 已实现（纯 ax，ConstantTimeCompare / ConstantTimeEq / ConstantTimeByteEq / ConstantTimeLessOrEq / ConstantTimeCopy） |
 | P2 | std.net.mail | net/mail | ✅ 已实现（Address/Message 类、地址解析格式化） |
-| P2 | std.net.smtp | net/smtp | ❌ 待做 |
-| P2 | std.compress.lzw | compress/lzw | ❌ 待做 |
-| P3 | std.math.cmplx | math/cmplx | ❌ 待做 |
-| P3 | std.mime.* | mime / multipart / quotedprintable | ❌ 待做 |
+| P2 | std.net.smtp | net/smtp | ✅ 已实现（Client 类、dial/send 便捷函数，依赖 std.net.socket 和 std.net.mail） |
+| P2 | std.compress.lzw | compress/lzw | ✅ 已实现（LZW 变长字典压缩/解缩压，纯 ax） |
+| P3 | std.math.cmplx | math/cmplx | ✅ 已实现 |
+| P3 | std.mime.* | mime / multipart / quotedprintable | ✅ 已实现 |
 
 ---
 
 ## 进度统计（自动核对用）
 
 - Go 标准库包总数（以上列出）：约 140+
-- axlang 已实现 ✅：约 50 个模块
+- axlang 已实现 ✅：约 69 个模块
 - axlang stub ⚠️：2 个（tar、zip）
-- axlang 缺失 ❌：约 58+ 个
+- axlang 缺失 ❌：约 49+ 个
 - axlang 部分 △：约 6 个
 - axlang 内建 —：8 个（fmt/maps/reflect/sort/unique 等，无 axc/std 源码）
 
-> 注：以上统计需与 `rust/src/sema/mod.rs` 的 `STDLIB_MODULES` 计数及 `docs/STDLIB-ACTUAL.md` 概览表保持一致。当前 STDLIB_MODULES 计数为 58。
+> 注：以上统计需与 `rust/src/sema/mod.rs` 的 `STDLIB_MODULES` 计数及 `docs/STDLIB-ACTUAL.md` 概览表保持一致。当前 STDLIB_MODULES 计数为 72。
