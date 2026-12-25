@@ -1,0 +1,206 @@
+/** axc/std/encoding/ascii85.ax —— axlang 标准库 encoding.ascii85 子模块（纯 ax 实现，无 extern "C"）
+ *
+ * [EXT] 扩展标准库：基本可用，冻结，不追加新特性
+ *
+ * 对标 Go encoding/ascii85（RFC 1924）：ASCII85 二进制到 ASCII 编码。
+ * 每 4 字节编码为 5 个可打印 ASCII 字符（'!' 到 'u'，ASCII 33-117）。
+ * 零字节块（4个0）编码为单字符 'z'。输出以 ~> 结束标记结尾。
+ *
+ * 纯 ax 实现：仅依赖 string/int 类型、整数乘除、字符串拼接、int[] 数组。
+ * 无需 C 原语包装，无需修改编译器 Rust 源码。
+ *
+ * 导出函数命名采用 camelCase 风格，如 encode / decode。
+ * ax 代码中通过 std.encoding.ascii85.encode(...) 调用模块级函数。
+ *
+ * 修订日期：2026-12-25 —— 新建：ASCII85 编解码（RFC 1924，对标 Go encoding/ascii85）
+ */
+
+import std.string
+
+// ASCII85 字母表：ASCII 33 ('!') 到 117 ('u')，共 85 个字符
+const ascii85Chars = "!\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz"
+
+// ---------- 模块级函数（camelCase 命名） ----------
+
+/**
+ * 函数名：encode
+ * 功能：对字节数组进行 ASCII85 编码（RFC 1924）
+ * 输入参数：input (int[]) - 待编码的字节数组（每个元素 0-255）
+ * 输出参数：string - ASCII85 编码后的字符串，以 ~> 结尾；空输入返回 ""
+ */
+string encode(int[] input) {
+    string[] chars = [""]
+    chars.resize(0)
+    int n = input.len()
+    if n == 0 {
+        return ""
+    }
+    int i = 0
+    int lineLen = 0
+    int ended = 0
+    for i < n {
+        int remaining = n - i
+        int b0 = input[i] & 0xFF
+        int b1 = 0
+        int b2 = 0
+        int b3 = 0
+        if i + 1 < n {
+            b1 = input[i + 1] & 0xFF
+        }
+        if i + 2 < n {
+            b2 = input[i + 2] & 0xFF
+        }
+        if i + 3 < n {
+            b3 = input[i + 3] & 0xFF
+        }
+        // 构造 32 位大端整数（乘法方式，避免位移符号问题）
+        int value = b0 * 16777216 + b1 * 65536 + b2 * 256 + b3
+
+        if value == 0 && remaining >= 4 {
+            // 零块简写：输出 'z'
+            chars.push("z")
+            lineLen = lineLen + 1
+            if lineLen >= 75 {
+                chars.push("\n")
+                lineLen = 0
+            }
+            i = i + 4
+            continue
+        }
+
+        // 将 value 分解为 5 个 base85 数字（从低位到高位存入 tmp）
+        string[] tmp = [""]
+        tmp.resize(0)
+        int v = value
+        int k = 0
+        for k < 5 {
+            int digit = v % 85
+            string ch = ascii85Chars.at(digit) ?? ""
+            tmp.push(ch)
+            v = v / 85
+            k = k + 1
+        }
+        // tmp[0] = 最低位, tmp[4] = 最高位。从高位输出：tmp[4], tmp[3], ..., tmp[0]
+
+        int outputCount = 5
+        if remaining < 4 {
+            outputCount = remaining + 1
+        }
+
+        int d = 0
+        for d < outputCount {
+            int idx = 4 - d
+            string ch = tmp[idx]
+            chars.push(ch)
+            lineLen = lineLen + 1
+            if lineLen >= 75 {
+                chars.push("\n")
+                lineLen = 0
+            }
+            d = d + 1
+        }
+
+        if remaining < 4 {
+            chars.push("~>")
+            ended = 1
+            break
+        }
+
+        i = i + 4
+    }
+
+    if ended == 0 && n > 0 {
+        chars.push("~>")
+    }
+
+    return std.string.join(chars, "")
+}
+
+/**
+ * 函数名：decode
+ * 功能：解码 ASCII85 格式字符串
+ * 输入参数：data (string) - ASCII85 编码的字符串（可包含空白，以 ~> 结尾）
+ * 输出参数：int[] - 解码后的字节数组
+ */
+int[] decode(string data) {
+    int[] out = [0]
+    out.resize(0)
+    int n = data.len()
+    int i = 0
+
+    for i < n {
+        // 跳过空白字符
+        string ch = data[i]
+        if ch == " " || ch == "\t" || ch == "\n" || ch == "\r" {
+            i = i + 1
+            continue
+        }
+
+        // 结束标记 ~>
+        if ch == "~" && i + 1 < n && data[i + 1] == ">" {
+            break
+        }
+
+        // 'z' 零块简写
+        if ch == "z" {
+            out.push(0)
+            out.push(0)
+            out.push(0)
+            out.push(0)
+            i = i + 1
+            continue
+        }
+
+        // 读取最多 5 个 base85 字符
+        int value = 0
+        int count = 0
+        int j = i
+        for count < 5 {
+            if j >= n {
+                break
+            }
+            string c = data[j]
+            if c == " " || c == "\t" || c == "\n" || c == "\r" {
+                j = j + 1
+                continue
+            }
+            if c == "~" && j + 1 < n && data[j + 1] == ">" {
+                break
+            }
+            int val = std.string.indexOf(ascii85Chars, c)
+            if val < 0 {
+                // 无效字符，跳过
+                j = j + 1
+                continue
+            }
+            value = value * 85 + val
+            count = count + 1
+            j = j + 1
+        }
+
+        if count == 0 {
+            break
+        }
+
+        // 输出字节数：count=5 输出 4 字节，count<5 输出 count-1 字节
+        int outCount = 4
+        if count < 5 {
+            outCount = count - 1
+        }
+
+        int m = 0
+        for m < outCount {
+            int shift = (3 - m) * 8
+            int byteVal = (value >> shift) & 0xFF
+            out.push(byteVal)
+            m = m + 1
+        }
+
+        i = j
+        if count < 5 {
+            break
+        }
+    }
+
+    return out
+}
