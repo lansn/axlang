@@ -9,7 +9,7 @@
 
 ## 一、模块概览
 
-axlang 标准库共 **61 个模块**，全部位于 `axc/std/` 目录及其子目录，通过 `import std.xxx` 导入。成员名统一使用 camelCase（如 `std.io.readLine`）。
+axlang 标准库共 **64 个模块**（`STDLIB_MODULES` 注册数），全部位于 `axc/std/` 目录及其子目录，通过 `import std.xxx` 导入。成员名统一使用 camelCase（如 `std.io.readLine`）。
 
 与编译器内建模块（`INTERNAL_BUILTINS`：db/fmt/log/maps/reflect/sort/unique）严格互斥，不得并存。
 
@@ -1479,6 +1479,26 @@ sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`
 
 ---
 
+### 2.58 std.html.template —— HTML 模板引擎
+
+源文件：`axc/std/html/template.ax`
+
+> 对标 Go html/template / text/template 的简化版模板引擎，纯 ax 实现（扁平数组 AST + 执行态字段，无 extern "C"、无 unsafe）。支持 `{{ .Field }}` 变量替换（HTML 转义）、`{{ .Field | raw }}` 原样输出、`{{ if .Field }}...{{ end }}` 条件（支持嵌套）、`{{ $v := .Field }}` / `{{ $v := "literal" }}` 变量赋值与 `{{ $v }}` 引用。数据模型：`map<string, string>`，缺失键与空串均渲染为空。已在 `rust/src/sema/mod.rs` 的 `STDLIB_MODULES` 中注册（第 64 项）。
+>
+> **ax 源码书写注意**：ax 字符串字面量中 `{{` 是转义序列（→ 字面 `{`），模板 action 在 ax 源码中必须写成**四花括号** `{{{{ .Field }}}}`（运行时字符串为 `{{ .Field }}`）。单花括号 `{` 单独出现不受影响。测试参见 `tests/core/run/html_template_test.ax`（14 用例全 PASS）。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `New` | `New(name: string) -> Template` | 创建一个新的空模板对象 | `name` (string) - 模板名称 | `Template` - 新模板实例（未解析） |
+| `Parse` | `Parse(name: string, text: string) -> Template` | 解析模板文本，构建扁平数组 AST | `name` (string) - 模板名称；`text` (string) - 模板文本 | `Template` - 解析后的模板；失败时 `parsed=0` 且 `errMsg` 非空 |
+| `Execute` | `Execute(tmpl: Template, data: map<string, string>) -> string` | 用数据执行模板（实参按移动语义转入） | `tmpl` (Template) - 模板；`data` (map<string, string>) - 数据表 | `string` - 渲染结果；未解析模板返回空串 |
+| `Escape` | `Escape(s: string) -> string` | HTML 转义五个预留字符（& < > " '） | `s` (string) - 原始字符串 | `string` - 转义后字符串；不含特殊字符时原样返回 |
+| `Unescape` | `Unescape(s: string) -> string` | HTML 反转义常见实体（&amp; &lt; &gt; &quot; &#39; &apos; &nbsp;） | `s` (string) - 转义后字符串 | `string` - 还原后字符串 |
+
+Template 类方法：`parse`（内部解析）、`execute`（执行渲染）、`execNode`/`lookupValue`/`evalExpr`/`appendNode`/`attachChild`（内部辅助）。
+
+---
+
 ## 三、与编译器内建模块的区分
 
 | 类别 | 模块 | 实现方式 | 是否需 import | 示例 |
@@ -1499,5 +1519,18 @@ sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`
 | `axc/std/errors.ax` | E3024 | 模块级函数被编译器误认为变量声明（预存在，非本次注释引入） |
 | `axc/std/math.ax` | E3018 | `sqrt`/`pow`/`exp`/`log` 与 extern "C" 中的 C 库函数同名冲突（预存在） |
 | `axc/std/rand.ax` | E3018 | `int`/`float` 是内建类型名，不能作为函数名（预存在） |
+
+### 4.1 语义迁移未完成模块（compile-std 跳过）
+
+以下 4 个模块初版按 Go 引用语义生成，存在 `new X(args)` 非法构造语法、接口方法声明缺分号、`override` 关键字等损伤，`axc compile-std` 会以解析错误跳过预编译（不影响其余 58 个模块，解析失败模块不注入联合编译环境）。**语法级修复已备好**（见工作区 `std_semantic_migration_wip.patch`：构造器调用、接口分号、去 override、`\0` 转义、ring 的 move 回读复活），但修复后进入语义分析会暴露更深层问题并**传播到全部模块**（联合编译一损俱损），故补丁暂不入树，待一次性完成语义迁移后再应用：
+
+| 模块 | 语法级问题（补丁已修） | 语义级剩余问题 |
+|------|------------------------|----------------|
+| `std.container.list` | `new Element(v)`/`new List()` ×5 | `Element` 类引用 null 哨兵（`this.root = null`、`return null`）需改可空类型 `Element?` 或哨兵对象；`insertAfter`/`insertBefore` 的 move 追踪（E7001）需逐处「回读复活」 |
+| `std.container.ring` | `new Ring(null)` ×2 | 同 list 的 null 哨兵；`RingNew` 的 move 追踪已验证「回读复活」方案（运行时指针共享、字段不掏空） |
+| `std.context` | 接口声明缺分号、`override` ×N、`new emptyCtx()` 等 | `Channel` 类型未定义/未导入（与内建冲突）、接口引用判空、`object` 字段 null |
+| `std.io.fs` | `"\x00"` 非法转义、接口缺分号、`override` ×8、`new` ×6 | `FileInfo`/`FSFile` null 返回与赋值、`object` 字段 null、子类构造器需 `: Base(args)` 初始化列表（E3035） |
+
+迁移要点：ax 类引用（非接口）不支持字面量 `null` 赋值（E4001），需用显式可空类型 `T?`；move 语义（E7001）下「变量→字段赋值」后复用需经字段回读复活（已验证运行时安全）；联合编译中语义错误会传播到全部模块（与解析错误「跳过隔离」不同），迁移须四模块同步完成。
 
 ---

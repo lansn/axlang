@@ -135,8 +135,8 @@
 | Go 包 | axlang 对应模块 | 状态 | 优先级 | 备注 |
 |---|---|---|---|---|
 | html | （缺失） | ❌ | — | |
-| html/escape | （缺失） | ❌ | — | |
-| html/template | （缺失） | ❌ | P1 | 需补全 |
+| html/escape | （缺失） | ❌ | — | Escape/Unescape 已并入 std.html.template |
+| html/template | std.html.template | ✅ | P1 | 简化版模板引擎：`{{ .Field }}` 转义替换 / `\| raw` / `{{ if }}` 嵌套 / `{{ $v := }}` 赋值；测试 14/14 PASS |
 | text/template | （缺失） | ❌ | — | |
 
 ---
@@ -239,12 +239,12 @@
 
 | 阶段 | 模块 | 对应 Go 包 | 状态 |
 |---|---|---|---|
-| P0 | std.context | context | ✅ 已实现 |
-| P0 | std.io.fs | io/fs | ✅ 已实现 |
+| P0 | std.context | context | △ 初版为 Go 语义半成品（new 语法/接口分号/override 均损伤），需语义级迁移（可空引用/接口判空）；语法级修复已存 `std_semantic_migration_wip.patch` |
+| P0 | std.io.fs | io/fs | △ 同上（\0 转义/构造器/接口分号已修入补丁），剩 null 哨兵返回、object 字段 null、子类构造初始化列表（E3035） |
 | P1 | std.container.heap | container/heap | ✅ 已实现 |
-| P1 | std.container.list | container/list | ✅ 已实现 |
-| P1 | std.container.ring | container/ring | ✅ 已实现 |
-| P1 | std.html.template | html/template | ❌ 待做 |
+| P1 | std.container.list | container/list | △ 初版为 Go 语义半成品（new 语法损伤），剩 null 哨兵（Element? 可空化）与 move 追踪复活模式 |
+| P1 | std.container.ring | container/ring | △ 同上（构造器调用 + move 回读复活已验证方案，见补丁） |
+| P1 | std.html.template | html/template | ✅ 已实现（14 用例测试全 PASS） |
 | P2 | std.crypto.cipher | crypto/cipher | ❌ 待做 |
 | P2 | std.crypto.subtle | crypto/subtle | ❌ 待做 |
 | P2 | std.net.mail | net/mail | ❌ 待做 |
