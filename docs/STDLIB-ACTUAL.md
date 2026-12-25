@@ -80,6 +80,7 @@ axlang 标准库共 **65 个模块**（`STDLIB_MODULES` 注册数），全部位
 | `std.math.bits` | `axc/std/math/bits.ax` | 47 | 整数位操作（leadingZeros/trailingZeros/onesCount/bitLen/bitsSize/reverse/reverseBytes/rotateLeft/rotateRight 的 8/16/32/64 位变体，以及 add/sub/mul 溢出检测，纯 ax，对标 Go math/bits） |
 | `std.iter` | `axc/std/iter.ax` | 4 | 迭代器（seq/rangeSeq/mapIter/filter，纯 ax） |
 | `std.net.http` | `axc/std/net/http.ax` | 4 | HTTP/HTTPS 客户端（get/post/getStatus/postStatus，纯 ax，依赖 std.net.socket + std.crypto.tls） |
+| `std.net.mail` | `axc/std/net/mail.ax` | 12 | 邮件地址与消息结构（Address/Message 类，parseAddress/parseAddressList，formatAddress/formatAddressList，newMessage，纯 ax，依赖 std.string.slice，对标 Go net/mail） |
 | `std.net.socket` | `axc/std/net/socket.ax` | 4 | TCP Socket（connect/send/recv/close，C 原语包装） |
 | `os.exec` | `axc/std/os/exec.ax` | 5 | 外部命令执行（command/start/run/output/runAndOutput，ax 层薄包装 axrt_os C 原语） |
 | `os.user` | `axc/std/os/user.ax` | 6 | 用户信息查询（current/lookup/homeDir/uid/gid/username，ax 层薄包装 axrt_core C 原语 + std.os） |

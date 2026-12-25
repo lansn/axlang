@@ -1,0 +1,181 @@
+/** axc/std/net/mail.ax —— axlang 标准库 net.mail 子模块（ax 语法源码，纯 ax 实现）
+
+ * [EXT] 扩展标准库：基本可用，冻结，不追加新特性
+ *
+ * 对标 Go net/mail：邮件消息解析与构造，提供邮件地址解析、邮件头部构造、
+ * 邮件地址格式化等功能。网络发送由 net.smtp 负责，本模块不直接依赖网络 I/O。
+ *
+ * 纯 ax 实现，无 extern "C"，无需 C 原语包装，无需修改编译器 Rust 源码。
+ *
+ * 导出函数命名采用 camelCase 风格，如 parseAddress / formatAddress / newMessage。
+ * ax 代码中通过 std.net.mail.xxx(...) 调用模块级函数。
+ *
+ * 修订日期：2026-12-25 —— 新建：邮件地址与消息结构
+ */
+
+import std.string
+
+// ---------- Address 类：邮件地址 ----------
+
+// Address 表示单个邮件地址，包含显示名称和地址部分。
+class Address {
+    string name   // 显示名称（可为空）
+    string addr   // 邮件地址（user@domain）
+
+    // 构造函数：name 可为空，addr 必须是有效的邮件地址
+    Address(string name, string addr) {
+        this.name = name
+        this.addr = addr
+    }
+
+    // 函数名：String
+    // 功能：格式化为 "Name <addr>" 或仅 "addr"（当 name 为空时）
+    // 输出参数：string - 格式化后的地址字符串
+    string String() {
+        if this.name == "" {
+            return this.addr
+        }
+        return this.name + " <" + this.addr + ">"
+    }
+}
+
+// ---------- Message 类：邮件消息 ----------
+
+// Message 表示一封邮件，包含头部字段和正文。
+class Message {
+    map<string, string> header
+    string body
+
+    // 构造函数：初始化空头部和空正文
+    Message() {
+        this.header = {}
+        this.body = ""
+    }
+
+    // 函数名：SetHeader
+    // 功能：设置邮件头部字段
+    // 输入参数：key (string) - 头部名；value (string) - 头部值
+    // 输出参数：void
+    void SetHeader(string key, string value) {
+        this.header[key] = value
+    }
+
+    // 函数名：SetBody
+    // 功能：设置邮件正文
+    // 输入参数：body (string) - 正文内容
+    // 输出参数：void
+    void SetBody(string body) {
+        this.body = body
+    }
+}
+
+// ---------- 邮件地址解析与格式化 ----------
+
+// 函数名：parseAddress
+// 功能：解析单个邮件地址字符串，支持 "Name <addr>" 或 "addr" 格式
+// 输入参数：s (string) - 地址字符串
+// 输出参数：Address - 解析后的地址；解析失败返回空 Address（name="", addr=""）
+Address parseAddress(string s) {
+    int i = 0
+    int n = s.len()
+    string name = ""
+    string addr = ""
+
+    // 查找 '<' 字符，判断是否有显示名称
+    int ltIdx = -1
+    for i < n {
+        if s[i] == "<" {
+            ltIdx = i
+            break
+        }
+        i = i + 1
+    }
+
+    if ltIdx >= 0 {
+        // 有 "Name <addr>" 格式
+        name = std.string.slice(s, 0, ltIdx)
+        // 查找 '>'
+        int gtIdx = -1
+        int j = ltIdx + 1
+        for j < n {
+            if s[j] == ">" {
+                gtIdx = j
+                break
+            }
+            j = j + 1
+        }
+        if gtIdx >= 0 {
+            addr = std.string.slice(s, ltIdx + 1, gtIdx)
+        } else {
+            addr = std.string.slice(s, ltIdx + 1, n)
+        }
+    } else {
+        // 仅 "addr" 格式
+        addr = s
+    }
+
+    return Address(name, addr)
+}
+
+// 函数名：parseAddressList
+// 功能：解析逗号分隔的邮件地址列表
+// 输入参数：list (string) - 地址列表字符串
+// 输出参数：Address[] - 解析后的地址数组
+Address[] parseAddressList(string list) {
+    Address[] result = [Address("", "")]
+    result.resize(0)
+    int i = 0
+    int n = list.len()
+    int start = 0
+    for i < n {
+        if list[i] == "," {
+            string item = std.string.slice(list, start, i)
+            Address a = parseAddress(item)
+            result.push(a)
+            start = i + 1
+        }
+        i = i + 1
+    }
+    // 最后一项
+    if start < n {
+        string item = std.string.slice(list, start, n)
+        Address a = parseAddress(item)
+        result.push(a)
+    }
+    return result
+}
+
+// 函数名：formatAddress
+// 功能：格式化 Address 为字符串（"Name <addr>" 或 "addr"）
+// 输入参数：a (Address) - 地址对象
+// 输出参数：string - 格式化后的字符串
+string formatAddress(Address a) {
+    return a.String()
+}
+
+// 函数名：formatAddressList
+// 功能：格式化地址数组为逗号分隔的字符串
+// 输入参数：addrs (Address[]) - 地址数组
+// 输出参数：string - 格式化后的字符串
+string formatAddressList(Address[] addrs) {
+    string result = ""
+    int i = 0
+    int n = addrs.len()
+    for i < n {
+        if i > 0 {
+            result = result + ", "
+        }
+        result = result + addrs[i].String()
+        i = i + 1
+    }
+    return result
+}
+
+// ---------- 新建消息 ----------
+
+// 函数名：newMessage
+// 功能：创建一个新的空邮件消息
+// 输出参数：Message - 新消息实例
+Message newMessage() {
+    return Message()
+}

@@ -188,7 +188,7 @@
 | net/http/httptest | （缺失） | ❌ | — | |
 | net/http/httputil | （缺失） | ❌ | — | |
 | net/http/pprof | （缺失） | ❌ | — | |
-| net/mail | （缺失） | ❌ | P2 | 需补全 |
+| net/mail | std.net.mail | ✅ | P2 | 已实现：Address 类、Message 类、parseAddress/parseAddressList、formatAddress/formatAddressList、newMessage（纯 ax，依赖 std.string.slice） |
 | net/rpc | （缺失） | ❌ | — | |
 | net/rpc/jsonrpc | （缺失） | ❌ | — | |
 | net/smtp | （缺失） | ❌ | P2 | 需补全 |
@@ -247,7 +247,7 @@
 | P1 | std.html.template | html/template | ✅ 已实现（14 用例测试全 PASS） |
 | P2 | std.crypto.cipher | crypto/cipher | ✅ 已实现（Block 接口、CBC/CTR/CFB/OFB 模式、XOR 辅助） |
 | P2 | std.crypto.subtle | crypto/subtle | ✅ 已实现（纯 ax，ConstantTimeCompare / ConstantTimeEq / ConstantTimeByteEq / ConstantTimeLessOrEq / ConstantTimeCopy） |
-| P2 | std.net.mail | net/mail | ❌ 待做 |
+| P2 | std.net.mail | net/mail | ✅ 已实现（Address/Message 类、地址解析格式化） |
 | P2 | std.net.smtp | net/smtp | ❌ 待做 |
 | P2 | std.compress.lzw | compress/lzw | ❌ 待做 |
 | P3 | std.math.cmplx | math/cmplx | ❌ 待做 |
@@ -258,9 +258,9 @@
 ## 进度统计（自动核对用）
 
 - Go 标准库包总数（以上列出）：约 140+
-- axlang 已实现 ✅：约 49 个模块
+- axlang 已实现 ✅：约 50 个模块
 - axlang stub ⚠️：2 个（tar、zip）
-- axlang 缺失 ❌：约 59+ 个
+- axlang 缺失 ❌：约 58+ 个
 - axlang 部分 △：约 6 个
 - axlang 内建 —：8 个（fmt/maps/reflect/sort/unique 等，无 axc/std 源码）
 
