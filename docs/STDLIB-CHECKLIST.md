@@ -125,7 +125,7 @@
 | encoding/gob | （缺失） | ❌ | — | |
 | encoding/hex | std.hex | ✅ | — | |
 | encoding/json | std.json | ✅ | — | |
-| encoding/pem | （缺失） | ❌ | — | |
+| encoding/pem | std.encoding.pem | ✅ | — | |
 | encoding/xml | std.encoding.xml | ✅ | — | |
 
 ---
@@ -258,10 +258,10 @@
 ## 进度统计（自动核对用）
 
 - Go 标准库包总数（以上列出）：约 140+
-- axlang 已实现 ✅：约 69 个模块
+- axlang 已实现 ✅：约 70 个模块
 - axlang stub ⚠️：2 个（tar、zip）
-- axlang 缺失 ❌：约 49+ 个
+- axlang 缺失 ❌：约 48+ 个
 - axlang 部分 △：约 6 个
 - axlang 内建 —：8 个（fmt/maps/reflect/sort/unique 等，无 axc/std 源码）
 
-> 注：以上统计需与 `rust/src/sema/mod.rs` 的 `STDLIB_MODULES` 计数及 `docs/STDLIB-ACTUAL.md` 概览表保持一致。当前 STDLIB_MODULES 计数为 72。
+> 注：以上统计需与 `rust/src/sema/mod.rs` 的 `STDLIB_MODULES` 计数及 `docs/STDLIB-ACTUAL.md` 概览表保持一致。当前 STDLIB_MODULES 计数为 73。
