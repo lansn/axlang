@@ -1,0 +1,284 @@
+// tests/core/run/html_template_test.ax —— std.html.template 模块测试
+// 验证：New/Parse/Execute/Escape/Unescape、{{ .Field }} 替换与 HTML 转义、
+// {{ .Field | raw }} 原样输出、{{ if }}/{{ end }} 条件（含嵌套）、
+// {{ $var := .Field }} 变量赋值与引用、字面量赋值、
+// 解析错误（未闭合 action / 多余 end / 未闭合 if）、空模板
+// 注意：map 实参按移动语义转入 Execute，每次调用需使用新 map
+import std.html.template
+
+int main() {
+    // ---------- 1. New：创建空模板 ----------
+    Template t = std.html.template.New("test")
+    if t.parsed != 0 {
+        println("FAIL: new template should not be parsed")
+        return 1
+    }
+    // 未解析的模板 execute 返回空串
+map<string, string> none1 = {}
+
+string empty = t.execute(none1)
+    if empty != "" {
+        println("FAIL: unparsed execute should return empty")
+        return 1
+    }
+    println("PASS: New ok")
+
+    // ---------- 2. Escape / Unescape：HTML 转义与还原 ----------
+    string esc = std.html.template.Escape("<script>alert(\"x\")</script>")
+    if esc != "&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;" {
+        println("FAIL: escape mismatch, got ")
+        println(esc)
+        return 1
+    }
+    string esc2 = std.html.template.Escape("a & b")
+    if esc2 != "a &amp; b" {
+        println("FAIL: escape amp mismatch, got ")
+        println(esc2)
+        return 1
+    }
+    string esc3 = std.html.template.Escape("plain text")
+    if esc3 != "plain text" {
+        println("FAIL: plain escape should be unchanged, got ")
+        println(esc3)
+        return 1
+    }
+    string unesc = std.html.template.Unescape(esc)
+    if unesc != "<script>alert(\"x\")</script>" {
+        println("FAIL: unescape mismatch, got ")
+        println(unesc)
+        return 1
+    }
+    println("PASS: Escape/Unescape ok")
+
+    // ---------- 3. 纯文本模板（无 action） ----------
+    Template t1 = std.html.template.Parse("plain", "hello world")
+    if t1.parsed != 1 {
+        println("FAIL: plain parse failed: ")
+        println(t1.errMsg)
+        return 1
+    }
+map<string, string> none2 = {}
+
+string r1 = t1.execute(none2)
+    if r1 != "hello world" {
+        println("FAIL: plain execute mismatch, got ")
+        println(r1)
+        return 1
+    }
+    println("PASS: plain template ok")
+
+    // ---------- 4. {{ .Field }} 变量替换与转义 ----------
+    Template t2 = std.html.template.Parse("vars", "<h1>{{{{ .Title }}}}</h1>")
+    if t2.parsed != 1 {
+        println("FAIL: vars parse failed: ")
+        println(t2.errMsg)
+        return 1
+    }
+    map<string, string> d2 = {}
+    d2["Title"] = "A & B"
+    string r2 = t2.execute(d2)
+    if r2 != "<h1>A &amp; B</h1>" {
+        println("FAIL: vars execute mismatch, got ")
+        println(r2)
+        return 1
+    }
+    // 字段不存在 → 替换为空串
+map<string, string> none3 = {}
+
+string r2b = t2.execute(none3)
+    if r2b != "<h1></h1>" {
+        println("FAIL: missing field should render empty, got ")
+        println(r2b)
+        return 1
+    }
+    println("PASS: {{ .Field }} ok")
+
+    // ---------- 5. {{ .Field | raw }} 原样输出 ----------
+    Template t3 = std.html.template.Parse("raw", "{{{{ .Html | raw }}}}")
+    map<string, string> d3 = {}
+    d3["Html"] = "<b>bold</b>"
+    string r3 = t3.execute(d3)
+    if r3 != "<b>bold</b>" {
+        println("FAIL: raw execute mismatch, got ")
+        println(r3)
+        return 1
+    }
+    println("PASS: {{ .Field | raw }} ok")
+
+    // ---------- 6. {{ if }} / {{ end }} 条件 ----------
+    Template t4 = std.html.template.Parse("cond", "{{{{ if .Active }}}}ON{{{{ end }}}}")
+    if t4.parsed != 1 {
+        println("FAIL: cond parse failed: ")
+        println(t4.errMsg)
+        return 1
+    }
+    map<string, string> d4a = {}
+    d4a["Active"] = "yes"
+    string r4a = t4.execute(d4a)
+    if r4a != "ON" {
+        println("FAIL: if truthy mismatch, got ")
+        println(r4a)
+        return 1
+    }
+    // 空字符串为假
+    map<string, string> d4b = {}
+    d4b["Active"] = ""
+    string r4b = t4.execute(d4b)
+    if r4b != "" {
+        println("FAIL: if empty should render nothing, got ")
+        println(r4b)
+        return 1
+    }
+    // 字段缺失为假
+map<string, string> none4 = {}
+
+string r4c = t4.execute(none4)
+    if r4c != "" {
+        println("FAIL: if missing field should render nothing, got ")
+        println(r4c)
+        return 1
+    }
+    println("PASS: if/end ok")
+
+    // ---------- 7. 嵌套 if 与 if 内变量替换 ----------
+    Template t5 = std.html.template.Parse("nested", "{{{{ if .A }}}}x{{{{ if .B }}}}y{{{{ end }}}}z{{{{ end }}}}")
+    if t5.parsed != 1 {
+        println("FAIL: nested parse failed: ")
+        println(t5.errMsg)
+        return 1
+    }
+    map<string, string> d5a = {}
+    d5a["A"] = "1"
+    d5a["B"] = "1"
+    string r5a = t5.execute(d5a)
+    if r5a != "xyz" {
+        println("FAIL: nested both true mismatch, got ")
+        println(r5a)
+        return 1
+    }
+    map<string, string> d5b = {}
+    d5b["A"] = "1"
+    string r5b = t5.execute(d5b)
+    if r5b != "xz" {
+        println("FAIL: nested outer only mismatch, got ")
+        println(r5b)
+        return 1
+    }
+    map<string, string> d5c = {}
+    string r5c = t5.execute(d5c)
+    if r5c != "" {
+        println("FAIL: nested none true mismatch, got ")
+        println(r5c)
+        return 1
+    }
+    println("PASS: nested if ok")
+
+    // ---------- 8. {{ $var := .Field }} 变量赋值与引用 ----------
+    Template t6 = std.html.template.Parse("vars2", "{{{{ $n := .Name }}}}Hello {{{{ $n }}}}")
+    if t6.parsed != 1 {
+        println("FAIL: var assign parse failed: ")
+        println(t6.errMsg)
+        return 1
+    }
+    map<string, string> d6 = {}
+    d6["Name"] = "axlang"
+    string r6 = t6.execute(d6)
+    if r6 != "Hello axlang" {
+        println("FAIL: var assign execute mismatch, got ")
+        println(r6)
+        return 1
+    }
+    println("PASS: $var := / $var ok")
+
+    // ---------- 9. 字面量赋值（带引号 / $var 引用 / 裸字面量） ----------
+    Template t7 = std.html.template.Parse("lit", "{{{{ $a := \"quoted\" }}}}{{{{ $a }}}}|{{{{ $b := $a }}}}{{{{ $b }}}}|{{{{ $c := bare }}}}{{{{ $c }}}}")
+    if t7.parsed != 1 {
+        println("FAIL: literal assign parse failed: ")
+        println(t7.errMsg)
+        return 1
+    }
+map<string, string> none5 = {}
+
+string r7 = t7.execute(none5)
+    if r7 != "quoted|quoted|bare" {
+        println("FAIL: literal assign mismatch, got ")
+        println(r7)
+        return 1
+    }
+    println("PASS: literal assign ok")
+
+    // ---------- 10. 混合模板（文本 + 变量 + 条件 + raw） ----------
+    Template t8 = std.html.template.Parse("page", "<html><body>{{{{ if .User }}}}<p>Hi, {{{{ .User }}}}</p>{{{{ end }}}}<p>Version: {{{{ .Ver | raw }}}}</p></body></html>")
+    if t8.parsed != 1 {
+        println("FAIL: page parse failed: ")
+        println(t8.errMsg)
+        return 1
+    }
+    map<string, string> d8 = {}
+    d8["User"] = "Tom & Jerry"
+    d8["Ver"] = "<b>0.0.32</b>"
+    string r8 = t8.execute(d8)
+    string expect8 = "<html><body><p>Hi, Tom &amp; Jerry</p><p>Version: <b>0.0.32</b></p></body></html>"
+    if r8 != expect8 {
+        println("FAIL: page execute mismatch, got ")
+        println(r8)
+        return 1
+    }
+    println("PASS: mixed template ok")
+
+    // ---------- 11. 解析错误：未闭合 action ----------
+    Template e1 = std.html.template.Parse("err1", "abc {{{{ .Field ")
+    if e1.parsed != 0 {
+        println("FAIL: unclosed action should fail parse")
+        return 1
+    }
+    if e1.errMsg.len() == 0 {
+        println("FAIL: unclosed action should set errMsg")
+        return 1
+    }
+    println("PASS: unclosed action error ok")
+
+    // ---------- 12. 解析错误：多余 end ----------
+    Template e2 = std.html.template.Parse("err2", "abc {{{{ end }}}}")
+    if e2.parsed != 0 {
+        println("FAIL: unexpected end should fail parse")
+        return 1
+    }
+    if e2.errMsg.len() == 0 {
+        println("FAIL: unexpected end should set errMsg")
+        return 1
+    }
+    println("PASS: unexpected end error ok")
+
+    // ---------- 13. 解析错误：未闭合 if ----------
+    Template e3 = std.html.template.Parse("err3", "{{{{ if .A }}}}content")
+    if e3.parsed != 0 {
+        println("FAIL: unclosed if should fail parse")
+        return 1
+    }
+    if e3.errMsg.len() == 0 {
+        println("FAIL: unclosed if should set errMsg")
+        return 1
+    }
+    println("PASS: unclosed if error ok")
+
+    // ---------- 14. 空模板 ----------
+    Template t9 = std.html.template.Parse("empty", "")
+    if t9.parsed != 1 {
+        println("FAIL: empty parse failed: ")
+        println(t9.errMsg)
+        return 1
+    }
+map<string, string> none6 = {}
+
+string r9 = t9.execute(none6)
+    if r9 != "" {
+        println("FAIL: empty execute should be empty, got ")
+        println(r9)
+        return 1
+    }
+    println("PASS: empty template ok")
+
+    println("ALL HTML TEMPLATE TESTS PASSED")
+    return 0
+}

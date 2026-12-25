@@ -4671,7 +4671,19 @@ impl<'a> Sema<'a> {
             // ClassName(args) 应优先作为构造函数调用（原 new ClassName(args)）。
             // 仅当无匹配 constructor 时，单实参形式才当作上转/下转。
             let td = &self.typedefs[d as usize];
-            if let Some(&ctor_fid) = td.ctors.get(&dname) {
+            // 模块类构造兜底：ctor 以书写名注册，dname 是模块限定名；先按限定名查，
+            // 未命中再去掉 `模块__` 前缀按书写名查一次。
+            let ctor_lookup = |ctors: &HashMap<String, usize>| -> Option<usize> {
+                if let Some(&fid) = ctors.get(&dname) {
+                    return Some(fid);
+                }
+                let stripped = match dname.rfind("__") {
+                    Some(pos) => &dname[pos + 2..],
+                    None => &dname[..],
+                };
+                ctors.get(stripped).copied()
+            };
+            if let Some(ctor_fid) = ctor_lookup(&td.ctors) {
                 let params = &self.funcs[ctor_fid].params;
                 // 变参构造函数（裸 `...` 或命名打包）一律走 construct 校验实参；
                 // 避免单实参调用被下面的上/下转分支抢走
@@ -4816,13 +4828,25 @@ impl<'a> Sema<'a> {
             let ctor_fid = match td.ctors.get(ctor_name) {
                 Some(&fid) => fid,
                 None => {
-                    // 没有任何 constructor：E3008（有字段）或 E4042（零字段）已在别处报告
-                    if !has_ctor {
-                        return t_object();
+                    // 模块类构造兜底：ctor 在 ctors 表中以书写名注册（如 `Template`），
+                    // 而模块内/跨模块构造调用传进来的是模块限定名（如 `template__Template`）。
+                    // 去掉 `模块__` 前缀后重查一次，命中则按原 ctor 处理。
+                    let stripped = match ctor_name.rfind("__") {
+                        Some(pos) => &ctor_name[pos + 2..],
+                        None => ctor_name,
+                    };
+                    match (stripped != ctor_name).then(|| td.ctors.get(stripped)).flatten() {
+                        Some(&fid) => fid,
+                        None => {
+                            // 没有任何 constructor：E3008（有字段）或 E4042（零字段）已在别处报告
+                            if !has_ctor {
+                                return t_object();
+                            }
+                            // 有 constructor 但名字不匹配：报 E4043
+                            self.err("E4043", &e.tok, "N-20", "类 `{0}` 没有名为 `{1}` 的构造函数", &[&dname, &ctor_name]);
+                            return t_object();
+                        }
                     }
-                    // 有 constructor 但名字不匹配：报 E4043
-                    self.err("E4043", &e.tok, "N-20", "类 `{0}` 没有名为 `{1}` 的构造函数", &[&dname, &ctor_name]);
-                    return t_object();
                 }
             };
             let params: Vec<(String, Ty, Option<BorrowKind>)> = self.funcs[ctor_fid].params.clone();

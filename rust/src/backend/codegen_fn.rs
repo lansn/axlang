@@ -93,6 +93,11 @@ pub struct FnGen<'s, 'a, 'c> {
     pub frame_ptr: Option<String>,
     /// P6 异步编程：await 处挂起后恢复的 stage 索引。为 0 表示不在 async 上下文中或不需挂起。
     pub await_resume_stage: usize,
+    /// P6 异步编程：async for 循环体内 await 的 resume 标签名。为 Some 时，codegen_expr
+    /// 在 await 的 `ax_sched_yield` 之后发射该标签，并在 yield 检查前发射
+    /// `if (!f->loop_first) { goto <label>; }`，使 resume 从 yield 处继续而非
+    /// 跳过整个循环体。仅在 for_stmt 的 async Range 路径中设置。
+    pub loop_await_resume_label: Option<String>,
 }
 
 impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
@@ -127,6 +132,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             async_mode: false,
             frame_ptr: None,
             await_resume_stage: 0,
+            loop_await_resume_label: None,
         }
     }
 
@@ -1843,7 +1849,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     TyS::Map(kt, vt) => {
                         let kt = kt.clone();
                         let vt = vt.clone();
-                        let m = self.hoist(recv, &rt);
+                        // 下标写直接作用于原容器（map_recv_addr 取原地址），
+                        // 禁止 hoist 成结构体副本——副本 put 后 idx 脱钩。
+                        let m = self.map_recv_addr(recv);
                         let k = self.gen(index, None, false, false);
                         // 键同样深拷贝：ax_map_put 只复制 ax_str 结构体（p/len），
                         // map 内部持有的是调用方缓冲的视图——Phase 2 起 string 变量
@@ -1858,7 +1866,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                             .and_then(|r| self.container_elem_dup(&vt, r, &rhs));
                         let rhs_expr = dup_expr.unwrap_or(rhs);
                         let vt_v = self.declare(&vt, &rhs_expr);
-                        self.emit(format!("ax_map_put(&{}, &{}, &{});", m, kv, vt_v));
+                        self.emit(format!("ax_map_put({}, &{}, &{});", m, kv, vt_v));
                     }
                     TyS::Array(_, len) => {
                         if len.is_some() {
@@ -2154,6 +2162,20 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         }
     }
 
+    /// map 下标读写/方法的接收者 → 指向原 map 的 C 指针表达式。
+    /// 字段/嵌套 map（`b.m[k]`、`this.execData[k]`）必须取原地址：hoist 成
+    /// 结构体副本后，ax_map_put 内部 rehash 会替换副本的 idx 表，字段本体
+    /// idx 仍为 NULL（idxcap=0），之后经字段副本的读取全部 map_find miss
+    /// （R101 "key not found"）。Path 直接取变量地址；其余左值逐层拼原地址。
+    pub(crate) fn map_recv_addr(&mut self, recv: &'a ast::EPtr) -> String {
+        let (lv, is_ptr) = self.lvalue_expr(recv);
+        if is_ptr {
+            lv
+        } else {
+            format!("&({})", lv)
+        }
+    }
+
     /// 生成赋值目标的左值 C 表达式（保持原地址，不拷贝中间值）。
     /// 返回 (C 表达式, 该表达式是否指针形态)。
     ///
@@ -2279,7 +2301,17 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             Some(ast::IfTail::If(inner)) => {
                 self.emit("} else {".to_string());
                 self.ind += 1;
+                // else-if 链的 else 块需要独立 defer frame：递归 if_stmt 的条件求值
+                // （hoist 临时量的 declare + defer 登记）emit 在本 else 块的 C 作用域内，
+                // 若共用外层 frame，块退出展开时会引用已出作用域的临时量
+                // （'tN' undeclared，如 template.ax 的 codepointAt(0) ?? 0 在
+                // else-if 链第 3 节触发）。与 block() 的 push/pop 对齐。
+                self.defers.push(Vec::new());
                 self.if_stmt(&inner.k, inner.id, want, out_var);
+                let frame: Vec<DeferAction<'a>> = self.defers.pop().unwrap_or_default();
+                for act in frame.iter().rev() {
+                    self.emit_defer_action(act);
+                }
                 self.ind -= 1;
                 self.emit("}".to_string());
             }
@@ -3161,8 +3193,8 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         None => format!("{} {} {}", v, op_pos, hiv),
                         Some(_) => format!("({} > 0 ? {} {} {} : {} {} {})", stepv, v, op_pos, hiv, v, op_neg, hiv),
                     };
-                    self.emit(format!("if (!f->loop_first) {{ {} = {} + {}; }}", v, v, stepv));
-                    self.emit("f->loop_first = 0;".to_string());
+                    let await_resume_label = format!("{}_await_resume", lab);
+                    let old_label = self.loop_await_resume_label.replace(await_resume_label.clone());
                     self.emit(format!("{}_head:;", lab));
                     let cond_tmp = self.tmpn();
                     self.emit(format!("int64_t {} = ({});", cond_tmp, cond));
@@ -3171,12 +3203,13 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         .push((label.clone(), self.defers.len(), lab.clone()));
                     self.ind += 1;
                     self.block(Some(body), None, None);
+                    self.loop_await_resume_label = old_label;
                     self.emit(format!("{}_cont:;", lab));
+                    self.emit("f->loop_first = 1;".to_string());
                     self.emit(format!("{} = {} + {};", v, v, stepv));
                     self.emit(format!("goto {}_head;", lab));
                     self.ind -= 1;
                     self.emit(format!("{}_brk:;", lab));
-                    self.emit("f->loop_first = 1;".to_string());
                     self.ind -= 1;
                     self.emit("}".to_string());
                     self.loop_labels.pop();
@@ -3253,8 +3286,8 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     let lab_head = format!("{}_head", lab);
                     let lab_cont = format!("{}_cont", lab);
                     let lab_brk = format!("{}_brk", lab);
-                    self.emit(format!("if (!f->loop_first) {{ goto {}; }}", lab_cont));
-                    self.emit("f->loop_first = 0;".to_string());
+                    let await_resume_label = format!("{}_await_resume", lab);
+                    let old_label = self.loop_await_resume_label.replace(await_resume_label.clone());
                     self.emit(format!("{}:;", lab_head));
                     if let Some(cond_expr) = cond {
                         let cond_c = self.cond(cond_expr);
@@ -3266,7 +3299,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         .push((label.clone(), self.defers.len(), lab.clone()));
                     self.ind += 1;
                     self.block(Some(body), None, None);
+                    self.loop_await_resume_label = old_label;
                     self.emit(format!("{}:;", lab_cont));
+                    self.emit("f->loop_first = 1;".to_string());
                     if let Some(step) = step {
                         match step {
                             ast::ForStep::IncDec { lhs, op } => {
@@ -3282,7 +3317,6 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     }
                     self.emit(format!("goto {};", lab_head));
                     self.emit(format!("{}:;", lab_brk));
-                    self.emit("f->loop_first = 1;".to_string());
                     self.ind -= 1;
                     self.loop_labels.pop();
                 } else {

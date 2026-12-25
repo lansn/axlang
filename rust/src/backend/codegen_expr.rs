@@ -653,10 +653,20 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         result_ct, result_temp
                     ));
                     if self.async_mode {
+                        // async for 循环体内 await：resume 时跳过 returnOne()，直接从 yield 处继续
+                        if let Some(label) = &self.loop_await_resume_label {
+                            self.emit(format!(
+                                "if (!f->loop_first) {{ goto {}; }}",
+                                label
+                            ));
+                        }
                         self.emit(format!(
-                            "if (!ax_future_is_done({})) {{ ax_sched_yield(fut); return; }}",
+                            "if (!ax_future_is_done({})) {{ f->loop_first = 0; ax_sched_yield(fut); return; }}",
                             f
                         ));
+                        if let Some(label) = &self.loop_await_resume_label {
+                            self.emit(format!("{}:;", label));
+                        }
                         self.emit(format!(
                             "ax_future_result({}, &{});",
                             f, result_temp
@@ -683,10 +693,19 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 } else {
                     // Future<Void>：无结果值，仅等待完成
                     if self.async_mode {
+                        if let Some(label) = &self.loop_await_resume_label {
+                            self.emit(format!(
+                                "if (!f->loop_first) {{ goto {}; }}",
+                                label
+                            ));
+                        }
                         self.emit(format!(
-                            "if (!ax_future_is_done({})) {{ ax_sched_yield(fut); return; }}",
+                            "if (!ax_future_is_done({})) {{ f->loop_first = 0; ax_sched_yield(fut); return; }}",
                             f
                         ));
+                        if let Some(label) = &self.loop_await_resume_label {
+                            self.emit(format!("{}:;", label));
+                        }
                     } else {
                         self.emit(format!("ax_await(&{});", f));
                     }
@@ -980,7 +999,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                                 self.emit(format!("ax_sb_push(&{}, {}(&{}));", sb, fname, val));
                                 true
                             } else if td.kind == "interface" && c == p {
-                                let iname = format!("Iface_{}", san(&td.name));
+                                let iname = format!("Iface_{}", san(super::strip_std_prefix(&td.name)));
                                 self.emit(format!(
                                     "ax_sb_push(&{sb}, (({iname}_VT*){val}.vt)->toString((void*){val}.obj));",
                                     sb = sb,
@@ -3007,7 +3026,12 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         // 统一绑定到局部变量并注册 DropHelper，此处无需重复处理。
                         if matches!(&*p.1, TyS::Array(_, None)) {
                             if let Some(h) = self.cg.drop_helper(&p.1) {
-                                if !matches!(&x.k.expr.k, Expr::Path { .. }) {
+                                // 豁免所有"视图源"（Path/FieldAccess/Index）：变量有
+                                // 自己的 scope-exit drop；字段副本归对象管（drop 副本
+                                // 会 free 字段 data，二次访问 double free——
+                                // html_template_test 二次 execute 崩溃根因）；
+                                // m[k] 副本指向 map entry，drop 会悬垂 map 内部缓冲。
+                                if !Self::str_view_src(&x.k.expr) {
                                     let temp = self.declare(&p.1, &v);
                                     self.defers
                                         .last_mut()
@@ -3025,8 +3049,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     let result = if let Some(ty) = self.ty_opt(x.k.expr.id) {
                         if matches!(&*ty, TyS::Array(_, None)) {
                             if let Some(h) = self.cg.drop_helper(&ty) {
-                                // Path 变量直接传递，避免浅拷贝双重释放
-                                if !matches!(&x.k.expr.k, Expr::Path { .. }) {
+                                // 同上：豁免全部视图源（Path/FieldAccess/Index），
+                                // 仅真堆临时（调用/字面量物化）登记 scope-exit drop
+                                if !Self::str_view_src(&x.k.expr) {
                                     let temp = self.declare(&ty, &v);
                                     self.defers
                                         .last_mut()
@@ -5111,17 +5136,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             TyS::Map(kt, vt) => {
                 let kt = kt.clone();
                 let vt = vt.clone();
-                // 修改接收者的方法必须作用在左值上（与数组方法保持一致），
-                // 否则改副本不影响原变量。
-                let tv = if matches!(
-                    name.as_str(),
-                    "remove" | "clear"
-                ) && Self::is_lvalue(recv)
-                {
-                    format!("({})", rv)
-                } else {
-                    self.declare(&rt, &rv)
-                };
+                // map 方法统一走原地址（map_recv_addr）：字段 map 的 has/get/len/
+                // remove/clear 若作用在结构体副本上，put 后副本 idx/len 与本体脱钩
+                //（读取 miss、len 旧值、remove/clear 落空）。
+                let tv = self.map_recv_addr(recv);
                 // 临时接收者（如 f().len()）若为可释放堆临时，登记块退出 drop。
                 if self.drop_temp_owned(recv) {
                     if let Some(h) = self.cg.drop_helper(&rt) {
@@ -5132,11 +5150,11 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     }
                 }
                 match name.as_str() {
-                    "len" => format!("{}.len", tv),
+                    "len" => format!("({})->len", tv),
                     "has" => {
                         let kv = self.declare(&kt, &a[0]);
                         self.defer_map_str_key(&kv, &kt, args.first().map(|x| &x.k.expr));
-                        format!("ax_map_has(&{}, &{})", tv, kv)
+                        format!("ax_map_has({}, &{})", tv, kv)
                     }
                     "get" => {
                         let kv = self.declare(&kt, &a[0]);
@@ -5150,7 +5168,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                             tc, n, n, n
                         ));
                         self.emit(format!(
-                            "{{ void* p_ = ax_map_get(&{0}, &{1}); if (p_) {{ {2}.has = 1; memcpy(&{2}.v, p_, sizeof({3})); }} }}",
+                            "{{ void* p_ = ax_map_get({0}, &{1}); if (p_) {{ {2}.has = 1; memcpy(&{2}.v, p_, sizeof({3})); }} }}",
                             tv, kv, n, vtc
                         ));
                         n
@@ -5159,7 +5177,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         let kv = self.declare(&kt, &a[0]);
                         self.defer_map_str_key(&kv, &kt, args.first().map(|x| &x.k.expr));
                         self.emit(format!(
-                            "ax_map_remove(&{}, &{});",
+                            "ax_map_remove({}, &{});",
                             tv, kv
                         ));
                         "0".to_string()
@@ -5168,13 +5186,13 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         let etc = self.cg.ct(&kt);
                         let n = self.tmpn();
                         self.emit(format!(
-                            "ax_arr {} = ax_map_keys(&{});",
+                            "ax_arr {} = ax_map_keys({});",
                             n, tv
                         ));
                         n
                     }
                     "clear" => {
-                        self.emit(format!("ax_map_clear(&{});", tv));
+                        self.emit(format!("ax_map_clear({});", tv));
                         "0".to_string()
                     }
                     _ => "0".to_string(),
@@ -5673,7 +5691,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             TyS::Map(kt, vt) => {
                 let kt = kt.clone();
                 let vt = vt.clone();
-                let m = self.hoist(recv, &rt);
+                // 下标读走原地址（map_recv_addr）：字段 map 副本上的 idx/entries
+                // 指针可能与本体脱钩（put rehash 替换），读旧副本指针悬垂。
+                let m = self.map_recv_addr(recv);
                 let k = self.gen(index, Some(&kt), false, false);
                 let kv = self.declare(&kt, &k);
                 // 键临时若是堆串（拼接/调用结果），登记块出口释放（读取路径
@@ -5689,7 +5709,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     _ => cstr("key"),
                 };
                 format!(
-                    "*({}*)ax_map_get_chk(&{}, &{}, {}, {})",
+                    "*({}*)ax_map_get_chk({}, &{}, {}, {})",
                     vtc,
                     m,
                     kv,

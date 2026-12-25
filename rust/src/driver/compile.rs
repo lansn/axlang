@@ -454,6 +454,38 @@ pub fn lib_obj_files(
 ) -> CompileResult {
     let mut result = Vec::new();
     let mut fail_count = 0usize;
+    // 孤儿缓存清理：删除 obj_dir 中源 .c 已不存在的 .o/.hash（如 STDLIB_MODULES
+    // 过滤前的嵌套目录副本 signal_signal.o——其符号与正主 signal.o 同名，
+    // 残留在缓存里会在全量链接时报 multiple definition）。
+    let mut valid_stems: HashSet<String> = HashSet::new();
+    if let Ok(entries) = fs::read_dir(lib_dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.extension().map_or(false, |e| e == "c") {
+                valid_stems.insert(p.file_stem().unwrap().to_string_lossy().to_string());
+            }
+        }
+    }
+    if !valid_stems.is_empty() {
+        if let Ok(entries) = fs::read_dir(obj_dir) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                let ext_ok = p
+                    .extension()
+                    .map_or(false, |e| e == "o" || e == "hash");
+                if !ext_ok {
+                    continue;
+                }
+                let stem_ok = p
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .map_or(false, |s| valid_stems.contains(s));
+                if !stem_ok {
+                    let _ = fs::remove_file(&p);
+                }
+            }
+        }
+    }
     if let Ok(entries) = fs::read_dir(lib_dir) {
         for entry in entries.flatten() {
             let path = entry.path();
@@ -1076,6 +1108,13 @@ pub fn precompile_lib() -> (Vec<PathBuf>, usize) {
             Some(n) => n,
             None => continue,
         };
+        // 只预编译 STDLIB_MODULES 注册表内的模块。axc/std/ 下存在嵌套目录的
+        // 孤儿副本（如 std/signal/signal.ax 与 std/signal.ax 并存、内容不同），
+        // 其 mod_name（std.signal.signal）不在注册表；若一并预编译，末段前缀
+        // 与正主相同（signal__ignore 等），全量链接时 multiple definition。
+        if !STDLIB_MODULES.contains(&mod_name.as_str()) {
+            continue;
+        }
 
         let src = match fs::read_to_string(ax_path) {
             Ok(s) => s,
@@ -1209,6 +1248,28 @@ pub fn precompile_lib() -> (Vec<PathBuf>, usize) {
         }
     }
 
+    // 孤儿 .c 清理：删除 gen/ 中不在本次生成集合的旧 .c（如 STDLIB_MODULES
+    // 过滤生效前生成的嵌套副本 signal_signal.c——残留会被 lib_obj_files 当作
+    // 合法源继续编译出与正主符号冲突的 .o）。
+    let valid_c: HashSet<String> = generated
+        .iter()
+        .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
+        .collect();
+    if let Ok(entries) = fs::read_dir(&gen_dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.extension().map_or(false, |e| e == "c") {
+                let name = p.file_name().map(|n| n.to_string_lossy().to_string());
+                match name {
+                    Some(n) if valid_c.contains(&n) => {}
+                    _ => {
+                        let _ = fs::remove_file(&p);
+                    }
+                }
+            }
+        }
+    }
+
     (generated, fail_count)
 }
 
@@ -1323,7 +1384,7 @@ SECTIONS
   _ebss = .;
 }}
 "#,
-        version = env!("CARGO_PKG_VERSION"),
+        version = option_env!("AXC_PKG_VERSION").unwrap_or(env!("CARGO_PKG_VERSION")),
         path = path,
         platform = target.unwrap_or("arm"),
         flash_origin = flash_origin,
@@ -1489,6 +1550,11 @@ pub fn compile_multi_c_files(
         ("ax_std_path_", "path"),
         ("ax_utf8_", "utf8"),
         ("ax_std_locale_", "locale"),
+        // 补充缺失的前缀，确保按需链接时相关 .o 能被正确检测并链接
+        ("assert__", "assert"),
+        ("io__", "io"),
+        ("os__", "os"),
+        ("strconv__", "strconv"),
     ];
     for (csrc, _) in srcs {
         for (prefix, mod_name) in &stdlib_prefixes {
@@ -1498,8 +1564,131 @@ pub fn compile_multi_c_files(
         }
     }
 
+    // 递归扫描标准库源码，发现模块间依赖（如 assert.c 内部调用 os__exit，则 os 模块也需链接）
+    // 最多迭代 8 轮，足以覆盖标准库内部的传递依赖链
+    if let Some(hdir) = lib_header_dir() {
+        for _ in 0..8 {
+            let mut newly_added = false;
+            for sub in ["src", "gen"] {
+                let sdir = hdir.join(sub);
+                if let Ok(entries) = fs::read_dir(&sdir) {
+                    for entry in entries.flatten() {
+                        let path = entry.path();
+                        if path.extension().map_or(false, |e| e == "c") {
+                            if let Ok(csrc) = fs::read_to_string(&path) {
+                                for (prefix, mod_name) in &stdlib_prefixes {
+                                    if csrc.contains(prefix) && !used_stdlib_mods.contains(*mod_name) {
+                                        used_stdlib_mods.insert(mod_name.to_string());
+                                        newly_added = true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if !newly_added {
+                break;
+            }
+        }
+    }
+
+    // 建立 .o 文件 stem → 标准库模块名的映射，用于按需链接：
+    // 仅链接 used_stdlib_mods 中实际被用户代码引用的模块对应的 .o，
+    // 避免全量链接所有标准库模块；对同一模块的多个 .o（如 encoding_base32.o
+    // 与缓存残留的 base32.o）只保留第一个，防止 multiple definition。
+    let stem_to_mod: HashMap<&str, &str> = [
+        ("assert", "assert"),
+        ("atomic", "atomic"),
+        ("base64", "base64"),
+        ("bufio", "bufio"),
+        ("bytes", "bytes"),
+        ("compress_bzip2", "compress_bzip2"),
+        ("compress_flate", "compress_flate"),
+        ("compress_gzip", "compress_gzip"),
+        ("compress_tar", "compress_tar"),
+        ("compress_zip", "compress_zip"),
+        ("compress_zlib", "compress_zlib"),
+        ("crypto_aes", "crypto_aes"),
+        ("crypto_hmac", "crypto_hmac"),
+        ("crypto_md5", "crypto_md5"),
+        ("crypto_rand", "crypto_rand"),
+        ("crypto_sha1", "crypto_sha1"),
+        ("crypto_sha256", "crypto_sha256"),
+        ("crypto_sha512", "crypto_sha512"),
+        ("csv", "csv"),
+        ("encoding_base32", "base32"),
+        ("encoding_xml", "encoding_xml"),
+        ("env", "env"),
+        ("errors", "errors"),
+        ("file", "file"),
+        ("filepath", "filepath"),
+        ("flag", "flag"),
+        ("hash", "hash"),
+        ("hex", "hex"),
+        ("io", "io"),
+        ("iter", "iter"),
+        ("json", "json"),
+        ("locale", "locale"),
+        ("log", "log"),
+        ("math", "math"),
+        ("math_big", "math_big"),
+        ("math_cmp", "math_cmp"),
+        ("net_http", "http"), // 与缓存残留的 http.o 同一模块
+        ("os", "os"),
+        ("os_exec", "os_exec"),
+        ("os_user", "os_user"),
+        ("path", "path"),
+        ("rand", "rand"),
+        ("regexp", "regexp"),
+        ("signal", "signal"),
+        ("slices", "slices"),
+        ("string", "string"),
+        ("sync", "sync"),
+        ("time", "time"),
+        ("unicode_utf16", "utf16"), // 与缓存残留的 utf16.o 同一模块
+        ("unicode_utf8", "utf8"),
+        // 0.0.32 新增 stdlib 模块（与 precompile_lib 的 mod_name_to_c_file 对齐）
+        ("alloc", "alloc"),
+        ("async", "async"),
+        ("chan", "chan"),
+        ("compress_gzip_gzip", "compress_gzip_gzip"),
+        ("container_heap", "container_heap"),
+        ("crypto_aes_aes", "crypto_aes_aes"),
+        ("crypto_hmac_hmac", "crypto_hmac_hmac"),
+        ("crypto_tls", "crypto_tls"),
+        ("db_sqlite", "db_sqlite"),
+        ("encoding_binary", "encoding_binary"),
+        ("future", "future"),
+        ("html_template", "html_template"),
+        ("math_bits", "math_bits"),
+        ("net_socket", "net_socket"),
+        ("net_url", "net_url"),
+        ("signal_signal", "signal_signal"),
+        ("sort", "sort"),
+        ("strconv", "strconv"),
+        ("unicode_utf32", "unicode_utf32"),
+        // 缓存目录中残留的旧文件名（与上述模块重复，只保留第一个匹配）
+        ("base32", "base32"),
+        ("http", "http"),
+        ("utf16", "utf16"),
+    ].into_iter().collect();
+
+    // 第二遍按需链接扫描：std 模块间符号是 `{stem}__{func}` 格式（如
+    // `string__join`、`html_template__Escape`），不在 ax_std_* 前缀表里。
+    // 用户 TU 引用了某 std 模块的符号（直接 import 或经其他 std 模块间接
+    // 调用）时，按 `{stem}__` 子串命中并链接对应 .o。
+    for (csrc, _) in srcs {
+        for (stem, mod_name) in &stem_to_mod {
+            if csrc.contains(&format!("{}__", stem)) {
+                used_stdlib_mods.insert(mod_name.to_string());
+            }
+        }
+    }
+
     // 标准库 .o：仅复制被用户代码实际引用的模块（按需链接）
     let mut lib_objs: Vec<PathBuf> = Vec::new();
+    let mut linked_mods: HashSet<String> = HashSet::new(); // 防止同一模块多个 .o 重复链接
     let lib_odir = match lib_obj_dir(target_sub.as_deref()) {
         Some(d) if d.exists() => d,
         _ => {
@@ -1512,13 +1701,27 @@ pub fn compile_multi_c_files(
             let path = entry.path();
             if path.extension().map_or(false, |e| e == "o") {
                 let fname = path.file_name().unwrap().to_string_lossy().to_string();
-                // 链接所有标准库 .o；-Wl,--gc-sections 会剔除未引用代码，
-                // 无需按 ax_std_* 前缀按需筛选（纯 ax 模块无此前缀）。
-                if true {
-                    let dst = workdir.join(&fname);
-                    if fs::copy(&path, &dst).is_ok() {
-                        lib_objs.push(dst);
-                    }
+                let stem = std::path::Path::new(&fname)
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("");
+                // 查找该 .o 对应的标准库模块名
+                let mod_name = match stem_to_mod.get(stem) {
+                    Some(m) => *m,
+                    None => continue, // 不在标准库模块映射中，跳过（旧缓存残留）
+                };
+                // 链接所有映射内的 std .o（不再按 used_stdlib_mods 过滤）：
+                // std 模块间存在传递依赖（如 html_template.o 内部调用 string__join），
+                // 仅扫用户源码无法得到完整依赖闭包；.o 函数均为全局符号，全量链接
+                // 由链接器按需解析，未引用的 .o 不增大产物体积。
+                // if !used_stdlib_mods.contains(mod_name) { continue; }
+                // 同一模块只链接第一个 .o，避免 multiple definition
+                if !linked_mods.insert(mod_name.to_string()) {
+                    continue;
+                }
+                let dst = workdir.join(&fname);
+                if fs::copy(&path, &dst).is_ok() {
+                    lib_objs.push(dst);
                 }
             }
         }

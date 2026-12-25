@@ -1,0 +1,443 @@
+/**
+ * axc/std/html/template.ax —— axlang 标准库 html/template 子模块（纯 ax 实现）
+ *
+ * [EXT] 扩展标准库：简化版 HTML 模板引擎，对标 Go html/template / text/template。
+ * 支持 {{ .Field }} 变量替换、{{ if }}/{{ end }} 条件、{{ $var := value }} 变量赋值、
+ * HTML 转义。
+ * 纯 ax 实现：无 extern "C"，无 unsafe，无需修改编译器 Rust 源码。
+ *
+ * 数据模型：数据以 map<string, string> 传入，{{ .Field }} 查找 data map 中的键；
+ * {{ $var }} 优先查找变量表，再查找 data map。缺失键与空串均渲染为空。
+ *
+ * 支持语法：
+ *   {{ .Field }}        字段替换（HTML 转义）
+ *   {{ .Field | raw }}  字段替换（不转义，| 后仅支持 raw 管道）
+ *   {{ if .Field }}...{{ end }}   条件（空串/缺失为假，非空为真；支持嵌套）
+ *   {{ $name := .Field }}  变量赋值（expr 为 .Field、"..." 带引号字面量、$other 或裸字面量）
+ *   {{ $name }}         变量引用
+ *
+ * 实现说明：
+ *   解析产物为扁平数组 AST（nKind/nText/nVar/nRaw/nChild/nNext/nLast 七组平行
+ *   数组，节点以 int 索引串联），与 regexp.ax 的 int[] 扁平节点表同一模式，
+ *   规避对象引用的单一所有权移动限制；字符比较全部经 codepointAt 取码点
+ *   （codepointAt 返回 int? 可空，一律 `?? 0` 解空后与码点常量比较：
+ *   {=123 }=125 $=36 .=46 "=34），避免单字符字符串字面量与插值语法的歧义。
+ *   执行态（变量表/数据表/输出片段）存于 Template 字段，递归仅传 int 索引，
+ *   规避 map 实参的移动语义。同一 Template 实例不支持并发 Execute。
+ *
+ * 导出函数命名采用 PascalCase 风格，如 New / Parse / Execute / Escape。
+ * ax 代码中通过 std.html.template.New(...) 调用。
+ *
+ * 修订日期：2026-12-25 —— 新建：参照 Go html/template 实现简化版模板引擎。
+ */
+
+import std.string
+
+// ---------- 节点类型常量 ----------
+
+/** 节点：静态文本 */
+const NODE_TEXT = 0
+/** 节点：变量替换（nText 存字段名，nRaw 控制转义） */
+const NODE_VAR = 1
+/** 节点：if 条件块（nText 存条件表达式，nChild..nNext 为块体） */
+const NODE_IF = 2
+/** 节点：变量赋值（nVar 存变量名，nText 存表达式） */
+const NODE_ASSIGN = 3
+/** 内部：根哨兵节点（索引 0），不参与渲染 */
+const NODE_ROOT = 4
+
+// ---------- 字符码点常量 ----------
+
+const CP_LBRACE = 123
+const CP_RBRACE = 125
+const CP_DOLLAR = 36
+const CP_DOT = 46
+const CP_DQUOTE = 34
+
+// ---------- Template：模板对象 ----------
+
+class Template {
+    string name
+    string text
+    /** 扁平 AST：每节点一类平行数组，根哨兵固定为索引 0 */
+    int[] nKind
+    string[] nText
+    string[] nVar
+    int[] nRaw
+    /** 第一个子节点索引，-1 表示无子节点 */
+    int[] nChild
+    /** 下一个兄弟节点索引，-1 表示链尾 */
+    int[] nNext
+    /** 最后一个子节点索引，-1 表示无子节点（追加用尾指针） */
+    int[] nLast
+    /** 执行态：变量表（$var 赋值） */
+    map<string, string> execVars
+    /** 执行态：数据表（{{ .Field }} 查找源） */
+    map<string, string> execData
+    /** 执行态：输出片段 */
+    string[] execOut
+    int parsed
+    string errMsg
+
+    Template(string n) {
+        this.name = n
+        this.text = ""
+        this.nKind = []
+        this.nText = []
+        this.nVar = []
+        this.nRaw = []
+        this.nChild = []
+        this.nNext = []
+        this.nLast = []
+        this.execVars = {}
+        this.execData = {}
+        this.execOut = []
+        this.parsed = 0
+        this.errMsg = ""
+    }
+
+    /**
+     * 函数名：appendNode（内部）
+     * 功能：向扁平 AST 追加一个节点，返回其索引。
+     * 输入参数：kind (int) - 节点类型；text (string) - 文本/字段/条件/表达式；
+     *           varName (string) - 变量名；raw (int) - 1 表示不转义
+     * 输出参数：int - 新节点索引
+     */
+    int appendNode(int kind, string text, string varName, int raw) {
+        this.nKind.push(kind)
+        this.nText.push(text)
+        this.nVar.push(varName)
+        this.nRaw.push(raw)
+        this.nChild.push(-1)
+        this.nNext.push(-1)
+        this.nLast.push(-1)
+        return this.nKind.len() - 1
+    }
+
+    /**
+     * 函数名：attachChild（内部）
+     * 功能：把 childIdx 挂到 parentIdx 的子链尾部。
+     * 输入参数：parentIdx (int) - 父节点索引；childIdx (int) - 子节点索引
+     * 输出参数：无
+     */
+    void attachChild(int parentIdx, int childIdx) {
+        int last = this.nLast[parentIdx]
+        if last >= 0 {
+            this.nNext[last] = childIdx
+        } else {
+            this.nChild[parentIdx] = childIdx
+        }
+        this.nLast[parentIdx] = childIdx
+    }
+
+    /**
+     * 函数名：parse
+     * 功能：解析模板文本，构建扁平数组 AST。
+     * 输入参数：t (string) - 模板文本
+     * 输出参数：int - 0 表示成功，非 0 表示失败（错误信息在 errMsg 中）
+     */
+    int parse(string t) {
+        this.text = t
+        this.parsed = 0
+        this.errMsg = ""
+        this.nKind = []
+        this.nText = []
+        this.nVar = []
+        this.nRaw = []
+        this.nChild = []
+        this.nNext = []
+        this.nLast = []
+        // 根哨兵节点：索引 0
+        int rootSentinel = this.appendNode(NODE_ROOT, "", "", 0)
+
+        // 节点栈：栈底为哨兵，depth 为有效深度
+        int[] stack = [rootSentinel]
+        int depth = 1
+
+        int n = t.len()
+        int i = 0
+        for i < n {
+            // 查找下一个 "{{"
+            int start = -1
+            int j = i
+            for j < n - 1 {
+                if (t.codepointAt(j) ?? 0) == CP_LBRACE && (t.codepointAt(j + 1) ?? 0) == CP_LBRACE {
+                    start = j
+                    break
+                }
+                j = j + 1
+            }
+
+            if start == -1 {
+                if i < n {
+                    int idx = this.appendNode(NODE_TEXT, t.mid(i, n - i), "", 0)
+                    this.attachChild(stack[depth - 1], idx)
+                }
+                break
+            }
+
+            // "{{" 之前的文本节点
+            if start > i {
+                int idx = this.appendNode(NODE_TEXT, t.mid(i, start - i), "", 0)
+                this.attachChild(stack[depth - 1], idx)
+            }
+
+            // 查找 "}}"
+            int endPos = -1
+            int k = start + 2
+            for k < n - 1 {
+                if (t.codepointAt(k) ?? 0) == CP_RBRACE && (t.codepointAt(k + 1) ?? 0) == CP_RBRACE {
+                    endPos = k
+                    break
+                }
+                k = k + 1
+            }
+
+            if endPos == -1 {
+                this.errMsg = "unclosed action"
+                return 1
+            }
+
+            string action = t.mid(start + 2, endPos - start - 2)
+            action = action.trim()
+            i = endPos + 2
+
+            if action.len() >= 3 && action.mid(0, 3) == "if " {
+                // 条件块：{{ if .Field }}
+                string cond = action.mid(3, action.len() - 3)
+                cond = cond.trim()
+                // 剥掉前导点（与变量替换分支一致），lookupValue 按裸字段名查表
+                if cond.len() > 0 && (cond.codepointAt(0) ?? 0) == CP_DOT {
+                    cond = cond.mid(1, cond.len() - 1)
+                    cond = cond.trim()
+                }
+                int idx = this.appendNode(NODE_IF, cond, "", 0)
+                this.attachChild(stack[depth - 1], idx)
+                stack.push(idx)
+                depth = depth + 1
+            } else if action == "end" {
+                // 块结束：{{ end }}
+                if depth <= 1 {
+                    this.errMsg = "unexpected end"
+                    return 1
+                }
+                depth = depth - 1
+            } else if action.len() >= 2 && (action.codepointAt(0) ?? 0) == CP_DOLLAR && action.contains(":=") {
+                // 变量赋值：{{ $name := expr }}
+                int eqPos = action.indexOf(":=")
+                string varName = action.mid(1, eqPos - 1)
+                varName = varName.trim()
+                string expr = action.mid(eqPos + 2, action.len() - eqPos - 2)
+                expr = expr.trim()
+                if varName.len() == 0 {
+                    this.errMsg = "empty variable name"
+                    return 1
+                }
+                int idx = this.appendNode(NODE_ASSIGN, expr, varName, 0)
+                this.attachChild(stack[depth - 1], idx)
+            } else {
+                // 变量替换：{{ .Field }} 或 {{ .Field | raw }}
+                int noEsc = 0
+                string field = action
+                int pipePos = field.indexOf("|")
+                if pipePos >= 0 {
+                    string pipePart = field.mid(pipePos + 1, field.len() - pipePos - 1)
+                    pipePart = pipePart.trim()
+                    if pipePart == "raw" {
+                        noEsc = 1
+                    }
+                    field = field.mid(0, pipePos)
+                    field = field.trim()
+                }
+                if (field.codepointAt(0) ?? 0) == CP_DOT {
+                    field = field.mid(1, field.len() - 1)
+                    field = field.trim()
+                }
+                // 变量引用 {{ $n }}：剥掉前导 $，与赋值侧（appendNode 时存裸名）对齐
+                if (field.codepointAt(0) ?? 0) == CP_DOLLAR {
+                    field = field.mid(1, field.len() - 1)
+                    field = field.trim()
+                }
+                int idx = this.appendNode(NODE_VAR, field, "", noEsc)
+                this.attachChild(stack[depth - 1], idx)
+            }
+        }
+
+        if depth != 1 {
+            this.errMsg = "unclosed if"
+            return 1
+        }
+
+        this.parsed = 1
+        return 0
+    }
+
+    /**
+     * 函数名：execute
+     * 功能：用数据 data 执行模板，返回渲染后的字符串。
+     * 输入参数：data (map<string, string>) - 数据表；可为 null（视为空表）
+     * 输出参数：string - 渲染结果；未解析的模板返回空串。
+     *           注意：data 按移动语义转入本模板，调用后源变量不可再用。
+     */
+    string execute(map<string, string> data) {
+        if this.parsed == 0 {
+            return ""
+        }
+        this.execVars = {}
+        this.execOut = []
+        this.execData = data
+        this.execNode(this.nChild[0])
+        return std.string.join(this.execOut, "")
+    }
+
+    /**
+     * 函数名：execNode（内部）
+     * 功能：从 idx 起沿 nNext 链渲染节点序列；IF 命中时递归渲染块体。
+     * 输入参数：idx (int) - 起始节点索引
+     * 输出参数：无
+     */
+    void execNode(int idx) {
+        for idx >= 0 {
+            int kind = this.nKind[idx]
+            if kind == NODE_TEXT {
+                this.execOut.push(this.nText[idx])
+            } else if kind == NODE_VAR {
+                string val = this.lookupValue(this.nText[idx])
+                if this.nRaw[idx] == 0 {
+                    val = Escape(val)
+                }
+                this.execOut.push(val)
+            } else if kind == NODE_IF {
+                string val = this.lookupValue(this.nText[idx])
+                if val.len() > 0 {
+                    this.execNode(this.nChild[idx])
+                }
+            } else if kind == NODE_ASSIGN {
+                this.execVars[this.nVar[idx]] = this.evalExpr(this.nText[idx])
+            }
+            idx = this.nNext[idx]
+        }
+    }
+
+    /**
+     * 函数名：lookupValue（内部）
+     * 功能：按字段名取值：先查变量表，再查数据表；均未命中返回空串。
+     * 输入参数：field (string) - 字段名
+     * 输出参数：string - 字段值（缺失为空串）
+     */
+    string lookupValue(string field) {
+        if field.len() == 0 {
+            return ""
+        }
+        // 下标读 m[k] miss 会 trap（R101）；语义要求 miss 返回空串，改用 get（V?）判空
+        string? v = this.execVars.get(field)
+        if v != null {
+            return v
+        }
+        string? d = this.execData.get(field)
+        if d != null {
+            return d
+        }
+        return ""
+    }
+
+    /**
+     * 函数名：evalExpr（内部）
+     * 功能：求值赋值表达式：.Field 查表取值；"..." 带引号字面量去引号；
+     * $other 变量引用查表；其余整体作为裸字面量。
+     * 输入参数：expr (string) - 表达式文本
+     * 输出参数：string - 表达式值
+     */
+    string evalExpr(string expr) {
+        if expr.len() == 0 {
+            return ""
+        }
+        if (expr.codepointAt(0) ?? 0) == CP_DOT {
+            string field = expr.mid(1, expr.len() - 1)
+            field = field.trim()
+            return this.lookupValue(field)
+        }
+        if (expr.codepointAt(0) ?? 0) == CP_DQUOTE && expr.len() >= 2 {
+            return expr.mid(1, expr.len() - 2)
+        }
+        if (expr.codepointAt(0) ?? 0) == CP_DOLLAR {
+            string field = expr.mid(1, expr.len() - 1)
+            field = field.trim()
+            return this.lookupValue(field)
+        }
+        return expr
+    }
+}
+
+// ---------- 模块级函数 ----------
+
+/**
+ * 函数名：New
+ * 功能：创建一个新的空 Template 对象。
+ * 输入参数：name (string) - 模板名称
+ * 输出参数：Template - 新模板实例
+ */
+Template New(string name) {
+    return Template(name)
+}
+
+/**
+ * 函数名：Parse
+ * 功能：解析模板文本并返回 Template 对象。
+ * 输入参数：name (string) - 模板名称；text (string) - 模板文本
+ * 输出参数：Template - 解析后的模板；解析失败时 parsed=0 且 errMsg 非空
+ */
+Template Parse(string name, string text) {
+    Template tmpl = Template(name)
+    tmpl.parse(text)
+    return tmpl
+}
+
+/**
+ * 函数名：Execute
+ * 功能：用数据 data 执行模板 tmpl，返回渲染后的字符串。
+ * 输入参数：tmpl (Template) - 模板；data (map<string, string>) - 数据表
+ *           （按移动语义转入，调用后源变量不可再用）
+ * 输出参数：string - 渲染结果
+ */
+string Execute(Template tmpl, map<string, string> data) {
+    return tmpl.execute(data)
+}
+
+/**
+ * 函数名：Escape
+ * 功能：HTML 转义五个预留字符（& < > " '），对标 Go html/template escaping。
+ * 输入参数：s (string) - 原始字符串
+ * 输出参数：string - 转义后的字符串；不含特殊字符时原样返回（零分配）
+ */
+string Escape(string s) {
+    if !s.containsAny("&<>\"'") {
+        return s
+    }
+    string r = s.replace("&", "&amp;")
+    r = r.replace("<", "&lt;")
+    r = r.replace(">", "&gt;")
+    r = r.replace("\"", "&quot;")
+    r = r.replace("'", "&#39;")
+    return r
+}
+
+/**
+ * 函数名：Unescape
+ * 功能：HTML 反转义常见实体（&amp; &lt; &gt; &quot; &#39; &apos; &nbsp;）。
+ * 输入参数：s (string) - 转义后的字符串
+ * 输出参数：string - 还原后的字符串
+ */
+string Unescape(string s) {
+    if !s.contains("&") {
+        return s
+    }
+    string r = s.replace("&amp;", "&")
+    r = r.replace("&lt;", "<")
+    r = r.replace("&gt;", ">")
+    r = r.replace("&quot;", "\"")
+    r = r.replace("&#39;", "'")
+    r = r.replace("&apos;", "'")
+    r = r.replace("&nbsp;", " ")
+    return r
+}

@@ -56,7 +56,7 @@ pub const INTERNAL_BUILTINS: [&str; 8] = [
 /// 不引入 ax 编译器内建能力。codegen 将模块方法调用映射为 ax_std_* 标准库 C 接口调用。
 /// 模块名统一以 `std.` 前缀开头，如 `std.string`、`std.file`、`std.sync`、`std.atomic`，
 /// 与用户库 import/use 方式一致。每个模块对应 axc/std/ 下的同名 .ax 文件。
-pub const STDLIB_MODULES: [&str; 63] = ["std.string", "std.file", "std.sync", "std.atomic", "std.io", "std.io.fs", "std.json", "std.os", "std.strconv", "std.math", "std.errors", "std.flag", "std.env", "std.time", "std.rand", "std.bytes", "std.bufio", "std.csv", "std.filepath", "std.slices", "std.base64", "std.hex", "std.crypto.sha1", "std.crypto.sha256", "std.hash", "std.log", "std.unicode.utf8", "std.unicode.utf16", "std.unicode.utf32", "std.signal", "std.regexp", "std.compress.gzip", "std.compress.zlib", "std.compress.bzip2", "std.compress.flate", "std.compress.zip", "std.compress.tar", "std.container.heap", "std.container.list", "std.container.ring", "std.context", "std.crypto.md5", "std.crypto.aes", "std.crypto.hmac", "std.crypto.tls", "std.db.sqlite", "std.math.cmp", "std.encoding.base32", "std.encoding.binary", "std.path", "std.locale", "std.encoding.xml", "std.math.big", "std.math.bits", "std.net.url", "os.exec", "os.user", "std.iter", "std.net.http", "std.net.socket", "std.assert", "std.alloc", "std.sort"];
+pub const STDLIB_MODULES: [&str; 64] = ["std.string", "std.file", "std.sync", "std.atomic", "std.io", "std.io.fs", "std.json", "std.os", "std.strconv", "std.math", "std.errors", "std.flag", "std.env", "std.time", "std.rand", "std.bytes", "std.bufio", "std.csv", "std.filepath", "std.slices", "std.base64", "std.hex", "std.crypto.sha1", "std.crypto.sha256", "std.hash", "std.log", "std.unicode.utf8", "std.unicode.utf16", "std.unicode.utf32", "std.signal", "std.regexp", "std.compress.gzip", "std.compress.zlib", "std.compress.bzip2", "std.compress.flate", "std.compress.zip", "std.compress.tar", "std.container.heap", "std.container.list", "std.container.ring", "std.context", "std.crypto.md5", "std.crypto.aes", "std.crypto.hmac", "std.crypto.tls", "std.db.sqlite", "std.math.cmp", "std.encoding.base32", "std.encoding.binary", "std.path", "std.locale", "std.encoding.xml", "std.math.big", "std.math.bits", "std.net.url", "os.exec", "os.user", "std.iter", "std.net.http", "std.net.socket", "std.assert", "std.alloc", "std.sort", "std.html.template"];
 
 /// 兼容别名列表（现已清空）。编译器处于剧烈变动阶段，不保留单段兼容名：
 /// 用户必须统一使用 `std.*` 多段名导入标准库模块（如 `import std.file` 而非 `import file`）。
@@ -4548,6 +4548,12 @@ impl<'a> Sema<'a> {
             .map(|(i, _)| i)
             .collect();
         if mains.is_empty() {
+            // 库模块模式（require_main=false，如标准库预编译/多模块联合编译）：
+            // 不要求 main 入口。extras 联合环境中 has_class_with_fields 恒真，
+            // 不能让库模块被 E3025 误杀（0.0.32 曾导致 73 个 std 模块预编译被跳过）。
+            if !self.require_main {
+                return false;
+            }
             // 只有在没有其他错误且工程中有带字段的 class/struct 时，
             // 缺少 main 才报 E3025；纯函数库模块（如 G-14）不要求 main。
             // 只检查有字段的类/结构体，避免 result/error 等内建类型被误判。
