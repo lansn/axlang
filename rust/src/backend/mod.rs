@@ -319,6 +319,9 @@ pub struct CodeGen<'s, 'a> {
     pub drop_names: HashMap<String, String>,
     /// 释放函数体（定义），拼接时排在 fns 之后；原型已随 fn_decls 先出。
     pub drop_fns: Vec<String>,
+    /// 入口文件中 data 字段指向静态数组（而非堆）的动态数组全局名。
+    /// 此类全局在程序退出清理时不得 ax_free(data)，否则会非法释放静态内存。
+    pub static_data_globals: HashSet<String>,
     pub tmp_n: u32,
     /// 泛型类型擦除映射：typedef id → 共享类名。仅对“所有字段均可擦除为引用类型”
     /// 的泛型实例化类生效（如 `Box<int>` → `Box_ref`），用于合并重复的 struct/方法/vtable。
@@ -380,6 +383,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             extra_fns: Vec::new(),
             drop_names: HashMap::new(),
             drop_fns: Vec::new(),
+            static_data_globals: HashSet::new(),
             tmp_n: 0,
             erased_map: HashMap::new(),
             emitted_shared: HashSet::new(),
@@ -1923,17 +1927,24 @@ void Reset_Handler(void) {
             // 数组字面量：仅当所有元素均为静态常量时，生成 C 聚合初始化 {e1, e2, ...}。
             // 否则返回 None，走全局变量零初始化（无运行时赋值）。
             ast::Expr::ArrayLit { elems } => {
-                let mut inits = Vec::new();
-                for e in elems {
-                    match self.global_init_c(&e.k) {
-                        Some(v) => inits.push(v),
-                        None => return None,
-                    }
-                }
-                Some(format!("{{{}}}", inits.join(", ")))
+                self.array_lit_elems_c(elems)
+                    .map(|inits| format!("{{{}}}", inits.join(", ")))
             }
             _ => None,
         }
+    }
+
+    /// 数组字面量各元素的 C 常量表达式；全部为静态常量才返回 Some，否则 None。
+    /// 被 `global_init_c` 的 ArrayLit 分支与 `gen_globals` 的动态数组全局分支复用。
+    fn array_lit_elems_c(&self, elems: &'a [ast::EPtr]) -> Option<Vec<String>> {
+        let mut inits = Vec::with_capacity(elems.len());
+        for e in elems {
+            match self.global_init_c(&e.k) {
+                Some(v) => inits.push(v),
+                None => return None,
+            }
+        }
+        Some(inits)
     }
 
     /// 生成模块级全局变量的 C 静态定义，如 `static int64_t thread_stress__count = 0;`。
@@ -2010,15 +2021,15 @@ void Reset_Handler(void) {
             let tl = attrs_ref
                 .map(|a| crate::backend::var_thread_local_prefix(a))
                 .unwrap_or("");
-            // 查找初始化表达式
-            let init_c = s
+            // 查找初始化表达式（保留 EPtr，以便判断是否为动态数组的数组字面量）。
+            let init_expr: Option<&ast::EPtr> = s
                 .decl_order
                 .iter()
                 .find_map(|item| match &item.k {
                     ast::Item::VarDecl { names, inits, .. } => {
                         names.iter().zip(inits.iter()).find_map(|(nm, init)| {
                             if nm.as_str() == name.as_str() {
-                                self.global_init_c(&init.k)
+                                Some(init)
                             } else {
                                 None
                             }
@@ -2026,9 +2037,51 @@ void Reset_Handler(void) {
                     }
                     _ => None,
                 });
-            match init_c {
-                Some(init) => out.push(format!("static {}{}{} {} = {};", tl, vol, ctype, cname, init)),
-                None => out.push(format!("static {}{}{} {};", tl, vol, ctype, cname)),
+            let init_c = init_expr.as_ref().and_then(|init| self.global_init_c(&init.k));
+
+            // 动态数组全局（T[] / ax_arr）用数组字面量初始化时，不能生成
+            // `static ax_arr g = {1, 2, 3}`——会把整数塞进 void* data 字段。
+            // 改为先生成静态数据数组，再让 ax_arr 指向它，并登记不 drop
+            //（data 指向静态内存，程序退出 ax_free 会崩溃）。
+            match (&init_c, init_expr, &*ty) {
+                (Some(init_str), Some(init), TyS::Array(_, None)) => {
+                    if let ast::Expr::ArrayLit { elems } = &init.k {
+                        if let Some(inits) = self.array_lit_elems_c(elems) {
+                            let et = match &*ty {
+                                TyS::Array(elem, _) => elem.clone(),
+                                _ => unreachable!(),
+                            };
+                            let etc = self.ct(&et);
+                            let n = elems.len() as i64;
+                            let data_name = format!("{}_data", cname);
+                            out.push(format!(
+                                "static {} {}[] = {{{}}};",
+                                etc,
+                                data_name,
+                                inits.join(", ")
+                            ));
+                            out.push(format!(
+                                "static {}{}{} {} = {{{n}, {n}, {data_name}}};",
+                                tl, vol, ctype, cname
+                            ));
+                            self.static_data_globals.insert(name.clone());
+                        } else {
+                            out.push(format!(
+                                "static {}{}{} {} = {};",
+                                tl, vol, ctype, cname, init_str
+                            ));
+                        }
+                    } else {
+                        out.push(format!(
+                            "static {}{}{} {} = {};",
+                            tl, vol, ctype, cname, init_str
+                        ));
+                    }
+                }
+                (Some(init_str), _, _) => {
+                    out.push(format!("static {}{}{} {} = {};", tl, vol, ctype, cname, init_str))
+                }
+                (None, _, _) => out.push(format!("static {}{}{} {};", tl, vol, ctype, cname)),
             }
         }
         out
@@ -4234,6 +4287,10 @@ void Reset_Handler(void) {
             drop(v);
         }
         for (name, ty) in tys {
+            // data 指向静态数组的动态数组全局，程序退出时不得 ax_free(data)。
+            if self.static_data_globals.contains(&name) {
+                continue;
+            }
             if let Some(h) = self.drop_helper(&ty) {
                 cleanup.push(format!("  {}(&{});", h, self.global_name(&name)));
             }
