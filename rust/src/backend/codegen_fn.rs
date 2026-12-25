@@ -214,7 +214,20 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         let init = if matches!(&**ty, TyS::Result(_)) && expr == "0" {
             "{0}".to_string()
         } else {
-            expr.to_string()
+            // 可空类型包装：若 ty 是 Nullable(inner) 而 expr 是已拆箱的裸指针（以 .v 结尾，
+            // 表示可空变量在窄化后被 C 后端生成为 p_r.v → Ring*），需包装为
+            // (axopt_opt_Inner){1, expr}，否则 C 层类型不兼容。
+            // 若 expr 已被 pre-wrap（如 (axopt_opt_T){...}），则跳过，避免双重包装。
+            let wrapped = if let TyS::Nullable(_) = &**ty {
+                if !expr.starts_with(&format!("({}){{", ct)) && expr.ends_with(".v") {
+                    format!("({}){{1, {}}}", ct, expr)
+                } else {
+                    expr.to_string()
+                }
+            } else {
+                expr.to_string()
+            };
+            wrapped
         };
         let decl = format!("{} {} = {};", ct, &n, init);
         (n, decl)
@@ -858,6 +871,27 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                             }
                         }
                         _ => expr,
+                    }
+                } else {
+                    expr
+                };
+                // 可空类型变量初始化包装：若 ty 是 Nullable(inner) 而 init 表达式类型不是 Nullable
+                //（如窄化后的裸指针，目标是 axopt_opt_Ring），需包装为
+                // (axopt_opt_Inner){1, expr}。若 init 表达式类型已是 Nullable，但 C 代码
+                // 以 .v 结尾（表示已拆箱为裸指针 p_r.v），同样需要包装。若 expr 已被
+                // coerce_c 预包装（以 (axopt_opt_T){ 开头），则跳过，避免双重包装。
+                let init_ty = self.ty_or_int(init.id);
+                let expr = if let TyS::Nullable(_) = &*ty {
+                    let needs_wrap = !matches!(&*init_ty, TyS::Nullable(_)) || expr.ends_with(".v");
+                    if needs_wrap {
+                        let field_ct = self.cg.ct(&ty);
+                        if !expr.starts_with(&format!("({}){{", field_ct)) {
+                            format!("({}){{1, {}}}", field_ct, expr)
+                        } else {
+                            expr
+                        }
+                    } else {
+                        expr
                     }
                 } else {
                     expr
@@ -1821,8 +1855,14 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     let rhs_final = match (&*fty, rhs_ast) {
                         (TyS::Nullable(inner), Some(r)) => {
                             let rty = self.ty_or_int(r.id);
-                            if !matches!(&*rty, TyS::Nullable(_)) {
-                                let field_ct = self.cg.ct(&fty);
+                            // 可空字段赋值包装：字段类型是 Nullable(inner) 而 rhs 是 inner（非可空）时，
+                            // 需将 rhs 包装为 (axopt_opt_<Inner>){1, rhs}。
+                            // 若 rhs 已是 Nullable 类型，或为 null 字面量（已生成 (axopt_opt_T){0}），
+                            // 或 rhs 已被 coerce_c 预包装为 (axopt_opt_T){...}，不再重复包装，
+                            // 避免嵌套类型不兼容。
+                            let field_ct = self.cg.ct(&fty);
+                            let already_wrapped = rhs.starts_with(&format!("({}){{", field_ct));
+                            if !matches!(&*rty, TyS::Nullable(_) | TyS::Null) && !already_wrapped {
                                 format!("({}){{1, {}}}", field_ct, rhs)
                             } else {
                                 rhs

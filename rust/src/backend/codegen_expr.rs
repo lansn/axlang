@@ -2072,10 +2072,20 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             for (i, arg) in args.iter().take(ctor_fixed).enumerate() {
                 self.record_move_zero(&arg.k.expr);
                 let wt = params.get(i).map(|p| p.1.clone());
-                let v = match wt {
-                    Some(w) => self.gen(&arg.k.expr, Some(&w), false, false),
+                let mut v = match &wt {
+                    Some(w) => self.gen(&arg.k.expr, Some(w), false, false),
                     None => self.gen(&arg.k.expr, None, false, false),
                 };
+                // 可空类型实参包装：形参是 Nullable(inner)，实参类型不是 Nullable
+                if let Some(et) = &wt {
+                    if let TyS::Nullable(_) = &**et {
+                        let arg_ty = self.ty_or_int(arg.k.expr.id);
+                        if !matches!(&*arg_ty, TyS::Nullable(_) | TyS::Null) {
+                            let field_ct = self.cg.ct(et);
+                            v = format!("({}){{1, {}}}", field_ct, v);
+                        }
+                    }
+                }
                 out.push(v);
             }
             if ctor_pack {
@@ -2428,7 +2438,12 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 } else {
                     params.get(i).map(|p| p.1.clone())
                 };
-                let v = match expect_ty {
+                // 预计算可空类型信息，避免在 match 后再次借用 expect_ty
+                let expect_is_nullable = expect_ty
+                    .as_ref()
+                    .map_or(false, |et| matches!(&**et, TyS::Nullable(_)));
+                let expect_ct = expect_ty.as_ref().map(|et| self.cg.ct(et));
+                let mut v = match expect_ty {
                     Some(ty) => {
                         let p = &params[i];
                         // ref 形参：实参需传地址。
@@ -2647,6 +2662,17 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         v
                     }
                 };
+                // 可空类型实参包装：形参是 Nullable(inner)，实参类型不是 Nullable
+                //（如 if 窄化后 f: File? → File），需要将裸指针包装为
+                // (axopt_opt_<inner>){1, v}，否则 C 层类型不兼容。
+                if expect_is_nullable {
+                    if let Some(field_ct) = &expect_ct {
+                        let arg_ty = self.ty_or_int(arg.k.expr.id);
+                        if !matches!(&*arg_ty, TyS::Nullable(_) | TyS::Null) {
+                            v = format!("({}){{1, {}}}", field_ct, v);
+                        }
+                    }
+                }
                 out.push(v);
             }
             // 缺失的可选实参：用默认值表达式补全（C++ 风格 `int x = 0`）。
