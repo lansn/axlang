@@ -1,0 +1,272 @@
+/** axc/std/compress/lzw.ax —— axlang 标准库 compress.lzw 子模块（纯 ax 实现）
+ *
+ * [EXT] 扩展标准库：基本可用，冻结，不追加新特性
+ * 对标 Go compress/lzw（LZW 变长字典压缩算法，用于 GIF/TIFF 等格式）。
+ * 纯 ax 实现，无需 extern "C"，无需修改编译器 Rust 源码。
+ *
+ * 导出函数命名采用 camelCase 风格，如 compress / decompress。
+ * ax 代码中通过 std.compress.lzw.compress(...) 调用模块级函数。
+ *
+ * 压缩格式：
+ *   - 起始码宽 9 位，字典初始为单字节 0-255
+ *   - 清除码 256，结束码 257，首个可分配码 258
+ *   - 字典满（4096 项）或码宽达到 16 位时停止增长
+ *   - 码值按 MSB 优先打包为字节流，末尾补零对齐
+ *
+ * 修订日期：2026-12-25 —— 新建：LZW 压缩/解缩压
+ */
+
+// ---------- 常量 ----------
+
+const LzwClearCode = 256
+const LzwEndCode = 257
+const LzwFirstCode = 258
+const LzwMaxCode = 4095
+const LzwMaxBits = 16
+
+// ---------- 内部辅助 ----------
+
+/** 将码点转为单字符字符串（codepoint 0-255 均合法，catch 仅作兜底）
+ */
+string _chr(int cp) {
+    try {
+        return string.fromCodepoint(cp)
+    } catch error e {
+        return ""
+    }
+}
+
+// ---------- compress ----------
+
+/** 函数名：compress
+ * 功能：对字节数组进行 LZW 压缩
+ * 输入参数：data (int[]) - 待压缩的字节数组（每个元素取低 8 位，0-255）
+ * 输出参数：int[] - 压缩后的字节数组（变长码位打包，MSB 优先）
+ * 修订日期：2026-12-25
+ */
+int[] compress(int[] data) {
+    int n = data.len()
+    if n == 0 {
+        return data
+    }
+
+    // 字典：字符串序列 -> 码值，初始为单字节 0-255
+    map<string, int> dict = {}
+    int i = 0
+    for i < 256 {
+        string ch = _chr(i)
+        dict[ch] = i
+        i = i + 1
+    }
+
+    int nextCode = LzwFirstCode
+    int codeWidth = 9
+    int maxCode = 511  // 2^9 - 1
+
+    // 收集所有输出码值
+    int[] codes = [0]
+    codes.push(LzwClearCode)
+
+    // 以首个字符作为初始序列
+    string w = _chr(data[0])
+
+    i = 1
+    for i < n {
+        int b = data[i]
+        string c = _chr(b)
+        string wc = w + c
+        int? found = dict.get(wc)
+        if found != null {
+            w = wc
+        } else {
+            int wcode = dict.get(w) ?? 0
+            codes.push(wcode)
+            if nextCode <= LzwMaxCode {
+                dict[wc] = nextCode
+                nextCode = nextCode + 1
+                if nextCode > maxCode {
+                    codeWidth = codeWidth + 1
+                    maxCode = (1 << codeWidth) - 1
+                    if codeWidth > LzwMaxBits {
+                        codeWidth = LzwMaxBits
+                        maxCode = LzwMaxCode
+                    }
+                }
+            }
+            w = c
+        }
+        i = i + 1
+    }
+
+    // 输出最后一个序列的码值
+    int wcode2 = dict.get(w) ?? 0
+    codes.push(wcode2)
+
+    // 写入结束码
+    codes.push(LzwEndCode)
+
+    // 将变长码值打包为字节数组（MSB 优先）
+    int[] out = [0]
+    int bitAcc = 0
+    int bitPos = 0
+    int ci = 0
+    int cn = codes.len()
+    for ci < cn {
+        int code = codes[ci]
+        bitAcc = (bitAcc << codeWidth) | code
+        bitPos = bitPos + codeWidth
+        for bitPos >= 8 {
+            bitPos = bitPos - 8
+            int shift = bitPos
+            int byteVal = (bitAcc >> shift) & 0xFF
+            out.push(byteVal)
+            bitAcc = bitAcc & ((1 << shift) - 1)
+        }
+        ci = ci + 1
+    }
+
+    // 填充剩余位（补零到字节边界）
+    if bitPos > 0 {
+        int shift = 8 - bitPos
+        int byteVal = (bitAcc << shift) & 0xFF
+        out.push(byteVal)
+    }
+
+    return out
+}
+
+// ---------- decompress ----------
+
+/** 函数名：decompress
+ * 功能：对 LZW 压缩的字节数组进行解压
+ * 输入参数：data (int[]) - 压缩后的字节数组（变长码位打包，MSB 优先）
+ * 输出参数：int[] - 解压后的原始字节数组
+ * 修订日期：2026-12-25
+ */
+int[] decompress(int[] data) {
+    int dn = data.len()
+    if dn == 0 {
+        return data
+    }
+
+    // 字典：码值 -> 字符串序列，初始为单字节 0-255
+    map<int, string> dict = {}
+    int i = 0
+    for i < 256 {
+        string ch = _chr(i)
+        dict[i] = ch
+        i = i + 1
+    }
+
+    int nextCode = LzwFirstCode
+    int codeWidth = 9
+    int maxCode = 511
+
+    // 从字节流读取所有码值
+    int[] codes = [0]
+    int bitAcc = 0
+    int bitPos = 0
+    int di = 0
+
+    for true {
+        // 确保 bitAcc 中有 codeWidth 位
+        for bitPos < codeWidth && di < dn {
+            bitAcc = (bitAcc << 8) | data[di]
+            bitPos = bitPos + 8
+            di = di + 1
+        }
+        if bitPos < codeWidth {
+            break  // 数据不足，结束
+        }
+        bitPos = bitPos - codeWidth
+        int shift = bitPos
+        int code = (bitAcc >> shift) & ((1 << codeWidth) - 1)
+        bitAcc = bitAcc & ((1 << shift) - 1)
+        codes.push(code)
+
+        if code == LzwEndCode {
+            break
+        }
+
+        if code == LzwClearCode {
+            // 重置字典
+            dict = {}
+            int j = 0
+            for j < 256 {
+                string ch = _chr(j)
+                dict[j] = ch
+                j = j + 1
+            }
+            nextCode = LzwFirstCode
+            codeWidth = 9
+            maxCode = 511
+            continue
+        }
+    }
+
+    // 解码码值序列
+    int[] out = [0]
+    int oldCode = -1
+    int ci = 0
+    int cn = codes.len()
+
+    for ci < cn {
+        int code = codes[ci]
+        if code == LzwEndCode {
+            break
+        }
+        if code == LzwClearCode {
+            oldCode = -1
+            ci = ci + 1
+            continue
+        }
+
+        string entry = ""
+        string? found = dict.get(code)
+        if found != null {
+            entry = found
+        } else {
+            // 特殊情况：code == nextCode（未在字典中）
+            // entry = oldEntry + oldEntry[0]
+            string? oldEntryOpt = dict.get(oldCode)
+            string oldEntry = oldEntryOpt ?? ""
+            int firstCp = oldEntry.codepointAt(0) ?? 0
+            string firstChar = _chr(firstCp)
+            entry = oldEntry + firstChar
+        }
+
+        // 输出 entry 的所有字节
+        int ei = 0
+        int en = entry.len()
+        for ei < en {
+            int cp = entry.codepointAt(ei) ?? 0
+            out.push(cp)
+            ei = ei + 1
+        }
+
+        // 向字典添加新项：oldEntry + entry[0]
+        if oldCode != -1 {
+            if nextCode <= LzwMaxCode {
+                string? oldEntryOpt2 = dict.get(oldCode)
+                string oldEntry2 = oldEntryOpt2 ?? ""
+                int firstCp2 = entry.codepointAt(0) ?? 0
+                string firstChar2 = _chr(firstCp2)
+                dict[nextCode] = oldEntry2 + firstChar2
+                nextCode = nextCode + 1
+                if nextCode > maxCode {
+                    codeWidth = codeWidth + 1
+                    maxCode = (1 << codeWidth) - 1
+                    if codeWidth > LzwMaxBits {
+                        codeWidth = LzwMaxBits
+                        maxCode = LzwMaxCode
+                    }
+                }
+            }
+        }
+
+        oldCode = code
+        ci = ci + 1
+    }
+
+    return out
+}
