@@ -1,6 +1,6 @@
 {
 	// axlang 语法提示（Sublime Text 自动补全）
-	// 依据 rust/src/frontend/lexer.rs 与 docs/STDLIB.md 生成
+	// 依据 rust/src/frontend/lexer.rs 与 axc/std/ 生成
 	// 安装：与 axlang.sublime-syntax 一同放入 Packages/User/ 或 Packages/axlang/
 	"scope": "source.ax",
 
@@ -12,37 +12,80 @@
 		{"trigger": "class", "contents": "class ${1:Name} {\n\t${2:int} ${3:field}\n\n\t${1:Name}(${4:args}) {\n\t\tthis.${3:field} = ${4:args}\n\t}\n}"},
 		{"trigger": "struct", "contents": "struct ${1:Name} {\n\t${2:int} ${3:field}\n}"},
 		{"trigger": "interface", "contents": "interface ${1:Name} {\n\t${2:string} ${3:Method}()\n}"},
+		{"trigger": "union", "contents": "union ${1:Name} {\n\t${2:int} ${3:tag}\n}"},
 		{"trigger": "enum", "contents": "enum ${1:Name} {\n\t${2:MemberA}\n\t${3:MemberB}\n}"},
+		{"trigger": "type", "contents": "type ${1:Name} = ${2:int}"},
+		{"trigger": "fn", "contents": "fn ${1:name}(${2:args}) -> ${3:Type} {\n\t${4}\n}"},
 		{"trigger": "if", "contents": "if ${1:cond} {\n\t${2}\n}"},
 		{"trigger": "ifelse", "contents": "if ${1:cond} {\n\t${2}\n} else {\n\t${3}\n}"},
 		{"trigger": "else", "contents": "else {\n\t${1}\n}"},
+		{"trigger": "static if", "contents": "static if ${1:cond} {\n\t${2}\n}"},
 		{"trigger": "for", "contents": "for ${1:x} in ${2:0..10} {\n\t${3}\n}"},
 		{"trigger": "forin", "contents": "for ${1:x} in ${2:items} {\n\t${3}\n}"},
 		{"trigger": "while", "contents": "while ${1:cond} {\n\t${2}\n}"},
 		{"trigger": "match", "contents": "match ${1:value} {\n\t${2:pattern} => ${3}\n\t_ => ${4}\n}"},
 		{"trigger": "return", "contents": "return ${1:value}"},
 		{"trigger": "try", "contents": "try ${1:expr}"},
-		{"trigger": "trycatch", "contents": "try {\n\t${1}\n} catch ${2:e} {\n\t${3}\n} finally {\n\t${4}\n}"},
-		{"trigger": "catch", "contents": "catch ${1:e} {\n\t${2}\n}"},
+		{"trigger": "trycatch", "contents": "try {\n\t${1}\n} catch ${2:error e} {\n\t${3}\n}"},
+		{"trigger": "catch", "contents": "catch ${1:error e} {\n\t${2}\n}"},
 		{"trigger": "finally", "contents": "finally {\n\t${1}\n}"},
 		{"trigger": "throw", "contents": "throw ${1:e}"},
 		{"trigger": "defer", "contents": "defer ${1:cleanup()}"},
+		{"trigger": "defer ok", "contents": "defer(ok) ${1:cleanup()}"},
+		{"trigger": "defer fail", "contents": "defer(fail) ${1:cleanup()}"},
+		{"trigger": "break", "contents": "break"},
+		{"trigger": "continue", "contents": "continue"},
 		{"trigger": "import", "contents": "import ${1:json}"},
+		{"trigger": "import block", "contents": "import {\n\t${1:std.io};\n\t${2:std.json};\n}"},
 		{"trigger": "importas", "contents": "import ${1:json} as ${2:j}"},
+		{"trigger": "as", "contents": "${1:x} as ${2:Type}"},
+		{"trigger": "is", "contents": "${1:x} is ${2:Type}"},
+		{"trigger": "this", "contents": "this.${1:field}"},
+		{"trigger": "private", "contents": "private ${1:Type} ${2:name}"},
+		{"trigger": "static", "contents": "static ${1:Type} ${2:name}"},
+		{"trigger": "override", "contents": "override ${1:method}() {\n\t${2}\n}"},
+		{"trigger": "extern", "contents": "extern \"C\" {\n\t${1}\n}"},
+		{"trigger": "unsafe", "contents": "unsafe ${1:expr}"},
+		{"trigger": "macro", "contents": "macro ${1:name}(${2:args}) {\n\t${3}\n}"},
+		{"trigger": "with", "contents": "with ${1:expr} {\n\t${2}\n}"},
+		{"trigger": "abstract", "contents": "abstract ${1:method}()"},
+		{"trigger": "export", "contents": "export ${1:name}"},
+		{"trigger": "final", "contents": "final ${1:class} ${2:Name}"},
+		{"trigger": "ref", "contents": "ref ${1:Type}"},
+		{"trigger": "go", "contents": "go ${1:func}(${2:args})"},
+		{"trigger": "select", "contents": "select {\n\tcase ${1:ch} <- ${2:v}:\n\t\t${3}\n\tdefault:\n\t\t${4}\n}"},
+		{"trigger": "case", "contents": "case ${1:pattern}:\n\t${2}\n"},
+		{"trigger": "default", "contents": "default:\n\t${1}\n"},
+		{"trigger": "async", "contents": "async fn ${1:name}(${2:args}) -> ${3:Type} {\n\t${4}\n}"},
+		{"trigger": "await", "contents": "await ${1:expr}"},
+
+		// ===== 属性 =====
+		{"trigger": "@asm", "contents": "@asm \"${1:mov eax, 1}\""},
+		{"trigger": "@pure", "contents": "@pure"},
+		{"trigger": "@nothrow", "contents": "@nothrow"},
+		{"trigger": "@nogc", "contents": "@nogc"},
+		{"trigger": "@deprecated", "contents": "@deprecated"},
+		{"trigger": "@os", "contents": "@os"},
+		{"trigger": "@arch", "contents": "@arch"},
 
 		// ===== 内建类型 =====
 		{"trigger": "int", "contents": "int"},
 		{"trigger": "int8", "contents": "int8"},
 		{"trigger": "int16", "contents": "int16"},
 		{"trigger": "int32", "contents": "int32"},
+		{"trigger": "int64", "contents": "int64"},
 		{"trigger": "uint", "contents": "uint"},
 		{"trigger": "uint8", "contents": "uint8"},
 		{"trigger": "uint16", "contents": "uint16"},
 		{"trigger": "uint32", "contents": "uint32"},
+		{"trigger": "uint64", "contents": "uint64"},
 		{"trigger": "float", "contents": "float"},
+		{"trigger": "float32", "contents": "float32"},
+		{"trigger": "float64", "contents": "float64"},
 		{"trigger": "decimal", "contents": "decimal"},
 		{"trigger": "string", "contents": "string"},
 		{"trigger": "bool", "contents": "bool"},
+		{"trigger": "byte", "contents": "byte"},
 		{"trigger": "object", "contents": "object"},
 		{"trigger": "void", "contents": "void"},
 		{"trigger": "result", "contents": "result<${1:T}>"},
@@ -51,6 +94,20 @@
 		{"trigger": "func", "contents": "func(${1:T}) ${2:T}"},
 		{"trigger": "range", "contents": "range"},
 		{"trigger": "Rounding", "contents": "Rounding"},
+		{"trigger": "Arena", "contents": "Arena"},
+		{"trigger": "ArenaRef", "contents": "ArenaRef"},
+		{"trigger": "Socket", "contents": "Socket"},
+		{"trigger": "Self", "contents": "Self"},
+
+		// ===== 内建字面量 =====
+		{"trigger": "true", "contents": "true"},
+		{"trigger": "false", "contents": "false"},
+		{"trigger": "null", "contents": "null"},
+
+		// ===== 编译期内建函数 =====
+		{"trigger": "sizeof", "contents": "sizeof(${1:T|expr})"},
+		{"trigger": "alignof", "contents": "alignof(${1:T|expr})"},
+		{"trigger": "offsetof", "contents": "offsetof(${1:Type}, ${2:field})"},
 
 		// ===== 全局函数 =====
 		{"trigger": "print", "contents": "print(${1:s})"},
@@ -58,8 +115,6 @@
 		{"trigger": "ok", "contents": "ok(${1:v})"},
 		{"trigger": "fail", "contents": "fail(${1:e})"},
 		{"trigger": "typeof", "contents": "typeof(${1:expr})"},
-		{"trigger": "sizeof", "contents": "sizeof(${1:expr})"},
-		{"trigger": "parent", "contents": "parent(${1:args})"},
 		{"trigger": "len", "contents": "len(${1:x})"},
 		{"trigger": "max", "contents": "max(${1:a}, ${2:b})"},
 		{"trigger": "min", "contents": "min(${1:a}, ${2:b})"},
@@ -140,6 +195,14 @@
 		{"trigger": ".Format", "contents": ".Format(${1:fmt})"},
 
 		// ===== 静态解析 =====
-		{"trigger": ".Parse", "contents": ".Parse(${1:s})"}
+		{"trigger": ".Parse", "contents": ".Parse(${1:s})"},
+
+		// ===== 作用域解析 :: =====
+		{"trigger": "Base::ctor", "contents": "Base::ctor(${1:args})"},
+		{"trigger": "Base::method", "contents": "Base::method(${1:args})"},
+		{"trigger": "Base::field", "contents": "Base::${1:field}"},
+
+		// ===== Box 构造 =====
+		{"trigger": "Box", "contents": "Box<${1:Type}>(${2:expr})"}
 	]
 }
