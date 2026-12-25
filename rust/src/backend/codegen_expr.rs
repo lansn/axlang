@@ -1476,7 +1476,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                             let pa = self.pos_args(&e.tok);
                             return format!("ax_neg_i64({}, {})", v, pa);
                         }
-                        TyS::Float => return format!("(-{})", v),
+                        TyS::Float | TyS::Float32 => return format!("(-{})", v),
                         _ => return format!("ax_dec_sub(ax_dec_from_i64(0), {})", v),
                     }
                 }
