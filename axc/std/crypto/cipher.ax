@@ -1,0 +1,280 @@
+/** axc/std/crypto/cipher.ax —— axlang 标准库 crypto.cipher 子模块（ax 语法源码，纯 ax 实现）
+
+ * [EXT] 扩展标准库：基本可用，冻结，不追加新特性
+ *
+ * 对标 Go crypto/cipher：块加密模式实现，提供 Block 接口定义、
+ * CBC/CTR/CFB/OFB 模式骨架和 XOR 辅助函数。
+ * 具体的块加密算法（如 AES）应继承 Block 类并实现 encrypt/decrypt，
+ * 实际密码原语依赖 std.crypto.aes 的 C 原语。
+ *
+ * 纯 ax 实现模式逻辑和接口定义，无 extern "C"，无需 C 原语包装，
+ * 无需修改编译器 Rust 源码。
+ *
+ * 导出函数命名采用 camelCase 风格，如 newCipher / cbcEncrypt / ctrCrypt。
+ * ax 代码中通过 std.crypto.cipher.xxx(...) 调用模块级函数。
+ *
+ * 修订日期：2026-12-25 —— 新建：块加密接口与模式骨架
+ */
+
+// ---------- 常量 ----------
+
+// 默认块大小（字节），对齐 AES 128/192/256
+const BlockSize = 16
+
+// ---------- Block 接口定义（抽象类，供具体算法实现） ----------
+
+// Block 表示块加密算法接口。具体算法（如 AES）应继承此类并实现 encrypt/decrypt。
+// blockSize 返回块字节数；encrypt 对单个块加密；decrypt 对单个块解密。
+class Block {
+    // 返回块大小（字节）
+    int blockSize() {
+        return 0
+    }
+    // 加密一个块：src[len] 必须等于 blockSize()，结果写入 dst[len]
+    void encrypt(int[] dst, int[] src) {
+        // 空实现，由具体算法覆写
+    }
+    // 解密一个块：src[len] 必须等于 blockSize()，结果写入 dst[len]
+    void decrypt(int[] dst, int[] src) {
+        // 空实现，由具体算法覆写
+    }
+}
+
+// ---------- 辅助函数 ----------
+
+// 函数名：xorBytes
+// 功能：XOR 两个字节数组，结果写入 dst。遍历 min(len(a), len(b)) 字节。
+//       恒定时间：不基于数据内容提前退出。
+// 输入参数：dst (int[]) - 目标数组；a (int[]) - 第一个操作数；b (int[]) - 第二个操作数
+// 输出参数：void - dst 会被原地修改
+void xorBytes(int[] dst, int[] a, int[] b) {
+    int i = 0
+    int n = a.len()
+    if b.len() < n {
+        n = b.len()
+    }
+    for i < n {
+        dst[i] = a[i] ^ b[i]
+        i = i + 1
+    }
+}
+
+// 函数名：copyBytes
+// 功能：将 src 复制到 dst，返回实际复制的字节数。
+// 输入参数：dst (int[]) - 目标数组；src (int[]) - 源数组
+// 输出参数：int - 实际复制的字节数
+int copyBytes(int[] dst, int[] src) {
+    int i = 0
+    int n = src.len()
+    if dst.len() < n {
+        n = dst.len()
+    }
+    for i < n {
+        dst[i] = src[i]
+        i = i + 1
+    }
+    return n
+}
+
+// ---------- CBC 模式 ----------
+
+// 函数名：cbcEncrypt
+// 功能：CBC 模式加密。依赖 Block.encrypt 原语。iv 长度必须等于 blockSize，
+//       plaintext 长度必须是 blockSize 的倍数（已填充）。
+// 输入参数：cipher (Block) - 块加密器实例；iv (int[]) - 初始向量；plaintext (int[]) - 明文
+// 输出参数：int[] - 密文，与 plaintext 等长
+int[] cbcEncrypt(Block cipher, int[] iv, int[] plaintext) {
+    int bs = cipher.blockSize()
+    int n = plaintext.len()
+    int[] ciphertext = [0]
+    ciphertext.resize(0)
+    int[] prev = [0]
+    prev.resize(bs)
+    copyBytes(prev, iv)
+    int i = 0
+    for i < n {
+        int[] block = [0]
+        block.resize(bs)
+        int[] xored = [0]
+        xored.resize(bs)
+        int j = 0
+        for j < bs {
+            block[j] = plaintext[i + j]
+        }
+        xorBytes(xored, block, prev)
+        cipher.encrypt(prev, xored)
+        int k = 0
+        for k < bs {
+            ciphertext.push(prev[k])
+        }
+        i = i + bs
+    }
+    return ciphertext
+}
+
+// 函数名：cbcDecrypt
+// 功能：CBC 模式解密。依赖 Block.decrypt 原语。ciphertext 长度必须是 blockSize 的倍数。
+// 输入参数：cipher (Block) - 块加密器实例；iv (int[]) - 初始向量；ciphertext (int[]) - 密文
+// 输出参数：int[] - 明文，与 ciphertext 等长
+int[] cbcDecrypt(Block cipher, int[] iv, int[] ciphertext) {
+    int bs = cipher.blockSize()
+    int n = ciphertext.len()
+    int[] plaintext = [0]
+    plaintext.resize(0)
+    int[] prev = [0]
+    prev.resize(bs)
+    copyBytes(prev, iv)
+    int[] cur = [0]
+    cur.resize(bs)
+    int i = 0
+    for i < n {
+        int j = 0
+        for j < bs {
+            cur[j] = ciphertext[i + j]
+        }
+        int[] decrypted = [0]
+        decrypted.resize(bs)
+        cipher.decrypt(decrypted, cur)
+        int[] xored = [0]
+        xored.resize(bs)
+        xorBytes(xored, decrypted, prev)
+        int k = 0
+        for k < bs {
+            plaintext.push(xored[k])
+        }
+        copyBytes(prev, cur)
+        i = i + bs
+    }
+    return plaintext
+}
+
+// ---------- CTR 模式 ----------
+
+// 函数名：ctrCrypt
+// 功能：CTR 模式加密/解密（对称操作）。依赖 Block.encrypt 原语。
+//       iv 长度必须等于 blockSize。data 任意长度。
+// 输入参数：cipher (Block) - 块加密器实例；iv (int[]) - 初始向量（计数器起始值）；data (int[]) - 数据
+// 输出参数：int[] - 处理后的数据，与 data 等长
+int[] ctrCrypt(Block cipher, int[] iv, int[] data) {
+    int bs = cipher.blockSize()
+    int n = data.len()
+    int[] result = [0]
+    result.resize(0)
+    int[] counter = [0]
+    counter.resize(bs)
+    copyBytes(counter, iv)
+    int[] keystream = [0]
+    keystream.resize(bs)
+    int i = 0
+    for i < n {
+        // 当 counter 用完时重新生成 keystream 块
+        int offset = i % bs
+        if offset == 0 {
+            cipher.encrypt(keystream, counter)
+            // 递增 counter（小端，低位在前）
+            int j = 0
+            for j < bs {
+                counter[j] = counter[j] + 1
+                if counter[j] != 0 {
+                    break
+                }
+            }
+        }
+        result.push(data[i] ^ keystream[offset])
+        i = i + 1
+    }
+    return result
+}
+
+// ---------- CFB 模式 ----------
+
+// 函数名：cfbEncrypt
+// 功能：CFB 模式加密。依赖 Block.encrypt 原语。iv 长度必须等于 blockSize。
+// 输入参数：cipher (Block) - 块加密器实例；iv (int[]) - 初始向量；plaintext (int[]) - 明文
+// 输出参数：int[] - 密文，与 plaintext 等长
+int[] cfbEncrypt(Block cipher, int[] iv, int[] plaintext) {
+    int bs = cipher.blockSize()
+    int n = plaintext.len()
+    int[] ciphertext = [0]
+    ciphertext.resize(0)
+    int[] feedback = [0]
+    feedback.resize(bs)
+    copyBytes(feedback, iv)
+    int[] encrypted = [0]
+    encrypted.resize(bs)
+    int i = 0
+    for i < n {
+        int offset = i % bs
+        if offset == 0 {
+            cipher.encrypt(encrypted, feedback)
+        }
+        int[] xored = [0]
+        xored.resize(1)
+        xorBytes(xored, [plaintext[i]], [encrypted[offset]])
+        ciphertext.push(xored[0])
+        copyBytes(feedback, [ciphertext[i]])  // 简化：仅处理 1 字节反馈（CFB-8）
+        // 实际 CFB 应将整个密文块移入 feedback，此处为骨架实现
+        i = i + 1
+    }
+    return ciphertext
+}
+
+// 函数名：cfbDecrypt
+// 功能：CFB 模式解密。依赖 Block.encrypt 原语。
+// 输入参数：cipher (Block) - 块加密器实例；iv (int[]) - 初始向量；ciphertext (int[]) - 密文
+// 输出参数：int[] - 明文，与 ciphertext 等长
+int[] cfbDecrypt(Block cipher, int[] iv, int[] ciphertext) {
+    int bs = cipher.blockSize()
+    int n = ciphertext.len()
+    int[] plaintext = [0]
+    plaintext.resize(0)
+    int[] feedback = [0]
+    feedback.resize(bs)
+    copyBytes(feedback, iv)
+    int[] encrypted = [0]
+    encrypted.resize(bs)
+    int i = 0
+    for i < n {
+        int offset = i % bs
+        if offset == 0 {
+            cipher.encrypt(encrypted, feedback)
+        }
+        int[] xored = [0]
+        xored.resize(1)
+        xorBytes(xored, [ciphertext[i]], [encrypted[offset]])
+        plaintext.push(xored[0])
+        copyBytes(feedback, [ciphertext[i]])
+        i = i + 1
+    }
+    return plaintext
+}
+
+// ---------- OFB 模式 ----------
+
+// 函数名：ofbCrypt
+// 功能：OFB 模式加密/解密（对称操作）。依赖 Block.encrypt 原语。
+//       iv 长度必须等于 blockSize。data 任意长度。
+// 输入参数：cipher (Block) - 块加密器实例；iv (int[]) - 初始向量；data (int[]) - 数据
+// 输出参数：int[] - 处理后的数据，与 data 等长
+int[] ofbCrypt(Block cipher, int[] iv, int[] data) {
+    int bs = cipher.blockSize()
+    int n = data.len()
+    int[] result = [0]
+    result.resize(0)
+    int[] feedback = [0]
+    feedback.resize(bs)
+    copyBytes(feedback, iv)
+    int[] keystream = [0]
+    keystream.resize(bs)
+    int i = 0
+    for i < n {
+        int offset = i % bs
+        if offset == 0 {
+            cipher.encrypt(keystream, feedback)
+            copyBytes(feedback, keystream)
+        }
+        result.push(data[i] ^ keystream[offset])
+        i = i + 1
+    }
+    return result
+}

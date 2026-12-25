@@ -50,6 +50,7 @@ axlang 标准库共 **65 个模块**（`STDLIB_MODULES` 注册数），全部位
 | `std.crypto.sha512` | `axc/std/crypto/sha512.ax` | 3 | SHA-512 哈希（sum/sumString/sumFile，C 原语包装） |
 | `std.crypto.md5` | `axc/std/crypto/md5.ax` | 3 | MD5 哈希（sum/sumString/sumFile，C 原语包装，stub） |
 | `std.crypto.aes` | `axc/std/crypto/aes.ax` | 5 | AES 加密（newCipher/encrypt/decrypt/encryptFile/decryptFile，C 原语包装，需 OpenSSL） |
+| `std.crypto.cipher` | `axc/std/crypto/cipher.ax` | 12 | 块加密接口与模式（Block 类，cbcEncrypt/cbcDecrypt/ctrCrypt/cfbEncrypt/cfbDecrypt/ofbCrypt，xorBytes/copyBytes 辅助，纯 ax，对标 Go crypto/cipher） |
 | `std.crypto.hmac` | `axc/std/crypto/hmac.ax` | 4 | HMAC 消息认证码（newMac/sum/sumString/sumFile，C 原语包装，需 OpenSSL） |
 | `std.crypto.tls` | `axc/std/crypto/tls.ax` | 7 | TLS 客户端（ctxNew/ctxSetCaFile/ctxFree/connect/send/recv/close，C 原语包装，需 OpenSSL） |
 | `std.crypto.rand` | `axc/std/crypto/rand.ax` | 3 | 加密安全随机数（intN/bytes/read，C 原语包装） |

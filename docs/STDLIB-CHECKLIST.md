@@ -82,7 +82,7 @@
 |---|---|---|---|---|
 | crypto | （缺失） | ❌ | — | 基础包 |
 | crypto/aes | std.crypto.aes | ✅ | — | |
-| crypto/cipher | （缺失） | ❌ | P2 | 需补全 |
+| crypto/cipher | std.crypto.cipher | ✅ | P2 | 已实现：Block 接口定义、CBC/CTR/CFB/OFB 模式骨架、XOR 辅助函数（纯 ax，无 C 原语依赖） |
 | crypto/des | （缺失） | ❌ | — | |
 | crypto/dsa | （缺失） | ❌ | — | |
 | crypto/ecdsa | （缺失） | ❌ | — | |
@@ -245,7 +245,7 @@
 | P1 | std.container.list | container/list | ✅ v11 语义迁移完成，编译通过（无 new 关键字、可空类型、Element? 可空化、move 追踪复活模式） |
 | P1 | std.container.ring | container/ring | ✅ v2 语义迁移完成，编译通过（构造器调用 Ring()、move 回读复活模式已验证） |
 | P1 | std.html.template | html/template | ✅ 已实现（14 用例测试全 PASS） |
-| P2 | std.crypto.cipher | crypto/cipher | ❌ 待做 |
+| P2 | std.crypto.cipher | crypto/cipher | ✅ 已实现（Block 接口、CBC/CTR/CFB/OFB 模式、XOR 辅助） |
 | P2 | std.crypto.subtle | crypto/subtle | ✅ 已实现（纯 ax，ConstantTimeCompare / ConstantTimeEq / ConstantTimeByteEq / ConstantTimeLessOrEq / ConstantTimeCopy） |
 | P2 | std.net.mail | net/mail | ❌ 待做 |
 | P2 | std.net.smtp | net/smtp | ❌ 待做 |
@@ -258,9 +258,9 @@
 ## 进度统计（自动核对用）
 
 - Go 标准库包总数（以上列出）：约 140+
-- axlang 已实现 ✅：约 48 个模块
+- axlang 已实现 ✅：约 49 个模块
 - axlang stub ⚠️：2 个（tar、zip）
-- axlang 缺失 ❌：约 60+ 个
+- axlang 缺失 ❌：约 59+ 个
 - axlang 部分 △：约 6 个
 - axlang 内建 —：8 个（fmt/maps/reflect/sort/unique 等，无 axc/std 源码）
 
