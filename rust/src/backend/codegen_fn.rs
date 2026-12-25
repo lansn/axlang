@@ -3202,6 +3202,14 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     self.loop_labels
                         .push((label.clone(), self.defers.len(), lab.clone()));
                     self.ind += 1;
+                    // async 循环体开头：resume 时跳过整个循环体（含 var f = returnOne()），
+                    // 直接跳到 t1_await_resume 标签，从 ax_sched_yield 处继续执行。
+                    if self.async_mode {
+                        self.emit(format!(
+                            "if (!f->loop_first) {{ goto {}; }}",
+                            await_resume_label
+                        ));
+                    }
                     self.block(Some(body), None, None);
                     self.loop_await_resume_label = old_label;
                     self.emit(format!("{}_cont:;", lab));
@@ -3298,6 +3306,14 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     self.loop_labels
                         .push((label.clone(), self.defers.len(), lab.clone()));
                     self.ind += 1;
+                    // async 循环体开头：resume 时跳过整个循环体（含 var f = returnOne()），
+                    // 直接跳到 t1_await_resume 标签，从 ax_sched_yield 处继续执行。
+                    if self.async_mode {
+                        self.emit(format!(
+                            "if (!f->loop_first) {{ goto {}; }}",
+                            await_resume_label
+                        ));
+                    }
                     self.block(Some(body), None, None);
                     self.loop_await_resume_label = old_label;
                     self.emit(format!("{}:;", lab_cont));

@@ -11,7 +11,7 @@ for f in tests/run/*.ax; do
   [ -f "$f" ] || continue
   base=$(basename "$f")
   TOTAL=$((TOTAL + 1))
-  out=$("$AXC" run "$f" 2>&1)
+  out=$("$AXC" run "$f")
   rc=$?
   out_file="${f%.ax}.out"
   if [ $rc -ne 0 ]; then

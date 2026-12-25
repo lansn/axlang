@@ -653,13 +653,8 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         result_ct, result_temp
                     ));
                     if self.async_mode {
-                        // async for 循环体内 await：resume 时跳过 returnOne()，直接从 yield 处继续
-                        if let Some(label) = &self.loop_await_resume_label {
-                            self.emit(format!(
-                                "if (!f->loop_first) {{ goto {}; }}",
-                                label
-                            ));
-                        }
+                        // async for 循环体内 await：resume 时已由 for_stmt 在循环体开头
+                        // 跳转到 t1_await_resume，这里直接从 yield 处继续执行。
                         self.emit(format!(
                             "if (!ax_future_is_done({})) {{ f->loop_first = 0; ax_sched_yield(fut); return; }}",
                             f
@@ -667,6 +662,12 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         if let Some(label) = &self.loop_await_resume_label {
                             self.emit(format!("{}:;", label));
                         }
+                        // resume 路径：子 future 可能尚未被调度器处理（FIFO 下应已完成，
+                        // 但兜底检查避免 ax_future_result 阻塞自旋导致死锁）
+                        self.emit(format!(
+                            "if (!ax_future_is_done({})) {{ f->loop_first = 0; ax_sched_yield(fut); return; }}",
+                            f
+                        ));
                         self.emit(format!(
                             "ax_future_result({}, &{});",
                             f, result_temp
@@ -693,12 +694,8 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 } else {
                     // Future<Void>：无结果值，仅等待完成
                     if self.async_mode {
-                        if let Some(label) = &self.loop_await_resume_label {
-                            self.emit(format!(
-                                "if (!f->loop_first) {{ goto {}; }}",
-                                label
-                            ));
-                        }
+                        // async for 循环体内 await：resume 时已由 for_stmt 在循环体开头
+                        // 跳转到 t1_await_resume，这里直接从 yield 处继续执行。
                         self.emit(format!(
                             "if (!ax_future_is_done({})) {{ f->loop_first = 0; ax_sched_yield(fut); return; }}",
                             f
