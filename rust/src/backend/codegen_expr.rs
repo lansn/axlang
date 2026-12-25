@@ -2054,9 +2054,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             let nm = match ctor_fid {
                 Some(fid) => {
                     let fname = &self.cg.s.funcs[fid].name;
-                    format!("{}__new_{}", self.cg.class_name(&td), fname)
+                    format!("{}__new_{}", self.cg.class_name(td.id, &td), fname)
                 }
-                None => format!("{}__new", self.cg.class_name(&td)),
+                None => format!("{}__new", self.cg.class_name(td.id, &td)),
             };
             let params: Vec<(String, Ty, Option<BorrowKind>)> = match ctor_fid {
                 Some(c) => self.cg.s.funcs[c].params.clone(),
@@ -2138,7 +2138,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             out.extend(self.call_args_packed(fid, &params, args));
             return format!(
                 "{}__{}({})",
-                self.cg.class_name(&ptd),
+                self.cg.class_name(ptd.id, &ptd),
                 san(&fname),
                 out.join(", ")
             );
@@ -3187,7 +3187,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             out.extend(self.call_args_packed(fid, &params, args));
             return format!(
                 "{}__{}({})",
-                self.cg.class_name(&ptd),
+                self.cg.class_name(ptd.id, &ptd),
                 san(&fname),
                 out.join(", ")
             );
@@ -3275,7 +3275,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         // 接收者按目标类型传递：class 为指针（void* self_），struct/enum/interface 为值（取地址传入，函数内解引用）。
         if self.cg.s.funcs[fid].is_extension {
             let od = self.cg.s.typedefs[sl.method_owner.unwrap_or(0) as usize].clone();
-            let cname = self.cg.class_name(&od);
+            let cname = self.cg.class_name(od.id, &od);
             let recv_arg = match od.kind {
                 "class" => format!("(void*){}", tv),
                 _ => format!("&{}", tv),
@@ -3311,7 +3311,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         .unwrap_or_default();
                     let base = self.cg.iface_base_name(&od, &iface_args);
                     let iname = format!("Iface_{}", base);
-                    let vt = format!("{}__{}__VT_", self.cg.class_name(&cd), base);
+                    let vt = format!("{}__{}__VT_", self.cg.class_name(cd.id, &cd), base);
                     return format!(
                         "(({}_VT*)&{})->{}({})",
                         iname,
@@ -3347,12 +3347,12 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             // enum：C 层为 uint32_t，直接调用 C 函数，无 vtable
             // 函数名与 gen_type_methods 中的 {}__{} 保持一致
             // self 参数取地址（&tv），其余参数按正常方式
-            let cname = self.cg.class_name(&od);
+            let cname = self.cg.class_name(od.id, &od);
             let mut out2: Vec<String> = vec![format!("&{}", tv)];
             out2.extend(out.into_iter().skip(1));
             return format!("{}__{}({})", cname, san(&fname), out2.join(", "));
         }
-        let vt_ty = format!("{}_VT", self.cg.class_name(&od));
+        let vt_ty = format!("{}_VT", self.cg.class_name(od.id, &od));
         format!(
             "((({}*){}->vt)->{})({})",
             vt_ty,
@@ -3565,9 +3565,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 let nm = match td.ctors.get(&td.name).copied().or_else(|| td.ctors.values().next().copied()) {
                     Some(fid) => {
                         let fname = &self.cg.s.funcs[fid].name;
-                        format!("{}__new_{}", self.cg.class_name(&td), fname)
+                        format!("{}__new_{}", self.cg.class_name(td.id, &td), fname)
                     }
-                    None => format!("{}__new", self.cg.class_name(&td)),
+                    None => format!("{}__new", self.cg.class_name(td.id, &td)),
                 };
                 let mut a: Vec<String> = Vec::new();
                 for (i, x) in args.iter().enumerate() {
@@ -5951,9 +5951,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         let nm = match ctor_fid {
             Some(fid) => {
                 let fname = &self.cg.s.funcs[fid].name;
-                format!("{}__new_{}", self.cg.class_name(&td), fname)
+                format!("{}__new_{}", self.cg.class_name(td.id, &td), fname)
             }
-            None => format!("{}__new", self.cg.class_name(&td)),
+            None => format!("{}__new", self.cg.class_name(td.id, &td)),
         };
         // 构造函数形参类型，用于对实参做隐式转换（如 Profile -> Profile? 包装为 axopt_opt_Profile）
         let ctor_params = ctor_fid.map(|fid| self.cg.s.funcs[fid].params.clone());
