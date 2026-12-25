@@ -1,15 +1,15 @@
 # axlang 标准库参考（基于实际 ax 源码）
 
 > **生成依据**：`axc/std/*.ax` 实际源码（v0.0.31），与编译器源码 `rust/src/sema/mod.rs` 的 `STDLIB_MODULES` 同步核对。
-> **修订日期**：2026-12-24
-> **本次更新**：`std.time` 重写——统一 `/** ... */` 文档注释与 C 风格显式类型，对外函数 14→29：新增时区/历法/格式化/解析函数 `dateLocal`（本地时区构造，自动夏令时）、`unixSeconds/unixMillis/unixMicros/unixNanos`、`parts/utcParts`（10 项 `int[]`：年月日时分秒毫秒/星期/年内天/时区偏移秒）、`formatTime/formatTimeUTC`（纯 ax 的 `strftime` 风格布局引擎，支持 `%Y %y %m %d %e %H %I %M %S %f %p %a %A %b %B %j %w %u %z %s %n %t %%` 及 `%F %T %R %D` 组合展开）、`toStringUTC`、`isoString`（RFC3339 毫秒 + 时区偏移）、`parseTime`（按布局解析为 Unix 毫秒，支持 `%z`/`%s`/12 小时制/月名星期名；返回 `result<time>`，失败以 `throw "..."` 自动包装为 `error.Invalid` 并携带具体原因）、`isLeapYear/daysInMonth`、`formatDuration`（Go 风格时长 `1h2m3.5s`）。配套重写 C 运行时 `axrt_time.c`：纯 C11 民用历换算（Howard Hinnant 算法，O(1)，任意年份与负时间戳），`ax_time_parts`/`ax_time_make` 支持本地与 UTC，修复 Windows MS CRT `gmtime/localtime/mktime` 不支持负 `time_t` 导致 1970 年前时间错误的问题（改用纯算术 UTC + `FileTimeToSystemTime`/`SystemTimeToTzSpecificLocalTime`/`TzSpecificLocalTimeToSystemTime`），`ax_time_format` 改为动态扩容缓冲避免长格式截断；`date()` 保持 UTC、`toString/formatTime/parts/isoString` 为本地时区（`file_time_full_test` 基线不变）。同步修复编译器后端跨模块函数 extern 前向声明的返回类型：原先取调用节点槽类型 `ty_or_int(e.id)`，在 `try` 块隐式 result 展开（`time t = std.time.parseTime(...)` 会把槽类型改写成解包后的 `time`）或期望类型改写槽类型时，`result<T>` 会退化为内层类型（`result<time>` 被声明成 `int64_t`，与模块内定义 `axres_*` 冲突报 gcc conflicting types）；现改为取函数声明返回类型 `funcs[f].ret`（并按 `@ref` 追加 `*`），标准库与用户模块的 `result<T>` 跨模块调用均可正确链接，`std.time.parseTime` 恢复 `result<time>` 返回并支持 `try/catch` 解包与后缀 `try` 传播。此前更新：`std.os` 重写——统一 `/** ... */` 文档注释与 C 风格显式类型，对外统一返回 `int`（C 桥接层 `int32` 显式转换），新增 `userConfigDir`（对标 Go `os.UserConfigDir`）/`exeDir`（可执行文件所在目录）/`envOr`（带默认值读环境变量）三个函数（函数数 21→24）；配套修正运行时 `axrt_os.c` 在 Windows 下的 UTF-8 一致性——`getwd/chdir/hostname/executable/tempDir/userCacheDir/userConfigDir/setenv/unsetenv/environ/getenv` 全部改走宽字符 API 再转 UTF-8（中文路径与中文环境变量不再乱码），Windows `getppid` 由固定返回 0 改为 `CreateToolhelp32Snapshot` 进程快照真实查询，`setenv/unsetenv` 同时同步 Win32 环境块与 CRT 环境块，`std.env.clearenv` 同步清理宽字符环境块。`std.net.url` 重写——纯 ax 实现百分号编解码/URL 拆解组装/相对引用解析/查询串工具：`parseUrl` 复用 `splitUrl`（剥离 userinfo/查询串/片段、支持 IPv6 方括号、按 scheme 推断默认端口），`urlEncode` 改按 UTF-8 字节编码并消除循环内字符串拼接 O(n²)，新增 `splitUrl/buildUrl/resolveUrl/urlDecode/queryEscape/queryUnescape/pathEscape/pathUnescape/parseQuery/queryGet/encodeQuery`（2→13 个函数）。此前更新：`std.regexp` 重写——由旧版 C `regex.h` 包装（Windows 全存根）改为纯 ax 正则引擎：递归下降解析模式 → 扁平 AST（`int[]` 节点表）→ Thompson NFA 字节码（`CHAR/ANY/CLASS/SPLIT/JMP/BOL/EOL/MATCH`）→ 有序 Pike VM（leftmost-first，线性时间 O(n·m)，无回溯爆炸），模式与主题均按 Unicode 码点处理，`.` 匹配单个码点、返回码点索引；支持 `[]`/`[^]` 字符类（区间、`\d\D\w\W\s\S`、转义）、`|`、`(...)`、`(?:...)`、内联/作用域标志 `(?i)(?m)(?s)(?i:...)(?-i)`、量词 `* + ? {n} {n,} {n,m}` 及惰性后缀 `?`、转义 `\n\r\t\f\v\a\xHH\uHHHH`；函数数 7→16，补全 `isValid/fullMatch/matches/findString/findAllIndex/findAll/replaceFirst/splitN/quoteMeta`，`replace/replaceFirst` 改为字面量替换，`split/splitN` 对齐 Go `regexp.Split` 语义（空主题/空匹配边界一致），`free` 保留为兼容空操作 `regexp_free`（句柄为纯 ax `int[]`，随作用域自动释放）。C 层仅新增 3 个线性 UTF-8 原语 `ax_regexp_utf8_codepoints/ax_regexp_utf8_offsets/ax_regexp_slice_bytes`（纯标准 C11），消除逐码点访问的 O(n²)。此前更新：`std.encoding.xml` 重写——补全文本级 XML 工具 `escape/escapeText/unescape/valid/cdata/wrap/parseAttrs/stripTags`（函数数 2→15，纯 ax 线性实现），对象级保留 C 原语桥接；同步修复运行时 `ax_str_data` 在 -O0 未内联时返回已失效形参副本栈地址的问题（改为取实参地址的 C11 宏 `ax_str_data_ptr(&(s))`，修复 `containsAny`/`indexAny`/`lastIndexAny` 多字符集误判，纯标准 C11）。此前更新：`std.sort` 重写为 O(n log n) 原地堆排序并补全 `float64sAreSorted`/`searchFloat64s`（新增 2.57 节）；`std.bufio` 重写并补全 `readAll`/`readLines`/`writeLines`；`std.csv` 重写为引号感知解析与按需转义写出（支持引号内逗号/换行/`""`/CRLF），补全 `parseLine`/`parseAll`/`formatLine`/`writeAll`；`std.slices` 重写——统一 `/** ... */` 文档注释与 C 风格显式类型，新建数组先 resize 到目标长度再一次直写，`insertInt/insertStr/deleteRangeInt/deleteRangeStr/sliceInt/sliceStr` 增加索引与区间越界钳制（区间统一为半开 [from, to)），补全 `lastIndexInt/lastIndexString/countInt/countString/equalInt/equalStr/sliceInt/sliceStr/copyInt/copyStr` 共 10 个函数（模块函数数 22→32）；`std.bytes`/`std.path`/`std.filepath` 重写——bytes 新增 `sliceBytes` 内部辅助统一单次 resize + 直写，`join` 参数由 `bytes[][]` 修正为 `bytes[]` 并预计算总长一次 resize，`split` 改用条件循环并支持空分隔符与末尾空段（Go bytes.Split 语义），补全 `lastIndex/clone/compare`；path 的 `join/clean` 改用 `string[]` 缓冲 + 线性 join、`clean` 的 `..` 回退改用 `resize(len-1)` 原地缩尾、`dir/base/ext` 改用 `lastIndexOf` + 单次切片；filepath 纯字符串函数委托 `std.path`，`split` 改用两次单次切片。`std.math.big` 性能重写——内部数值统一为低位在前 `int[]`，输入字符串仅解析一次；`divAbs/modAbs` 由逐位减法循环（O(10ⁿ)）改为竖式长除试商 0..9（O(n·m)），消除所有逐字符前置拼接与过时的 `+ ""` 副本 hack；核心字符串模块性能重写——`std.string.join` 直连 C 层 `ax_str_join`、`trimPrefix/trimSuffix/trimLeft/trimRight/fields` 改用 `ax_str_slice_cp` 单次切片、`codepointAt` 直连 `ax_str_codepoint_at`，新增 `slice`；`std.strconv` 整数格式化改为高位优先单次 join、解析/转义改用 `codepointAt`，修复 `unquote` 末尾 `\xNN` 与 `option<int>` 解包，补全 `formatHex/formatOct/formatBin/quoteRune/isValidInt`；`std.hex` 重写为缓冲 + join，补全 `encodeByte/decodeToString/isValid`。同步修复 C 层 `ax_str_join/ax_str_join_arena` 的 SSO 短字符串分隔符悬垂指针问题（纯 C11）。标准局部 `var` 声明已全部替换为显式类型声明；对 compress/zip、crypto/md5、os/exec、os/user、db/sqlite 等 stub 模块进行实质性重写，补全 isZip/readAndClose、sumHex/sumStringHex/sumFileHex、start/runAndOutput、homeDir/uid/gid/username 等函数；base64/base32/utf16 输出改为先积累 string[] 再 std.string.join，避免循环内 O(n²) 字符串拼接；flag.ax 模块级常量由 var 改为 const（const AX_FLAG_BOOL/INT/STRING/MAX），局部变量统一 C 风格显式类型，新增 usage() 返回帮助文本；net/http.ax、os/user.ax 适配新编译器移动检查与 int32 显式转换；新增 std.unicode.utf32（encode/decode/runeCount）；按 O-21 语义清除标准库全部已废除的 free() 调用（资源随作用域自动释放）。模块总数由 53 增至 61。
+> **修订日期**：2026-12-25
+> **本次更新**：新增 `std.math.cmplx`、`std.mime`、`std.mime.multipart`、`std.mime.quotedprintable`、`std.net.smtp` 五个模块条目；`os.exec`/`os.user` 改名为 `std.os.exec`/`std.os.user`；模块总数 68→72。统一 `/** ... */` 文档注释与 C 风格显式类型，对外函数 14→29：新增时区/历法/格式化/解析函数 `dateLocal`（本地时区构造，自动夏令时）、`unixSeconds/unixMillis/unixMicros/unixNanos`、`parts/utcParts`（10 项 `int[]`：年月日时分秒毫秒/星期/年内天/时区偏移秒）、`formatTime/formatTimeUTC`（纯 ax 的 `strftime` 风格布局引擎，支持 `%Y %y %m %d %e %H %I %M %S %f %p %a %A %b %B %j %w %u %z %s %n %t %%` 及 `%F %T %R %D` 组合展开）、`toStringUTC`、`isoString`（RFC3339 毫秒 + 时区偏移）、`parseTime`（按布局解析为 Unix 毫秒，支持 `%z`/`%s`/12 小时制/月名星期名；返回 `result<time>`，失败以 `throw "..."` 自动包装为 `error.Invalid` 并携带具体原因）、`isLeapYear/daysInMonth`、`formatDuration`（Go 风格时长 `1h2m3.5s`）。配套重写 C 运行时 `axrt_time.c`：纯 C11 民用历换算（Howard Hinnant 算法，O(1)，任意年份与负时间戳），`ax_time_parts`/`ax_time_make` 支持本地与 UTC，修复 Windows MS CRT `gmtime/localtime/mktime` 不支持负 `time_t` 导致 1970 年前时间错误的问题（改用纯算术 UTC + `FileTimeToSystemTime`/`SystemTimeToTzSpecificLocalTime`/`TzSpecificLocalTimeToSystemTime`），`ax_time_format` 改为动态扩容缓冲避免长格式截断；`date()` 保持 UTC、`toString/formatTime/parts/isoString` 为本地时区（`file_time_full_test` 基线不变）。同步修复编译器后端跨模块函数 extern 前向声明的返回类型：原先取调用节点槽类型 `ty_or_int(e.id)`，在 `try` 块隐式 result 展开（`time t = std.time.parseTime(...)` 会把槽类型改写成解包后的 `time`）或期望类型改写槽类型时，`result<T>` 会退化为内层类型（`result<time>` 被声明成 `int64_t`，与模块内定义 `axres_*` 冲突报 gcc conflicting types）；现改为取函数声明返回类型 `funcs[f].ret`（并按 `@ref` 追加 `*`），标准库与用户模块的 `result<T>` 跨模块调用均可正确链接，`std.time.parseTime` 恢复 `result<time>` 返回并支持 `try/catch` 解包与后缀 `try` 传播。此前更新：`std.os` 重写——统一 `/** ... */` 文档注释与 C 风格显式类型，对外统一返回 `int`（C 桥接层 `int32` 显式转换），新增 `userConfigDir`（对标 Go `os.UserConfigDir`）/`exeDir`（可执行文件所在目录）/`envOr`（带默认值读环境变量）三个函数（函数数 21→24）；配套修正运行时 `axrt_os.c` 在 Windows 下的 UTF-8 一致性——`getwd/chdir/hostname/executable/tempDir/userCacheDir/userConfigDir/setenv/unsetenv/environ/getenv` 全部改走宽字符 API 再转 UTF-8（中文路径与中文环境变量不再乱码），Windows `getppid` 由固定返回 0 改为 `CreateToolhelp32Snapshot` 进程快照真实查询，`setenv/unsetenv` 同时同步 Win32 环境块与 CRT 环境块，`std.env.clearenv` 同步清理宽字符环境块。`std.net.url` 重写——纯 ax 实现百分号编解码/URL 拆解组装/相对引用解析/查询串工具：`parseUrl` 复用 `splitUrl`（剥离 userinfo/查询串/片段、支持 IPv6 方括号、按 scheme 推断默认端口），`urlEncode` 改按 UTF-8 字节编码并消除循环内字符串拼接 O(n²)，新增 `splitUrl/buildUrl/resolveUrl/urlDecode/queryEscape/queryUnescape/pathEscape/pathUnescape/parseQuery/queryGet/encodeQuery`（2→13 个函数）。此前更新：`std.regexp` 重写——由旧版 C `regex.h` 包装（Windows 全存根）改为纯 ax 正则引擎：递归下降解析模式 → 扁平 AST（`int[]` 节点表）→ Thompson NFA 字节码（`CHAR/ANY/CLASS/SPLIT/JMP/BOL/EOL/MATCH`）→ 有序 Pike VM（leftmost-first，线性时间 O(n·m)，无回溯爆炸），模式与主题均按 Unicode 码点处理，`.` 匹配单个码点、返回码点索引；支持 `[]`/`[^]` 字符类（区间、`\d\D\w\W\s\S`、转义）、`|`、`(...)`、`(?:...)`、内联/作用域标志 `(?i)(?m)(?s)(?i:...)(?-i)`、量词 `* + ? {n} {n,} {n,m}` 及惰性后缀 `?`、转义 `\n\r\t\f\v\a\xHH\uHHHH`；函数数 7→16，补全 `isValid/fullMatch/matches/findString/findAllIndex/findAll/replaceFirst/splitN/quoteMeta`，`replace/replaceFirst` 改为字面量替换，`split/splitN` 对齐 Go `regexp.Split` 语义（空主题/空匹配边界一致），`free` 保留为兼容空操作 `regexp_free`（句柄为纯 ax `int[]`，随作用域自动释放）。C 层仅新增 3 个线性 UTF-8 原语 `ax_regexp_utf8_codepoints/ax_regexp_utf8_offsets/ax_regexp_slice_bytes`（纯标准 C11），消除逐码点访问的 O(n²)。此前更新：`std.encoding.xml` 重写——补全文本级 XML 工具 `escape/escapeText/unescape/valid/cdata/wrap/parseAttrs/stripTags`（函数数 2→15，纯 ax 线性实现），对象级保留 C 原语桥接；同步修复运行时 `ax_str_data` 在 -O0 未内联时返回已失效形参副本栈地址的问题（改为取实参地址的 C11 宏 `ax_str_data_ptr(&(s))`，修复 `containsAny`/`indexAny`/`lastIndexAny` 多字符集误判，纯标准 C11）。此前更新：`std.sort` 重写为 O(n log n) 原地堆排序并补全 `float64sAreSorted`/`searchFloat64s`（新增 2.57 节）；`std.bufio` 重写并补全 `readAll`/`readLines`/`writeLines`；`std.csv` 重写为引号感知解析与按需转义写出（支持引号内逗号/换行/`""`/CRLF），补全 `parseLine`/`parseAll`/`formatLine`/`writeAll`；`std.slices` 重写——统一 `/** ... */` 文档注释与 C 风格显式类型，新建数组先 resize 到目标长度再一次直写，`insertInt/insertStr/deleteRangeInt/deleteRangeStr/sliceInt/sliceStr` 增加索引与区间越界钳制（区间统一为半开 [from, to)），补全 `lastIndexInt/lastIndexString/countInt/countString/equalInt/equalStr/sliceInt/sliceStr/copyInt/copyStr` 共 10 个函数（模块函数数 22→32）；`std.bytes`/`std.path`/`std.filepath` 重写——bytes 新增 `sliceBytes` 内部辅助统一单次 resize + 直写，`join` 参数由 `bytes[][]` 修正为 `bytes[]` 并预计算总长一次 resize，`split` 改用条件循环并支持空分隔符与末尾空段（Go bytes.Split 语义），补全 `lastIndex/clone/compare`；path 的 `join/clean` 改用 `string[]` 缓冲 + 线性 join、`clean` 的 `..` 回退改用 `resize(len-1)` 原地缩尾、`dir/base/ext` 改用 `lastIndexOf` + 单次切片；filepath 纯字符串函数委托 `std.path`，`split` 改用两次单次切片。`std.math.big` 性能重写——内部数值统一为低位在前 `int[]`，输入字符串仅解析一次；`divAbs/modAbs` 由逐位减法循环（O(10ⁿ)）改为竖式长除试商 0..9（O(n·m)），消除所有逐字符前置拼接与过时的 `+ ""` 副本 hack；核心字符串模块性能重写——`std.string.join` 直连 C 层 `ax_str_join`、`trimPrefix/trimSuffix/trimLeft/trimRight/fields` 改用 `ax_str_slice_cp` 单次切片、`codepointAt` 直连 `ax_str_codepoint_at`，新增 `slice`；`std.strconv` 整数格式化改为高位优先单次 join、解析/转义改用 `codepointAt`，修复 `unquote` 末尾 `\xNN` 与 `option<int>` 解包，补全 `formatHex/formatOct/formatBin/quoteRune/isValidInt`；`std.hex` 重写为缓冲 + join，补全 `encodeByte/decodeToString/isValid`。同步修复 C 层 `ax_str_join/ax_str_join_arena` 的 SSO 短字符串分隔符悬垂指针问题（纯 C11）。标准局部 `var` 声明已全部替换为显式类型声明；对 compress/zip、crypto/md5、os/exec、os/user、db/sqlite 等 stub 模块进行实质性重写，补全 isZip/readAndClose、sumHex/sumStringHex/sumFileHex、start/runAndOutput、homeDir/uid/gid/username 等函数；base64/base32/utf16 输出改为先积累 string[] 再 std.string.join，避免循环内 O(n²) 字符串拼接；flag.ax 模块级常量由 var 改为 const（const AX_FLAG_BOOL/INT/STRING/MAX），局部变量统一 C 风格显式类型，新增 usage() 返回帮助文本；net/http.ax、os/user.ax 适配新编译器移动检查与 int32 显式转换；新增 std.unicode.utf32（encode/decode/runeCount）；按 O-21 语义清除标准库全部已废除的 free() 调用（资源随作用域自动释放）。模块总数由 53 增至 61。
 > **跨项目铁律**：所有涉及及生成的 C 代码 / GCC 源码，均必须使用标准 C（C11），不得使用任何 GNU/Clang 扩展。
 
 ---
 
 ## 一、模块概览
 
-axlang 标准库共 **65 个模块**（`STDLIB_MODULES` 注册数），全部位于 `axc/std/` 目录及其子目录，通过 `import std.xxx` 导入。成员名统一使用 camelCase（如 `std.io.readLine`）。
+axlang 标准库共 **72 个模块**（`STDLIB_MODULES` 注册数），全部位于 `axc/std/` 目录及其子目录，通过 `import std.xxx` 导入。成员名统一使用 camelCase（如 `std.io.readLine`）。
 
 与编译器内建模块（`INTERNAL_BUILTINS`：db/fmt/log/maps/reflect/sort/unique）严格互斥，不得并存。
 
@@ -72,22 +72,28 @@ axlang 标准库共 **65 个模块**（`STDLIB_MODULES` 注册数），全部位
 | `std.compress.flate` | `axc/std/compress/flate.ax` | 2 | DEFLATE 压缩（compress/decompress，C 原语包装，需 zlib） |
 | `std.compress.zip` | `axc/std/compress/zip.ax` | 3 | ZIP 归档（open/read/close，C 原语包装，stub） |
 | `std.compress.tar` | `axc/std/compress/tar.ax` | 2 | TAR 归档（read/write，C 原语包装，stub） |
+| `std.compress.lzw` | `axc/std/compress/lzw.ax` | 2 | LZW 压缩/解缩压（compress/decompress，纯 ax，变长码位 9-16 位，MSB 优先打包） |
 | `std.container.heap` | `axc/std/container/heap.ax` | 9 | 堆操作（heapInitInt/heapPushInt/heapPopInt/heapRemoveInt/heapFixInt/heapTopInt/heapLenInt，纯 ax 最小堆，对标 Go container/heap） |
 | `std.container.list` | `axc/std/container/list.ax` | 14 | 双向链表（ListNew/ElementNew/Init/Len/Front/Back/PushFront/PushBack/InsertAfter/InsertBefore/Remove/MoveToFront/MoveToBack/Next/Prev，纯 ax，对标 Go container/list） |
 | `std.container.ring` | `axc/std/container/ring.ax` | 9 | 环形链表（RingNew/Len/Next/Prev/Link/Unlink/Move/Each，纯 ax，对标 Go container/ring） |
 | `std.context` | `axc/std/context.ax` | 6 | 上下文传递与取消（Background/TODO/WithCancel/WithDeadline/WithTimeout/WithValue，纯 ax，对标 Go context） |
 | `std.math.big` | `axc/std/math/big.ax` | 14 | 任意精度整数（bigStripSign/bigStripLeadingZeros/bigCmpAbs/bigAddAbs/bigSubAbs/bigMulAbs/bigDivAbs/bigSignOf/add/mul/div/mod/bigModAbs/gcd，纯 ax） |
 | `std.math.bits` | `axc/std/math/bits.ax` | 47 | 整数位操作（leadingZeros/trailingZeros/onesCount/bitLen/bitsSize/reverse/reverseBytes/rotateLeft/rotateRight 的 8/16/32/64 位变体，以及 add/sub/mul 溢出检测，纯 ax，对标 Go math/bits） |
+| `std.math.cmplx` | `axc/std/math/cmplx.ax` | 3 | 复数运算（Cmplx 类与 CmplxNew/Conj/Abs2 模块级函数，纯 ax，对标 Go math/cmplx） |
+| `std.mime` | `axc/std/mime.ax` | 2 | MIME 类型与文件扩展名互查（TypeByExtension/ExtensionsByType，纯 ax，对标 Go mime） |
+| `std.mime.multipart` | `axc/std/mime/multipart.ax` | 1 | 多部分 MIME 消息构造（Writer 类与 NewWriter，纯 ax，对标 Go mime/multipart） |
+| `std.mime.quotedprintable` | `axc/std/mime/quotedprintable.ax` | 2 | Quoted-Printable 编解码（Encode/Decode，纯 ax，对标 Go mime/quotedprintable） |
 | `std.iter` | `axc/std/iter.ax` | 4 | 迭代器（seq/rangeSeq/mapIter/filter，纯 ax） |
 | `std.net.http` | `axc/std/net/http.ax` | 4 | HTTP/HTTPS 客户端（get/post/getStatus/postStatus，纯 ax，依赖 std.net.socket + std.crypto.tls） |
 | `std.net.mail` | `axc/std/net/mail.ax` | 12 | 邮件地址与消息结构（Address/Message 类，parseAddress/parseAddressList，formatAddress/formatAddressList，newMessage，纯 ax，依赖 std.string.slice，对标 Go net/mail） |
+| `std.net.smtp` | `axc/std/net/smtp.ax` | 4 | SMTP 客户端（Client 类与 dial/send/sendMail，依赖 std.net.socket 和 std.net.mail，纯 ax，对标 Go net/smtp） |
 | `std.net.socket` | `axc/std/net/socket.ax` | 4 | TCP Socket（connect/send/recv/close，C 原语包装） |
-| `os.exec` | `axc/std/os/exec.ax` | 5 | 外部命令执行（command/start/run/output/runAndOutput，ax 层薄包装 axrt_os C 原语） |
-| `os.user` | `axc/std/os/user.ax` | 6 | 用户信息查询（current/lookup/homeDir/uid/gid/username，ax 层薄包装 axrt_core C 原语 + std.os） |
+| `std.os.exec` | `axc/std/os/exec.ax` | 5 | 外部命令执行（command/start/run/output/runAndOutput，ax 层薄包装 axrt_os C 原语） |
+| `std.os.user` | `axc/std/os/user.ax` | 6 | 用户信息查询（current/lookup/homeDir/uid/gid/username，ax 层薄包装 axrt_core C 原语 + std.os） |
 | `std.assert` | `axc/std/assert.ax` | 4 | 测试断言（assertTrue/assertFalse/assertEqInt/assertEqStr，纯 ax） |
 | `std.db.sqlite` | `axc/std/db/sqlite.ax` | 11 | SQLite 数据库（open/exec/prepare/bindText/bindInt/step/columnText/columnInt/columnCount/finalize/close，C 原语包装，需 libsqlite3） |
 
-**合计：65 个模块（STDLIB_MODULES 计数），约 640+ 个 public 函数（概览表求和基准）**
+**合计：72 个模块（STDLIB_MODULES 计数），约 640+ 个 public 函数（概览表求和基准）**
 
 ---
 
@@ -1502,12 +1508,109 @@ Template 类方法：`parse`（内部解析）、`execute`（执行渲染）、`
 
 ---
 
+### 2.59 std.math.cmplx —— 复数运算
+
+源文件：`axc/std/math/cmplx.ax`
+
+> 对标 Go math/cmplx：复数基本运算。纯 ax 实现，无需 `extern "C"`，无需修改编译器 Rust 源码。
+> 提供 `Cmplx` 类与模块级函数 `CmplxNew`/`Conj`/`Abs2`。transcendent 函数（Exp/Log/Sqrt/Sin/Cos）因 `std.math` 符号未导出，暂不提供。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `CmplxNew` | `CmplxNew(real: float, imag: float) -> Cmplx` | 创建复数 z = real + imag*i | `real` (float) - 实部；`imag` (float) - 虚部 | `Cmplx` - 复数实例 |
+| `Conj` | `Conj(z: Cmplx) -> Cmplx` | 返回复数 z 的共轭 conj(z) = real - imag*i | `z` (Cmplx) - 复数 | `Cmplx` - 共轭复数 |
+| `Abs2` | `Abs2(z: Cmplx) -> float` | 返回复数 z 的平方模 \|z\|^2 = real^2 + imag^2 | `z` (Cmplx) - 复数 | `float` - 平方模的值 |
+
+`Cmplx` 类方法：
+
+| 方法名 | 签名 | 功能 |
+|--------|------|------|
+| `Add` | `Add(w: Cmplx) -> Cmplx` | 加法：z + w |
+| `Sub` | `Sub(w: Cmplx) -> Cmplx` | 减法：z - w |
+| `Mul` | `Mul(w: Cmplx) -> Cmplx` | 乘法：z * w = (ac - bd) + (ad + bc)i |
+| `Div` | `Div(w: Cmplx) -> Cmplx` | 除法：z / w = ((ac + bd) + (bc - ad)i) / (c^2 + d^2) |
+| `Conj` | `Conj() -> Cmplx` | 共轭：conj(z) = real - imag*i |
+| `Abs2` | `Abs2() -> float` | 平方模：\|z\|^2 = real^2 + imag^2 |
+
+---
+
+### 2.60 std.mime —— MIME 类型查表
+
+源文件：`axc/std/mime.ax`
+
+> 对标 Go mime：MIME 类型与文件扩展名的互查。纯 ax 实现，无需 `extern "C"`，无需修改编译器 Rust 源码。
+> 注意：扩展名参数应传小写形式（如 ".html"）。大写扩展名请先转小写再传入。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `TypeByExtension` | `TypeByExtension(ext: string) -> string` | 根据文件扩展名查找对应的 MIME 类型 | `ext` (string) - 文件扩展名（如 ".html" 或 "html"，建议小写） | `string` - MIME 类型字符串，未找到返回 "" |
+| `ExtensionsByType` | `ExtensionsByType(typ: string) -> string` | 根据 MIME 类型查找对应的文件扩展名（返回首个匹配） | `typ` (string) - MIME 类型字符串（如 "text/html"） | `string` - 扩展名（含点，如 ".html"），未找到返回 "" |
+
+内部查表支持：html/htm、css、js、json、txt、xml、png、jpg/jpeg、gif、svg、pdf、zip、tar、gz、mp3、wav、mp4、csv。
+
+---
+
+### 2.61 std.mime.multipart —— 多部分 MIME 消息构造
+
+源文件：`axc/std/mime/multipart.ax`
+
+> 对标 Go mime/multipart：多部分 MIME 消息构造。纯 ax 实现，无需 `extern "C"`，无需修改编译器 Rust 源码。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `NewWriter` | `NewWriter(boundary: string) -> Writer` | 创建 multipart 写入器 | `boundary` (string) - 分隔符，空字符串表示自动生成 | `Writer` - 写入器实例 |
+
+`Writer` 类方法：
+
+| 方法名 | 签名 | 功能 |
+|--------|------|------|
+| `CreatePart` | `CreatePart(contentType: string) -> int` | 创建一个新部分，追加分隔符头部，返回当前内容长度 |
+| `WritePart` | `WritePart(data: string) -> void` | 写入当前部分的内容（追加到 content 末尾） |
+| `Close` | `Close() -> string` | 完成消息，追加最终分隔符，返回完整内容 |
+| `ContentType` | `ContentType() -> string` | 返回 Content-Type 头部值（含 boundary） |
+
+---
+
+### 2.62 std.mime.quotedprintable —— Quoted-Printable 编解码
+
+源文件：`axc/std/mime/quotedprintable.ax`
+
+> 对标 Go mime/quotedprintable：可打印引用编码（Quoted-Printable，RFC 2045）。纯 ax 实现，无需 `extern "C"`，无需修改编译器 Rust 源码。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `Encode` | `Encode(s: string) -> string` | 对字符串进行 Quoted-Printable 编码 | `s` (string) - 待编码字符串 | `string` - 编码后的字符串 |
+| `Decode` | `Decode(s: string) -> string` | 对 Quoted-Printable 编码的字符串进行解码 | `s` (string) - 待解码字符串 | `string` - 解码后的字符串 |
+
+---
+
+### 2.63 std.net.smtp —— SMTP 客户端
+
+源文件：`axc/std/net/smtp.ax`
+
+> 对标 Go net/smtp：SMTP 客户端，提供邮件发送功能。依赖 `std.net.socket` 的 TCP Socket 原语建立连接，依赖 `std.net.mail` 的 Address/Message 类构造邮件。纯 ax 实现，extern "C" 仅通过 `std.net.socket` 间接依赖 C 原语。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `dial` | `dial(addr: string) -> Client` | 连接到 SMTP 服务器 | `addr` (string) - "host:port" 格式的地址 | `Client` - SMTP 客户端；连接失败时 sock 为 -1 |
+| `send` | `send(addr: string, from: string, to: Address[], msg: Message) -> int` | 发送邮件便捷函数（连接、发送、断开） | `addr` (string) - SMTP 服务器地址；`from` (string) - 发件人；`to` (Address[]) - 收件人列表；`msg` (Message) - 邮件消息 | `int` - 0 表示成功，非 0 表示失败 |
+
+`Client` 类方法：
+
+| 方法名 | 签名 | 功能 |
+|--------|------|------|
+| `command` | `command(cmd: string) -> int` | 发送 SMTP 命令并读取响应，返回响应码（前 3 位数字） |
+| `sendMail` | `sendMail(from: string, to: Address[], msg: Message) -> int` | 发送邮件（HELO/MAIL FROM/RCPT TO/DATA/QUIT 流程） |
+| `Close` | `Close() -> void` | 关闭连接 |
+
+---
+
 ## 三、与编译器内建模块的区分
 
 | 类别 | 模块 | 实现方式 | 是否需 import | 示例 |
 |------|------|----------|---------------|------|
 | 编译器内建 | db/fmt/log/maps/reflect/sort/unique | Rust 编译器端硬编码，无 ax 源码 | 否（裸模块名直接使用） | `sort.ints(arr)`、`log.print(...)`、`fmt.printf(...)` |
-| 标准库 | std.*（53 个模块） | ax 语法编写，位于 `axc/std/*.ax` | 是（`import std.xxx`） | `import std.io; io.writeLine(...)` |
+| 标准库 | std.*（72 个模块） | ax 语法编写，位于 `axc/std/*.ax` | 是（`import std.xxx`） | `import std.io; io.writeLine(...)` |
 
 **铁律**：编译器内建模块与标准库模块严格互斥，不得并存；BUILTIN_MODULES 已清空，不保留单段兼容别名。
 
