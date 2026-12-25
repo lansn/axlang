@@ -649,6 +649,10 @@ pub struct Sema<'a> {
     pub funcs: Vec<FuncInfo<'a>>,
     /// 函数名 → 所有同名重载的 fid 列表（P6-P1-T1 函数重载：同名不同签名可共存）
     pub func_by_name: HashMap<String, Vec<usize>>,
+    /// fid → 函数声明中的返回类型 AST（register_func 时记录，resolve_decls 解析前作为兜底）
+    /// collect() 期间检查顶层 var 初始化器时，call_func 可据此把 `t_void()` 占位符
+    /// 替换为真实返回类型（如 `time.now()` 的 `time`）。
+    pub func_ret_ast: HashMap<usize, &'a ast::TPtr>,
     pub consts: HashMap<String, Rc<ConstCell>>,
     pub globals: HashMap<String, Rc<RefCell<VarInfo>>>,
     pub imports: HashSet<String>,
@@ -824,6 +828,7 @@ impl<'a> Sema<'a> {
             typedefs: Vec::new(),
             funcs: Vec::new(),
             func_by_name: HashMap::new(),
+            func_ret_ast: HashMap::new(),
             consts: HashMap::new(),
             globals: HashMap::new(),
             imports: HashSet::new(),
@@ -1198,6 +1203,14 @@ impl<'a> Sema<'a> {
     pub(crate) fn view_canon_of(&self, m: &str) -> Option<(String, bool)> {
         if let Some(c) = self.active_views.get(m) {
             return Some((c.clone(), true));
+        }
+        // collect() 阶段 active_views 尚未由 set_active_module 填充：
+        // 回退到当前模块的 mod_views（insert_view 已在 collect 期间写入 mod_views）。
+        let canon = self.cur_mod_prefix.clone().unwrap_or_default();
+        if let Some(views) = self.mod_views.get(&canon) {
+            if let Some(c) = views.get(m) {
+                return Some((c.clone(), true));
+            }
         }
         let dot = format!("{}.", m);
         // 文稿 9.2（file-is-module 模式）：前缀匹配时若多个子模块属于不同 canon，
@@ -1879,7 +1892,7 @@ impl<'a> Sema<'a> {
     }
 
     fn register_func(&mut self, item: &'a ast::N<Item>) {
-        let (name, vis, generics, body, implicit, attrs) = match &item.k {
+        let (name, vis, generics, body, implicit, attrs, ret_ast) = match &item.k {
             Item::FuncDecl {
                 vis,
                 name,
@@ -1887,6 +1900,7 @@ impl<'a> Sema<'a> {
                 body,
                 implicit,
                 attrs,
+                ret,
                 ..
             } => (
                 name,
@@ -1895,6 +1909,7 @@ impl<'a> Sema<'a> {
                 body,
                 *implicit,
                 attrs,
+                ret,
             ),
             _ => return,
         };
@@ -2087,6 +2102,10 @@ impl<'a> Sema<'a> {
             mutual_rec_transform: None,
         };
         self.funcs.push(f);
+        // P0-10：记录函数声明中的返回类型 AST，供 collect() 阶段 call_func 回退解析
+        // register_func 先用 t_void() 占位，真实返回类型在 resolve_decls 解析；
+        // call_func 在 collect() 阶段若看到 void 占位，可回退到此 AST 重解析。
+        self.func_ret_ast.insert(self.funcs.len() - 1, ret_ast);
         // P0-9：记录 @interrupt 函数下标（注册顺序 = 向量表槽位 16 起）
         if is_interrupt {
             self.interrupt_funcs.push(self.funcs.len() - 1);

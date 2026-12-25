@@ -1487,11 +1487,23 @@ impl<'a> Sema<'a> {
         }
         // 模块视图（含点号路径的中间段）：`import net.http` 后，`net.http.get()`
         // 的接收者逐段解析——`net` 是前缀视图，`net.http` 才是完整视图
-        if self
+        // collect() 阶段 active_views 尚未由 set_active_module 填充：
+        // 回退到当前模块的 mod_views（insert_view 已在 collect 期间写入 mod_views）。
+        let canon = self.cur_mod_prefix.clone().unwrap_or_default();
+        let in_active = self
             .active_views
             .keys()
-            .any(|v| v == name || v.starts_with(&format!("{}.", name)))
-        {
+            .any(|v| v == name || v.starts_with(&format!("{}.", name)));
+        let in_mod_views = self
+            .mod_views
+            .get(&canon)
+            .map(|views| {
+                views
+                    .keys()
+                    .any(|v| v == name || v.starts_with(&format!("{}.", name)))
+            })
+            .unwrap_or(false);
+        if in_active || in_mod_views {
             self.sl(e.id).res = Some(Res::Module(name.clone()));
             return Rc::new(TyS::ModuleT(name.clone()));
         }
@@ -3541,7 +3553,7 @@ impl<'a> Sema<'a> {
         let mut params = self.funcs[f].params.clone();
         let f_varargs = self.funcs[f].varargs;
         let f_pack = self.funcs[f].varargs_pack;
-        let ret;
+        let mut ret;
         if !generics.is_empty() && !generic_args.is_empty() {
             let subst: HashMap<String, Ty> = generics
                 .iter()
@@ -3559,6 +3571,14 @@ impl<'a> Sema<'a> {
             ret = self.concretize(&r2, &e.tok);
         } else {
             ret = self.funcs[f].ret.clone();
+            // collect() 阶段：register_func 先用 t_void() 占位，真实返回类型在 resolve_decls 解析。
+            // 若仍是 void 占位，回退到 func_ret_ast 中记录的原始 AST 重解析，
+            // 以便 `var t = time.now()` 等类型推断能得到真实返回类型（如 time 而非 void）。
+            if matches!(&*ret, TyS::Void) {
+                if let Some(ret_ast) = self.func_ret_ast.get(&f) {
+                    ret = self.resolve_type(ret_ast);
+                }
+            }
         }
         // —— 单态化（GAP 泛型 #1，GX-01/02/09）：每个 (函数, 类型实参) 组合
         // 生成一份 FuncInfo 实例（参数/返回已替换、体共享 AST），实例体在
