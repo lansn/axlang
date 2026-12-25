@@ -36,7 +36,7 @@ int main() {
     println("string=")
     println(s)
     println("float=")
-    println(strconv.formatFloat(f))
+    println(strconv.formatFloat(float32(f)))
     println("bool=")
     println(strconv.formatBool(b))
 

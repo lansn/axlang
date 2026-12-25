@@ -24,18 +24,18 @@ int main() {
     var x = 7.5
     var y = 2.0
     println("float add=")
-    println(strconv.formatFloat(x + y))
+    println(strconv.formatFloat(float32(x + y)))
     println("float sub=")
-    println(strconv.formatFloat(x - y))
+    println(strconv.formatFloat(float32(x - y)))
     println("float mul=")
-    println(strconv.formatFloat(x * y))
+    println(strconv.formatFloat(float32(x * y)))
     println("float div=")
-    println(strconv.formatFloat(x / y))
+    println(strconv.formatFloat(float32(x / y)))
 
     // 浮点与整数混合运算（需要显式转换）
     var f = float(a) / float(b)
     println("int->float div=")
-    println(strconv.formatFloat(f))
+    println(strconv.formatFloat(float32(f)))
 
     // 不同宽度整数运算
     var i8 = 10

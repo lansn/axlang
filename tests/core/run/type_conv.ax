@@ -36,7 +36,7 @@ int main() {
 
     // float <-> string 通过 strconv
     var f3 = 3.14
-    var s5 = strconv.formatFloat(f3)
+    var s5 = strconv.formatFloat(float32(f3))
     println("float->string=")
     println(s5)
 

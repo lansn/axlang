@@ -8,7 +8,7 @@
 
 int main() {
     // 显式类型多变量声明：int a,b=1,2
-    int a, b = 1, 2
+    int a = 1, b = 2
     println("int a,b=1,2 → a=")
     println(a)
     println("int a,b=1,2 → b=")
@@ -27,7 +27,7 @@ int main() {
     println(e)
 
     // 不同初值的多变量：int g=10, h=20
-    int g, h = 10, 20
+    int g = 10, h = 20
     println("int g,h=10,20 → g=")
     println(g)
     println("int g,h=10,20 → h=")

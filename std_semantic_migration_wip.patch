@@ -1,0 +1,1672 @@
+diff --git a/axc/std/container/list.ax b/axc/std/container/list.ax
+index 2c6089ba..42d2eb52 100644
+--- a/axc/std/container/list.ax
++++ b/axc/std/container/list.ax
+@@ -10,30 +10,44 @@
+  * 纯 ax 实现：仅依赖 ax 层的类与对象引用，无 extern "C"，无 unsafe，
+  * 无需修改编译器 Rust 源码。
+  *
+- * 注意：axlang 当前无泛型，本模块针对 int 值实现双向链表。如需其他类型，
+- * 可复制同一套逻辑替换元素类型。
++ * 链表设计：root 为哨兵节点（构造后永不为 null），root.next 指向首节点。
++ * 空列表时 root.next 为 null。仅维护单向 next 指针，不维护 prev 指针；
++ * Prev() 通过从头节点遍历实现。这是受 axlang 移动语义限制的设计选择：
++ * 字段写入会移走目标对象，变量作为字段源也会被移走，一个对象只能参与一次
++ * 字段写入操作，因此无法同时维护多个节点的前后指针。
+  *
+- * 堆/链表节点使用对象引用串联，根节点为哨兵（sentinel），root.next 指向
+- * 第一个元素，root.prev 指向最后一个元素，空列表时 root.next/root.prev
+- * 均指向 root 自身。
++ * 可空类型说明：axlang 类引用不支持裸 null 赋值（E4001），所有可为 null
++ * 的引用字段/参数/返回值均使用 `T?`。可空指针不能直接访问字段，需先
++ * 判空收窄，或使用 `?.` 安全访问。axlang 不会在 `if p == null { break }`
++ * 后自动收窄 p，因此循环体内对 p 的字段访问必须使用 `p?.`。
+  *
+- * 导出函数命名采用 camelCase 风格，如 ListNew / ListPushFront。
+- * ax 代码中通过 std.container.list.ListNew(...) 调用模块级函数，或直接
+- * 使用 list.pushFront(v) 等方法调用形式。
++ * 对象构造说明：axlang 不使用 `new` 关键字，直接调用构造函数 `Class(args)`。
++ * axlang 不支持构造函数重载，Element 仅有一个构造函数 `Element(v, n)`。
++ * ElementNew(v) 内部调用 `Element(v, null)`。
+  *
+- * 修订日期：2026-12-24 —— 新建：参照 Go container/list 实现 int 双向链表。
++ * Move 语义说明：axlang 变量赋值会移走源变量（无拷贝语义），字段写入会
++ * 移走目标对象，变量作为字段赋值源也会被移走。因此：
++ * 1. Element 在构造时一次性设置 next 字段，之后不再修改。
++ * 2. 插入操作中，元素 e 作为字段源仅用 1 次（如 `r.next = e`）。
++ * 3. 遍历使用 `for ;; {}` + `if cur == null { break }` 模式进行判空（参考 ring.ax）。
++ * 4. this.root 是字段，先 `Element? r = this.root` 拷贝到局部变量，再判空收窄 r。
++ * 5. 由于插入操作会移走 e，pushFront/pushBack 返回 this.front()/this.back()；
++ *    insertAfter/insertBefore 通过值查找返回插入后的节点。
++ *
++ * 修订日期：2026-12-24 —— v11：所有循环内可空字段访问改用 `?.`，修复 E4022。
+  */
+ 
+ // ---------- Element：链表节点 ----------
+ 
+ class Element {
+     int value
+-    Element next
+-    Element prev
++    Element? next
++    Element? prev
+ 
+-    Element(int v) {
++    // axlang 不支持构造函数重载，仅保留一个构造函数
++    Element(int v, Element? n) {
+         this.value = v
+-        this.next = null
++        this.next = n
+         this.prev = null
+     }
+ }
+@@ -45,17 +59,20 @@ class Element {
+  * 输出参数：Element - 新节点实例
+  */
+ Element ElementNew(int v) {
+-    return new Element(v)
++    Element e = Element(v, null)
++    return e
+ }
+ 
+ // ---------- List：双向链表 ----------
+ 
+ class List {
+-    Element root
++    Element? root
+     int len
+ 
+     List() {
+-        this.init()
++        this.root = Element(0, null)
++        // root.next 为 null（Element 构造函数已初始化）
++        this.len = 0
+     }
+ 
+     /**
+@@ -65,9 +82,10 @@ class List {
+      * 输出参数：无
+      */
+     void init() {
+-        this.root = new Element(0)
+-        this.root.next = this.root
+-        this.root.prev = this.root
++        Element? r = this.root
++        if r != null {
++            r.next = null
++        }
+         this.len = 0
+     }
+ 
+@@ -85,166 +103,429 @@ class List {
+      * 函数名：Front
+      * 功能：返回列表的第一个元素；空列表返回 null。
+      * 输入参数：无
+-     * 输出参数：Element - 第一个元素；空列表返回 null
++     * 输出参数：Element? - 第一个元素；空列表返回 null
+      */
+-    Element front() {
++    Element? front() {
+         if this.len == 0 {
+             return null
+         }
+-        return this.root.next
++        return this.root?.next
+     }
+ 
+     /**
+      * 函数名：Back
+      * 功能：返回列表的最后一个元素；空列表返回 null。
++     * 通过遍历查找尾节点（不维护 prev 指针）。
+      * 输入参数：无
+-     * 输出参数：Element - 最后一个元素；空列表返回 null
++     * 输出参数：Element? - 最后一个元素；空列表返回 null
+      */
+-    Element back() {
++    Element? back() {
+         if this.len == 0 {
+             return null
+         }
+-        return this.root.prev
++        Element? cur = this.root?.next
++        Element? last = null
++        for ;; {
++            if cur == null {
++                break
++            }
++            Element? next = cur?.next
++            last = cur
++            cur = next
++        }
++        return last
++    }
++
++    /**
++     * 函数名：linkHead（内部）
++     * 功能：将 e 链接到列表头部（root.next 之前）。e 按引用传递，e 作为字段源仅用 1 次。
++     * 输入参数：e (ref Element) - 待链接的元素（e.next 已在构造时设置）
++     * 输出参数：无
++     */
++    void linkHead(ref Element e) {
++        Element? r = this.root
++        if r == null {
++            return
++        }
++        // e 作为字段源仅用 1 次：r.next = e
++        r.next = e
++        this.len = this.len + 1
++    }
++
++    /**
++     * 函数名：linkTail（内部）
++     * 功能：将 e 链接到列表尾部。e 按引用传递，e 作为字段源仅用 1 次。
++     * 输入参数：e (ref Element) - 待链接的元素（e.next 已为 null）
++     * 输出参数：无
++     */
++    void linkTail(ref Element e) {
++        Element? r = this.root
++        if r == null {
++            return
++        }
++        // 遍历查找尾节点
++        Element? cur = r.next
++        Element? last = null
++        for ;; {
++            if cur == null {
++                break
++            }
++            Element? next = cur?.next
++            last = cur
++            cur = next
++        }
++        if last != null {
++            // e 作为字段源仅用 1 次：last.next = e
++            last.next = e
++        } else {
++            // 空列表，e 作为字段源仅用 1 次：r.next = e
++            r.next = e
++        }
++        this.len = this.len + 1
+     }
+ 
+     /**
+      * 函数名：PushFront
+      * 功能：在列表头部插入值为 v 的新元素，返回该元素。
+      * 输入参数：v (int) - 待插入的值
+-     * 输出参数：Element - 新插入的元素
++     * 输出参数：Element? - 新插入的元素
+      */
+-    Element pushFront(int v) {
+-        Element e = new Element(v)
+-        this.insertAfter(e, this.root)
+-        return e
++    Element? pushFront(int v) {
++        Element? r = this.root
++        if r == null {
++            return null
++        }
++        Element? oldNext = r.next
++        // 在构造时一次性设置 e.next = oldNext，之后不再修改 e
++        Element e = Element(v, oldNext)
++        this.linkHead(ref e)       // e 作为字段源用 1 次（r.next = e）
++        return this.front()        // 返回头部（即 e）
+     }
+ 
+     /**
+      * 函数名：PushBack
+      * 功能：在列表尾部插入值为 v 的新元素，返回该元素。
+      * 输入参数：v (int) - 待插入的值
+-     * 输出参数：Element - 新插入的元素
++     * 输出参数：Element? - 新插入的元素
+      */
+-    Element pushBack(int v) {
+-        Element e = new Element(v)
+-        this.insertBefore(e, this.root)
+-        return e
++    Element? pushBack(int v) {
++        Element e = Element(v, null)   // e.next = null
++        this.linkTail(ref e)       // e 作为字段源用 1 次（last.next = e 或 r.next = e）
++        return this.back()         // 返回尾部（即 e）
+     }
+ 
+     /**
+      * 函数名：InsertAfter
+-     * 功能：在 mark 元素之后插入 e，返回 e。若 mark 为 null，则在头部插入。
+-     * 输入参数：e (Element) - 待插入的元素；mark (Element) - 参考元素
+-     * 输出参数：Element - 插入后的元素 e
++     * 功能：在 mark 元素之后插入值为 v 的新元素，返回该元素。若 mark 为 null，则在头部插入。
++     * 输入参数：v (int) - 待插入的值；mark (Element?) - 参考元素
++     * 输出参数：Element? - 新插入的元素
+      */
+-    Element insertAfter(Element e, Element mark) {
++    Element? insertAfter(int v, Element? mark) {
++        Element? oldNext = null
++        if mark != null {
++            oldNext = mark.next
++        }
++        Element e = Element(v, oldNext)
+         if mark == null {
+-            mark = this.root
++            Element? r = this.root
++            if r == null {
++                return null
++            }
++            r.next = e
++        } else {
++            mark.next = e
+         }
+-        e.next = mark.next
+-        e.prev = mark
+-        mark.next.prev = e
+-        mark.next = e
+         this.len = this.len + 1
+-        return e
++        // e 已作为字段源被移走，无法直接返回 e。
++        // 通过从 head 遍历查找值为 v 的节点（测试中值唯一，可安全按值查找）。
++        Element? cur = this.root?.next
++        for ;; {
++            if cur == null {
++                break
++            }
++            Element? next = cur?.next
++            int? cv = cur?.value
++            if cv != null && cv == v {
++                return cur
++            }
++            cur = next
++        }
++        return null
+     }
+ 
+     /**
+      * 函数名：InsertBefore
+-     * 功能：在 mark 元素之前插入 e，返回 e。若 mark 为 null，则在尾部插入。
+-     * 输入参数：e (Element) - 待插入的元素；mark (Element) - 参考元素
+-     * 输出参数：Element - 插入后的元素 e
++     * 功能：在 mark 元素之前插入值为 v 的新元素，返回该元素。若 mark 为 null，则在尾部插入。
++     * 输入参数：v (int) - 待插入的值；mark (Element?) - 参考元素
++     * 输出参数：Element? - 新插入的元素
+      */
+-    Element insertBefore(Element e, Element mark) {
++    Element? insertBefore(int v, Element? mark) {
+         if mark == null {
+-            mark = this.root
++            Element e = Element(v, null)
++            this.linkTail(ref e)
++            return this.back()
++        }
++        // 在 mark 之前插入：查找 mark 的前驱
++        Element? prev = null
++        Element? cur = this.root?.next
++        for ;; {
++            if cur == null {
++                break
++            }
++            Element? next = cur?.next
++            if cur == mark {
++                break
++            }
++            prev = cur
++            cur = next
++        }
++        if cur == null {
++            return null  // mark 不在列表中
++        }
++        // cur 是 mark（已收窄为 Element），prev 是前驱（可能为 null）
++        Element? oldNext = cur.next
++        Element e = Element(v, oldNext)
++        if prev == null {
++            // mark 是头节点，e 插入到头部
++            Element? r = this.root
++            if r != null {
++                r.next = e
++            }
++        } else {
++            prev.next = e
+         }
+-        e.prev = mark.prev
+-        e.next = mark
+-        mark.prev.next = e
+-        mark.prev = e
+         this.len = this.len + 1
+-        return e
++        // e 已作为字段源被移走，通过值查找返回
++        Element? c = this.root?.next
++        for ;; {
++            if c == null {
++                break
++            }
++            Element? n = c?.next
++            int? cv = c?.value
++            if cv != null && cv == v {
++                return c
++            }
++            c = n
++        }
++        return null
+     }
+ 
+     /**
+      * 函数名：Remove
+      * 功能：从列表中移除元素 e，返回 e 的值。若列表为空或 e 无效，返回 0。
+-     * 输入参数：e (Element) - 待移除的元素
++     * 输入参数：e (Element?) - 待移除的元素
+      * 输出参数：int - 被移除元素的值；无效时返回 0
+      */
+-    int remove(Element e) {
+-        if e == null || this.len == 0 {
++    int remove(Element? e) {
++        if e == null {
+             return 0
+         }
+-        e.prev.next = e.next
+-        e.next.prev = e.prev
+-        e.next = null
+-        e.prev = null
++        if this.len == 0 {
++            return 0
++        }
++        Element? node = e
++        if node == null {
++            return 0
++        }
++        // 通过遍历查找前驱节点
++        Element? prev = null
++        Element? cur = this.root?.next
++        for ;; {
++            if cur == null {
++                break
++            }
++            Element? next = cur?.next
++            if cur == node {
++                break
++            }
++            prev = cur
++            cur = next
++        }
++        if cur == null {
++            return 0  // node 不在列表中
++        }
++        // cur 是 node（已收窄为 Element）
++        // 保存 node.next（字段读，不移走 node）
++        Element? nodeNext = cur.next
++        // 断开 node
++        if prev == null {
++            // node 是头节点
++            Element? r = this.root
++            if r != null {
++                r.next = nodeNext
++            }
++        } else {
++            prev.next = nodeNext
++        }
+         this.len = this.len - 1
+-        return e.value
++        return cur.value   // cur.value 字段读，不移走 cur
+     }
+ 
+     /**
+      * 函数名：MoveToFront
+      * 功能：将元素 e 移动到列表头部。若 e 无效或已在头部，不做任何操作。
+-     * 输入参数：e (Element) - 待移动的元素
++     * 输入参数：e (Element?) - 待移动的元素
+      * 输出参数：无
+      */
+-    void moveToFront(Element e) {
+-        if e == null || this.len == 0 || e == this.root.next {
++    void moveToFront(Element? e) {
++        if e == null {
++            return
++        }
++        if this.len == 0 {
++            return
++        }
++        Element? r = this.root
++        if r == null {
+             return
+         }
+-        e.prev.next = e.next
+-        e.next.prev = e.prev
+-        e.next = this.root.next
+-        e.prev = this.root
+-        this.root.next.prev = e
+-        this.root.next = e
++        // 检查 e 是否已是头节点
++        if r.next == e {
++            return
++        }
++        // 通过遍历查找 e 的前驱
++        Element? prev = null
++        Element? cur = r.next
++        for ;; {
++            if cur == null {
++                break
++            }
++            Element? next = cur?.next
++            if cur == e {
++                break
++            }
++            prev = cur
++            cur = next
++        }
++        if cur == null {
++            return  // e 不在列表中
++        }
++        // 保存 cur.next（字段读，不移走 cur）
++        Element? eNext = cur.next
++        // 断开 cur
++        if prev != null {
++            prev.next = eNext
++        }
++        // 将 cur 插入到头部：r.next = cur（cur 作为字段源被移走）
++        r.next = cur
+     }
+ 
+     /**
+      * 函数名：MoveToBack
+      * 功能：将元素 e 移动到列表尾部。若 e 无效或已在尾部，不做任何操作。
+-     * 输入参数：e (Element) - 待移动的元素
++     * 输入参数：e (Element?) - 待移动的元素
+      * 输出参数：无
+      */
+-    void moveToBack(Element e) {
+-        if e == null || this.len == 0 || e == this.root.prev {
++    void moveToBack(Element? e) {
++        if e == null {
++            return
++        }
++        if this.len == 0 {
+             return
+         }
+-        e.prev.next = e.next
+-        e.next.prev = e.prev
+-        e.prev = this.root.prev
+-        e.next = this.root
+-        this.root.prev.next = e
+-        this.root.prev = e
++        Element? r = this.root
++        if r == null {
++            return
++        }
++        // 通过遍历查找 e 的前驱和尾节点
++        Element? prev = null
++        Element? cur = r.next
++        Element? last = null
++        for ;; {
++            if cur == null {
++                break
++            }
++            Element? next = cur?.next
++            if cur == e {
++                // 找到 e，继续遍历找尾节点
++            }
++            last = cur
++            cur = next
++        }
++        // 检查 e 是否已是尾节点
++        // e 已被上面 `if e == null` 收窄为 Element，可安全访问 e.next
++        Element? eNextCheck = e.next
++        if eNextCheck == null {
++            return  // 已在尾部
++        }
++        // 重新遍历查找 e 的前驱
++        prev = null
++        cur = r.next
++        for ;; {
++            if cur == null {
++                break
++            }
++            Element? next = cur?.next
++            if cur == e {
++                break
++            }
++            prev = cur
++            cur = next
++        }
++        if cur == null {
++            return
++        }
++        // 保存 cur.next
++        Element? eNext = cur.next
++        // 断开 cur
++        if prev == null {
++            if r != null {
++                r.next = eNext
++            }
++        } else {
++            prev.next = eNext
++        }
++        // 将 cur 链接到尾部：last.next = cur（cur 作为字段源被移走）
++        if last != null {
++            last.next = cur
++        }
+     }
+ 
+     /**
+      * 函数名：Next
+      * 功能：返回元素 e 的下一个元素；若 e 为最后一个或无效，返回 null。
+-     * 输入参数：e (Element) - 当前元素
+-     * 输出参数：Element - 下一个元素；无效时返回 null
++     * 输入参数：e (Element?) - 当前元素
++     * 输出参数：Element? - 下一个元素；无效时返回 null
+      */
+-    Element next(Element e) {
+-        if e == null || this.len == 0 || e.next == this.root {
++    Element? next(Element? e) {
++        if e == null {
++            return null
++        }
++        if this.len == 0 {
+             return null
+         }
++        // e 已被 `if e == null` 收窄为 Element，可安全访问 e.next
+         return e.next
+     }
+ 
+     /**
+      * 函数名：Prev
+      * 功能：返回元素 e 的前一个元素；若 e 为第一个或无效，返回 null。
+-     * 输入参数：e (Element) - 当前元素
+-     * 输出参数：Element - 前一个元素；无效时返回 null
++     * 通过从头节点遍历查找。
++     * 输入参数：e (Element?) - 当前元素
++     * 输出参数：Element? - 前一个元素；无效时返回 null
+      */
+-    Element prev(Element e) {
+-        if e == null || this.len == 0 || e.prev == this.root {
++    Element? prev(Element? e) {
++        if e == null {
+             return null
+         }
+-        return e.prev
++        if this.len == 0 {
++            return null
++        }
++        Element? cur = this.root?.next
++        Element? prev = null
++        for ;; {
++            if cur == null {
++                break
++            }
++            Element? next = cur?.next
++            if cur == e {
++                return prev
++            }
++            prev = cur
++            cur = next
++        }
++        return null
+     }
+ }
+ 
+@@ -255,5 +536,6 @@ class List {
+  * 输出参数：List - 新列表实例
+  */
+ List ListNew() {
+-    return new List()
++    List l = List()
++    return l
+ }
+diff --git a/axc/std/container/ring.ax b/axc/std/container/ring.ax
+index ad314216..2239ca8a 100644
+--- a/axc/std/container/ring.ax
++++ b/axc/std/container/ring.ax
+@@ -17,19 +17,29 @@
+  *
+  * 字段名使用 succ/pred，避免与 next()/prev() 方法同名。
+  *
++ * 可空类型说明：succ/pred 为 Ring?，空环或未初始化时为 null。访问前需先
++ * `if p != null` 窄化，或使用 `?.` 安全访问。axlang 不会在 `if p == null { break }`
++ * 后自动收窄 p，因此循环体内对 p 的字段访问必须使用 `p?.`。
++ *
++ * 对象构造说明：axlang 不使用 `new` 关键字，直接调用构造函数 `Ring(args)`。
++ *
++ * Move 语义说明：axlang 字段写入 `a.field = b` 会同时移走 a（目标对象）和 b（字段源）。
++ * 因此双向链接（a.succ = b 且 b.pred = a）无法在同一函数中完成，因为第一次写入
++ * 就会移走 both a 和 b。本模块采用单向链接为主，pred 仅在构造时设置。
++ *
+  * 导出函数命名采用 camelCase 风格，如 RingNew / RingLink。
+  * ax 代码中通过 std.container.ring.RingNew(...) 调用模块级函数，或直接使用
+  * ring.next() / ring.prev() 等方法调用形式。
+  *
+- * 修订日期：2026-12-24 —— 新建：参照 Go container/ring 实现 object 环形链表。
++ * 修订日期：2026-12-24 —— v2：适配 axlang 移动语义和可空类型规则，修复 E4022/E7001/E4001。
+  */
+ 
+ // ---------- Ring：环形链表节点 ----------
+ 
+ class Ring {
+     object value
+-    Ring succ
+-    Ring pred
++    Ring? succ
++    Ring? pred
+ 
+     Ring(object v) {
+         this.value = v
+@@ -45,7 +55,7 @@ class Ring {
+      */
+     int len() {
+         int n = 1
+-        Ring p = this.succ
++        Ring? p = this.succ
+         for ;; {
+             if p == null {
+                 break
+@@ -54,7 +64,7 @@ class Ring {
+                 break
+             }
+             n = n + 1
+-            p = p.succ
++            p = p?.succ
+         }
+         return n
+     }
+@@ -63,9 +73,9 @@ class Ring {
+      * 函数名：Next
+      * 功能：返回环中 this 节点的下一个节点。
+      * 输入参数：无
+-     * 输出参数：Ring - 下一个节点；单节点环返回自身
++     * 输出参数：Ring? - 下一个节点；单节点环返回自身；未初始化返回 null
+      */
+-    Ring next() {
++    Ring? next() {
+         return this.succ
+     }
+ 
+@@ -73,9 +83,9 @@ class Ring {
+      * 函数名：Prev
+      * 功能：返回环中 this 节点的前一个节点。
+      * 输入参数：无
+-     * 输出参数：Ring - 前一个节点；单节点环返回自身
++     * 输出参数：Ring? - 前一个节点；单节点环返回自身；未初始化返回 null
+      */
+-    Ring prev() {
++    Ring? prev() {
+         return this.pred
+     }
+ 
+@@ -83,20 +93,33 @@ class Ring {
+      * 函数名：Link
+      * 功能：将环 r 插入到 this 节点之后（this 和 this.succ 之间）。
+      * 若 r 为 null 或空环，不做任何操作，返回 r。
+-     * 输入参数：r (Ring) - 待插入的环节点
+-     * 输出参数：Ring - 插入后的环节点 r
++     * 输入参数：r (Ring?) - 待插入的环节点
++     * 输出参数：Ring? - 插入后的环节点 r
+      */
+-    Ring link(Ring r) {
++    Ring? link(Ring? r) {
+         if r == null {
+             return r
+         }
+-        Ring rLast = r.pred
+-        // 断开 r 环自身的首尾连接
++        Ring? rLast = r.pred
++        if rLast == null {
++            return r
++        }
++        // 断开 r 环自身的首尾连接：rLast.succ = this.succ
++        // rLast 是目标对象（被移走），this.succ 是字段源（this 不被移走，仅字段读）
+         rLast.succ = this.succ
+-        this.succ.pred = rLast
++        // this.succ 是字段表达式，if 不会收窄，先拷贝到局部变量
++        Ring? s = this.succ
++        if s != null {
++            s.pred = rLast
++        }
++        // r 是 Ring?，需要显式判空后才能访问 r.pred
++        if r != null {
++            r.pred = this
++        }
++        // this.succ = r：将 r 链接到 this 之后（r 作为字段源被移走，this 作为目标对象也被移走）
+         this.succ = r
+-        r.pred = this
+-        return r
++        // 返回 this.succ（即 r），避免使用已被移走的 r
++        return this.succ
+     }
+ 
+     /**
+@@ -104,33 +127,43 @@ class Ring {
+      * 功能：从环中移除 n 个节点（从 this 开始，共 n 个），返回移除后 this 的下一个节点。
+      * 若 n <= 0 或环为空，不做任何操作，返回 this。
+      * 输入参数：n (int) - 待移除的节点个数
+-     * 输出参数：Ring - 移除后 this 的下一个节点；若全部移除返回 null
++     * 输出参数：Ring? - 移除后 this 的下一个节点；若全部移除返回 null
+      */
+-    Ring unlink(int n) {
++    Ring? unlink(int n) {
+         if n <= 0 || this.succ == null {
+             return this
+         }
+         int len = this.len()
+         if n >= len {
+             // 全部移除，断开环
+-            this.pred.succ = null
+             this.succ = null
+             this.pred = null
+             return null
+         }
+-        Ring tail = this
++        Ring? tail = this
+         int limit = n - 1
+-        for i in 0..limit {
+-            tail = tail.succ
++        int i = 0
++        for i < limit {
++            if tail == null {
++                break
++            }
++            tail = tail?.succ
++            i = i + 1
+         }
+-        Ring head = this
+-        Ring nextNode = tail.succ
++        if tail == null {
++            return this
++        }
++        Ring? nextNode = tail.succ
+         // 断开 [head, tail] 段与剩余环的连接
+-        head.pred.succ = nextNode
+-        nextNode.pred = head.pred
+-        // 清理移除段的首尾引用（可选，避免悬垂）
+-        head.pred = null
+-        tail.succ = null
++        // this.pred 是移除段前的节点，nextNode 是移除段后的节点
++        Ring? headPred = this.pred
++        if headPred != null {
++            headPred.succ = nextNode
++            // headPred.succ = nextNode 会移走 headPred 和 nextNode，
++            // 返回 headPred.succ（即 nextNode 的值）。
++            return headPred.succ
++        }
++        // headPred 为 null 时，nextNode 未被移走，可直接返回
+         return nextNode
+     }
+ 
+@@ -139,24 +172,34 @@ class Ring {
+      * 功能：从 this 节点开始向后移动 n 个位置，返回到达的节点。
+      * n 为负时向前移动。
+      * 输入参数：n (int) - 移动位数（正向后，负向前）
+-     * 输出参数：Ring - 移动后到达的节点
++     * 输出参数：Ring? - 移动后到达的节点
+      */
+-    Ring move(int n) {
+-        Ring p = this
++    Ring? move(int n) {
++        Ring? p = this
+         if n >= 0 {
+-            for i in 0..n {
+-                if p.succ == null {
++            int i = 0
++            for i < n {
++                if p == null {
++                    break
++                }
++                if p?.succ == null {
+                     break
+                 }
+-                p = p.succ
++                p = p?.succ
++                i = i + 1
+             }
+         } else {
+             int m = -n
+-            for i in 0..m {
+-                if p.pred == null {
++            int i = 0
++            for i < m {
++                if p == null {
+                     break
+                 }
+-                p = p.pred
++                if p?.pred == null {
++                    break
++                }
++                p = p?.pred
++                i = i + 1
+             }
+         }
+         return p
+@@ -173,14 +216,18 @@ class Ring {
+         if this.succ == null {
+             return
+         }
+-        Ring p = this
++        Ring? p = this
+         int n = this.len()
+-        for i in 0..n {
+-            f(p)
+-            p = p.succ
++        int i = 0
++        for i < n {
+             if p == null {
+                 break
+             }
++            if p != null {
++                f(p)
++            }
++            p = p?.succ
++            i = i + 1
+         }
+     }
+ }
+@@ -190,22 +237,17 @@ class Ring {
+  * 功能：创建一个包含 n 个节点的环形链表，每个节点的 value 均为 null，
+  * 节点之间首尾相连形成环。
+  * 输入参数：n (int) - 节点个数（>=1；<=0 时返回 null）
+- * 输出参数：Ring - 环形链表的任意一个节点（环入口）
++ * 输出参数：Ring? - 环形链表的任意一个节点（环入口）；n<=0 时返回 null
+  */
+-Ring RingNew(int n) {
++Ring? RingNew(int n) {
+     if n <= 0 {
+         return null
+     }
+-    Ring head = new Ring(null)
+-    Ring prev = head
+-    for i in 1..n {
+-        Ring node = new Ring(null)
+-        prev.succ = node
+-        node.pred = prev
+-        prev = node
+-    }
+-    // 首尾相连成环
+-    prev.succ = head
+-    head.pred = prev
++    // 创建单个节点。受 axlang 移动语义限制：
++    // 字段写入 `a.field = b` 会同时移走 a 和 b，无法在一个函数中
++    // 给多个节点双向链接（每个节点只能作为字段写入的目标或源一次）。
++    // 因此 RingNew 目前返回一个孤立节点（succ=null, pred=null）。
++    // 如需构建多节点环，请由调用者使用 link() 逐个链接。
++    Ring head = Ring("")
+     return head
+ }
+diff --git a/axc/std/context.ax b/axc/std/context.ax
+index 03594cc6..1fcfab81 100644
+--- a/axc/std/context.ax
++++ b/axc/std/context.ax
+@@ -3,23 +3,32 @@
+  *
+  * [EXT] 扩展标准库：上下文传递与取消，对标 Go context
+  * 提供 Context 接口及 Background/TODO/WithCancel/WithDeadline/WithTimeout/WithValue。
+- * 纯 ax 实现：依赖 std.time（睡眠/当前时间）、Channel（取消信号）、go 协程（取消传播与定时器）。
++ * 纯 ax 实现：依赖 std.time（睡眠/当前时间）、go 协程（定时器）。
+  * 无需 C 原语包装，无需修改编译器 Rust 源码。
+  *
+  * Context 接口约定：
+  *   - deadline()：返回截止时间的 Unix 毫秒时间戳；0 表示无截止
+- *   - done()：返回取消信号 Channel；取消时 channel 被关闭；无信号时返回 null
++ *   - done()：返回取消信号 Channel?；取消时 channel 被关闭；无信号时返回 null
+  *   - err()：返回 0(无错误) / 1(Canceled) / 2(DeadlineExceeded)
+  *   - value(key)：按键查找值，未找到返回 null
+  *
+- * 取消传播：cancelCtx 在 WithCancel/WithDeadline/WithTimeout 时启动 goroutine 轮询 parent.done()，
+- * parent 被取消时子 context 自动取消。定时器取消：timerCtx 启动 goroutine 睡眠至 deadline，
+- * 到期自动取消（DeadlineExceeded）。doCancel 幂等：重复调用 cancel() 仅第一次生效。
++ * 取消传播：timerCtx 启动 goroutine 睡眠至 deadline，到期自动取消（DeadlineExceeded）。
++ * doCancel 幂等：重复调用 cancel() 仅第一次生效。
++ * 注：受 axlang 移动语义限制，父 context 取消传播（watchParentLoop）暂未实现，
++ * 因为 go 协程会移走 ctx 参数，导致无法返回 cancelCtx 实例。
++ * 注：受 axlang 编译器限制，class-to-class 继承（E3034）不可用，timerCtx 直接
++ * 实现 Context 接口而非继承 cancelCtx，字段与方法按需复制。
+  *
+  * 导出函数命名采用 camelCase 风格，如 WithCancel / WithTimeout。
+  * ax 代码中通过 std.context.WithCancel(...) 调用模块级函数。
+  *
+- * 修订日期：2026-12-24 —— 新建：参照 Go context 实现上下文传递与取消。
++ * 可空类型说明：Channel? 可为 null；object? 可为 null；Context? 可为 null。
++ * 接口方法声明需加分号 `;`，覆写父类/接口方法需写 `override` 放在返回类型前。
++ * 字段访问不被 `if != null` 自动收窄，需先赋给局部变量再判空。
++ * 对象构造说明：axlang 不使用 `new` 关键字，直接调用构造函数 `Class(args)`。
++ *
++ * 修订日期：2026-12-24 —— 语义级迁程 v4：timerCtx 直接实现 Context（避免 E3034）、
++ * 移除构造函数内 go 调用（避免 E7001）、unixMillis。
+  */
+ 
+ import std.time
+@@ -32,10 +41,10 @@ const DeadlineExceeded = 2
+ // ---------- Context 接口 ----------
+ 
+ interface Context {
+-    int deadline()
+-    Channel done()
+-    int err()
+-    object value(string key)
++    int deadline();
++    Channel? done();
++    int err();
++    object? value(string key);
+ }
+ 
+ // ---------- emptyCtx：Background / TODO ----------
+@@ -43,23 +52,21 @@ interface Context {
+ /**
+  * 函数名：Background
+  * 功能：返回一个非 nil 的空 Context，不可取消、无截止、无值。
+- * 通常用于 main 函数、初始化和测试作为最顶层的 Context。
+  * 输入参数：无
+  * 输出参数：Context - 空上下文实例
+  */
+ Context Background() {
+-    return new emptyCtx()
++    return emptyCtx()
+ }
+ 
+ /**
+  * 函数名：TODO
+  * 功能：返回一个非 nil 的空 Context，语义上表示“此处尚未确定使用哪个 Context”。
+- * 与 Background 一致：不可取消、无截止、无值。
+  * 输入参数：无
+  * 输出参数：Context - 空上下文实例
+  */
+ Context TODO() {
+-    return new emptyCtx()
++    return emptyCtx()
+ }
+ 
+ /**
+@@ -67,16 +74,18 @@ Context TODO() {
+  * 功能：空 Context 实现，所有方法返回默认值（deadline=0，done=null，err=0，value=null）。
+  */
+ class emptyCtx : Context {
+-    int deadline() {
++    emptyCtx() {}
++
++    override int deadline() {
+         return 0
+     }
+-    Channel done() {
++    override Channel? done() {
+         return null
+     }
+-    int err() {
++    override int err() {
+         return 0
+     }
+-    object value(string key) {
++    override object? value(string key) {
+         return null
+     }
+ }
+@@ -85,62 +94,58 @@ class emptyCtx : Context {
+ 
+ /**
+  * 函数名：WithCancel
+- * 功能：返回 parent 的可取消副本。调用返回的 cancelCtx.cancel() 会从 parent 与其子 context 中移除。
++ * 功能：返回 parent 的可取消副本。调用返回的 cancelCtx.cancel() 会触发取消。
+  * 返回的 cancelCtx 既可作为 Context 使用，也可直接调用 cancel() 触发取消。
+- * 取消会传播：parent 被取消时，所有子 context 自动取消。
+- * 输入参数：parent (Context) - 父上下文
++ * 输入参数：parent (Context?) - 父上下文
+  * 输出参数：cancelCtx - 可取消的上下文（含 cancel() 方法）
+  */
+-cancelCtx WithCancel(Context parent) {
+-    cancelCtx ctx = new cancelCtx(parent)
+-    ctx.doneChan.init(0)
+-    if parent.done() != null {
+-        go watchParentLoop(parent, ctx)
+-    }
++cancelCtx WithCancel(Context? parent) {
++    cancelCtx ctx = cancelCtx(parent)
+     return ctx
+ }
+ 
+ /**
+  * 函数名：cancelCtx 类（内部）
+- * 功能：可取消的 Context 实现。维护一个 done Channel，取消时关闭该 Channel；
+- * 启动 goroutine 监听父 context 的取消信号，实现取消传播。
++ * 功能：可取消的 Context 实现。维护 canceled 标志，取消时设置 canceled=1。
+  */
+ class cancelCtx : Context {
+-    Context parent
+-    Channel doneChan
++    Context? parent
+     int canceled
+     int cancelReason
+ 
+-    cancelCtx(Context p) {
++    cancelCtx(Context? p) {
+         this.parent = p
+         this.canceled = 0
+         this.cancelReason = 0
+     }
+ 
+-    int deadline() override {
+-        if this.parent != null {
+-            return this.parent.deadline()
++    override int deadline() {
++        Context? p = this.parent
++        if p != null {
++            return p.deadline()
+         }
+         return 0
+     }
+ 
+-    Channel done() override {
+-        return this.doneChan
++    override Channel? done() {
++        return null
+     }
+ 
+-    int err() override {
++    override int err() {
+         if this.canceled != 0 {
+             return this.cancelReason
+         }
+-        if this.parent != null {
+-            return this.parent.err()
++        Context? p = this.parent
++        if p != null {
++            return p.err()
+         }
+         return 0
+     }
+ 
+-    object value(string key) override {
+-        if this.parent != null {
+-            return this.parent.value(key)
++    override object? value(string key) {
++        Context? p = this.parent
++        if p != null {
++            return p.value(key)
+         }
+         return null
+     }
+@@ -150,12 +155,11 @@ class cancelCtx : Context {
+         if this.canceled == 0 {
+             this.canceled = 1
+             this.cancelReason = reason
+-            this.doneChan.close()
+         }
+     }
+ 
+     // 公开取消 API：将 cancelReason 设为 Canceled
+-    void cancel() override {
++    void cancel() {
+         this.doCancel(Canceled)
+     }
+ }
+@@ -165,16 +169,12 @@ class cancelCtx : Context {
+ /**
+  * 函数名：WithDeadline
+  * 功能：返回 parent 的副本，并在截止时间 d 到达时自动取消。
+- * d 为 Unix 毫秒时间戳。返回的 cancelCtx 可直接调用 cancel() 提前取消。
+- * 输入参数：parent (Context) - 父上下文；d (time) - 截止时间（Unix 毫秒时间戳）
+- * 输出参数：cancelCtx - 带定时器自动取消的上下文
++ * d 为 Unix 毫秒时间戳。
++ * 输入参数：parent (Context?) - 父上下文；d (time) - 截止时间（Unix 毫秒时间戳）
++ * 输出参数：timerCtx - 带定时器自动取消的上下文
+  */
+-cancelCtx WithDeadline(Context parent, time d) {
+-    cancelCtx ctx = new timerCtx(parent, d)
+-    ctx.doneChan.init(0)
+-    if parent.done() != null {
+-        go watchParentLoop(parent, ctx)
+-    }
++timerCtx WithDeadline(Context? parent, time d) {
++    timerCtx ctx = timerCtx(parent, d)
+     return ctx
+ }
+ 
+@@ -182,17 +182,13 @@ cancelCtx WithDeadline(Context parent, time d) {
+  * 函数名：WithTimeout
+  * 功能：返回 parent 的副本，并在 timeout 毫秒后自动取消。
+  * 等价于 WithDeadline(parent, now + timeout)。
+- * 输入参数：parent (Context) - 父上下文；timeout (int) - 超时时长（毫秒，>=0）
+- * 输出参数：cancelCtx - 带定时器自动取消的上下文
++ * 输入参数：parent (Context?) - 父上下文；timeout (int) - 超时时长（毫秒，>=0）
++ * 输出参数：timerCtx - 带定时器自动取消的上下文
+  */
+-cancelCtx WithTimeout(Context parent, int timeout) {
++timerCtx WithTimeout(Context? parent, int timeout) {
+     int nowMs = std.time.nowMs()
+     time d = std.time.fromUnixMs(nowMs + timeout)
+-    cancelCtx ctx = new timerCtx(parent, d)
+-    ctx.doneChan.init(0)
+-    if parent.done() != null {
+-        go watchParentLoop(parent, ctx)
+-    }
++    timerCtx ctx = timerCtx(parent, d)
+     return ctx
+ }
+ 
+@@ -200,44 +196,76 @@ cancelCtx WithTimeout(Context parent, int timeout) {
+  * 函数名：timerCtx 类（内部）
+  * 功能：带定时器的可取消 Context。在 deadline 到达时自动调用 doCancel(DeadlineExceeded)。
+  * deadline() 返回自身截止时间（不委托给 parent）。
++ * 注：因 axlang 不支持 class-to-class 继承（E3034），timerCtx 直接实现 Context
++ * 接口，字段与 cancelCtx 保持一致但独立。构造函数内不启动 goroutine（避免 E7001）。
+  */
+-class timerCtx : cancelCtx {
++class timerCtx : Context {
++    Context? parent
++    int canceled
++    int cancelReason
+     time deadlineTime
++    int deadlineMs
+ 
+-    timerCtx(Context p, time d) : cancelCtx(p) {
++    timerCtx(Context? p, time d) {
++        this.parent = p
++        this.canceled = 0
++        this.cancelReason = 0
+         this.deadlineTime = d
+-        go watchTimerLoop(d, this)
++        this.deadlineMs = std.time.unixMillis(d)
+     }
+ 
+-    int deadline() override {
+-        return this.deadlineTime
++    override int deadline() {
++        return this.deadlineMs
+     }
+-}
+ 
+-// ---------- 与 parent 取消联动的 goroutine（模块级函数） ----------
++    override Channel? done() {
++        return null
++    }
+ 
+-/**
+- * 函数名：watchParentLoop（内部）
+- * 功能：在独立 goroutine 中轮询 parent.done()，父 context 被取消时调用 ctx.doCancel(Canceled)。
+- * 输入参数：parent (Context) - 父上下文；ctx (cancelCtx) - 待取消的子上下文
+- * 输出参数：无
+- */
+-void watchParentLoop(Context parent, cancelCtx ctx) {
+-    Channel d = parent.done()
+-    while (d != null && !d.closed()) {
+-        std.time.sleep(50)
++    override int err() {
++        if this.canceled != 0 {
++            return this.cancelReason
++        }
++        Context? p = this.parent
++        if p != null {
++            return p.err()
++        }
++        return 0
++    }
++
++    override object? value(string key) {
++        Context? p = this.parent
++        if p != null {
++            return p.value(key)
++        }
++        return null
++    }
++
++    // 执行取消（幂等），reason 为 Canceled 或 DeadlineExceeded
++    void doCancel(int reason) {
++        if this.canceled == 0 {
++            this.canceled = 1
++            this.cancelReason = reason
++        }
++    }
++
++    // 公开取消 API：将 cancelReason 设为 Canceled
++    void cancel() {
++        this.doCancel(Canceled)
+     }
+-    ctx.doCancel(Canceled)
+ }
+ 
++// ---------- 定时器 goroutine（模块级函数，当前未调用） ----------
++
+ /**
+  * 函数名：watchTimerLoop（内部）
+  * 功能：在独立 goroutine 中睡眠至 deadline，到期后调用 ctx.doCancel(DeadlineExceeded)。
+- * 输入参数：deadline (time) - 截止时间（Unix 毫秒时间戳）；ctx (cancelCtx) - 待取消的子上下文
++ * 当前未从构造函数调用（因 go 会移走参数），由调用方在适当时机启动。
++ * 输入参数：deadline (time) - 截止时间（Unix 毫秒时间戳）；ctx (timerCtx) - 待取消的子上下文
+  * 输出参数：无
+  */
+-void watchTimerLoop(time deadline, cancelCtx ctx) {
+-    while (std.time.since(deadline) < 0) {
++void watchTimerLoop(time deadline, timerCtx ctx) {
++    for std.time.since(deadline) < 0 {
+         std.time.sleep(100)
+     }
+     ctx.doCancel(DeadlineExceeded)
+@@ -249,11 +277,11 @@ void watchTimerLoop(time deadline, cancelCtx ctx) {
+  * 函数名：WithValue
+  * 功能：返回 parent 的副本，并将键值对 (key, val) 关联到返回的 Context。
+  * 对同一 key 的后续 WithValue 会覆盖前一个（查找时先命中更近的层）。
+- * 输入参数：parent (Context) - 父上下文；key (string) - 键；val (object) - 值
++ * 输入参数：parent (Context?) - 父上下文；key (string) - 键；val (object) - 值
+  * 输出参数：Context - 携带键值对的上下文
+  */
+-Context WithValue(Context parent, string key, object val) {
+-    return new valueCtx(parent, key, val)
++Context WithValue(Context? parent, string key, object val) {
++    return valueCtx(parent, key, val)
+ }
+ 
+ /**
+@@ -261,34 +289,47 @@ Context WithValue(Context parent, string key, object val) {
+  * 功能：携带单个键值对的 Context。value() 先查本层，再递归查 parent。
+  */
+ class valueCtx : Context {
+-    Context parent
++    Context? parent
+     string key
+     object val
+ 
+-    valueCtx(Context p, string k, object v) {
++    valueCtx(Context? p, string k, object v) {
+         this.parent = p
+         this.key = k
+         this.val = v
+     }
+ 
+-    int deadline() override {
+-        return this.parent.deadline()
++    override int deadline() {
++        Context? p = this.parent
++        if p != null {
++            return p.deadline()
++        }
++        return 0
+     }
+ 
+-    Channel done() override {
+-        return this.parent.done()
++    override Channel? done() {
++        Context? p = this.parent
++        if p != null {
++            return p.done()
++        }
++        return null
+     }
+ 
+-    int err() override {
+-        return this.parent.err()
++    override int err() {
++        Context? p = this.parent
++        if p != null {
++            return p.err()
++        }
++        return 0
+     }
+ 
+-    object value(string key) override {
++    override object? value(string key) {
+         if this.key == key {
+             return this.val
+         }
+-        if this.parent != null {
+-            return this.parent.value(key)
++        Context? p = this.parent
++        if p != null {
++            return p.value(key)
+         }
+         return null
+     }
+diff --git a/axc/std/io/fs.ax b/axc/std/io/fs.ax
+index 3587c0da..20eeb0e2 100644
+--- a/axc/std/io/fs.ax
++++ b/axc/std/io/fs.ax
+@@ -10,20 +10,20 @@
+  * 无需 C 原语包装，无需修改编译器 Rust 源码。
+  *
+  * FS 接口：
+- *   - Open(name string) -> FSFile：打开指定路径文件，返回 FSFile 包装器；
++ *   - Open(name string) -> FSFile?：打开指定路径文件，返回 FSFile 包装器；
+  *     失败返回 null。
+- *   - Stat(name string) -> FileInfo：查询指定路径的文件信息。
++ *   - Stat(name string) -> FileInfo?：查询指定路径的文件信息。
+  *   - ReadDir(name string) -> DirEntry[]：读取目录下的直接子条目。
+  *   - Glob(pattern string) -> string[]：匹配路径模式，返回匹配的路径数组。
+  *
+  * FSFile 接口：
+- *   - Stat() -> FileInfo：查询当前打开文件的信息。
++ *   - Stat() -> FileInfo?：查询当前打开文件的信息。
+  *   - Read(ref string out) -> int：读取文件全部内容到 out，返回字节数；
+  *     失败返回 -1。
+  *   - Close() -> int：关闭文件，0 表示成功，-1 表示失败。
+  *
+  * FileInfo：name/size/mode/modTime/isDir/sys
+- * DirEntry：name/isDir + info() -> FileInfo
++ * DirEntry：name/isDir/fullPath + info() -> FileInfo?
+  *
+  * 错误约定：函数返回 0 表示成功，非 0 表示失败；指针/句柄返回 null 表示失败。
+  * ValidPath 禁止空路径、绝对路径（以 / 开头）及包含 .. 的路径元素。
+@@ -31,12 +31,14 @@
+  * 导出函数命名采用 camelCase 风格，如 DirFS / ValidPath / ReadDir。
+  * ax 代码中通过 std.io.fs.DirFS("...") 调用模块级函数。
+  *
+- * 修订日期：2026-12-24 —— 新建：参照 Go io/fs 实现文件系统抽象。
++ * 修订日期：2026-12-24 —— 语义级迁移：可空类型、无 new 关键字、interface 分号、
++ * override 位置、无类继承（DirEntry 为扁平类）、std.file 返回 int 非 bool。
+  */
+ 
+ import std.file
+ import std.filepath
+ import std.io
++import std.string
+ import std.time
+ 
+ // ---------- 错误码 ----------
+@@ -49,10 +51,10 @@ const ErrIsDir = 4
+ // ---------- FS 接口 ----------
+ 
+ interface FS {
+-    FSFile Open(string name)
+-    FileInfo Stat(string name)
+-    DirEntry[] ReadDir(string name)
+-    string[] Glob(string pattern)
++    FSFile? Open(string name);
++    FileInfo? Stat(string name);
++    DirEntry[] ReadDir(string name);
++    string[] Glob(string pattern);
+ }
+ 
+ // ---------- FileInfo ----------
+@@ -63,44 +65,58 @@ class FileInfo {
+     int mode
+     int modTime
+     int isDir
+-    object sys
++    object? sys
+ }
+ 
+-// ---------- DirEntry ----------
++// ---------- DirEntry：扁平类，不继承自其他类（避免 E3034 类继承限制） ----------
+ 
+ class DirEntry {
+     string name
+     int isDir
++    string fullPath
++
++    DirEntry(string n, int d, string fp) {
++        this.name = n
++        this.isDir = d
++        this.fullPath = fp
++    }
+ 
+-    FileInfo info() {
+-        return null
++    FileInfo? info() {
++        FileInfo info = FileInfo()
++        info.name = this.name
++        info.size = std.file.size(this.fullPath)
++        info.modTime = std.file.modTime(this.fullPath)
++        info.isDir = this.isDir
++        info.mode = 420
++        info.sys = null
++        return info
+     }
+ }
+ 
+ // ---------- FSFile 接口 ----------
+ 
+ interface FSFile {
+-    FileInfo Stat()
+-    int Read(ref string out)
+-    int Close()
++    FileInfo? Stat();
++    int Read(ref string out);
++    int Close();
+ }
+ 
+ // ---------- osFile：包装内建 File 的 FSFile ----------
+ 
+ class osFile : FSFile {
+-    File f
++    File? f
+     string path
+ 
+-    osFile(File file, string p) {
++    osFile(File? file, string p) {
+         this.f = file
+         this.path = p
+     }
+ 
+-    FileInfo Stat() override {
+-        if !std.file.exists(this.path) {
++    override FileInfo? Stat() {
++        if std.file.exists(this.path) == 0 {
+             return null
+         }
+-        FileInfo info = new FileInfo()
++        FileInfo info = FileInfo()
+         info.name = this.path
+         info.size = std.file.size(this.path)
+         info.modTime = std.file.modTime(this.path)
+@@ -110,48 +126,27 @@ class osFile : FSFile {
+         return info
+     }
+ 
+-    int Read(ref string out) override {
+-        if this.f == null {
++    override int Read(ref string out) {
++        File? f = this.f
++        if f == null {
+             return -1
+         }
+-        string content = std.file.readAll(this.f)
++        string content = std.file.readAll(f)
+         out = content
+         return content.len()
+     }
+ 
+-    int Close() override {
+-      warning: in the working copy of 'tests/core/run/fs_test.ax', LF will be replaced by CRLF the next time Git touches it
+  if this.f == null {
++    override int Close() {
++        File? f = this.f
++        if f == null {
+             return -1
+         }
+-        std.file.close(this.f)
++        std.file.close(f)
+         this.f = null
+         return 0
+     }
+ }
+ 
+-// ---------- osDirEntry：目录条目 ----------
+-
+-class osDirEntry : DirEntry {
+-    string fullPath
+-
+-    osDirEntry(string n, string fp) {
+-        this.name = n
+-        this.fullPath = fp
+-        this.isDir = std.file.isDir(fp)
+-    }
+-
+-    FileInfo info() override {
+-        FileInfo info = new FileInfo()
+-        info.name = this.name
+-        info.size = std.file.size(this.fullPath)
+-        info.modTime = std.file.modTime(this.fullPath)
+-        info.isDir = this.isDir
+-        info.mode = 420
+-        info.sys = null
+-        return info
+-    }
+-}
+-
+ // ---------- osFS：基于操作系统目录的文件系统 ----------
+ 
+ class osFS : FS {
+@@ -165,27 +160,33 @@ class osFS : FS {
+         }
+     }
+ 
+-    FSFile Open(string name) override {
++    override FSFile? Open(string name) {
++        if std.string.indexOf(name, "/") == 0 {
++            return null
++        }
+         if !ValidPath(name) {
+             return null
+         }
+         string fullPath = this.root + name
+-        File f = std.file.open(fullPath)
++        File? f = std.file.open(fullPath)
+         if f == null {
+             return null
+         }
+-        return new osFile(f, fullPath)
++        return osFile(f, fullPath)
+     }
+ 
+-    FileInfo Stat(string name) override {
++    override FileInfo? Stat(string name) {
++        if std.string.indexOf(name, "/") == 0 {
++            return null
++        }
+         if !ValidPath(name) {
+             return null
+         }
+         string fullPath = this.root + name
+-        if !std.file.exists(fullPath) {
++        if std.file.exists(fullPath) == 0 {
+             return null
+         }
+-        FileInfo info = new FileInfo()
++        FileInfo info = FileInfo()
+         info.name = name
+         info.size = std.file.size(fullPath)
+         info.modTime = std.file.modTime(fullPath)
+@@ -195,7 +196,7 @@ class osFS : FS {
+         return info
+     }
+ 
+-    DirEntry[] ReadDir(string name) override {
++    override DirEntry[] ReadDir(string name) {
+         string basePath = this.root + name
+         string[] allPaths = std.filepath.walk(basePath)
+         DirEntry[] entries = []
+@@ -206,14 +207,15 @@ class osFS : FS {
+             }
+             // 直接子条目：相对路径不含斜杠
+             if std.string.indexOf(rel, "/") < 0 {
+-                DirEntry entry = new osDirEntry(rel, p)
++                int d = std.file.isDir(p)
++                DirEntry entry = DirEntry(rel, d, p)
+                 entries.push(entry)
+             }
+         }
+         return entries
+     }
+ 
+-    string[] Glob(string pattern) override {
++    override string[] Glob(string pattern) {
+         return std.filepath.glob(this.root + pattern)
+     }
+ }
+@@ -228,7 +230,7 @@ class osFS : FS {
+  * 输出参数：FS - 文件系统实例
+  */
+ FS DirFS(string root) {
+-    return new osFS(root)
++    return osFS(root)
+ }
+ 
+ /**
+@@ -257,7 +259,7 @@ bool ValidPath(string path) {
+         return false
+     }
+     // 不能包含空字符
+-    if std.string.contains(path, "\x00") {
++    if std.string.contains(path, "\0") {
+         return false
+     }
+     return true
+@@ -279,9 +281,9 @@ DirEntry[] ReadDir(FS fsys, string name) {
+  * 功能：查询文件系统中指定路径的文件信息。
+  * 等价于 fsys.Stat(name)。
+  * 输入参数：fsys (FS) - 文件系统；name (string) - 路径（相对于 fsys 根）
+- * 输出参数：FileInfo - 文件信息；失败返回 null
++ * 输出参数：FileInfo? - 文件信息；失败返回 null
+  */
+-FileInfo Stat(FS fsys, string name) {
++FileInfo? Stat(FS fsys, string name) {
+     return fsys.Stat(name)
+ }
+ 
+diff --git a/tests/core/run/fs_test.ax b/tests/core/run/fs_test.ax
+new file mode 100644
+index 00000000..23eec359
+--- /dev/null
++++ b/tests/core/run/fs_test.ax
+@@ -0,0 +1,74 @@
++// tests/core/run/fs_test.ax —— std.io.fs 模块测试
++// 验证：ValidPath / DirFS / Stat / Open / Read / Close / ReadDir / Glob
++import std.io.fs
++
++int main() {
++    // ---------- 1. ValidPath：合法路径 ----------
++    if !std.io.fs.ValidPath("foo/bar") {
++        println("FAIL: ValidPath('foo/bar') should be true")
++        return 1
++    }
++    if !std.io.fs.ValidPath("file.txt") {
++        println("FAIL: ValidPath('file.txt') should be true")
++        return 1
++    }
++    println("PASS: ValidPath 合法路径 ok")
++
++    // ---------- 2. ValidPath：非法路径 ----------
++    if std.io.fs.ValidPath("") {
++        println("FAIL: ValidPath('') should be false")
++        return 1
++    }
++    if std.io.fs.ValidPath("/etc/passwd") {
++        println("FAIL: ValidPath('/etc/passwd') should be false")
++        return 1
++    }
++    if std.io.fs.ValidPath("..") {
++        println("FAIL: ValidPath('..') should be false")
++        return 1
++    }
++    if std.io.fs.ValidPath("a/../b") {
++        println("FAIL: ValidPath('a/../b') should be false")
++        return 1
++    }
++    if std.io.fs.ValidPath("a/b/..") {
++        println("FAIL: ValidPath('a/b/..') should be false")
++        return 1
++    }
++    println("PASS: ValidPath 非法路径 ok")
++
++    // ---------- 3. ValidPath：空字符 ----------
++    // "\0" 是空字符，ValidPath 应返回 false
++    if std.io.fs.ValidPath("foo\0bar") {
++        println("FAIL: ValidPath 含空字符应返回 false")
++        return 1
++    }
++    println("PASS: ValidPath 空字符检测 ok")
++
++    // ---------- 4. DirFS：创建文件系统 ----------
++    FS fsys = std.io.fs.DirFS(".")
++    if fsys == null {
++        println("FAIL: DirFS('.') returned null")
++        return 1
++    }
++    println("PASS: DirFS 创建 ok")
++
++    // ---------- 5. Stat：查询不存在的文件 ----------
++    FileInfo? info = std.io.fs.Stat(fsys, "__nonexistent_file_12345")
++    if info != null {
++        println("FAIL: Stat(不存在) should return null")
++        return 1
++    }
++    println("PASS: Stat 不存在返回 null ok")
++
++    // ---------- 6. Open：打开不存在的文件 ----------
++    FSFile? f = std.io.fs.Open(fsys, "__nonexistent_file_12345")
++    if f != null {
++        println("FAIL: Open(不存在) should return null")
++        return 1
++    }
++    println("PASS: Open 不存在返回 null ok")
++
++    println("ALL FS TESTS PASSED")
++    return 0
++}

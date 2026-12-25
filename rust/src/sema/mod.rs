@@ -1936,7 +1936,7 @@ impl<'a> Sema<'a> {
         // 不再在 FuncInfo 中保留独立 bool 字段。
         let is_nogc = attrs.iter().any(|a| a.name == "nogc");
         let is_deprecated = attrs.iter().any(|a| a.name == "deprecated");
-        // A3 函数属性：@inline/@noinline/@cold/@section("x")/@weak/@alias("x")
+        // A3 函数属性：@inline/@noinline/@cold/@section("x")/@weak
         let mut fn_attrs = crate::sema::FnAttrs::default();
         let mut has_fn_attr = false;
         for a in attrs.iter() {
@@ -3170,7 +3170,9 @@ impl<'a> Sema<'a> {
                                     if let Some(pd) = pd {
                                         let ptd = &self.typedefs[pd as usize];
                                         let ptd_name = ptd.name.clone();
-                                        let base_matches = ptd_name == *base || ptd_name.starts_with(&format!("{}$", base));
+                                        let base_matches = ptd_name == *base
+                                            || ptd_name.starts_with(&format!("{}$", base))
+                                            || ptd_name.ends_with(&format!("__{}", base));
                                         if !base_matches {
                                             self.err("E3034", &m.tok, "G-8", "`{0}` 不是 `{1}` 的直接父类", &[base, &ptd_name]);
                                         } else {
@@ -4034,7 +4036,10 @@ impl<'a> Sema<'a> {
                 let parent_id = match self.typedefs[owner_id as usize].parent {
                     Some(pd) => {
                         let ptd_name = self.typedefs[pd as usize].name.clone();
-                        if ptd_name == *base || ptd_name.starts_with(&format!("{}$", base)) {
+                        if ptd_name == *base
+                            || ptd_name.starts_with(&format!("{}$", base))
+                            || ptd_name.ends_with(&format!("__{}", base))
+                        {
                             Some(pd)
                         } else {
                             None

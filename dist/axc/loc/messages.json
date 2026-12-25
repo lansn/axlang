@@ -679,8 +679,8 @@
       "en": "未知属性 #[{0}]（只支持 #[cfg(...)]）"
     },
     "E3029_03": {
-      "zh": "未知属性 `@{0}`（只支持 @os、@arch、@pure、@nothrow、@nogc、@deprecated、@packed、@align、@interrupt、@mmio、@inline、@noinline、@cold、@section、@weak、@alias、@volatile、@threadLocal、@test、@simd）",
-      "en": "未知属性 `@{0}`（只支持 @os、@arch、@pure、@nothrow、@nogc、@deprecated、@packed、@align、@interrupt、@mmio、@inline、@noinline、@cold、@section、@weak、@alias、@volatile、@threadLocal、@test、@simd）"
+      "zh": "未知属性 `@{0}`（只支持 @os、@arch、@pure、@nothrow、@nogc、@deprecated、@packed、@align、@interrupt、@mmio、@inline、@noinline、@cold、@section、@weak、@volatile、@threadLocal、@test、@simd）",
+      "en": "Unknown attribute `@{0}` (only @os, @arch, @pure, @nothrow, @nogc, @deprecated, @packed, @align, @interrupt, @mmio, @inline, @noinline, @cold, @section, @weak, @volatile, @threadLocal, @test, @simd are supported)"
     },
     "E3029_04": {
       "zh": "语句级只支持 `@volatile` / `@threadLocal` 属性（`@{0}` 只能用于函数或模块级声明）",

@@ -268,6 +268,8 @@ pub struct MethodSig {
 pub struct TypeParam {
     pub tok: Tok,
     pub name: String,
+    /// true 表示这是 const 泛型参数（如 `const N`），其值为编译期整数，而非类型
+    pub is_const: bool,
     pub constraints: Vec<String>,
 }
 
@@ -764,6 +766,8 @@ pub enum Expr {
 #[derive(Clone, Debug)]
 pub enum Ty {
     Named { path: Vec<String>, args: Vec<TPtr> },
+    /// 编译期整数常量（const 泛型实参，如 `Buffer<int, 4>` 中的 `4`）
+    ConstInt { value: i128 },
     Array { elem: TPtr, len: Option<EPtr> },
     Nullable { inner: TPtr },
     /// 函数类型 `func(T1, ...) R`：`varargs` 为 true 表示末尾带 `...`
@@ -1512,6 +1516,8 @@ pub fn ex_ty(t: &TPtr) -> String {
             Some(e) => format!("{}[{}]", ex_ty(elem), ex(e)),
         },
         Ty::Nullable { inner } => format!("{}?", ex_ty(inner)),
+        /// 编译期整数常量（const 泛型实参）
+        Ty::ConstInt { value } => value.to_string(),
         Ty::Func { params, ret, varargs } => format!(
             "func({}{}) {}",
             params.iter().map(ex_ty).collect::<Vec<_>>().join(","),

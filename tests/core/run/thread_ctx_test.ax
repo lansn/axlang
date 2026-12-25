@@ -3,7 +3,7 @@
 import std.sync
 
 var result = 0
-Mutex mu
+Mutex mu = Mutex()
 
 void worker(object ctx) {
     unsafe {

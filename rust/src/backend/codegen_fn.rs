@@ -1814,7 +1814,23 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     }
                     self.emit(format!("{} = {};", lv_expr, tv));
                 } else {
-                    self.emit(format!("{} = {};", lv_expr, rhs));
+                    // 可空字段赋值包装：字段类型是 Nullable(inner) 而 rhs 是 inner（非可空）时，
+                    // 需将 rhs 包装为 (axopt_opt_<Inner>){1, rhs}，否则 C 层类型不兼容
+                    // （如 `v_last.v->f_next = v_cur.v;` 中 f_next 是 axopt_opt_Element，
+                    // v_cur.v 是 Element*）。
+                    let rhs_final = match (&*fty, rhs_ast) {
+                        (TyS::Nullable(inner), Some(r)) => {
+                            let rty = self.ty_or_int(r.id);
+                            if !matches!(&*rty, TyS::Nullable(_)) {
+                                let field_ct = self.cg.ct(&fty);
+                                format!("({}){{1, {}}}", field_ct, rhs)
+                            } else {
+                                rhs
+                            }
+                        }
+                        _ => rhs,
+                    };
+                    self.emit(format!("{} = {};", lv_expr, rhs_final));
                     // 移动/引用型赋值入字段：置零 RHS 源变量，避免块退出时与字段内副本
                     // 双重释放同一堆块（generic_mono_test.ax n1.next = n2 导致 v_n2 双 drop）。
                     // sema 不会在字段赋值中标记 is_move，故对引用类型（class/Object/句柄）
@@ -2088,11 +2104,12 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
     /// 返回 (C 表达式, 是否指针)。
     pub fn recv_c(&mut self, node: &'a ast::EPtr) -> (String, bool) {
         match &node.k {
-            Expr::Path { .. } => {
+            Expr::Path { segs, .. } => {
                 let (name, v) = self.var_c(node);
                 let ty = self.ty_or_int(node.id);
-                // ref 参数：C 层是指针，字段/方法访问需先解引用，(*p_a)->field
-                // 若 name 已带 .v（可空拆箱），需只对基名解引用：(*p_s).v 而非 (*p_s.v)。
+                // 若不是局部变量（v 为 None），说明是模块级全局变量引用，
+                // 应使用模块限定全局名 {module_prefix}__{name}，而非 lv() 生成的 v_* 临时名。
+                // 否则会产生“v_* undeclared”编译错误。
                 let recv_name = if let Some(vi) = &v {
                     let b = vi.borrow();
                     if b.is_param && b.borrow.is_some() {
@@ -2105,7 +2122,9 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                         name
                     }
                 } else {
-                    name
+                    // 非局部变量（模块级全局变量）：使用模块限定全局名，
+                    // 避免生成未声明的 v_* 临时名导致 "undeclared" 错误。
+                    format!("{}__{}", self.cg.module_prefix, san(&segs[0]))
                 };
                 match &*ty {
                     TyS::Nullable(_) => (recv_name, false),

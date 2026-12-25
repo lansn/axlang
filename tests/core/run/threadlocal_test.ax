@@ -14,7 +14,7 @@ var tlsCount = 0
 var sharedCount = 0
 
 // mutex 保护的汇总器（worker 报告各自的 TLS 终值）
-Mutex mu
+Mutex mu = Mutex()
 var tlsReport = 0
 var localReport = 0
 

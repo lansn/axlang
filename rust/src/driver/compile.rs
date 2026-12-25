@@ -1555,6 +1555,7 @@ pub fn compile_multi_c_files(
         ("io__", "io"),
         ("os__", "os"),
         ("strconv__", "strconv"),
+        ("context__", "context"),
     ];
     for (csrc, _) in srcs {
         for (prefix, mod_name) in &stdlib_prefixes {
@@ -1652,6 +1653,7 @@ pub fn compile_multi_c_files(
         ("alloc", "alloc"),
         ("async", "async"),
         ("chan", "chan"),
+        ("context", "context"),
         ("compress_gzip_gzip", "compress_gzip_gzip"),
         ("container_heap", "container_heap"),
         ("crypto_aes_aes", "crypto_aes_aes"),

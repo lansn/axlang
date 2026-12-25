@@ -386,7 +386,7 @@ impl<'a> Parser<'a> {
                 self.nl();
                 if !self.at(")") {
                     // 属性参数允许标识符、整数字面量（如 @align(16）或字符串字面量
-                    // （如 @section(".text.isr")、@alias("legacy_name")，A3 函数属性）
+                    // （如 @section(".text.isr")，A3 函数属性）
                     if self.at("STR") {
                         let t0 = self.advance();
                         let txt = match &t0.val {
@@ -637,17 +637,22 @@ impl<'a> Parser<'a> {
             if self.tok(1).is(":") && self.tok(2).is("for") {
                 return true;
             }
-            // 试探：是否为函数声明 `TypeName funcName(...)`？
+            // 试探：是否为函数声明 `TypeName funcName(...)` 或 `TypeName funcName<T>(...)`？
             // 返回类型可为任意形式（int / int* / int[] / string[][] / Future<int> / map<K,V>? 等）。
-            // 模式：IDENT [*|[]|?|<...>]* IDENT ( —— 用 token 形状直接判断。
+            // 模式：IDENT [*|[]|?]* IDENT [<...>] ( —— 用 token 形状直接判断。
+            // 注意：<...> 只作为函数级泛型形参时出现在函数名和 ( 之间；
+            //       若作为返回类型的类型实参（如 Box<int>），则 <...> 紧跟在类型名后，
+            //       后面不会是 IDENT (
             let mut idx = 1usize;
+            // 跳过返回类型的后缀（* ? [] <...>）
+            // `<...>` 在这里表示返回类型的泛型类型实参（如 Pair<int>、Box<Box<int>>）；
+            // 函数级泛型形参（如 id<T>）在函数名之后单独处理。
             loop {
                 if self.tok(idx).is("*") || self.tok(idx).is("?") {
                     idx += 1;
                 } else if self.tok(idx).is("[") && self.tok(idx + 1).is("]") {
                     idx += 2;
                 } else if self.tok(idx).is("<") {
-                    // 泛型参数 `<...>`，支持嵌套
                     let mut depth = 1i32;
                     idx += 1;
                     while depth > 0 {
@@ -659,8 +664,23 @@ impl<'a> Parser<'a> {
                     break;
                 }
             }
-            if self.tok(idx).is("IDENT") && self.tok(idx + 1).is("(") {
-                return false;
+            // 此时 tok(idx) 应为函数名（IDENT）
+            if self.tok(idx).is("IDENT") {
+                let mut gen_idx = idx + 1;
+                // 跳过可选的函数级泛型形参 <...>
+                if self.tok(gen_idx).is("<") {
+                    let mut depth = 1i32;
+                    gen_idx += 1;
+                    while depth > 0 {
+                        if self.tok(gen_idx).is("<") { depth += 1; }
+                        else if self.tok(gen_idx).is(">") { depth -= 1; }
+                        gen_idx += 1;
+                    }
+                }
+                // 泛型形参之后应为 (
+                if self.tok(gen_idx).is("(") {
+                    return false;
+                }
             }
             return true;
         }
@@ -967,6 +987,11 @@ fn is_static_const_init(e: &Expr) -> bool {
             if self.at(">") {
                 break;
             }
+            // 可选 const 关键字：`const N` 表示编译期整数泛型参数
+            let is_const = self.accept("const").is_some();
+            if is_const {
+                self.nl();
+            }
             let n = self.expect_ident("类型参数名")?;
             let mut cons = Vec::new();
             if self.accept(":").is_some() {
@@ -977,7 +1002,7 @@ fn is_static_const_init(e: &Expr) -> bool {
                     cons.push(self.expect_ident("约束（interface 名）")?.text().to_string());
                 }
             }
-            gs.push(TypeParam { tok: n.clone(), name: n.text().to_string(), constraints: cons });
+            gs.push(TypeParam { tok: n.clone(), name: n.text().to_string(), is_const, constraints: cons });
             self.nl();
             if self.accept(",").is_none() {
                 break;
@@ -1959,7 +1984,14 @@ fn is_static_const_init(e: &Expr) -> bool {
         let mut args = Vec::new();
         while !self.at(">") {
             self.nl();
-            args.push(self.parse_type()?);
+            // const 泛型实参：整数字面量（如 `Buffer<int, 4>` 中的 `4`）
+            if self.at("INT") {
+                let t = self.advance();
+                let val: i128 = t.text().parse().unwrap_or(0);
+                args.push(self.ne(t.clone(), Ty::ConstInt { value: val })?);
+            } else {
+                args.push(self.parse_type()?);
+            }
             self.nl();
             if self.accept(",").is_none() {
                 break;

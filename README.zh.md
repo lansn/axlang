@@ -64,7 +64,7 @@ defer ax_arena_free(arena)
 
 | 领域 | 状态 | 详情 |
 |------|------|------|
-| 函数 | ✅ | `@inline` / `@noinline` / `@cold` / `@section` / `@weak` / `@alias` / `@volatile` / `@threadLocal` 属性；按参数数量+类型的函数重载；通过 `@alias("operator+")` 进行运算符重载 |
+| 函数 | ✅ | `@inline` / `@noinline` / `@cold` / `@section` / `@weak` / `@volatile` / `@threadLocal` 属性；按参数数量+类型的函数重载。不支持运算符重载 — 请使用普通函数（如 `add(a, b)`）代替。 |
 | 泛型 | ✅ | 完整泛型 X-P0-3：函数级 `fn<T>(...)`、结构体字段泛型 `struct Box<T>`、单态化完整链路（模板物化、mangle、实例注册表、`pending_insts` 重查）；`struct Foo { int arr[5] }` 字段数组已修复 |
 | const 泛型 | ✅ | `type Buffer<T, const N> = T[N]`；数组长度先 `eval_const` 后 `check_expr` |
 | async/await | ✅ | 轻量协程：`async`/`await`、`Future<T>`、C 代码生成 stub |

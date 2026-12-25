@@ -18,6 +18,7 @@ use crate::frontend::ast;
 use crate::backend;
 use crate::driver::compile;
 use crate::diag::Diags;
+use crate::diag_msg::Lang;
 use crate::frontend::lexer;
 use crate::frontend::parser;
 use crate::backend::san;
@@ -1819,7 +1820,7 @@ pub fn parse_args(argv: &[String]) -> Opts {
 }
 
 pub fn print_help() {
-    println!("axc {} —— axlang 编译器", env!("CARGO_PKG_VERSION"));
+    println!("axc {} —— axlang 编译器", option_env!("AXC_PKG_VERSION").unwrap_or(env!("CARGO_PKG_VERSION")));
     println!();
     println!("用法: axc [check|build|run|env] <file1.ax> [file2.ax] ... [选项]");
     println!("    不写子命令时，等价于 `axc run <file1.ax> [file2.ax] ...`（构建后立即执行）。");
@@ -2344,9 +2345,13 @@ fn run_compile_std(opts: &Opts) -> i32 {
 pub fn run(argv: &[String]) -> i32 {
     let mut opts = parse_args(argv);
     if opts.version {
-        // 版本号单一来源是 rust/Cargo.toml 的 version（雏形期 0.0.x 每里程碑 +1；
-        // 1.0 及以上永远保留给语法冻结，进位规则见 ARCHITECTURE.md §8）
-        println!("axc {} (axlang compiler)", env!("CARGO_PKG_VERSION"));
+        // 版本号单一来源：优先 option_env!("AXC_PKG_VERSION")（由 build.rs 在 release 构建时注入，
+        // 自动递增 0.0.x patch）；降级为 env!("CARGO_PKG_VERSION")（Cargo.toml 中的静态版本）。
+        // 铁律：仅限 0.0.x，绝不越界到 0.x 或 1.x。
+        println!(
+            "axc {} (axlang compiler)",
+            option_env!("AXC_PKG_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"))
+        );
         return 0;
     }
     // `axc targets`：列出已知目标与交叉工具链可用状态（A1 交叉编译）
@@ -2610,13 +2615,13 @@ pub fn run(argv: &[String]) -> i32 {
     // 打印各阶段耗时（--timing 开启时）
     if opts.timing {
         eprintln!("axc timing (ax stages):");
-        eprintln!("  read      : {:>8.3} ms", t_read.as_secs_f64() * 1000.0);
-        eprintln!("  lex       : {:>8.3} ms", t_lex.as_secs_f64() * 1000.0);
-        eprintln!("  parse     : {:>8.3} ms", t_parse.as_secs_f64() * 1000.0);
-        eprintln!("  import    : {:>8.3} ms", t_import.as_secs_f64() * 1000.0);
-        eprintln!("  sema      : {:>8.3} ms", t_sema.as_secs_f64() * 1000.0);
-        eprintln!("  codegen   : {:>8.3} ms", t_codegen.as_secs_f64() * 1000.0);
-        eprintln!("  ax total  : {:>8.3} ms", t_ax_total.as_secs_f64() * 1000.0);
+        eprintln!("  read      : {}", format_duration_secs(t_read.as_secs_f64(), lang));
+        eprintln!("  lex       : {}", format_duration_secs(t_lex.as_secs_f64(), lang));
+        eprintln!("  parse     : {}", format_duration_secs(t_parse.as_secs_f64(), lang));
+        eprintln!("  import    : {}", format_duration_secs(t_import.as_secs_f64(), lang));
+        eprintln!("  sema      : {}", format_duration_secs(t_sema.as_secs_f64(), lang));
+        eprintln!("  codegen   : {}", format_duration_secs(t_codegen.as_secs_f64(), lang));
+        eprintln!("  ax total  : {}", format_duration_secs(t_ax_total.as_secs_f64(), lang));
     }
 
     // --dump=hir 已在循环中逐文件打印并 continue，到这里说明不是 dump=hir
@@ -2625,7 +2630,7 @@ pub fn run(argv: &[String]) -> i32 {
     let t0 = std::time::Instant::now();
     let rc = finish_multi(&srcs, &opts, &opts.kind, t_ax_total, total_errors, total_warnings);
     if opts.timing {
-        eprintln!("  gcc       : {:>8.3} ms", t0.elapsed().as_secs_f64() * 1000.0);
+        eprintln!("  gcc       : {}", format_duration_secs(t0.elapsed().as_secs_f64(), lang));
     }
     rc
 }
@@ -2681,10 +2686,11 @@ fn finish_multi(
         Some(()) => {
             let compile_ms = t_ax_total.as_secs_f64() * 1000.0;
             if opts.cmd == "build" {
+                let current_lang = crate::diag_msg::Lang::resolve(opts.lang.as_deref());
                 if total_errors > 0 {
-                    eprintln!("axc: 编译失败，{} 个错误，{} 个警告，编译耗时 {:>.3} ms", total_errors, total_warnings, compile_ms);
+                    eprintln!("axc: 编译失败，{} 个错误，{} 个警告，编译耗时 {}", total_errors, total_warnings, format_duration_secs(compile_ms / 1000.0, current_lang));
                 } else {
-                    eprintln!("axc: 编译成功，{} 个错误，{} 个警告，编译耗时 {:>.3} ms", total_errors, total_warnings, compile_ms);
+                    eprintln!("axc: 编译成功，{} 个错误，{} 个警告，编译耗时 {}", total_errors, total_warnings, format_duration_secs(compile_ms / 1000.0, current_lang));
                 }
                 0
             } else {
@@ -2717,12 +2723,13 @@ fn finish_multi(
                         1
                     }
                 };
-                let run_ms = t_run_start.elapsed().as_secs_f64() * 1000.0;
-                let compile_ms = t_ax_total.as_secs_f64() * 1000.0;
+                let run_secs = t_run_start.elapsed().as_secs_f64();
+                let compile_secs = t_ax_total.as_secs_f64();
+                let current_lang = crate::diag_msg::Lang::resolve(opts.lang.as_deref());
                 if total_errors > 0 {
-                    eprintln!("axc: 编译失败，{} 个错误，{} 个警告，编译耗时 {:>.3} ms ，运行时间 {:>.3} ms", total_errors, total_warnings, compile_ms, run_ms);
+                    eprintln!("axc: 编译失败，{} 个错误，{} 个警告，编译耗时 {} ，运行时间 {}", total_errors, total_warnings, format_duration_secs(compile_secs, current_lang), format_duration_secs(run_secs, current_lang));
                 } else {
-                    eprintln!("axc: 编译成功，{} 个错误，{} 个警告，编译耗时 {:>.3} ms ，运行时间 {:>.3} ms", total_errors, total_warnings, compile_ms, run_ms);
+                    eprintln!("axc: 编译成功，{} 个错误，{} 个警告，编译耗时 {} ，运行时间 {}", total_errors, total_warnings, format_duration_secs(compile_secs, current_lang), format_duration_secs(run_secs, current_lang));
                 }
                 rc
             }
@@ -2739,6 +2746,49 @@ fn now_nanos() -> u128 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0)
+}
+
+/// 将持续时间（秒）格式化为人性化时间字符串，按语言环境选择单位。
+///
+/// 规则：
+///   - < 1000 ms：`{:.3} ms` / `{:.3} 毫秒`
+///   - >= 1000 ms 且 < 60000 ms：`{秒} sec {毫秒} ms` / `{秒} 秒 {毫秒} 毫秒`
+///   - >= 60000 ms 且 < 3600000 ms：`{分} min {秒} sec {毫秒} ms` / `{分} 分 {秒} 秒 {毫秒} 毫秒`
+///   - >= 3600000 ms：`{小时} hr {分} min {秒} sec {毫秒} ms` / `{小时} 小时 {分} 分 {秒} 秒 {毫秒} 毫秒`
+fn format_duration_secs(secs: f64, language: Lang) -> String {
+    let total_ms = (secs * 1000.0).round() as u64;
+    if total_ms < 1000 {
+        match language {
+            Lang::Zh => return format!("{:.3} 毫秒", secs * 1000.0),
+            Lang::En => return format!("{:.3} ms", secs * 1000.0),
+        }
+    }
+    let hours = total_ms / 3_600_000;
+    let remaining = total_ms % 3_600_000;
+    let minutes = remaining / 60_000;
+    let remaining = remaining % 60_000;
+    let seconds = remaining / 1_000;
+    let millis = remaining % 1_000;
+    match language {
+        Lang::Zh => {
+            if hours > 0 {
+                format!("{} 小时 {} 分 {} 秒 {} 毫秒", hours, minutes, seconds, millis)
+            } else if minutes > 0 {
+                format!("{} 分 {} 秒 {} 毫秒", minutes, seconds, millis)
+            } else {
+                format!("{} 秒 {} 毫秒", seconds, millis)
+            }
+        }
+        Lang::En => {
+            if hours > 0 {
+                format!("{} hr {} min {} sec {} ms", hours, minutes, seconds, millis)
+            } else if minutes > 0 {
+                format!("{} min {} sec {} ms", minutes, seconds, millis)
+            } else {
+                format!("{} sec {} ms", seconds, millis)
+            }
+        }
+    }
 }
 
 fn default_out(path: &str, kind: &str) -> String {

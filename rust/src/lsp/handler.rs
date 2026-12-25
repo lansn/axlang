@@ -153,7 +153,7 @@ fn handle_initialize(_params: &Value) -> Result<Option<Value>, (i32, String)> {
         "capabilities": st.capabilities,
         "serverInfo": {
             "name": "axc-lsp",
-            "version": env!("CARGO_PKG_VERSION")
+            "version": option_env!("AXC_PKG_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"))
         }
     });
     Ok(Some(result))

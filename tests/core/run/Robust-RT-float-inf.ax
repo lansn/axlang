@@ -8,7 +8,7 @@ int main() {
     var b = 0.0
     println("fdiv=")
     var r = a / b
-    println(strconv.formatFloat(r))
+    println(strconv.formatFloat(float32(r)))
     println("should_not_reach")
     return 0
 }

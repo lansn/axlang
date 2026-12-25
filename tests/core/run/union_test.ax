@@ -2,9 +2,8 @@
 // 验证点：
 //   1. 单类型 -> Union 隐式转换
 //   2. Union -> 单类型 运行时窄化 int(u) / string(u)
-//   3. match 对联合类型的穷举分支（Pat::Type，每个成员对应一个分支）
+//   3. 联合类型类型判断（is x as Type）
 //   4. is x as Type 对联合类型的运行时窄化（then/else 分支内类型收窄）
-
 
 int main() {
     // ---------- 1. 单类型 -> Union 隐式转换 ----------
@@ -18,20 +17,22 @@ int main() {
     println("s=")
     println(s)  // hello
 
-    // ---------- 2. switch 对联合类型（穷举 Pat::Type） ----------
+    // ---------- 2. 联合类型类型判断（替代 match 的 var a => 弃用语法） ----------
     int|string w = 100
-    int sum
-    match w {
-        var a => { sum = a }
-        var b => { sum = 1 }
+    int sum = 0
+    if is w as int {
+        sum = int(w)
+    } else {
+        sum = 1
     }
     println("switch_int=")
     println(sum)  // 100
 
     w = "x"
-    match w {
-        var a => { sum = a }
-        var b => { sum = 1 }
+    if is w as int {
+        sum = int(w)
+    } else {
+        sum = 1
     }
     println("switch_str=")
     println(sum)  // 1

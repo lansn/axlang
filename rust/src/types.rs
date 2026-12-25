@@ -44,6 +44,8 @@ pub enum TyS {
     Func(Vec<Ty>, Ty, bool),
     Nullable(Ty),
     Result(Ty),
+    /// 编译期整数常量（const 泛型实参，如 `Buffer<int, 4>` 中的 `4`）
+    ConstInt(i128),
     Named(DefId, Vec<Ty>),
     Enum(u32),
     Record(Vec<(String, Ty)>),

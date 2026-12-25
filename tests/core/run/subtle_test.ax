@@ -1,0 +1,28 @@
+// tests/core/run/subtle_test.ax —— std.crypto.subtle 恒定时间比较测试
+import std.crypto.subtle
+
+int main() {
+    // constantTimeEq
+    var r1 = std.crypto.subtle.constantTimeEq(42, 42)
+    var r2 = std.crypto.subtle.constantTimeEq(42, 43)
+    // constantTimeByteEq
+    var r3 = std.crypto.subtle.constantTimeByteEq(0xFF, 0xFF)
+    var r4 = std.crypto.subtle.constantTimeByteEq(0xFF, 0xFE)
+    // constantTimeLessOrEq
+    var r5 = std.crypto.subtle.constantTimeLessOrEq(5, 10)
+    var r6 = std.crypto.subtle.constantTimeLessOrEq(10, 5)
+    var r7 = std.crypto.subtle.constantTimeLessOrEq(5, 5)
+    // constantTimeCompare
+    var a1 = [1, 2, 3, 4]
+    var a2 = [1, 2, 3, 4]
+    var a3 = [1, 2, 3, 5]
+    var r8 = std.crypto.subtle.constantTimeCompare(a1, a2)
+    var r9 = std.crypto.subtle.constantTimeCompare(a1, a3)
+    // constantTimeCopy
+    var x = [10, 20, 30]
+    var y = [1, 2, 3]
+    std.crypto.subtle.constantTimeCopy(1, x, y)
+
+    // expected: r1=1, r2=0, r3=1, r4=0, r5=1, r6=0, r7=1, r8=1, r9=0, y=[10,20,30]
+    return r1 + r2 + r3 + r4 + r5 + r6 + r7 + r8 + r9
+}

@@ -1,0 +1,20 @@
+extern "C" {
+    void ax_sched_yield();
+}
+var gSum3 = 0
+
+async fn void runLoopYield(int total) {
+    var i = 0
+    for ; i < total; i = i + 1 {
+        ax_sched_yield()
+        gSum3 = gSum3 + 1
+    }
+    return
+}
+
+int main() {
+    var f = runLoopYield(1000)
+    await f
+    println(gSum3)
+    return 0
+}

@@ -1,0 +1,74 @@
+// tests/core/run/fs_test.ax —— std.io.fs 模块测试
+// 验证：ValidPath / DirFS / Stat / Open / Read / Close / ReadDir / Glob
+import std.io.fs
+
+int main() {
+    // ---------- 1. ValidPath：合法路径 ----------
+    if !std.io.fs.ValidPath("foo/bar") {
+        println("FAIL: ValidPath('foo/bar') should be true")
+        return 1
+    }
+    if !std.io.fs.ValidPath("file.txt") {
+        println("FAIL: ValidPath('file.txt') should be true")
+        return 1
+    }
+    println("PASS: ValidPath 合法路径 ok")
+
+    // ---------- 2. ValidPath：非法路径 ----------
+    if std.io.fs.ValidPath("") {
+        println("FAIL: ValidPath('') should be false")
+        return 1
+    }
+    if std.io.fs.ValidPath("/etc/passwd") {
+        println("FAIL: ValidPath('/etc/passwd') should be false")
+        return 1
+    }
+    if std.io.fs.ValidPath("..") {
+        println("FAIL: ValidPath('..') should be false")
+        return 1
+    }
+    if std.io.fs.ValidPath("a/../b") {
+        println("FAIL: ValidPath('a/../b') should be false")
+        return 1
+    }
+    if std.io.fs.ValidPath("a/b/..") {
+        println("FAIL: ValidPath('a/b/..') should be false")
+        return 1
+    }
+    println("PASS: ValidPath 非法路径 ok")
+
+    // ---------- 3. ValidPath：空字符 ----------
+    // "\0" 是空字符，ValidPath 应返回 false
+    if std.io.fs.ValidPath("foo\0bar") {
+        println("FAIL: ValidPath 含空字符应返回 false")
+        return 1
+    }
+    println("PASS: ValidPath 空字符检测 ok")
+
+    // ---------- 4. DirFS：创建文件系统 ----------
+    FS fsys = std.io.fs.DirFS(".")
+    if fsys == null {
+        println("FAIL: DirFS('.') returned null")
+        return 1
+    }
+    println("PASS: DirFS 创建 ok")
+
+    // ---------- 5. Stat：查询不存在的文件 ----------
+    FileInfo? info = std.io.fs.Stat(fsys, "__nonexistent_file_12345")
+    if info != null {
+        println("FAIL: Stat(不存在) should return null")
+        return 1
+    }
+    println("PASS: Stat 不存在返回 null ok")
+
+    // ---------- 6. Open：打开不存在的文件 ----------
+    FSFile? f = std.io.fs.Open(fsys, "__nonexistent_file_12345")
+    if f != null {
+        println("FAIL: Open(不存在) should return null")
+        return 1
+    }
+    println("PASS: Open 不存在返回 null ok")
+
+    println("ALL FS TESTS PASSED")
+    return 0
+}

@@ -1,0 +1,6 @@
+type Buffer<T, const N> = T[N]
+
+int main() {
+    var b: Buffer<int, 4>
+    return 0
+}

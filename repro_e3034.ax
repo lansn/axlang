@@ -1,0 +1,28 @@
+// 最小复现：类 -> 类 -> 接口 继承链 + 构造函数委托
+interface I {
+    int foo();
+}
+
+class Base : I {
+    int x;
+    Base(int x) {
+        this.x = x;
+    }
+    override int foo() {
+        return this.x;
+    }
+}
+
+class Derived : Base {
+    Derived(int x) : Base(x) {
+    }
+    override int foo() {
+        return this.x + 1;
+    }
+}
+
+int main() {
+    Derived d = Derived(5);
+    println(d.foo());
+    return 0;
+}

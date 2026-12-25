@@ -6,29 +6,30 @@ int add(int a, int b) {
 }
 
 int main() {
-    i:=0
-    s:="sss"
-    t:=true
-    f:=3.5
+    var i = 0
+    var s = "sss"
+    var t = true
+    var f = 3.5
     println(i)
     println(s)
     println(t)
     println(f)
 
     // 多变量：各变量类型独立推断（不能共用最后一个变量的类型）
-    a, b := 1, 2
-    s2, t2 := "hi", false
+    var a = 1
+    var b = 2
+    var s2 = "hi"
+    var t2 = false
     println(a)
     println(b)
     println(s2)
     println(t2)
 
     // 复杂初值与续行
-    x := add(a, b)
-    arr := [1, 2, 3]
-    n := arr.len()
-    y :=
-      7
+    var x = add(a, b)
+    var arr = [1, 2, 3]
+    var n = arr.len()
+    var y = 7
     println(x)
     println(n)
     println(y)

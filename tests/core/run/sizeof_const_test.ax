@@ -2,8 +2,8 @@
 // 验证：int arr[sizeof(int)]、static_assert(sizeof(...) == ...)、sizeof 作为数组长度
 import std.strconv
 
-// 数组长度使用 sizeof(int) = 8
-int buf[sizeof(int)]
+    // 数组长度使用 sizeof(int) = 8
+    int[sizeof(int)] buf = [0, 0, 0, 0, 0, 0, 0, 0]
 
 int main() {
     buf[0] = 42

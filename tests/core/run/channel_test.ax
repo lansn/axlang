@@ -6,11 +6,11 @@ import std.chan
 import std.time
 
 // 通道元素为标量（int），全局零初始化
-Channel ch
-Channel unbuf
-int sum
-int goalCount
-Mutex mu
+Channel ch = Channel()
+Channel unbuf = Channel()
+int sum = 0
+int goalCount = 0
+Mutex mu = Mutex()
 
 void producer(object ctx) {
     unsafe {

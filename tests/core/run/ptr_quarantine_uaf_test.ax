@@ -2,9 +2,12 @@
 // 需 axc 运行时以 -DAX_GUARD_MEM 编译才能启用 quarantine 加固。
 // 预期：释放后访问被 dead table 检测，触发 R_USE_AFTER_FREE（111）。
 // quarantine 毒化内存（0xDD）并延迟实际 free，使 UAF 更易被捕获。
+extern "C" {
+    int malloc(int size);
+}
 int main() {
     unsafe {
-        int* p = malloc(4);
+        int* p = ptr_cast<int*>(malloc(4));
         *p = 42;      // 写入
         free(p);      // 释放：毒化用户数据（0xDD），登记死区表，入 quarantine
         *p = 0;       // 再次访问已释放内存 → ax_ptr_check 发现死区 → R_USE_AFTER_FREE（111）

@@ -90,8 +90,7 @@ pub fn ct_is_aggregate(ct: &str) -> bool {
 /// （gcc/clang 展开为 __attribute__，严格 C11 编译器展开为空仍可编译）。
 /// 返回形如 `AX_ATTR((cold, noinline)) ` 的前缀串（含尾空格），无属性为空。
 /// 注意：@inline 仅映射 always_inline 属性，**不加 C `inline` 关键字**——
-/// C99 的 inline 定义不产生外部符号，会破坏 @alias（别名目标被判定为
-/// external 未定义）与跨 TU 调用；always_inline 属性单独即可强制内联。
+/// C99 的 inline 定义不产生外部符号；always_inline 属性单独即可强制内联。
 pub fn fn_attr_prefix(attrs: Option<&crate::sema::FnAttrs>) -> String {
     let Some(a) = attrs else {
         return String::new();
@@ -1126,14 +1125,26 @@ impl<'s, 'a> CodeGen<'s, 'a> {
 
         let entries = self.iface_entries(d);
         let mut fields = Vec::new();
-        for (name, ret, ptys, _) in &entries {
+        for (name, ret, ptys, fid) in &entries {
             let sub_ret = self.s.subst_ty(ret, &subst);
             let sub_params: Vec<Ty> = ptys
                 .iter()
                 .map(|p| self.s.subst_ty(p, &subst))
                 .collect();
+            // ref/borrow 修饰的参数：C 层多一层指针，VT 函数指针签名必须与
+            // 实际实现函数一致。
+            let f = &self.s.funcs[*fid];
+            let borrows: Vec<Option<BorrowKind>> = f.params.iter().map(|p| p.2.clone()).collect();
             let mut ps = vec!["void*".to_string()];
-            ps.extend(sub_params.iter().map(|p| self.ct_conv(p, false)));
+            for (p, borrow) in sub_params.iter().zip(borrows.iter()) {
+                let ct = self.ct_conv(p, false);
+                let pt = match borrow {
+                    Some(BorrowKind::Const) => format!("const {}*", ct),
+                    Some(_) => format!("{}*", ct),
+                    None => ct,
+                };
+                ps.push(pt);
+            }
             fields.push(format!(
                 "  {} (*{})({});",
                 self.ct(&sub_ret),
@@ -1293,9 +1304,21 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             }
             let iname = format!("Iface_{}", san(strip_std_prefix(&d.name)));
             let mut lines: Vec<String> = Vec::new();
-            for (name, ret, ptys, _) in &entries {
+            for (name, ret, ptys, fid) in &entries {
                 let mut ps = vec!["void*".to_string()];
-                ps.extend(ptys.iter().map(|p| self.ct_conv(p, false)));
+                // ref/borrow 修饰的参数：C 层多一层指针，VT 函数指针签名必须与
+                // 实际实现函数一致（如 `ref string` → `ax_str*`）。
+                let f = &self.s.funcs[*fid];
+                let borrows: Vec<Option<BorrowKind>> = f.params.iter().map(|p| p.2.clone()).collect();
+                for (p, borrow) in ptys.iter().zip(borrows.iter()) {
+                    let ct = self.ct_conv(p, false);
+                    let pt = match borrow {
+                        Some(BorrowKind::Const) => format!("const {}*", ct),
+                        Some(_) => format!("{}*", ct),
+                        None => ct,
+                    };
+                    ps.push(pt);
+                }
                 lines.push(format!(
                     "  {} (*{})({});",
                     self.ct_conv(ret, false),
@@ -3797,7 +3820,15 @@ void Reset_Handler(void) {
             ];
             for (name, ret, ptys, va) in &entries {
                 let mut ps = vec!["void*".to_string()];
-                ps.extend(ptys.iter().map(|p| self.ct_conv(p, erase)));
+                for (p, borrow) in ptys {
+                    let ct = self.ct_conv(p, erase);
+                    let pt = match borrow {
+                        Some(BorrowKind::Const) => format!("const {}*", ct),
+                        Some(_) => format!("{}*", ct),
+                        None => ct,
+                    };
+                    ps.push(pt);
+                }
                 // 变参虚方法：成员函数指针必须带 `...`，否则调用点传额外实参
                 // 时 C 编译器报 "too many arguments"，且与实现函数（含 `...`）类型不兼容。
                 if *va {
@@ -3825,7 +3856,15 @@ void Reset_Handler(void) {
                 if let Some(fid) = owner_d.methods.get(name.as_str()).copied() {
                     if self.skip_stdlib && !self.should_gen_func(fid) {
                         let mut ps = vec!["void*".to_string()];
-                        ps.extend(ptys.iter().map(|p| self.ct_conv(p, erase)));
+                        for (p, borrow) in ptys {
+                            let ct = self.ct_conv(p, erase);
+                            let pt = match borrow {
+                                Some(BorrowKind::Const) => format!("const {}*", ct),
+                                Some(_) => format!("{}*", ct),
+                                None => ct,
+                            };
+                            ps.push(pt);
+                        }
                         if *va {
                             ps.push("...".to_string());
                         }
@@ -3857,9 +3896,18 @@ void Reset_Handler(void) {
     /// `tv.vt` 走到这里，实现动态派发（GAP #13）。
     pub fn build_iface_vtables(&mut self) -> Vec<String> {
         let mut out = Vec::new();
-        for d in &self.s.typedefs {
+        for (ti, d) in self.s.typedefs.iter().enumerate() {
             if d.kind != "class" || !d.generics.is_empty() {
                 continue;
+            }
+            // stdlib 预编译模式（compile_stdlib_mod=Some）：只保留入口模块自己的类，
+            // 避免为其他标准库模块的类生成引用跨模块函数的 interface VT（如 alloc.c
+            // 里出现 context 模块的 emptyCtx__Context__VT_ 却找不到 emptyCtx__deadline）。
+            if self.compile_stdlib_mod.is_some() {
+                let owner = self.s.typedef_mod.get(ti).cloned().flatten();
+                if owner.is_some() {
+                    continue;
+                }
             }
             let d = d.clone();
             // 本类 + 各级父类直接 implement 的 interface 全集
@@ -4075,8 +4123,8 @@ void Reset_Handler(void) {
     }
 
     /// 父类在前，子类新增在后；override 替换实现。
-    /// 返回 (方法名, 返回类型, 固定形参类型列表, 是否可变参数)
-    pub fn vt_entries(&self, d: &TypeDef) -> Vec<(String, Ty, Vec<Ty>, bool)> {
+    /// 返回 (方法名, 返回类型, 固定形参 (类型, borrow修饰) 列表, 是否可变参数)
+    pub fn vt_entries(&self, d: &TypeDef) -> Vec<(String, Ty, Vec<(Ty, Option<BorrowKind>)>, bool)> {
         let mut chain = Vec::new();
         let mut cur = Some(d.id);
         while let Some(c) = cur {
@@ -4086,7 +4134,7 @@ void Reset_Handler(void) {
         chain.reverse();
         let mut names: Vec<String> = Vec::new();
         let mut rets: HashMap<String, Ty> = HashMap::new();
-        let mut ptys: HashMap<String, Vec<Ty>> = HashMap::new();
+        let mut ptys: HashMap<String, Vec<(Ty, Option<BorrowKind>)>> = HashMap::new();
         let mut vars: HashMap<String, bool> = HashMap::new();
         for c in chain {
             let cd = self.s.typedefs[c as usize].clone();
@@ -4105,7 +4153,7 @@ void Reset_Handler(void) {
                 rets.insert(name.clone(), f.ret.clone());
                 ptys.insert(
                     name.clone(),
-                    f.params.iter().map(|p| p.1.clone()).collect(),
+                    f.params.iter().map(|p| (p.1.clone(), p.2.clone())).collect(),
                 );
                 vars.insert(name.clone(), f.varargs && !f.varargs_pack);
             }

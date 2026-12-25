@@ -32,7 +32,7 @@ int main() {
     //   0 = 全部通过；非 0 = 失败位标记（1/2/4/8 对应四项检查）
     var rc = 0
     if a != 285 { rc = rc + 1 }
-    if std.string.startsWith(s, "abab") != 1 || std.string.endsWith(s, "abc") != 1 { rc = rc + 2 }
+    if !std.string.startsWith(s, "abab") || !std.string.endsWith(s, "abc") { rc = rc + 2 }
     if num != "285" { rc = rc + 4 }
     if !eq || cmp != 0 { rc = rc + 8 }
     return rc

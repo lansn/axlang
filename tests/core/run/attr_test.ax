@@ -1,12 +1,11 @@
-// A3 函数属性回归用例：@inline/@noinline/@cold/@section/@weak/@alias
+// A3 函数属性回归用例：@inline/@noinline/@cold/@section/@weak
 // 验证属性解析、sema 校验与 C 层 AX_ATTR 发射均不影响运行语义。
 // 期望输出：42 / 22 / 40（三行）
 
 import std.strconv
 
-// @inline + @alias 叠加：always_inline + 额外导出别名 fastAddCompat
+// @inline：always_inline 提示
 @inline
-@alias("fastAddCompat")
 int fastAdd(int a, int b) {
     return a + b
 }

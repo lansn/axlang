@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "axc"
-version = "0.0.32"
+version = "0.0.43"
 dependencies = [
  "ctrlc",
  "fmt_spec",
@@ -132,7 +132,7 @@ dependencies = [
 
 [[package]]
 name = "semver"
-version = "0.0.32"
+version = "0.0.43"
 
 [[package]]
 name = "serde"

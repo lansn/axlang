@@ -1,0 +1,34 @@
+// 更忠实的复现：构造函数参数是可空接口类型
+interface ICtx {
+    int bar();
+}
+
+class Base : ICtx {
+    ICtx? parent;
+    Base(ICtx? p) {
+        this.parent = p;
+    }
+    override int bar() {
+        return 0;
+    }
+}
+
+class Derived : Base {
+    int extra;
+    Derived(ICtx? p, int d) : Base(p) {
+        this.extra = d;
+    }
+    override int bar() {
+        return 1;
+    }
+}
+
+Derived makeDerived(ICtx? p, int d) {
+    return Derived(p, d);
+}
+
+int main() {
+    Derived d = makeDerived(null, 42);
+    println(d.bar());
+    return 0;
+}

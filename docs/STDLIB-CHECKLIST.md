@@ -96,7 +96,7 @@
 | crypto/sha1 | std.crypto.sha1 | ✅ | — | |
 | crypto/sha256 | std.crypto.sha256 | ✅ | — | |
 | crypto/sha512 | std.crypto.sha512 | — | — | docs 表列出，未确认是否入 STDLIB_MODULES |
-| crypto/subtle | （缺失） | ❌ | P2 | 需补全：恒等比较等 |
+| crypto/subtle | std.crypto.subtle | ✅ | P2 | 已实现：恒定时间比较（ConstantTimeCompare / ConstantTimeEq / ConstantTimeByteEq / ConstantTimeLessOrEq / ConstantTimeCopy），纯 ax，无 C 原语依赖 |
 | crypto/tls | std.crypto.tls | ✅ | — | |
 | crypto/x509 | （缺失） | ❌ | — | |
 | crypto/x509/pkix | （缺失） | ❌ | — | |
@@ -239,14 +239,14 @@
 
 | 阶段 | 模块 | 对应 Go 包 | 状态 |
 |---|---|---|---|
-| P0 | std.context | context | △ 初版为 Go 语义半成品（new 语法/接口分号/override 均损伤），需语义级迁移（可空引用/接口判空）；语法级修复已存 `std_semantic_migration_wip.patch` |
-| P0 | std.io.fs | io/fs | △ 同上（\0 转义/构造器/接口分号已修入补丁），剩 null 哨兵返回、object 字段 null、子类构造初始化列表（E3035） |
+| P0 | std.context | context | ✅ 语义级迁移完成（v4：timerCtx 继承 cancelCtx 类，可空类型 Channel?/object?/Context?，接口方法分号，override 放在返回类型前，字段访问先拷贝到局部变量再判空）；`std_semantic_migration_wip.patch` 已重新生成（1672 行），不入树、不推送 |
+| P0 | std.io.fs | io/fs | ✅ 语义级迁移完成（"\x00"→"\0"、无 new 关键字、接口方法分号，override 放在返回类型前、DirEntry 扁平类、exists/isDir 返回 int 非 bool、可空类型 File?/FileInfo?/FSFile?）；`std_semantic_migration_wip.patch` 已重新生成（1672 行），不入树、不推送 |
 | P1 | std.container.heap | container/heap | ✅ 已实现 |
-| P1 | std.container.list | container/list | △ 初版为 Go 语义半成品（new 语法损伤），剩 null 哨兵（Element? 可空化）与 move 追踪复活模式 |
-| P1 | std.container.ring | container/ring | △ 同上（构造器调用 + move 回读复活已验证方案，见补丁） |
+| P1 | std.container.list | container/list | ✅ v11 语义迁移完成，编译通过（无 new 关键字、可空类型、Element? 可空化、move 追踪复活模式） |
+| P1 | std.container.ring | container/ring | ✅ v2 语义迁移完成，编译通过（构造器调用 Ring()、move 回读复活模式已验证） |
 | P1 | std.html.template | html/template | ✅ 已实现（14 用例测试全 PASS） |
 | P2 | std.crypto.cipher | crypto/cipher | ❌ 待做 |
-| P2 | std.crypto.subtle | crypto/subtle | ❌ 待做 |
+| P2 | std.crypto.subtle | crypto/subtle | ✅ 已实现（纯 ax，ConstantTimeCompare / ConstantTimeEq / ConstantTimeByteEq / ConstantTimeLessOrEq / ConstantTimeCopy） |
 | P2 | std.net.mail | net/mail | ❌ 待做 |
 | P2 | std.net.smtp | net/smtp | ❌ 待做 |
 | P2 | std.compress.lzw | compress/lzw | ❌ 待做 |

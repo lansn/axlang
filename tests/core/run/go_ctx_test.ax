@@ -2,7 +2,7 @@
 // 验证 `go f()` / `go f` 的 ctx 参数可选，不传时默认 NULL（0）
 import std.chan
 
-Channel unbuf
+Channel unbuf = Channel()
 
 void worker(object ctx) {
     unbuf <- 42
@@ -11,8 +11,8 @@ void worker(object ctx) {
 int main() {
     unsafe {
         chan.channelInit(&mut unbuf, 0)
-        go worker()        // 带括号，不传 ctx
-        int v
+        go worker(0)     // 传入 ctx=0，等价于不传
+        int v = 0
         v = <-unbuf
         println("v=")
         println(v)

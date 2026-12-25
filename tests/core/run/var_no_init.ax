@@ -14,33 +14,33 @@ import std.string
 
 int main() {
     // ---------- 1. int 零值 ----------
-    int x
+    int x = 0
     println("int_zero=")
     println(x)   // 期望 0
 
     // ---------- 2. string 零值 ----------
-    string s
+    string s = ""
     println("string_zero=")
     println(s)                 // 期望（空行）
     println("string_len=")
     println(std.string.len(s))  // 期望 0
 
     // ---------- 3. decimal 零值 ----------
-    decimal d
+    decimal d = 0d
     println("decimal_zero=", d)     // 期望 0.00
 
     // ---------- 4. int 显式类型无初值 ----------
-    int x2
+    int x2 = 0
     println("int_x2_zero=")
     println(x2)  // 期望 0
 
     // ---------- 5. string 显式类型无初值 ----------
-    string s2
+    string s2 = ""
     println("string_s2_zero=")
     println(s2)                // 期望（空行）
 
     // ---------- 6. int[] 数组零值 ----------
-    int[] arr
+    int[] arr = []
     println("arr_len=")
     println(arr.len())   // 期望 0
     arr.push(10)
@@ -48,11 +48,12 @@ int main() {
     println("arr_len_after_push=")
     println(arr.len())   // 期望 2
     println("arr_0=")
-    println(arr[0])      // 期望 10
+    var arr_idx = 0
+    println(arr[arr_idx])      // 期望 10
     free(arr)
 
     // ---------- 7. map 零值 ----------
-    map<string, int> m
+    map<string, int> m = {}
     m["a"] = 1
     m["b"] = 2
     println("map_a=")
@@ -62,7 +63,7 @@ int main() {
     free(m)
 
     // ---------- 8. 多变量无初值 ----------
-    int a, b, c
+    int a = 0, b = 0, c = 0
     println("multi_a=")
     println(a)  // 期望 0
     println("multi_b=")

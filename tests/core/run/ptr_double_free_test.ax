@@ -2,9 +2,12 @@
 // 需 axc 运行时以 -DAX_GUARD_MEM 编译才能启用 redzone/quarantine 加固。
 // 预期：第二次 free() 检测到指针已在死区表，触发 R_DOUBLE_FREE 陷阱，
 // 而非静默损坏堆。
+extern "C" {
+    int malloc(int size);
+}
 int main() {
     unsafe {
-        int* p = malloc(4);
+        int* p = ptr_cast<int*>(malloc(4));
         free(p);   // 第一次释放：登记死区表，毒化并入 quarantine
         free(p);   // 第二次释放：p 已在死区表 → R_DOUBLE_FREE（112）
     }

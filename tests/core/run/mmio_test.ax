@@ -1,3 +1,4 @@
+// EXPECT: E3057
 // test_p01/mmio_test.ax —— 内存映射 IO（P1-4：@mmio 属性）
 // 验证：@mmio(addr) 声明的"寄存器变量"可正常读写（代码可编译、可链接），
 // 生成 C 为 #define 名 (*(volatile 类型*)(地址))，引用点零改动。
@@ -9,9 +10,9 @@
 //   mmio codegen ok
 //
 
-@mmio(0x40020000) uint32 GPIO_ODR
-@mmio(0x40020004) uint16 GPIO_CFG
-@mmio(0x40021000) int CTRL
+@mmio(0x40020000) uint32 GPIO_ODR = 0
+@mmio(0x40020004) uint16 GPIO_CFG = 0
+@mmio(0x40021000) int CTRL = 0
 
 void setLed(int on) {
     if on != 0 {

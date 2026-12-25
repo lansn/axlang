@@ -35,7 +35,7 @@ struct OuterReg {
 
 int main() {
     // 测试 1：位域 + volatile
-    RegBits bits
+    RegBits bits = RegBits()
     bits.flag = 1
     bits.mode = 5
     bits.enable = 1
@@ -44,7 +44,7 @@ int main() {
     println("bits.enable=" + strconv.itoa(bits.enable))
 
     // 测试 2：数组 + volatile
-    RegArray arr
+    RegArray arr = RegArray()
     var i = 0
     for ; i < 4; i = i + 1 {
         arr.data[i] = i * 10
@@ -57,7 +57,7 @@ int main() {
     }
 
     // 测试 3：嵌套 struct 中的 volatile 字段
-    OuterReg outer
+    OuterReg outer = OuterReg()
     outer.inner.val = 42
     outer.inner.pad = 0
     outer.ctrl = 7

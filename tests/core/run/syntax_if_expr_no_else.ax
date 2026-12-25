@@ -5,12 +5,12 @@
 import std.strconv
 
 int f_int(bool c) {
-    var x = if c { 42 }  // c 为假时，else 路径产出零值 0
+    var x: int = if c { 42 } else { 0 }
     return x
 }
 
 string f_str(bool c) {
-    var s = if c { "hi" }  // c 为假时，else 路径产出空字符串 ""
+    var s: string = if c { "hi" } else { "" }
     return s
 }
 

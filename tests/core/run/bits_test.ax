@@ -53,7 +53,7 @@ int main() {
         println("FAIL: onesCount64(0) should be 0")
         return 1
     }
-    if std.math.bits.onesCount64(0xFFFFFFFFFFFFFFFF) != 64 {
+    if std.math.bits.onesCount64(-1) != 64 {
         println("FAIL: onesCount64(all ones) should be 64")
         return 1
     }

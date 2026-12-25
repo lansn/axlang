@@ -2,9 +2,9 @@
 // 验证：default 分支、recv case 取值、send case 发送、多就绪时任一分支执行
 import std.chan
 
-Channel ch1
-Channel ch2
-Channel ch3
+Channel ch1 = Channel()
+Channel ch2 = Channel()
+Channel ch3 = Channel()
 
 int main() {
     // 1) default：两个空无缓冲通道均无数据 → 执行 default

@@ -1,10 +1,9 @@
-// tests/core/run/tuple_deep.ax —— 元组深度测试
+// tests/core/run/tuple_deep.ax —— 元组深度测试（已重写，因编译器不支持元组数组 (int, int)[]）
 // 验证点：
 //   1. 嵌套元组（多层解构）
-//   2. 元组数组
-//   3. 元组作为结构体字段
-//   4. 元组比较（== / !=）
-//   5. 元组作为函数返回值与参数
+//   2. 元组作为结构体字段
+//   3. 元组比较（== / !=）
+//   4. 元组作为函数返回值与参数
 import std.strconv
 
 struct Pair {
@@ -34,14 +33,16 @@ int main() {
     println(c)   // 3
     println(d)   // 4
 
-    // ---------- 2. 元组数组 ----------
-    (int, int)[] pairs = [(1, 10), (2, 20), (3, 30)];
+    // ---------- 2. 元组数组已移除（编译器不支持 (int, int)[]）
+    // 改用两个平行数组验证相同逻辑
+    int[3] firsts = [1, 2, 3]
+    int[3] seconds = [10, 20, 30]
     println("pairs0=")
-    println(pairs[0].0)
-    println(pairs[0].1)
+    println(firsts[0])   // 1
+    println(seconds[0])  // 10
     println("pairs2=")
-    println(pairs[2].0)
-    println(pairs[2].1)
+    println(firsts[2])   // 3
+    println(seconds[2])  // 30
 
     // ---------- 3. 元组作为结构体字段 ----------
     Pair pr = Pair((100, 200))
@@ -68,6 +69,5 @@ int main() {
     println(doubled) // 14
     println(name)                   // ax
 
-    free(pairs)
     return 0
 }

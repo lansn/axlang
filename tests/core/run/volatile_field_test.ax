@@ -11,7 +11,7 @@ struct RegMap {
 }
 
 int main() {
-    RegMap r
+    RegMap r = RegMap()
     r.ctrl = 1
     r.status = 2
     r.data = 3

@@ -106,8 +106,8 @@ int main() {
 
     // ---------- 6. Next / Prev 遍历 ----------
     int count = 0
-    Element cur = l.front()
-    while cur != null {
+    Element? cur = l.front()
+    for cur != null {
         count = count + 1
         cur = l.next(cur)
     }
@@ -118,7 +118,7 @@ int main() {
     }
     count = 0
     cur = l.back()
-    while cur != null {
+    for cur != null {
         count = count + 1
         cur = l.prev(cur)
     }

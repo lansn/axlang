@@ -9,7 +9,7 @@
 
 ## 一、模块概览
 
-axlang 标准库共 **64 个模块**（`STDLIB_MODULES` 注册数），全部位于 `axc/std/` 目录及其子目录，通过 `import std.xxx` 导入。成员名统一使用 camelCase（如 `std.io.readLine`）。
+axlang 标准库共 **65 个模块**（`STDLIB_MODULES` 注册数），全部位于 `axc/std/` 目录及其子目录，通过 `import std.xxx` 导入。成员名统一使用 camelCase（如 `std.io.readLine`）。
 
 与编译器内建模块（`INTERNAL_BUILTINS`：db/fmt/log/maps/reflect/sort/unique）严格互斥，不得并存。
 
@@ -53,6 +53,7 @@ axlang 标准库共 **64 个模块**（`STDLIB_MODULES` 注册数），全部位
 | `std.crypto.hmac` | `axc/std/crypto/hmac.ax` | 4 | HMAC 消息认证码（newMac/sum/sumString/sumFile，C 原语包装，需 OpenSSL） |
 | `std.crypto.tls` | `axc/std/crypto/tls.ax` | 7 | TLS 客户端（ctxNew/ctxSetCaFile/ctxFree/connect/send/recv/close，C 原语包装，需 OpenSSL） |
 | `std.crypto.rand` | `axc/std/crypto/rand.ax` | 3 | 加密安全随机数（intN/bytes/read，C 原语包装） |
+| `std.crypto.subtle` | `axc/std/crypto/subtle.ax` | 5 | 恒定时间比较（constantTimeCompare/constantTimeEq/constantTimeByteEq/constantTimeLessOrEq/constantTimeCopy，纯 ax，对标 Go crypto/subtle） |
 | `std.hash` | `axc/std/hash.ax` | 10 | 哈希算法（adler32/crc32/crc64/fnv32/fnv64 及其 Update/String 变体，纯 ax） |
 | `std.math.cmp` | `axc/std/math/cmp.ax` | 2 | 有序值比较（compare/less，C 原语包装） |
 | `std.encoding.base32` | `axc/std/encoding/base32.ax` | 2 | Base32 编解码（encode/decode，纯 ax） |
@@ -84,7 +85,7 @@ axlang 标准库共 **64 个模块**（`STDLIB_MODULES` 注册数），全部位
 | `std.assert` | `axc/std/assert.ax` | 4 | 测试断言（assertTrue/assertFalse/assertEqInt/assertEqStr，纯 ax） |
 | `std.db.sqlite` | `axc/std/db/sqlite.ax` | 11 | SQLite 数据库（open/exec/prepare/bindText/bindInt/step/columnText/columnInt/columnCount/finalize/close，C 原语包装，需 libsqlite3） |
 
-**合计：63 个模块（STDLIB_MODULES 计数），约 638 个 public 函数（概览表求和基准）**
+**合计：65 个模块（STDLIB_MODULES 计数），约 640+ 个 public 函数（概览表求和基准）**
 
 ---
 

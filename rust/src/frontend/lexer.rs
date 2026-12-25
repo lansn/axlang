@@ -26,6 +26,8 @@ pub const KEYWORDS: &[&str] = &[
     "go",
     // `select { case ...; default: ... }`：通道多路复用语句（P2 并发）。
     "select",
+    "case",
+    "default",
     // `fn`：函数关键字，用于 `async fn` 声明。
     "fn",
     // `async fn` / `await`：异步函数与 await 表达式（P6 异步编程）。

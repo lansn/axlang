@@ -317,10 +317,10 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
     /// src 类实现 dst interface 时返回 Some(胖指针 C 形态)；dst 也可以是
     /// 可空 interface（外面包一层 axopt）。
     fn iface_upcast(&mut self, v: &str, src: &Ty, dst: &Ty) -> Option<String> {
-        let (d, dst_args) = match &**dst {
-            TyS::Named(DefId::Id(i), args) => (*i, args.clone()),
+        let (d, dst_args, nullable) = match &**dst {
+            TyS::Named(DefId::Id(i), args) => (*i, args.clone(), false),
             TyS::Nullable(inner) => match &**inner {
-                TyS::Named(DefId::Id(i), args) => (*i, args.clone()),
+                TyS::Named(DefId::Id(i), args) => (*i, args.clone(), true),
                 _ => return None,
             },
             _ => return None,
@@ -340,14 +340,16 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         if sd.kind != "class" || !self.cg.s.implements(s, d) {
             return None;
         }
-        let fat_ct = self.cg.ct(dst);
-        let vt = format!(
-            "{}__{}__VT_",
-            san(&sd.name),
-            self.cg.iface_base_name(dd, &dst_args)
-        );
+        // 胖指针本体为接口类型本身（如 Iface_FSFile），不可空；若 dst 是可空接口，
+        // 外层再包一层 axopt_opt_<Iface>。内层不可用 axopt 结构体，否则 has/v
+        // 字段会被误当成 obj/vt，导致 C 初始化类型不兼容。
+        let sd_name = san(&sd.name);
+        let vt_base = self.cg.iface_base_name(dd, &dst_args);
+        let iface_ty = t_named(DefId::Id(d), dst_args.clone());
+        let fat_ct = self.cg.ct(&iface_ty);
+        let vt = format!("{}__{}__VT_", sd_name, vt_base);
         let fat = format!("({}){{ (void*){}, &{} }}", fat_ct, v, vt);
-        if matches!(&**dst, TyS::Nullable(_)) {
+        if nullable {
             let outer = self.cg.ct(dst);
             Some(format!("({}){{ 1, {} }}", outer, fat))
         } else {
@@ -6501,5 +6503,7 @@ fn ast_ty_to_c(ast_ty: &ast::TPtr) -> String {
         /// P7 联合类型：AST 层无法确定运行时标签结构体名，此处兜底为 void*；
         /// 真正的联合体 C 结构体由 backend `need()` 生成。
         ast::Ty::Union { .. } => "void*".to_string(),
+        /// 编译期整数常量：不应出现在 C 类型转换中，兜底为 int64_t
+        ast::Ty::ConstInt { .. } => "int64_t".to_string(),
     }
 }

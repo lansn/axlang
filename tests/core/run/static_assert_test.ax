@@ -4,8 +4,8 @@
 // 期望输出：42（一行）
 import std.strconv
 
-const int BUF_SIZE = 64
-const int HEADER = 4
+const BUF_SIZE: int = 64
+const HEADER: int = 4
 
 // 顶层断言：引用 const
 static_assert(BUF_SIZE > HEADER, "缓冲区必须大于头部")

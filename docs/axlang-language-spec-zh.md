@@ -333,7 +333,9 @@ func map Self range Rounding Arena ArenaRef
 
 ### 2.9 属性
 
-`@` 后跟属性名。函数/方法属性：`@pure` `@nothrow` `@nogc` `@deprecated`、`@os`、`@arch`，以及符号控制六属性 `@inline` `@noinline` `@cold`、`@section("name")` `@weak` `@alias("name")`（可叠加；经 C 层 `AX_ATTR` 宏守卫发射 GNU 属性，严格 C11 下自动降级为空）。
+`@` 后跟属性名。函数/方法属性：`@pure` `@nothrow` `@nogc` `@deprecated`、`@os`、`@arch`，以及符号控制属性 `@inline` `@noinline` `@cold`、`@section("name")` `@weak`（可叠加；经 C 层 `AX_ATTR` 宏守卫发射 GNU 属性，严格 C11 下自动降级为空）。
+
+**ax 不支持运算符重载。** ax 不提供 `@alias("operator+")` 或任何运算符重载机制。自定义类型请使用普通函数（例如自定义类型的加法使用 `add(a, b)`，而不是 `a + b`）。
 
 
 变量属性 `@volatile`：修饰全局或局部变量，在生成的 C 类型前加 `volatile` 限定符（C11 标准关键字，所有编译器生效），适用于外设寄存器、中断/线程共享标志等禁止编译器缓存优化的场景。可写为模块级 `@volatile int g = 0;` 或函数内 `@volatile int x = 0;`。`@volatile` 不接受参数、不可与 `@mmio` 叠加、不可用于函数/类型声明（`E3060`）。内存映射寄存器请用 `@mmio(addr)`——它本身就生成 `(*(volatile T*)(addr))`。

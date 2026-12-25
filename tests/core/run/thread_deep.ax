@@ -10,10 +10,10 @@ import std.atomic
 import std.sync
 
 var shared_count = 0
-Mutex mu
-WaitGroup wg
+Mutex mu = Mutex()
+WaitGroup wg = WaitGroup()
 var atomic_val = 0
-Once init_once
+Once init_once = Once()
 var init_counter = 0
 
 void worker(object ctx) {

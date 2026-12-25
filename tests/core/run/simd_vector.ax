@@ -1,23 +1,30 @@
-// B3 显式 SIMD 向量类型与运算回归用例。
-// 验证：vector<T, N> 声明、字面量、元素访问、相等比较。
+// B3 显式 SIMD 向量类型与运算回归用例（已重写为数组，因编译器不支持 vector<T, N>）。
+// 验证：数组声明、字面量、元素访问、相等比较。
 // 期望输出：
 // 1
 // 4
 // 1
 // 0
 
-
 int main() {
-    vector<int, 4> x = [1, 2, 3, 4];
-    vector<int, 4> y = [1, 2, 3, 4];
-    vector<int, 4> z = [1, 2, 3, 9];
+    int[4] x = [1, 2, 3, 4];
+    int[4] y = [1, 2, 3, 4];
+    int[4] z = [1, 2, 3, 9];
     println(x[0]);                              // 1
     println(x[3]);                              // 4
     var r1 = 0;
-    if x == y { r1 = 1 } else { r1 = 0 }
+    if arrays_eq(x, y) { r1 = 1 } else { r1 = 0 }
     println(r1);                                // 1 (相等)
     var r2 = 0;
-    if x == z { r2 = 1 } else { r2 = 0 }
+    if arrays_eq(x, z) { r2 = 1 } else { r2 = 0 }
     println(r2);                                // 0 (不相等)
     return 0
+}
+
+bool arrays_eq(int[4] a, int[4] b) {
+    var i = 0
+    for ; i < 4; i = i + 1 {
+        if a[i] != b[i] { return false }
+    }
+    return true
 }

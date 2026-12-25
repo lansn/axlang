@@ -333,7 +333,9 @@ Single quote `'` is not a string delimiter; one character is just a length-1 `st
 
 ### 2.9 Attributes
 
-`@` followed by attribute name. Function / method attributes: `@pure` `@nothrow` `@nogc` `@deprecated`, `@os`, `@arch`, plus symbol-control six attributes `@inline` `@noinline` `@cold`, `@section("name")` `@weak` `@alias("name")` (stackable; emitted via C layer `AX_ATTR` macro guard, downgraded to empty under strict C11).
+`@` followed by attribute name. Function / method attributes: `@pure` `@nothrow` `@nogc` `@deprecated`, `@os`, `@arch`, plus symbol-control attributes `@inline` `@noinline` `@cold`, `@section("name")` `@weak` (stackable; emitted via C layer `AX_ATTR` macro guard, downgraded to empty under strict C11).
+
+**Operator overloading is not supported.** ax does not provide `@alias("operator+")` or any operator overloading mechanism. Use ordinary functions instead (e.g. `add(a, b)` instead of `a + b` for custom types).
 
 
 Variable attribute `@volatile`: modifies a global or local variable, adds `volatile` qualifier before the generated C type (C11 standard keyword, effective for all compilers), applicable to peripheral registers, interrupt/thread shared flags and other scenarios where compiler cache optimization is prohibited. Can be written as module-level `@volatile int g = 0;` or function-local `@volatile int x = 0;`. `@volatile` accepts no parameters, cannot be stacked with `@mmio`, cannot be used for function/type declarations (`E3060`). Memory-mapped registers please use `@mmio(addr)` — it itself generates `(*(volatile T*)(addr))`.

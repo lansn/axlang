@@ -13,7 +13,8 @@ int main() {
 
     // 越界：索引等于长度 5，ax_arr_at 将触发 R_INDEX trap，程序退出（不再打印后续内容）
     println("arr[5]=")
-    println(arr[5])
+    var oob_idx = 5
+    println(arr[oob_idx])
 
     free(arr)
     return 0

@@ -958,6 +958,8 @@ fn walk_ty(t: &mut crate::frontend::ast::N<Ty>, f: &mut dyn FnMut(&mut EPtr)) {
         }
         /// P6 异步编程：`Future<T>`，递归进入内层类型
         Ty::Future { inner } => walk_ty(inner, f),
+        /// 编译期整数常量：无子类型，无需递归
+        Ty::ConstInt { .. } => {}
         Ty::Named { args, .. } => {
             for a in args {
                 walk_ty(a, f);

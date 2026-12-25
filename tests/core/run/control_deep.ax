@@ -30,11 +30,11 @@ int match_color(Color c) {
 int main() {
     // switch
     println("match Red=")
-    println(switch_color(Color.Red))
+    println(match_color(Color.Red))
     println("match Green=")
-    println(switch_color(Color.Green))
+    println(match_color(Color.Green))
     println("match Blue=")
-    println(switch_color(Color.Blue))
+    println(match_color(Color.Blue))
 
     // for 循环（range）
     var sum = 0

@@ -2,9 +2,12 @@
 // 需 axc 运行时以 -DAX_GUARD_MEM 编译才能启用 redzone 加固。
 // 预期：越界写入破坏 trailing guard 区，free 时检测到 redzone 篡改，
 // 触发 R_INDEX（101），而非静默损坏相邻堆块。
+extern "C" {
+    int malloc(int size);
+}
 int main() {
     unsafe {
-        int* p = malloc(4);  // 4 字节用户数据（1 个 int）
+        int* p = ptr_cast<int*>(malloc(4));  // 4 字节用户数据（1 个 int）
         p[1] = 0;            // 越界写入：第 2 个 int 落入 trailing guard 区
         free(p);             // 校验红区时发现 guard 已被覆盖 → R_INDEX（101）
     }

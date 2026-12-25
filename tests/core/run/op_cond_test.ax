@@ -49,7 +49,7 @@ int main() {
     println("coalesce: " + (opt ?? "fallback"))
 
     // 7. if 作表达式（必须有 else）
-    var ie = if b { "yes" } else { "no" }
+    var ie: string = if b { "yes" } else { "no" }
     println("if-expr: " + ie)
 
     // 8. 短路求值：condTrue || touch() —— 右侧不应执行

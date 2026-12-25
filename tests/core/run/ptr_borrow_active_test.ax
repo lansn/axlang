@@ -2,9 +2,12 @@
 // 需 axc 运行时以 -DAX_RUNTIME_BORROW 编译才能启用。
 // 场景：取指针变量 x 的地址登记 borrow，随后 free(x) 被拦截。
 // 预期：free(x) 时检测到 x 有活跃借用（p 指向 x），触发 R_BORROW_ACTIVE。
+extern "C" {
+    int malloc(int size);
+}
 int main() {
     unsafe {
-        int* x = malloc(4);
+        int* x = ptr_cast<int*>(malloc(4));
         int** p = &x;   // 登记 borrow：x 被 p 借用
         *p = x;         // 通过 p 写入 x（确保 p 确实被使用，避免被优化）
         free(x);        // x 有活跃借用 → R_BORROW_ACTIVE（113）

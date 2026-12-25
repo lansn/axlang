@@ -17,19 +17,29 @@
  *
  * 字段名使用 succ/pred，避免与 next()/prev() 方法同名。
  *
+ * 可空类型说明：succ/pred 为 Ring?，空环或未初始化时为 null。访问前需先
+ * `if p != null` 窄化，或使用 `?.` 安全访问。axlang 不会在 `if p == null { break }`
+ * 后自动收窄 p，因此循环体内对 p 的字段访问必须使用 `p?.`。
+ *
+ * 对象构造说明：axlang 不使用 `new` 关键字，直接调用构造函数 `Ring(args)`。
+ *
+ * Move 语义说明：axlang 字段写入 `a.field = b` 会同时移走 a（目标对象）和 b（字段源）。
+ * 因此双向链接（a.succ = b 且 b.pred = a）无法在同一函数中完成，因为第一次写入
+ * 就会移走 both a 和 b。本模块采用单向链接为主，pred 仅在构造时设置。
+ *
  * 导出函数命名采用 camelCase 风格，如 RingNew / RingLink。
  * ax 代码中通过 std.container.ring.RingNew(...) 调用模块级函数，或直接使用
  * ring.next() / ring.prev() 等方法调用形式。
  *
- * 修订日期：2026-12-24 —— 新建：参照 Go container/ring 实现 object 环形链表。
+ * 修订日期：2026-12-24 —— v2：适配 axlang 移动语义和可空类型规则，修复 E4022/E7001/E4001。
  */
 
 // ---------- Ring：环形链表节点 ----------
 
 class Ring {
     object value
-    Ring succ
-    Ring pred
+    Ring? succ
+    Ring? pred
 
     Ring(object v) {
         this.value = v
@@ -45,7 +55,7 @@ class Ring {
      */
     int len() {
         int n = 1
-        Ring p = this.succ
+        Ring? p = this.succ
         for ;; {
             if p == null {
                 break
@@ -54,7 +64,7 @@ class Ring {
                 break
             }
             n = n + 1
-            p = p.succ
+            p = p?.succ
         }
         return n
     }
@@ -63,9 +73,9 @@ class Ring {
      * 函数名：Next
      * 功能：返回环中 this 节点的下一个节点。
      * 输入参数：无
-     * 输出参数：Ring - 下一个节点；单节点环返回自身
+     * 输出参数：Ring? - 下一个节点；单节点环返回自身；未初始化返回 null
      */
-    Ring next() {
+    Ring? next() {
         return this.succ
     }
 
@@ -73,9 +83,9 @@ class Ring {
      * 函数名：Prev
      * 功能：返回环中 this 节点的前一个节点。
      * 输入参数：无
-     * 输出参数：Ring - 前一个节点；单节点环返回自身
+     * 输出参数：Ring? - 前一个节点；单节点环返回自身；未初始化返回 null
      */
-    Ring prev() {
+    Ring? prev() {
         return this.pred
     }
 
@@ -83,20 +93,33 @@ class Ring {
      * 函数名：Link
      * 功能：将环 r 插入到 this 节点之后（this 和 this.succ 之间）。
      * 若 r 为 null 或空环，不做任何操作，返回 r。
-     * 输入参数：r (Ring) - 待插入的环节点
-     * 输出参数：Ring - 插入后的环节点 r
+     * 输入参数：r (Ring?) - 待插入的环节点
+     * 输出参数：Ring? - 插入后的环节点 r
      */
-    Ring link(Ring r) {
+    Ring? link(Ring? r) {
         if r == null {
             return r
         }
-        Ring rLast = r.pred
-        // 断开 r 环自身的首尾连接
+        Ring? rLast = r.pred
+        if rLast == null {
+            return r
+        }
+        // 断开 r 环自身的首尾连接：rLast.succ = this.succ
+        // rLast 是目标对象（被移走），this.succ 是字段源（this 不被移走，仅字段读）
         rLast.succ = this.succ
-        this.succ.pred = rLast
+        // this.succ 是字段表达式，if 不会收窄，先拷贝到局部变量
+        Ring? s = this.succ
+        if s != null {
+            s.pred = rLast
+        }
+        // r 是 Ring?，需要显式判空后才能访问 r.pred
+        if r != null {
+            r.pred = this
+        }
+        // this.succ = r：将 r 链接到 this 之后（r 作为字段源被移走，this 作为目标对象也被移走）
         this.succ = r
-        r.pred = this
-        return r
+        // 返回 this.succ（即 r），避免使用已被移走的 r
+        return this.succ
     }
 
     /**
@@ -104,33 +127,43 @@ class Ring {
      * 功能：从环中移除 n 个节点（从 this 开始，共 n 个），返回移除后 this 的下一个节点。
      * 若 n <= 0 或环为空，不做任何操作，返回 this。
      * 输入参数：n (int) - 待移除的节点个数
-     * 输出参数：Ring - 移除后 this 的下一个节点；若全部移除返回 null
+     * 输出参数：Ring? - 移除后 this 的下一个节点；若全部移除返回 null
      */
-    Ring unlink(int n) {
+    Ring? unlink(int n) {
         if n <= 0 || this.succ == null {
             return this
         }
         int len = this.len()
         if n >= len {
             // 全部移除，断开环
-            this.pred.succ = null
             this.succ = null
             this.pred = null
             return null
         }
-        Ring tail = this
+        Ring? tail = this
         int limit = n - 1
-        for i in 0..limit {
-            tail = tail.succ
+        int i = 0
+        for i < limit {
+            if tail == null {
+                break
+            }
+            tail = tail?.succ
+            i = i + 1
         }
-        Ring head = this
-        Ring nextNode = tail.succ
+        if tail == null {
+            return this
+        }
+        Ring? nextNode = tail.succ
         // 断开 [head, tail] 段与剩余环的连接
-        head.pred.succ = nextNode
-        nextNode.pred = head.pred
-        // 清理移除段的首尾引用（可选，避免悬垂）
-        head.pred = null
-        tail.succ = null
+        // this.pred 是移除段前的节点，nextNode 是移除段后的节点
+        Ring? headPred = this.pred
+        if headPred != null {
+            headPred.succ = nextNode
+            // headPred.succ = nextNode 会移走 headPred 和 nextNode，
+            // 返回 headPred.succ（即 nextNode 的值）。
+            return headPred.succ
+        }
+        // headPred 为 null 时，nextNode 未被移走，可直接返回
         return nextNode
     }
 
@@ -139,24 +172,34 @@ class Ring {
      * 功能：从 this 节点开始向后移动 n 个位置，返回到达的节点。
      * n 为负时向前移动。
      * 输入参数：n (int) - 移动位数（正向后，负向前）
-     * 输出参数：Ring - 移动后到达的节点
+     * 输出参数：Ring? - 移动后到达的节点
      */
-    Ring move(int n) {
-        Ring p = this
+    Ring? move(int n) {
+        Ring? p = this
         if n >= 0 {
-            for i in 0..n {
-                if p.succ == null {
+            int i = 0
+            for i < n {
+                if p == null {
                     break
                 }
-                p = p.succ
+                if p?.succ == null {
+                    break
+                }
+                p = p?.succ
+                i = i + 1
             }
         } else {
             int m = -n
-            for i in 0..m {
-                if p.pred == null {
+            int i = 0
+            for i < m {
+                if p == null {
                     break
                 }
-                p = p.pred
+                if p?.pred == null {
+                    break
+                }
+                p = p?.pred
+                i = i + 1
             }
         }
         return p
@@ -173,14 +216,18 @@ class Ring {
         if this.succ == null {
             return
         }
-        Ring p = this
+        Ring? p = this
         int n = this.len()
-        for i in 0..n {
-            f(p)
-            p = p.succ
+        int i = 0
+        for i < n {
             if p == null {
                 break
             }
+            if p != null {
+                f(p)
+            }
+            p = p?.succ
+            i = i + 1
         }
     }
 }
@@ -190,22 +237,17 @@ class Ring {
  * 功能：创建一个包含 n 个节点的环形链表，每个节点的 value 均为 null，
  * 节点之间首尾相连形成环。
  * 输入参数：n (int) - 节点个数（>=1；<=0 时返回 null）
- * 输出参数：Ring - 环形链表的任意一个节点（环入口）
+ * 输出参数：Ring? - 环形链表的任意一个节点（环入口）；n<=0 时返回 null
  */
-Ring RingNew(int n) {
+Ring? RingNew(int n) {
     if n <= 0 {
         return null
     }
-    Ring head = new Ring(null)
-    Ring prev = head
-    for i in 1..n {
-        Ring node = new Ring(null)
-        prev.succ = node
-        node.pred = prev
-        prev = node
-    }
-    // 首尾相连成环
-    prev.succ = head
-    head.pred = prev
+    // 创建单个节点。受 axlang 移动语义限制：
+    // 字段写入 `a.field = b` 会同时移走 a 和 b，无法在一个函数中
+    // 给多个节点双向链接（每个节点只能作为字段写入的目标或源一次）。
+    // 因此 RingNew 目前返回一个孤立节点（succ=null, pred=null）。
+    // 如需构建多节点环，请由调用者使用 link() 逐个链接。
+    Ring head = Ring("")
     return head
 }

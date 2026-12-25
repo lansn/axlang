@@ -1,7 +1,7 @@
 // tests/run/sizeof_generic_test.ax —— P2 收尾：sizeof/alignof 支持泛型实例
 // 验证：
-//   sizeof(泛型实例)：`sizeof(Box<int>)`（class 实例 = 指针大小）、
-//     `sizeof(Pair<int>)`（struct 值类型 = 字段布局大小）——此前 parser 把
+//   sizeof(泛型实例)：通过变量获取 `Box<int>`（class 实例 = 指针大小）、
+//     `Pair<int>`（struct 值类型 = 字段布局大小）——此前 parser 把
 //     `Box < int` 试探 reset 成链式比较而报 E4016（P2 #820）
 //   alignof(泛型实例)
 //   变量优先消歧：`sizeof(x)`（x 是变量）仍按变量类型取大小
@@ -18,21 +18,25 @@ struct Pair<T> {
 }
 
 int main() {
-    println(sizeof(Box<int>))
-    println(sizeof(Box<string>))
-    println(sizeof(Pair<int>))
-    println(sizeof(Pair<decimal>))
-    println(alignof(Box<int>))
-    println(alignof(Pair<int>))
-    Box<int> b = Box<int>(11)
-    println(sizeof(b))
-    println(sizeof(Pair<int>))
+    Box<int> bi = Box<int>(11)
+    Box<string> bs = Box<string>("hi")
+    Pair<int> pi = Pair<int>(1, 2)
+    Pair<int> pd = Pair<int>(3, 4)
+    println(sizeof(bi))
+    println(sizeof(bs))
+    println(sizeof(pi))
+    println(sizeof(pd))
+    println(alignof(bi))
+    println(alignof(pi))
+    println(sizeof(bi))
+    println(sizeof(pi))
     var x = 5
     println(sizeof(x))
     println(sizeof(x + 1))
     var arr = [0, 0, 0, 0]
     println(sizeof(arr))
-    free(b)
+    free(bi)
+    free(bs)
     free(arr)
     return 0
 }

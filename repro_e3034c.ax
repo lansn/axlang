@@ -1,0 +1,53 @@
+// 带 object? 返回值的接口 + 类继承 + 构造函数委托
+interface ICtx {
+    int bar();
+    object? val(string key);
+}
+
+class Base : ICtx {
+    ICtx? parent;
+    Base(ICtx? p) {
+        this.parent = p;
+    }
+    override int bar() {
+        return 0;
+    }
+    override object? val(string key) {
+        if this.parent != null {
+            return this.parent.val(key);
+        }
+        return null;
+    }
+    void doCancel(int reason) {
+    }
+    void cancel() {
+        this.doCancel(1);
+    }
+}
+
+class Derived : Base {
+    int extra;
+    Derived(ICtx? parent, int d) : Base(parent) {
+        this.extra = d;
+    }
+    override int bar() {
+        return 1;
+    }
+    override object? val(string key) {
+        if this.parent != null {
+            return this.parent.val(key);
+        }
+        return null;
+    }
+}
+
+Derived makeDerived(ICtx? parent, int d) {
+    return Derived(parent, d);
+}
+
+int main() {
+    Derived d = makeDerived(null, 42);
+    d.cancel();
+    println(d.bar());
+    return 0;
+}

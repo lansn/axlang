@@ -11,7 +11,7 @@ int main() {
     var c = Color.Red
     match c {
         Color.Red => {
-            io.writeLine("red")
+            println("red")
         }
     }
     return 0

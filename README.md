@@ -64,7 +64,7 @@ defer ax_arena_free(arena)
 
 | Area | Status | Details |
 |------|--------|---------|
-| Functions | ✅ | `@inline` / `@noinline` / `@cold` / `@section` / `@weak` / `@alias` / `@volatile` / `@threadLocal` attributes; function overloading by param count + type; operator overloading via `@alias("operator+")` |
+| Functions | ✅ | `@inline` / `@noinline` / `@cold` / `@section` / `@weak` / `@volatile` / `@threadLocal` attributes; function overloading by param count + type. Operator overloading is NOT supported — use ordinary functions (e.g. `add(a, b)`) instead. |
 | Generics | ✅ | Full generics X-P0-3: function-level `fn<T>(...)`, struct field generics `struct Box<T>`, monomorphization chain (template instantiation, mangle, instance registry, `pending_insts` re-query); `struct Foo { int arr[5] }` field arrays fixed |
 | Const generics | ✅ | `type Buffer<T, const N> = T[N]`; array length resolved via `eval_const` then `check_expr` |
 | Async/await | ✅ | Lightweight coroutines: `async`/`await`, `Future<T>`, C codegen stub |

@@ -8,17 +8,17 @@ int main() {
     println("len=")
     println(strconv.formatInt(n, 10))
 
-    // 逐字节遍历并输出每个字节值
+    // 逐字节遍历并输出每个字符
     var i = 0
     for ; i < n; i = i + 1 {
         var ch = std.string.at(s, i)
-        println(strconv.formatInt(ch, 10))
+        println(ch)
     }
 
-    // 越界返回 -1
+    // 越界返回空字符串
     var oob = std.string.at(s, 100)
     println("oob=")
-    println(strconv.formatInt(oob, 10))
+    println(oob)
 
     // 空字符串长度为 0
     var empty = ""
@@ -26,6 +26,6 @@ int main() {
     println("empty=")
     println(strconv.formatInt(elen, 10))
 
-    s; empty;                                      // 引用以避免 W1005
-    return 0;
+    s; empty;
+    return 0
 }

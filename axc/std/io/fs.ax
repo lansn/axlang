@@ -10,20 +10,20 @@
  * 无需 C 原语包装，无需修改编译器 Rust 源码。
  *
  * FS 接口：
- *   - Open(name string) -> FSFile：打开指定路径文件，返回 FSFile 包装器；
+ *   - Open(name string) -> FSFile?：打开指定路径文件，返回 FSFile 包装器；
  *     失败返回 null。
- *   - Stat(name string) -> FileInfo：查询指定路径的文件信息。
+ *   - Stat(name string) -> FileInfo?：查询指定路径的文件信息。
  *   - ReadDir(name string) -> DirEntry[]：读取目录下的直接子条目。
  *   - Glob(pattern string) -> string[]：匹配路径模式，返回匹配的路径数组。
  *
  * FSFile 接口：
- *   - Stat() -> FileInfo：查询当前打开文件的信息。
+ *   - Stat() -> FileInfo?：查询当前打开文件的信息。
  *   - Read(ref string out) -> int：读取文件全部内容到 out，返回字节数；
  *     失败返回 -1。
  *   - Close() -> int：关闭文件，0 表示成功，-1 表示失败。
  *
  * FileInfo：name/size/mode/modTime/isDir/sys
- * DirEntry：name/isDir + info() -> FileInfo
+ * DirEntry：name/isDir/fullPath + info() -> FileInfo?
  *
  * 错误约定：函数返回 0 表示成功，非 0 表示失败；指针/句柄返回 null 表示失败。
  * ValidPath 禁止空路径、绝对路径（以 / 开头）及包含 .. 的路径元素。
@@ -31,12 +31,14 @@
  * 导出函数命名采用 camelCase 风格，如 DirFS / ValidPath / ReadDir。
  * ax 代码中通过 std.io.fs.DirFS("...") 调用模块级函数。
  *
- * 修订日期：2026-12-24 —— 新建：参照 Go io/fs 实现文件系统抽象。
+ * 修订日期：2026-12-24 —— 语义级迁移：可空类型、无 new 关键字、interface 分号、
+ * override 位置、DirEntry 为扁平类（合并 fullPath 字段，简化类层次）、std.file 返回 int 非 bool。
  */
 
 import std.file
 import std.filepath
 import std.io
+import std.string
 import std.time
 
 // ---------- 错误码 ----------
@@ -49,10 +51,10 @@ const ErrIsDir = 4
 // ---------- FS 接口 ----------
 
 interface FS {
-    FSFile Open(string name)
-    FileInfo Stat(string name)
-    DirEntry[] ReadDir(string name)
-    string[] Glob(string pattern)
+    FSFile? Open(string name);
+    FileInfo? Stat(string name);
+    DirEntry[] ReadDir(string name);
+    string[] Glob(string pattern);
 }
 
 // ---------- FileInfo ----------
@@ -63,44 +65,67 @@ class FileInfo {
     int mode
     int modTime
     int isDir
-    object sys
+    object? sys
+
+    FileInfo() {
+        this.name = ""
+        this.size = 0
+        this.mode = 0
+        this.modTime = 0
+        this.isDir = 0
+        this.sys = null
+    }
 }
 
-// ---------- DirEntry ----------
+// ---------- DirEntry：扁平类，合并 fullPath 字段，简化类层次 ----------
 
 class DirEntry {
     string name
     int isDir
+    string fullPath
 
-    FileInfo info() {
-        return null
+    DirEntry(string n, int d, string fp) {
+        this.name = n
+        this.isDir = d
+        this.fullPath = fp
+    }
+
+    FileInfo? info() {
+        FileInfo info = FileInfo()
+        info.name = this.name
+        info.size = std.file.size(this.fullPath)
+        info.modTime = std.file.modTime(this.fullPath)
+        info.isDir = this.isDir
+        info.mode = 420
+        info.sys = null
+        return info
     }
 }
 
 // ---------- FSFile 接口 ----------
 
 interface FSFile {
-    FileInfo Stat()
-    int Read(ref string out)
-    int Close()
+    FileInfo? Stat();
+    int Read(ref string out);
+    int Close();
 }
 
 // ---------- osFile：包装内建 File 的 FSFile ----------
 
 class osFile : FSFile {
-    File f
+    File? f
     string path
 
-    osFile(File file, string p) {
+    osFile(File? file, string p) {
         this.f = file
         this.path = p
     }
 
-    FileInfo Stat() override {
-        if !std.file.exists(this.path) {
+    override FileInfo? Stat() {
+        if std.file.exists(this.path) == 0 {
             return null
         }
-        FileInfo info = new FileInfo()
+        FileInfo info = FileInfo()
         info.name = this.path
         info.size = std.file.size(this.path)
         info.modTime = std.file.modTime(this.path)
@@ -110,45 +135,24 @@ class osFile : FSFile {
         return info
     }
 
-    int Read(ref string out) override {
-        if this.f == null {
+    override int Read(ref string out) {
+        File? f = this.f
+        if f == null {
             return -1
         }
-        string content = std.file.readAll(this.f)
+        string content = std.file.readAll(f)
         out = content
         return content.len()
     }
 
-    int Close() override {
-        if this.f == null {
+    override int Close() {
+        File? f = this.f
+        if f == null {
             return -1
         }
-        std.file.close(this.f)
+        std.file.close(f)
         this.f = null
         return 0
-    }
-}
-
-// ---------- osDirEntry：目录条目 ----------
-
-class osDirEntry : DirEntry {
-    string fullPath
-
-    osDirEntry(string n, string fp) {
-        this.name = n
-        this.fullPath = fp
-        this.isDir = std.file.isDir(fp)
-    }
-
-    FileInfo info() override {
-        FileInfo info = new FileInfo()
-        info.name = this.name
-        info.size = std.file.size(this.fullPath)
-        info.modTime = std.file.modTime(this.fullPath)
-        info.isDir = this.isDir
-        info.mode = 420
-        info.sys = null
-        return info
     }
 }
 
@@ -165,27 +169,33 @@ class osFS : FS {
         }
     }
 
-    FSFile Open(string name) override {
+    override FSFile? Open(string name) {
+        if std.string.indexOf(name, "/") == 0 {
+            return null
+        }
         if !ValidPath(name) {
             return null
         }
         string fullPath = this.root + name
-        File f = std.file.open(fullPath)
+        File? f = std.file.open(fullPath)
         if f == null {
             return null
         }
-        return new osFile(f, fullPath)
+        return osFile(f, fullPath)
     }
 
-    FileInfo Stat(string name) override {
+    override FileInfo? Stat(string name) {
+        if std.string.indexOf(name, "/") == 0 {
+            return null
+        }
         if !ValidPath(name) {
             return null
         }
         string fullPath = this.root + name
-        if !std.file.exists(fullPath) {
+        if std.file.exists(fullPath) == 0 {
             return null
         }
-        FileInfo info = new FileInfo()
+        FileInfo info = FileInfo()
         info.name = name
         info.size = std.file.size(fullPath)
         info.modTime = std.file.modTime(fullPath)
@@ -195,7 +205,7 @@ class osFS : FS {
         return info
     }
 
-    DirEntry[] ReadDir(string name) override {
+    override DirEntry[] ReadDir(string name) {
         string basePath = this.root + name
         string[] allPaths = std.filepath.walk(basePath)
         DirEntry[] entries = []
@@ -206,14 +216,15 @@ class osFS : FS {
             }
             // 直接子条目：相对路径不含斜杠
             if std.string.indexOf(rel, "/") < 0 {
-                DirEntry entry = new osDirEntry(rel, p)
+                int d = std.file.isDir(p)
+                DirEntry entry = DirEntry(rel, d, p)
                 entries.push(entry)
             }
         }
         return entries
     }
 
-    string[] Glob(string pattern) override {
+    override string[] Glob(string pattern) {
         return std.filepath.glob(this.root + pattern)
     }
 }
@@ -228,7 +239,7 @@ class osFS : FS {
  * 输出参数：FS - 文件系统实例
  */
 FS DirFS(string root) {
-    return new osFS(root)
+    return osFS(root)
 }
 
 /**
@@ -257,7 +268,7 @@ bool ValidPath(string path) {
         return false
     }
     // 不能包含空字符
-    if std.string.contains(path, "\x00") {
+    if std.string.contains(path, "\0") {
         return false
     }
     return true
@@ -279,9 +290,9 @@ DirEntry[] ReadDir(FS fsys, string name) {
  * 功能：查询文件系统中指定路径的文件信息。
  * 等价于 fsys.Stat(name)。
  * 输入参数：fsys (FS) - 文件系统；name (string) - 路径（相对于 fsys 根）
- * 输出参数：FileInfo - 文件信息；失败返回 null
+ * 输出参数：FileInfo? - 文件信息；失败返回 null
  */
-FileInfo Stat(FS fsys, string name) {
+FileInfo? Stat(FS fsys, string name) {
     return fsys.Stat(name)
 }
 
