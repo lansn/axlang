@@ -3008,6 +3008,14 @@ impl<'a> Sema<'a> {
                     if let Some(cell) = self.consts.get(segs[0].as_str()) {
                         return cell.value.borrow().clone();
                     }
+                    // const 泛型参数：如 `type Buffer<T, const N> = T[N]` 中的 `N`。
+                    // expand_alias 已把实参值（如 ConstInt(4)）绑进 generic_env，
+                    // 这里把它当编译期整数常量返回，供 T[N] 的长度折叠使用。
+                    if let Some(ty) = self.generic_env.get(segs[0].as_str()) {
+                        if let TyS::ConstInt(v) = &**ty {
+                            return Some(ConstVal::Int(*v as i64));
+                        }
+                    }
                 }
                 None
             }
@@ -3197,6 +3205,8 @@ fn ast_align_of(ast_ty: &ast::TPtr) -> Option<ConstVal> {
         ast::Ty::Slice { .. } => None, // P4-C：切片对齐需布局信息，暂不支持
         ast::Ty::Nullable { .. } => None, // 可空类型对齐=内层对齐，暂不支持
         ast::Ty::Func { .. } | ast::Ty::Tuple { .. } => None,
+        /// 编译期整数常量：非实际类型，无对齐
+        ast::Ty::ConstInt { .. } => None,
         /// P6 异步编程：`Future<T>` 对齐需运行时布局信息，暂不支持
         ast::Ty::Future { .. } => None,
         ast::Ty::Drop { inner } => ast_align_of(inner),
@@ -3211,6 +3221,7 @@ fn ast_align_of(ast_ty: &ast::TPtr) -> Option<ConstVal> {
 /// 仅处理标量类型、指针、可空、定长数组；复合/用户定义类型返回 None。
 fn ty_size_of(t: &Ty) -> Option<ConstVal> {
     match &**t {
+        TyS::ConstInt(_) => Some(ConstVal::Int(8)), // 编译期整数常量：C 层映射为 int64_t，固定 8 字节
         TyS::Bool => Some(ConstVal::Int(1)),
         TyS::Void => None,                 // sizeof(void) 非法
         TyS::Float => Some(ConstVal::Int(8)),
@@ -3244,6 +3255,7 @@ fn ty_size_of(t: &Ty) -> Option<ConstVal> {
         TyS::Drop(inner) => ty_size_of(inner),
         TyS::Enum(_) => Some(ConstVal::Int(4)), // 枚举判别值为 int32
         TyS::Record(_) => None,                 // 记录类型需布局信息
+        TyS::ConstInt(_) => None,
         TyS::Named { .. }
         |         TyS::Map { .. }
         | TyS::Tuple { .. }

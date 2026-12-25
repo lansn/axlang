@@ -2204,6 +2204,10 @@ impl<'a> Sema<'a> {
 
     fn resolve_type_g(&mut self, ast: &ast::TPtr, env: &HashMap<String, Ty>) -> Ty {
         match &ast.k {
+            ast::Ty::ConstInt { value } => {
+                // const 泛型实参：返回 TyS::ConstInt，供 expand_alias / 代码生成使用
+                return Rc::new(TyS::ConstInt(*value));
+            }
             ast::Ty::Named { path, args } => {
                 if path.len() == 1 {
                     let n = &path[0];
@@ -2497,9 +2501,22 @@ impl<'a> Sema<'a> {
                 let v = match self.eval_const(&len) {
                     Some(ConstVal::Int(i)) => i,
                     _ => {
-                        // 类型参数作为数组长度：声明期无具体值（存为 TyS::Param 占位），
-                        // eval_const 找不到；若 len 是单段标识符且为类型参数名，
-                        // 声明期返回 None 作为占位。
+                        // const 泛型参数作数组长度：
+                        // - 声明期（`type Buffer<T, const N> = T[N]`）：N 还无具体值，
+                        //   存为 TyS::Param 占位，此处按不定长 `T[]` 处理，不报 E4004，
+                        //   避免级联 E3003；使用处 expand_alias 会把 const 实参替换成
+                        //   具体值并重新展开为 `T[4]`。
+                        // - 使用期若仍是单段标识符但不是 const 参数，才走下方
+                        //   check_expr + E4004。
+                        if let ast::Expr::Path { segs, .. } = &len.k {
+                            if segs.len() == 1
+                                && env
+                                    .get(segs[0].as_str())
+                                    .map_or(false, |t| matches!(&**t, TyS::Param(_)))
+                            {
+                                return t_array(elem, None);
+                            }
+                        }
                         let _ = self.check_expr(&len, None);
                         match self.eval_const(&len) {
                             Some(ConstVal::Int(i)) => i,

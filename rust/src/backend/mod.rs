@@ -934,7 +934,8 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             | TyS::SuperT
             | TyS::Null
             | TyS::Enum(_)
-            | TyS::Unknown => {}
+            | TyS::Unknown
+            | TyS::ConstInt(_) => {}
             /// P6 异步编程：`Future<T>` 需要递归处理内层类型
             TyS::Future(inner) => {
                 self.need(inner);
