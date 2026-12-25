@@ -1,0 +1,176 @@
+/** axc/std/encoding/pem.ax —— axlang 标准库 encoding.pem 子模块（纯 ax 实现，无 extern "C"）
+ *
+ * [EXT] 扩展标准库：基本可用，冻结，不追加新特性
+ *
+ * 对标 Go encoding/pem（RFC 7468）：PEM 数据块的编码与解码。
+ * PEM 格式：-----BEGIN <type>-----\n<headers>\n<base64 data>\n-----END <type>-----
+ * 纯 ax 实现：依赖 std.base64、std.string。无需 C 原语包装，无需修改编译器 Rust 源码。
+ *
+ * 提供 Block 类与 Encode/Decode 模块级函数。
+ * ax 代码中通过 std.encoding.pem.Encode(...) 调用模块级函数。
+ *
+ * 修订日期：2026-12-25 —— 新建：PEM 编码与解码
+ */
+
+import std.base64
+import std.string
+
+// PEM 边界标记
+const pemBeginPrefix = "-----BEGIN "
+const pemEndPrefix = "-----END "
+const pemSuffix = "-----"
+
+// ---------- Block 类：PEM 数据块 ----------
+
+// Block 表示一个 PEM 数据块。headers 成对存储：[key1, val1, key2, val2, ...]。
+class Block {
+    string blockType
+    string[] headers
+    int[] bytes
+
+    Block(string t, int[] b) {
+        this.blockType = t
+        this.headers = [""]
+        this.headers.resize(0)
+        this.bytes = b
+    }
+
+    // 设置头部键值对。若 key 已存在则覆盖，否则追加。
+    void setHeader(string key, string val) {
+        int i = 0
+        for i < this.headers.len() {
+            if this.headers[i] == key {
+                this.headers[i + 1] = val
+                return
+            }
+            i = i + 2
+        }
+        this.headers.push(key)
+        this.headers.push(val)
+    }
+
+    // 获取头部值，未找到返回 ""
+    string getHeader(string key) {
+        int i = 0
+        for i < this.headers.len() {
+            if this.headers[i] == key && i + 1 < this.headers.len() {
+                return this.headers[i + 1]
+            }
+            i = i + 2
+        }
+        return ""
+    }
+}
+
+// ---------- 模块级函数 ----------
+
+/** 函数名：Encode
+ * 功能：将 Block 编码为 PEM 格式字符串
+ * 输入参数：b (Block) - PEM 数据块
+ * 输出参数：string - PEM 编码后的字符串
+ */
+string Encode(Block b) {
+    string result = ""
+    result = result + pemBeginPrefix + b.blockType + pemSuffix + "\n"
+    // 输出 headers（如果有）
+    int i = 0
+    for i < b.headers.len() {
+        if i + 1 < b.headers.len() {
+            result = result + b.headers[i] + ": " + b.headers[i + 1] + "\n"
+        }
+        i = i + 2
+    }
+    result = result + pemSuffix + "\n"
+    // base64 编码数据，每行 64 字符
+    string encoded = std.base64.encode(b.bytes)
+    int pos = 0
+    int n = encoded.len()
+    for pos < n {
+        int end = pos + 64
+        if end > n {
+            end = n
+        }
+        string line = ""
+        int j = pos
+        for j < end {
+            string ch = encoded[j]
+            line = line + ch
+            j = j + 1
+        }
+        result = result + line + "\n"
+        pos = end
+    }
+    result = result + pemEndPrefix + b.blockType + pemSuffix + "\n"
+    return result
+}
+
+/** 函数名：Decode
+ * 功能：解码 PEM 格式字符串中的第一个 PEM 块
+ * 输入参数：data (string) - PEM 格式的数据
+ * 输出参数：Block - 第一个 PEM 块，未找到时 type 为 "" 且 bytes 为空
+ */
+Block Decode(string data) {
+    int n = data.len()
+    int i = 0
+    for i < n {
+        // 查找 -----BEGIN
+        int beginIdx = std.string.indexOf(data, pemBeginPrefix)
+        if beginIdx < 0 {
+            break
+        }
+        int headerStart = beginIdx + pemBeginPrefix.len()
+        // 查找类型结束位置（pemSuffix 前，从 headerStart 开始搜索）
+        // axlang 无 indexOfFrom，改用 slice + 循环查找
+        int typeEnd = -1
+        int searchPos = headerStart
+        for searchPos < n {
+            string ch = data[searchPos]
+            if ch == pemSuffix {
+                int typeLen = searchPos - headerStart
+                if typeLen > 0 {
+                    typeEnd = searchPos
+                    break
+                }
+            }
+            searchPos = searchPos + 1
+        }
+        if typeEnd < 0 {
+            break
+        }
+        string typ = std.string.slice(data, headerStart, typeEnd)
+        string endMarker = pemEndPrefix + typ + pemSuffix
+        int endIdx = std.string.indexOf(data, endMarker)
+        if endIdx < 0 {
+            break
+        }
+        // 提取 PEM 块内容（BEGIN 标记之后，END 标记之前）
+        int contentStart = typeEnd + pemSuffix.len()
+        // 跳过换行符
+        for contentStart < n {
+            string cp = data[contentStart]
+            if cp == "\n" || cp == "\r" {
+                contentStart = contentStart + 1
+            } else {
+                break
+            }
+        }
+        int contentEnd = endIdx
+        // 提取 base64 数据（去掉空白）
+        string b64 = ""
+        int k = contentStart
+        for k < contentEnd {
+            string ch = data[k]
+            if ch != "\n" && ch != "\r" && ch != " " && ch != "\t" {
+                b64 = b64 + ch
+            }
+            k = k + 1
+        }
+        int[] bytes = std.base64.decode(b64)
+        Block blk = Block(typ, bytes)
+        return blk
+    }
+    // 未找到，返回空 Block
+    int[] emptyBytes = [0]
+    emptyBytes.resize(0)
+    return Block("", emptyBytes)
+}
