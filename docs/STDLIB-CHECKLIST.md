@@ -116,7 +116,7 @@
 
 | Go 包 | axlang 对应模块 | 状态 | 优先级 | 备注 |
 |---|---|---|---|---|
-| encoding/ascii85 | （缺失） | ❌ | — | |
+| encoding/ascii85 | std.encoding.ascii85 | ✅ | — | |
 | encoding/asn1 | （缺失） | ❌ | — | |
 | encoding/base32 | std.encoding.base32 | ✅ | — | |
 | encoding/base64 | std.base64 | ✅ | — | |
