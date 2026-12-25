@@ -3138,111 +3138,220 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 inclusive,
                 step,
             } => {
-                let lo_c = self.gen(lo, Some(&t_int()), false, false);
-                let hi_c = self.gen(hi, Some(&t_int()), false, false);
-                self.emit("{".to_string());
-                self.ind += 1;
-                let liv = self.declare(&t_int(), &lo_c);
-                let hiv = self.declare(&t_int(), &hi_c);
-                let v = self.lv(var);
-                self.emit(format!("int64_t {} = {};", v, liv));
-                let lab = self.tmpn();
-                // 步长：显式 .step(N) 时求值一次缓存到临时变量，避免重复求值。
-                // 缺省 step 为 0：循环变量不会自动递增，循环体内若不手动写 i++ 则死循环（用户责任）。
-                // 写了 i++ 则 i 递增，条件最终为假，正常退出。
-                // 若同时写了 .step(N) 和 i++，则两者累加。
-                let step_c = match step.as_ref() {
-                    Some(e) => self.gen(e, Some(&t_int()), false, false),
-                    None => "0".to_string(),
-                };
-                let stepv = self.declare(&t_int(), &step_c);
-                // 条件运算符：正步长用 <= / <；若步长为负，改用 >= / > 以支持反向遍历。
-                // step 缺省（None）时，stepv = 0，使用正步长条件；步进为 0 导致 i 不自增，
-                // 循环体内不写 i++ 则死循环（用户责任）；写了 i++ 则 i 递增，正常退出。
-                let (op_pos, op_neg) = if *inclusive { ("<=", ">=") } else { ("<", ">") };
-                let cond = match step {
-                    None => format!("{} {} {}", v, op_pos, hiv),
-                    Some(_) => format!("({} > 0 ? {} {} {} : {} {} {})", stepv, v, op_pos, hiv, v, op_neg, hiv),
-                };
-                self.emit(format!("for (; {}; {} = {} + {}) {{", cond, v, v, stepv));
-                self.loop_labels
-                    .push((label.clone(), self.defers.len(), lab.clone()));
-                self.ind += 1;
-                self.block(Some(body), None, None);
-                self.emit(format!("{}_cont: ;", lab));
-                self.ind -= 1;
-                self.emit("}".to_string());
-                self.loop_labels.pop();
-                self.emit(format!("{}_brk: ;", lab));
-                self.ind -= 1;
-                self.emit("}".to_string());
+                if self.async_mode {
+                    // async 专用：带 loop_first 守卫的显式标签形式。
+                    // await 挂起后从 stage 开头恢复，先执行 step 再检查条件，
+                    // 避免循环变量不递增导致死循环。
+                    let lo_c = self.gen(lo, Some(&t_int()), false, false);
+                    let hi_c = self.gen(hi, Some(&t_int()), false, false);
+                    self.emit("{".to_string());
+                    self.ind += 1;
+                    let liv = self.declare(&t_int(), &lo_c);
+                    let hiv = self.declare(&t_int(), &hi_c);
+                    let v = self.lv(var);
+                    self.emit(format!("int64_t {} = {};", v, liv));
+                    let lab = self.tmpn();
+                    let step_c = match step.as_ref() {
+                        Some(e) => self.gen(e, Some(&t_int()), false, false),
+                        None => "0".to_string(),
+                    };
+                    let stepv = self.declare(&t_int(), &step_c);
+                    let (op_pos, op_neg) = if *inclusive { ("<=", ">=") } else { ("<", ">") };
+                    let cond = match step {
+                        None => format!("{} {} {}", v, op_pos, hiv),
+                        Some(_) => format!("({} > 0 ? {} {} {} : {} {} {})", stepv, v, op_pos, hiv, v, op_neg, hiv),
+                    };
+                    self.emit(format!("if (!f->loop_first) {{ {} = {} + {}; }}", v, v, stepv));
+                    self.emit("f->loop_first = 0;".to_string());
+                    self.emit(format!("{}_head:;", lab));
+                    let cond_tmp = self.tmpn();
+                    self.emit(format!("int64_t {} = ({});", cond_tmp, cond));
+                    self.emit(format!("if (!({})) goto {}_brk;", cond_tmp, lab));
+                    self.loop_labels
+                        .push((label.clone(), self.defers.len(), lab.clone()));
+                    self.ind += 1;
+                    self.block(Some(body), None, None);
+                    self.emit(format!("{}_cont:;", lab));
+                    self.emit(format!("{} = {} + {};", v, v, stepv));
+                    self.emit(format!("goto {}_head;", lab));
+                    self.ind -= 1;
+                    self.emit(format!("{}_brk:;", lab));
+                    self.emit("f->loop_first = 1;".to_string());
+                    self.ind -= 1;
+                    self.emit("}".to_string());
+                    self.loop_labels.pop();
+                } else {
+                    let lo_c = self.gen(lo, Some(&t_int()), false, false);
+                    let hi_c = self.gen(hi, Some(&t_int()), false, false);
+                    self.emit("{".to_string());
+                    self.ind += 1;
+                    let liv = self.declare(&t_int(), &lo_c);
+                    let hiv = self.declare(&t_int(), &hi_c);
+                    let v = self.lv(var);
+                    self.emit(format!("int64_t {} = {};", v, liv));
+                    let lab = self.tmpn();
+                    // 步长：显式 .step(N) 时求值一次缓存到临时变量，避免重复求值。
+                    // 缺省 step 为 0：循环变量不会自动递增，循环体内若不手动写 i++ 则死循环（用户责任）。
+                    // 写了 i++ 则 i 递增，条件最终为假，正常退出。
+                    // 若同时写了 .step(N) 和 i++，则两者累加。
+                    let step_c = match step.as_ref() {
+                        Some(e) => self.gen(e, Some(&t_int()), false, false),
+                        None => "0".to_string(),
+                    };
+                    let stepv = self.declare(&t_int(), &step_c);
+                    // 条件运算符：正步长用 <= / <；若步长为负，改用 >= / > 以支持反向遍历。
+                    // step 缺省（None）时，stepv = 0，使用正步长条件；步进为 0 导致 i 不自增，
+                    // 循环体内不写 i++ 则死循环（用户责任）；写了 i++ 则 i 递增，正常退出。
+                    let (op_pos, op_neg) = if *inclusive { ("<=", ">=") } else { ("<", ">") };
+                    let cond = match step {
+                        None => format!("{} {} {}", v, op_pos, hiv),
+                        Some(_) => format!("({} > 0 ? {} {} {} : {} {} {})", stepv, v, op_pos, hiv, v, op_neg, hiv),
+                    };
+                    self.emit(format!("for (; {}; {} = {} + {}) {{", cond, v, v, stepv));
+                    self.loop_labels
+                        .push((label.clone(), self.defers.len(), lab.clone()));
+                    self.ind += 1;
+                    self.block(Some(body), None, None);
+                    self.emit(format!("{}_cont: ;", lab));
+                    self.ind -= 1;
+                    self.emit("}".to_string());
+                    self.loop_labels.pop();
+                    self.emit(format!("{}_brk: ;", lab));
+                    self.ind -= 1;
+                    self.emit("}".to_string());
+                }
             }
             ast::ForKind::CStyle { init, cond, step } => {
-                // init：在循环块之外执行。支持表达式或变量声明（Go `i := 0`、C `int i = 0`、ax `var i = 0`）
-                if let Some(init) = init {
-                    match init {
-                        ast::ForInit::Expr { expr } => {
-                            // 表达式形式的 init（如 `j`、`i = 0`），直接生成表达式语句
-                            let init_c = self.gen(expr, None, false, false);
-                            self.emit(format!("{};", init_c));
-                        }
-                        ast::ForInit::VarDecl { names, inits, .. } => {
-                            for (i, name) in names.iter().enumerate() {
-                                // 从符号表查找已解析的类型（sema 已在检查阶段完成类型解析）
-                                let var_ty = self.cg.s.lookup_var(name)
-                                    .map(|v| v.borrow().ty.clone())
-                                    .unwrap_or_else(|| t_int());
-                                let ct = self.cg.ct(&var_ty);
-                                let init_c = if i < inits.len() {
-                                    self.gen(&inits[i], None, false, false)
-                                } else {
-                                    "0".to_string()
-                                };
-                                let c_name = self.lv(name);
-                                self.emit(format!("{} {} = {};", ct, c_name, init_c));
+                if self.async_mode {
+                    // async 专用：带 loop_first 守卫。
+                    // init 在循环外执行一次；await 挂起后从 stage 开头恢复，
+                    // 跳到 lab_cont 先执行 step 再回到条件检查，避免循环变量不递增。
+                    if let Some(init) = init {
+                        match init {
+                            ast::ForInit::Expr { expr } => {
+                                let init_c = self.gen(expr, None, false, false);
+                                self.emit(format!("{};", init_c));
+                            }
+                            ast::ForInit::VarDecl { names, inits, .. } => {
+                                for (i, name) in names.iter().enumerate() {
+                                    let var_ty = self.cg.s.lookup_var(name)
+                                        .map(|v| v.borrow().ty.clone())
+                                        .unwrap_or_else(|| t_int());
+                                    let ct = self.cg.ct(&var_ty);
+                                    let init_c = if i < inits.len() {
+                                        self.gen(&inits[i], None, false, false)
+                                    } else {
+                                        "0".to_string()
+                                    };
+                                    let c_name = self.lv(name);
+                                    self.emit(format!("{} {} = {};", ct, c_name, init_c));
+                                }
                             }
                         }
                     }
-                }
-                let lab = self.tmpn();
-                let lab_head = format!("{}_head", lab);
-                let lab_cont = format!("{}_cont", lab);
-                let lab_brk = format!("{}_brk", lab);
-                // 循环块：block() 自身会生成 { ... }
-                self.emit(format!("{}:;", lab_head));
-                // cond 检查（可选，省略表示死循环）
-                if let Some(cond_expr) = cond {
-                    let cond_c = self.cond(cond_expr);
-                    let cond_tmp = self.tmpn();
-                    self.emit(format!("int64_t {} = ({});", cond_tmp, cond_c));
-                    self.emit(format!("if (!({})) goto {};", cond_tmp, lab_brk));
-                }
-                self.loop_labels
-                    .push((label.clone(), self.defers.len(), lab.clone()));
-                self.ind += 1;
-                self.block(Some(body), None, None);
-                // continue 跳到这里：执行 step 后回到条件检查
-                self.emit(format!("{}:;", lab_cont));
-                if let Some(step) = step {
-                    match step {
-                        ast::ForStep::IncDec { lhs, op } => {
-                            // i++ → i = i + 1；i-- → i = i - 1
-                            let lhs_c = self.gen(lhs, None, false, false);
-                            let delta = if op.is_inc() { " + 1" } else { " - 1" };
-                            self.emit(format!("{} = {} {};", lhs_c, lhs_c, delta));
-                        }
-                        ast::ForStep::Expr { expr } => {
-                            // 普通表达式作为 step（如 `i = i + 1`）
-                            let step_c = self.gen(expr, None, false, false);
-                            self.emit(format!("{};", step_c));
+                    let lab = self.tmpn();
+                    let lab_head = format!("{}_head", lab);
+                    let lab_cont = format!("{}_cont", lab);
+                    let lab_brk = format!("{}_brk", lab);
+                    self.emit(format!("if (!f->loop_first) {{ goto {}; }}", lab_cont));
+                    self.emit("f->loop_first = 0;".to_string());
+                    self.emit(format!("{}:;", lab_head));
+                    if let Some(cond_expr) = cond {
+                        let cond_c = self.cond(cond_expr);
+                        let cond_tmp = self.tmpn();
+                        self.emit(format!("int64_t {} = ({});", cond_tmp, cond_c));
+                        self.emit(format!("if (!({})) goto {};", cond_tmp, lab_brk));
+                    }
+                    self.loop_labels
+                        .push((label.clone(), self.defers.len(), lab.clone()));
+                    self.ind += 1;
+                    self.block(Some(body), None, None);
+                    self.emit(format!("{}:;", lab_cont));
+                    if let Some(step) = step {
+                        match step {
+                            ast::ForStep::IncDec { lhs, op } => {
+                                let lhs_c = self.gen(lhs, None, false, false);
+                                let delta = if op.is_inc() { " + 1" } else { " - 1" };
+                                self.emit(format!("{} = {} {};", lhs_c, lhs_c, delta));
+                            }
+                            ast::ForStep::Expr { expr } => {
+                                let step_c = self.gen(expr, None, false, false);
+                                self.emit(format!("{};", step_c));
+                            }
                         }
                     }
+                    self.emit(format!("goto {};", lab_head));
+                    self.emit(format!("{}:;", lab_brk));
+                    self.emit("f->loop_first = 1;".to_string());
+                    self.ind -= 1;
+                    self.loop_labels.pop();
+                } else {
+                    // init：在循环块之外执行。支持表达式或变量声明（Go `i := 0`、C `int i = 0`、ax `var i = 0`）
+                    if let Some(init) = init {
+                        match init {
+                            ast::ForInit::Expr { expr } => {
+                                // 表达式形式的 init（如 `j`、`i = 0`），直接生成表达式语句
+                                let init_c = self.gen(expr, None, false, false);
+                                self.emit(format!("{};", init_c));
+                            }
+                            ast::ForInit::VarDecl { names, inits, .. } => {
+                                for (i, name) in names.iter().enumerate() {
+                                    // 从符号表查找已解析的类型（sema 已在检查阶段完成类型解析）
+                                    let var_ty = self.cg.s.lookup_var(name)
+                                        .map(|v| v.borrow().ty.clone())
+                                        .unwrap_or_else(|| t_int());
+                                    let ct = self.cg.ct(&var_ty);
+                                    let init_c = if i < inits.len() {
+                                        self.gen(&inits[i], None, false, false)
+                                    } else {
+                                        "0".to_string()
+                                    };
+                                    let c_name = self.lv(name);
+                                    self.emit(format!("{} {} = {};", ct, c_name, init_c));
+                                }
+                            }
+                        }
+                    }
+                    let lab = self.tmpn();
+                    let lab_head = format!("{}_head", lab);
+                    let lab_cont = format!("{}_cont", lab);
+                    let lab_brk = format!("{}_brk", lab);
+                    // 循环块：block() 自身会生成 { ... }
+                    self.emit(format!("{}:;", lab_head));
+                    // cond 检查（可选，省略表示死循环）
+                    if let Some(cond_expr) = cond {
+                        let cond_c = self.cond(cond_expr);
+                        let cond_tmp = self.tmpn();
+                        self.emit(format!("int64_t {} = ({});", cond_tmp, cond_c));
+                        self.emit(format!("if (!({})) goto {};", cond_tmp, lab_brk));
+                    }
+                    self.loop_labels
+                        .push((label.clone(), self.defers.len(), lab.clone()));
+                    self.ind += 1;
+                    self.block(Some(body), None, None);
+                    // continue 跳到这里：执行 step 后回到条件检查
+                    self.emit(format!("{}:;", lab_cont));
+                    if let Some(step) = step {
+                        match step {
+                            ast::ForStep::IncDec { lhs, op } => {
+                                // i++ → i = i + 1；i-- → i = i - 1
+                                let lhs_c = self.gen(lhs, None, false, false);
+                                let delta = if op.is_inc() { " + 1" } else { " - 1" };
+                                self.emit(format!("{} = {} {};", lhs_c, lhs_c, delta));
+                            }
+                            ast::ForStep::Expr { expr } => {
+                                // 普通表达式作为 step（如 `i = i + 1`）
+                                let step_c = self.gen(expr, None, false, false);
+                                self.emit(format!("{};", step_c));
+                            }
+                        }
+                    }
+                    self.emit(format!("goto {};", lab_head));
+                    // lab_brk 标签在块内（block 生成的 } 之后，但在当前作用域内）
+                    self.emit(format!("{}:;", lab_brk));
+                    self.ind -= 1;
+                    self.loop_labels.pop();
                 }
-                self.emit(format!("goto {};", lab_head));
-                // lab_brk 标签在块内（block 生成的 } 之后，但在当前作用域内）
-                self.emit(format!("{}:;", lab_brk));
-                self.ind -= 1;
-                self.loop_labels.pop();
             }
             ast::ForKind::Iter { var, var2, iterable } => {
                 let it = iterable;

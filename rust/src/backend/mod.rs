@@ -2183,6 +2183,7 @@ void Reset_Handler(void) {
         let mut frame_fields: Vec<String> = Vec::new();
         frame_fields.push("int stage;".to_string());                      // 0=开始，-1=完成，N>0=第 N 个 await 恢复点
         frame_fields.push("ax_future* await_child;".to_string());          // 当前 await 的子 future
+        frame_fields.push("int loop_first;".to_string());                 // for 循环恢复时是否需先执行 step（首次为 1）
         // 参数
         for (name, ty, _borrow) in &f.params {
             let ct = self.ct(ty);
@@ -2248,6 +2249,7 @@ void Reset_Handler(void) {
         entry_body_lines.push(format!("{}* f = ({}*)fut->data;", frame_name, frame_name));
         entry_body_lines.push("f->stage = 0;".to_string());
         entry_body_lines.push("f->await_child = NULL;".to_string());
+        entry_body_lines.push("f->loop_first = 1;".to_string());
         for (name, _, _) in &f.params {
             entry_body_lines.push(format!(
                 "f->{} = {};",
