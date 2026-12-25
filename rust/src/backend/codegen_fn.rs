@@ -430,14 +430,14 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 // 使方法体内的 `this` 能正确解析为目标类型实例
                 match od.kind {
                     "class" => {
-                        let cn = self.cg.class_name(od);
+                        let cn = self.cg.class_name(od.id, od);
                         self.emit(format!(
                             "{0}* self = ({0}*)self_; (void)self;",
                             cn
                         ));
                     }
                     "struct" => {
-                        let cn = self.cg.class_name(od);
+                        let cn = self.cg.class_name(od.id, od);
                         self.emit(format!(
                             "{0} self = *({0}*)self_; (void)self;",
                             cn
@@ -456,7 +456,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     _ => self.emit("(void)self_;".to_string()),
                 }
             } else if od.kind == "class" {
-                let cn = self.cg.class_name(od);
+                let cn = self.cg.class_name(od.id, od);
                 self.emit(format!(
                     "{0}* self = ({0}*)self_; (void)self;",
                     cn
@@ -561,7 +561,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                 probe, limit
             ));
         }
-        let cn = self.cg.class_name(d);
+        let cn = self.cg.class_name(d.id, d);
         self.emit(format!("{0}* self = ({0}*)self_; (void)self;", cn));
         // C++ 风格初始化列表 `: Base(args)`：在构造函数体执行前，先调用直接父类构造函数。
         // 生成 `ParentClass__init_ctorName((void*)self, args...);`。
@@ -577,7 +577,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
                     .next()
                     .cloned()
                     .unwrap_or_else(|| ptd.name.clone());
-                let parent_cname = self.cg.class_name(ptd);
+                let parent_cname = self.cg.class_name(ptd.id, ptd);
                 // ptd 对 self.cg.s 的不可变借用在此结束，随后 self.gen 需要可变借用 self
                 let mut parts = vec!["(void*)self".to_string()];
                 for arg in args {
@@ -785,7 +785,7 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
         match &**ty {
             TyS::Named(crate::types::DefId::Id(d), _) => {
                 let td = &self.cg.s.typedefs[*d as usize];
-                let class_name = self.cg.class_name(td);
+                let class_name = self.cg.class_name(td.id, td);
                 let vt_ty = format!("{}_VT", class_name);
                 let mut args = vec![format!("(void*){}", ptr)];
                 args.extend(extra_args.iter().map(|s| s.to_string()));
