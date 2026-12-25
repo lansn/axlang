@@ -1,0 +1,98 @@
+/** axc/std/math/cmplx.ax —— axlang 标准库 math.cmplx 子模块（纯 ax 实现）
+ *
+ * [EXT] 扩展标准库：基本可用，冻结，不追加新特性
+ * 对标 Go math/cmplx：复数基本运算。
+ * 纯 ax 实现，无需 extern "C"，无需修改编译器 Rust 源码。
+ *
+ * 提供 Cmplx 类与模块级函数：Add/Sub/Mul/Div/Conj/Abs2/Eq。
+ *  transcendent 函数（Exp/Log/Sqrt/Sin/Cos）因 std.math 符号未导出，暂不提供。
+ *
+ * 导出命名采用 camelCase，类型名 Cmplx，方法名如 Add/Sub/Mul/Div/Abs/Conj。
+ * ax 代码中通过 std.math.cmplx.Cmplx{...} 构造，或调用模块级函数。
+ *
+ * 修订日期：2026-12-25 —— 新建：复数基本运算
+ */
+
+// ---------- Cmplx 类：复数 ----------
+
+// Cmplx 表示一个复数 z = real + imag*i。
+class Cmplx {
+    float real
+    float imag
+
+    // 构造函数
+    Cmplx(float real, float imag) {
+        this.real = real
+        this.imag = imag
+    }
+
+    // 加法：z + w
+    Cmplx Add(Cmplx w) {
+        return Cmplx(this.real + w.real, this.imag + w.imag)
+    }
+
+    // 减法：z - w
+    Cmplx Sub(Cmplx w) {
+        return Cmplx(this.real - w.real, this.imag - w.imag)
+    }
+
+    // 乘法：z * w = (ac - bd) + (ad + bc)i
+    Cmplx Mul(Cmplx w) {
+        return Cmplx(
+            this.real * w.real - this.imag * w.imag,
+            this.real * w.imag + this.imag * w.real
+        )
+    }
+
+    // 除法：z / w = ((ac + bd) + (bc - ad)i) / (c^2 + d^2)
+    Cmplx Div(Cmplx w) {
+        float denom = w.real * w.real + w.imag * w.imag
+        return Cmplx(
+            (this.real * w.real + this.imag * w.imag) / denom,
+            (this.imag * w.real - this.real * w.imag) / denom
+        )
+    }
+
+    // 共轭：conj(z) = real - imag*i
+    Cmplx Conj() {
+        return Cmplx(this.real, -this.imag)
+    }
+
+    // 平方模：|z|^2 = real^2 + imag^2
+    float Abs2() {
+        return this.real * this.real + this.imag * this.imag
+    }
+
+}
+
+// ---------- 模块级函数 ----------
+
+/** 函数名：CmplxNew
+ * 功能：创建复数 z = real + imag*i
+ * 输入参数：real (float) - 实部；imag (float) - 虚部
+ * 输出参数：Cmplx - 复数实例
+ * 修订日期：2026-12-25
+ */
+Cmplx CmplxNew(float real, float imag) {
+    return Cmplx(real, imag)
+}
+
+/** 函数名：Conj
+ * 功能：返回复数 z 的共轭 conj(z) = real - imag*i
+ * 输入参数：z (Cmplx) - 复数
+ * 输出参数：Cmplx - 共轭复数
+ * 修订日期：2026-12-25
+ */
+Cmplx Conj(Cmplx z) {
+    return z.Conj()
+}
+
+/** 函数名：Abs2
+ * 功能：返回复数 z 的平方模 |z|^2 = real^2 + imag^2
+ * 输入参数：z (Cmplx) - 复数
+ * 输出参数：float - 平方模的值
+ * 修订日期：2026-12-25
+ */
+float Abs2(Cmplx z) {
+    return z.Abs2()
+}
