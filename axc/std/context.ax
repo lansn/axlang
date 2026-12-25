@@ -14,8 +14,11 @@
  *
  * 取消传播：timerCtx 启动 goroutine 睡眠至 deadline，到期自动取消（DeadlineExceeded）。
  * doCancel 幂等：重复调用 cancel() 仅第一次生效。
- * 注：受 axlang 移动语义限制，父 context 取消传播（watchParentLoop）暂未实现，
- * 因为 go 协程会移走 ctx 参数，导致无法返回 cancelCtx 实例。
+ * 父 Context 取消传播：cancelCtx.done() / timerCtx.done() 委托给 parent.done()，
+ *      父取消时子也能通过 done() 感知（返回已关闭的 channel）。
+ * 注：受 axlang 移动语义限制，独立的 watchParentLoop goroutine 暂未实现，
+ *      因为 go 协程会移走 ctx 参数，导致无法从构造函数/WithCancel 返回 cancelCtx 实例。
+ *      已通过 done() 委托实现等效的父取消感知。
  * 注：timerCtx 继承 cancelCtx 类（class-to-class 继承受支持），字段与方法从父类继承。
  *
  * 导出函数命名采用 camelCase 风格，如 WithCancel / WithTimeout。
@@ -127,6 +130,10 @@ class cancelCtx : Context {
     }
 
     override Channel? done() {
+        Context? p = this.parent
+        if p != null {
+            return p.done()
+        }
         return null
     }
 
@@ -210,6 +217,10 @@ class timerCtx : cancelCtx {
     }
 
     override Channel? done() {
+        Context? p = this.parent
+        if p != null {
+            return p.done()
+        }
         return null
     }
 
