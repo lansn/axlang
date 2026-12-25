@@ -6,6 +6,8 @@
  * 需要在 axc.toml / 发行包中链接 libsqlite3（HAVE_SQLITE3）；未安装 SQLite 开发库时
  * 所有函数返回错误码/空，不崩溃。
  *
+ * link_deps: [{"lib": "sqlite3", "dirs": ["/usr/lib", "/usr/local/lib"]}]
+ *
  * 句柄约定：db/stmt 均以 int 作为 opaque 句柄（底层 sqlite3* / sqlite3_stmt*）。
  * 步进返回码：100=有数据行，101=无更多数据，负值=错误。
  * 其他函数返回码：0=成功，-1=失败。

@@ -8,6 +8,7 @@
 //
 // 注意：本模块需要链接 zlib（-lz），使用前请确保系统已安装 zlib 开发库。
 // 若系统未安装 zlib，compress/decompress 将返回空数组或错误码。
+// link_deps: ["z"]
 
 extern "C" {
     /* DEFLATE 压缩与解压（zlib，RFC 1951） */

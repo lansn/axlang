@@ -9,6 +9,7 @@
 //
 // 导出函数命名采用 camelCase 风格，如 ctxNew / connect / send / recv / close。
 // ax 代码中通过 std.crypto.tls.connect(...) 调用模块级函数。
+// link_deps: ["ssl", "crypto"]
 
 extern "C" {
     /* axrt_tls 原语（axc/rtc/tls/axrt_tls.c） */

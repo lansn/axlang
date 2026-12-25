@@ -12,8 +12,9 @@ use std::collections::HashSet;
 use std::fs;
 use std::hash::{Hash, Hasher};
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+use serde_json::Value;
 
 /// 返回当前平台标识：win / linux / macos
 /// 用于确定 dist/obj/<platform>/lib/ 和 dist/obj/<platform>/rtc/ 下的 .o 文件路径。
@@ -1394,6 +1395,92 @@ SECTIONS
     )
 }
 
+/// 单个链接依赖项：库名（如 "crypto"）+ 可选的库搜索目录。
+/// 由标准库 .ax 源码头部的 `link_deps` 声明解析而来。
+#[derive(Clone, Debug)]
+struct LinkDep {
+    lib: String,
+    dirs: Vec<String>,
+}
+
+/// 从 .ax 源码内容中解析 `link_deps` 声明。
+/// 支持两种格式：
+///   // link_deps: ["ssl", "crypto"]
+///   // link_deps: [{"lib": "sqlite3", "dirs": ["/usr/lib", "/usr/local/lib"]}]
+/// 也匹配 JSDoc 内的 `* link_deps: ...` 行。
+fn parse_link_deps(source: &str) -> Vec<LinkDep> {
+    let mut deps = Vec::new();
+    for line in source.lines() {
+        let trimmed = line.trim();
+        let content = if let Some(rest) = trimmed.strip_prefix("// link_deps:") {
+            rest.trim()
+        } else if let Some(rest) = trimmed.strip_prefix("* link_deps:") {
+            rest.trim()
+        } else {
+            continue;
+        };
+        if let Ok(arr) = serde_json::from_str::<Vec<Value>>(content) {
+            for item in arr {
+                match item {
+                    Value::String(s) => {
+                        deps.push(LinkDep { lib: s, dirs: Vec::new() });
+                    }
+                    Value::Object(obj) => {
+                        let lib = obj
+                            .get("lib")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string();
+                        let dirs = obj
+                            .get("dirs")
+                            .and_then(|v| v.as_array())
+                            .map(|arr| {
+                                arr.iter()
+                                    .filter_map(|v| v.as_str().map(String::from))
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        if !lib.is_empty() {
+                            deps.push(LinkDep { lib, dirs });
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    deps
+}
+
+/// 收集标准库所有模块的 `link_deps` 声明。
+/// 从 axc/std/ 递归读取所有 .ax 源码，解析头部的 link_deps，
+/// 返回 模块短名 → link_deps 列表 的映射。
+fn collect_stdlib_link_deps() -> HashMap<String, Vec<LinkDep>> {
+    let mut result = HashMap::new();
+    let Some(std_src_dir) = find_std_src_dir() else { return result; };
+    let mut ax_files: Vec<PathBuf> = Vec::new();
+    collect_ax_files(&std_src_dir, &mut ax_files);
+    for ax_path in &ax_files {
+        let mod_name = match lib_mod_name(ax_path, &std_src_dir) {
+            Some(n) => n,
+            None => continue,
+        };
+        let short_name = mod_name
+            .strip_prefix("std.")
+            .unwrap_or(&mod_name)
+            .replace('.', "_");
+        let src = match fs::read_to_string(ax_path) {
+            Ok(s) => s,
+            Err(_) => continue,
+        };
+        let deps = parse_link_deps(&src);
+        if !deps.is_empty() {
+            result.insert(short_name, deps);
+        }
+    }
+    result
+}
+
 /// 多文件编译：将多个 C 源码分别编译为独立的 {stem}.o（带 hash 缓存），
 /// 然后全部与 axrt / 标准库 .o 一起链接。
 pub fn compile_multi_c_files(
@@ -1730,6 +1817,31 @@ pub fn compile_multi_c_files(
     }
     lib_objs.sort();
 
+    // --- link_deps：从标准库 .ax 源码头部解析 link_deps，按需透传 -L / -l ---
+    let std_link_deps = collect_stdlib_link_deps();
+    let mut link_deps_dirs: Vec<String> = Vec::new();
+    let mut link_deps_libs: Vec<String> = Vec::new();
+    let mut seen_dep_libs: HashSet<String> = HashSet::new();
+    for obj in &lib_objs {
+        let fname = obj.file_name().unwrap().to_string_lossy().to_string();
+        let stem = Path::new(&fname)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("");
+        if let Some(mod_name) = stem_to_mod.get(stem) {
+            if let Some(deps) = std_link_deps.get(*mod_name) {
+                for dep in deps {
+                    for d in &dep.dirs {
+                        link_deps_dirs.push(format!("-L{}", d));
+                    }
+                    if seen_dep_libs.insert(dep.lib.clone()) {
+                        link_deps_libs.push(format!("-l{}", dep.lib));
+                    }
+                }
+            }
+        }
+    }
+
     // 确定用户项目目录：取第一个源文件的父目录作为项目根，缓存写入其下的 obj/ 子目录
     // 规范为绝对路径，避免 gcc 在 workdir 中运行时相对路径解析错误
     let project_dir = std::path::Path::new(&srcs[0].1)
@@ -1904,6 +2016,10 @@ pub fn compile_multi_c_files(
     for d in link_cfg.dirs.iter().chain(opts.link_dirs.iter()) {
         cmd.arg(format!("-L{}", d));
     }
+    // link_deps 声明的库搜索目录（来自标准库模块头部）
+    for d in &link_deps_dirs {
+        cmd.arg(d.as_str());
+    }
 
     // freestanding 模式：添加 -nostdlib -ffreestanding 及链接器脚本
     if opts.freestanding {
@@ -1991,6 +2107,10 @@ pub fn compile_multi_c_files(
     // 置于所有对象与内建库之后——gcc 按出现顺序解析符号，依赖内建库的用户库必须在 -lm/-lgcc 之后
     for l in link_cfg.libs.iter().chain(opts.link_libs.iter()) {
         cmd.arg(format!("-l{}", l));
+    }
+    // link_deps 声明的库（来自标准库模块头部），置于用户 -l 之后，确保内建库优先
+    for l in &link_deps_libs {
+        cmd.arg(l.as_str());
     }
     for a in link_cfg.args.iter().chain(opts.link_args.iter()) {
         cmd.arg(a);

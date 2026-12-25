@@ -7,6 +7,7 @@
 // ax 代码中通过 std.crypto.aes.encrypt(...) 调用模块级函数。
 //
 // 注意：本模块需要链接密码库（如 -lssl -lcrypto），使用前请确保系统已安装 OpenSSL 开发库。
+// link_deps: ["ssl", "crypto"]
 
 extern "C" {
     /* AES 加密解密（FIPS 197，支持 128/192/256 位密钥） */

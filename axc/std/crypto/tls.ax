@@ -8,6 +8,8 @@
  *
  * 句柄约定：ctx/ssl 均以 int 作为 opaque 句柄（底层 SSL_CTX* / ax_tls_conn*）。
  *
+ * link_deps: ["ssl", "crypto"]
+ *
  * 导出函数命名采用 camelCase 风格，如 ctxNew / connect / send / recv / close。
  * ax 代码中通过 std.crypto.tls.connect(...) 调用模块级函数。
  *
