@@ -1,0 +1,189 @@
+/** axc/std/net/smtp.ax —— axlang 标准库 net.smtp 子模块（ax 语法源码，纯 ax 实现）
+
+ * [EXT] 扩展标准库：基本可用，冻结，不追加新特性
+ *
+ * 对标 Go net/smtp：SMTP 客户端，提供邮件发送功能。
+ * 依赖 std.net.socket 的 TCP Socket 原语建立连接，
+ * 依赖 std.net.mail 的 Address/Message 类构造邮件。
+ *
+ * 纯 ax 实现，extern "C" 仅通过 std.net.socket 间接依赖 C 原语。
+ * 无需修改编译器 Rust 源码。
+ *
+ * 导出函数命名采用 camelCase 风格，如 dial / sendMail / send。
+ * ax 代码中通过 std.net.smtp.xxx(...) 调用模块级函数。
+ *
+ * 修订日期：2026-12-25 —— 新建：SMTP 客户端
+ */
+
+import std.net.socket
+import std.net.mail
+import std.string
+
+// ---------- 常量 ----------
+
+const SmtpDefaultPort = 25
+
+// ---------- Client 类：SMTP 客户端 ----------
+
+// Client 表示 SMTP 客户端连接。
+class Client {
+    int sock
+    string host
+
+    // 构造函数
+    Client(int sock, string host) {
+        this.sock = sock
+        this.host = host
+    }
+
+    // 函数名：command
+    // 功能：发送 SMTP 命令并读取响应，返回响应码（前 3 位数字）
+    // 输入参数：cmd (string) - SMTP 命令（含 \r\n）
+    // 输出参数：int - 响应码（如 250，失败返回 -1）
+    int command(string cmd) {
+        int n = std.net.socket.send(this.sock, cmd)
+        if n <= 0 {
+            return -1
+        }
+        string resp = std.net.socket.recv(this.sock, 1024, 5000)
+        if resp == "" {
+            return -1
+        }
+        // 提取前 3 位字符作为响应码
+        string codeStr = std.string.slice(resp, 0, 3)
+        int code = 0
+        if std.string.startsWith(codeStr, "2") {
+            code = 200
+        } else if std.string.startsWith(codeStr, "3") {
+            code = 300
+        } else if std.string.startsWith(codeStr, "4") {
+            code = 400
+        } else if std.string.startsWith(codeStr, "5") {
+            code = 500
+        }
+        return code
+    }
+
+    // 函数名：sendMail
+    // 功能：发送邮件
+    // 输入参数：from (string) - 发件人地址；to (Address[]) - 收件人列表；msg (Message) - 邮件消息
+    // 输出参数：int - 0 表示成功，非 0 表示失败
+    int sendMail(string from, Address[] to, Message msg) {
+        // HELO
+        int code = this.command("HELO " + this.host + "\r\n")
+        if code < 200 || code >= 300 {
+            return 1
+        }
+        // MAIL FROM
+        code = this.command("MAIL FROM:<" + from + ">\r\n")
+        if code < 200 || code >= 300 {
+            return 2
+        }
+        // RCPT TO
+        int i = 0
+        for i < to.len() {
+            code = this.command("RCPT TO:<" + to[i].addr + ">\r\n")
+            if code < 200 || code >= 300 {
+                return 3
+            }
+            i = i + 1
+        }
+        // DATA
+        code = this.command("DATA\r\n")
+        if code < 300 || code >= 400 {
+            return 4
+        }
+        // 构造邮件内容（头部 + 正文）
+        string data = ""
+        // 简化：直接使用 msg.body 作为完整内容
+        data = msg.body
+        // 发送数据
+        int n = std.net.socket.send(this.sock, data + "\r\n.\r\n")
+        if n <= 0 {
+            return 5
+        }
+        // 读取 DATA 响应（空命令仅用于读取）
+        code = this.command("")
+        if code < 200 || code >= 300 {
+            return 6
+        }
+        // QUIT
+        this.command("QUIT\r\n")
+        return 0
+    }
+
+    // 函数名：Close
+    // 功能：关闭连接
+    // 输出参数：void
+    void Close() {
+        std.net.socket.close(this.sock)
+    }
+}
+
+// ---------- 便捷函数 ----------
+
+// 函数名：dial
+// 功能：连接到 SMTP 服务器
+// 输入参数：addr (string) - "host:port" 格式的地址
+// 输出参数：Client - SMTP 客户端；连接失败时 sock 为 -1
+Client dial(string addr) {
+    // 解析 host:port
+    int colonIdx = -1
+    int i = 0
+    int n = addr.len()
+    for i < n {
+        if addr[i] == ":" {
+            colonIdx = i
+            break
+        }
+        i = i + 1
+    }
+    string host = addr
+    int port = SmtpDefaultPort
+    if colonIdx >= 0 {
+        host = std.string.slice(addr, 0, colonIdx)
+        string portStr = std.string.slice(addr, colonIdx + 1, n)
+        port = 0
+        int j = 0
+        for j < portStr.len() {
+            // 字符转数字：通过 startsWith 判断范围（axlang 无字符运算）
+            string ch = std.string.slice(portStr, j, j + 1)
+            if std.string.startsWith(ch, "0") { port = port * 10 + 0 }
+            else if std.string.startsWith(ch, "1") { port = port * 10 + 1 }
+            else if std.string.startsWith(ch, "2") { port = port * 10 + 2 }
+            else if std.string.startsWith(ch, "3") { port = port * 10 + 3 }
+            else if std.string.startsWith(ch, "4") { port = port * 10 + 4 }
+            else if std.string.startsWith(ch, "5") { port = port * 10 + 5 }
+            else if std.string.startsWith(ch, "6") { port = port * 10 + 6 }
+            else if std.string.startsWith(ch, "7") { port = port * 10 + 7 }
+            else if std.string.startsWith(ch, "8") { port = port * 10 + 8 }
+            else if std.string.startsWith(ch, "9") { port = port * 10 + 9 }
+            j = j + 1
+        }
+    }
+    int sock = std.net.socket.connect(host, port, 10000)
+    if sock < 0 {
+        return Client(-1, host)
+    }
+    // 读取欢迎消息
+    string resp = std.net.socket.recv(sock, 1024, 10000)
+    if resp == "" {
+        std.net.socket.close(sock)
+        return Client(-1, host)
+    }
+    return Client(sock, host)
+}
+
+// 函数名：send
+// 功能：发送邮件便捷函数（连接、发送、断开）
+// 输入参数：addr (string) - SMTP 服务器地址；from (string) - 发件人；to (Address[]) - 收件人列表；msg (Message) - 邮件消息
+// 输出参数：int - 0 表示成功，非 0 表示失败
+int send(string addr, string from, Address[] to, Message msg) {
+    Client c = dial(addr)
+    if c.sock < 0 {
+        return 1
+    }
+    int rc = c.sendMail(from, to, msg)
+    c.Close()
+    return rc
+}
