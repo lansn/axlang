@@ -1,0 +1,81 @@
+/** axc/std/mime/multipart.ax —— axlang 标准库 mime.multipart 子模块（纯 ax 实现）
+ *
+ * [EXT] 扩展标准库：基本可用，冻结，不追加新特性
+ * 对标 Go mime/multipart：多部分 MIME 消息构造。
+ * 纯 ax 实现，无需 extern "C"，无需修改编译器 Rust 源码。
+ *
+ * 导出命名采用 camelCase，类型名 Writer，方法如 CreatePart / Close / FormDataContentType。
+ * ax 代码中通过 std.mime.multipart.NewWriter(...) 调用。
+ *
+ * 修订日期：2026-12-25 —— 新建：multipart 消息构造
+ */
+
+import std.string
+
+// ---------- 常量 ----------
+
+const multipartDefaultBoundary = "----------axlang-mime-boundary"
+
+// ---------- Writer 类：multipart 写入器 ----------
+
+// Writer 构造 multipart 消息。
+class Writer {
+    string boundary
+    string content
+    int partCount
+
+    // 构造函数：boundary 可为空，自动生成默认值
+    Writer(string boundary) {
+        if boundary == "" {
+            this.boundary = multipartDefaultBoundary
+        } else {
+            this.boundary = boundary
+        }
+        this.content = ""
+        this.partCount = 0
+    }
+
+    // 创建一个新部分，返回该部分的内容写入缓冲（字符串，供调用者填充）
+    // 调用者应将返回的字符串设置为部分内容，再调用 ClosePart 完成
+    // 简化：CreatePart 直接追加分隔符头部，返回当前内容长度作为占位
+    int CreatePart(string contentType) {
+        if this.partCount > 0 {
+            this.content = this.content + "\r\n"
+        }
+        this.content = this.content + "--" + this.boundary + "\r\n"
+        if contentType != "" {
+            this.content = this.content + "Content-Type: " + contentType + "\r\n"
+        }
+        this.content = this.content + "\r\n"
+        this.partCount = this.partCount + 1
+        return this.content.len()
+    }
+
+    // 写入当前部分的内容（追加到 content 末尾）
+    void WritePart(string data) {
+        this.content = this.content + data
+    }
+
+    // 完成消息，追加最终分隔符
+    string Close() {
+        this.content = this.content + "\r\n--" + this.boundary + "--\r\n"
+        return this.content
+    }
+
+    // 返回 Content-Type 头部值（含 boundary）
+    string ContentType() {
+        return "multipart/mixed; boundary=" + this.boundary
+    }
+}
+
+// ---------- 模块级函数 ----------
+
+/** 函数名：NewWriter
+ * 功能：创建 multipart 写入器
+ * 输入参数：boundary (string) - 分隔符，空字符串表示自动生成
+ * 输出参数：Writer - 写入器实例
+ * 修订日期：2026-12-25
+ */
+Writer NewWriter(string boundary) {
+    return Writer(boundary)
+}

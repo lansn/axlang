@@ -1,0 +1,119 @@
+/** axc/std/mime/quotedprintable.ax —— axlang 标准库 mime.quotedprintable 子模块（纯 ax 实现）
+ *
+ * [EXT] 扩展标准库：基本可用，冻结，不追加新特性
+ * 对标 Go mime/quotedprintable：可打印引用编码（Quoted-Printable，RFC 2045）。
+ * 纯 ax 实现，无需 extern "C"，无需修改编译器 Rust 源码。
+ *
+ * 导出函数命名采用 camelCase，如 Encode / Decode。
+ * ax 代码中通过 std.mime.quotedprintable.Encode(...) 调用模块级函数。
+ *
+ * 修订日期：2026-12-25 —— 新建：quoted-printable 编解码
+ */
+
+import std.string
+
+// ---------- 常量 ----------
+
+const qpHexDigits = "0123456789ABCDEF"
+
+// ---------- 模块级函数 ----------
+
+/** 函数名：Encode
+ * 功能：对字符串进行 Quoted-Printable 编码
+ * 输入参数：s (string) - 待编码字符串
+ * 输出参数：string - 编码后的字符串
+ * 修订日期：2026-12-25
+ */
+string Encode(string s) {
+    string result = ""
+    int n = s.len()
+    int i = 0
+    for i < n {
+        string ch = s[i]
+        int code = s.codepointAt(i) ?? 0  // 取字符码值（ASCII）
+        // 可打印字符（空格除末尾，制表符）直接输出
+        if (code == 32 || code == 9) {
+            // 空格或制表符：如果是行末空格，需编码；这里简化处理，直接输出
+            result = result + ch
+        } else if code >= 33 && code <= 126 && code != 61 {
+            // 可打印 ASCII（除等号外）直接输出
+            result = result + ch
+        } else {
+            // 需编码：=XX 形式
+            result = result + "="
+            result = result + _hexDigit((code >> 4) & 0x0F)
+            result = result + _hexDigit(code & 0x0F)
+        }
+        i = i + 1
+    }
+    return result
+}
+
+/** 函数名：Decode
+ * 功能：对 Quoted-Printable 编码的字符串进行解码
+ * 输入参数：s (string) - 待解码字符串
+ * 输出参数：string - 解码后的字符串
+ * 修订日期：2026-12-25
+ */
+string Decode(string s) {
+    string result = ""
+    int n = s.len()
+    int i = 0
+    for i < n {
+        string ch = s[i]
+        if ch == "=" && i + 2 < n {
+            string h1 = s[i + 1]
+            string h2 = s[i + 2]
+            int v1 = _hexValue(h1)
+            int v2 = _hexValue(h2)
+            if v1 >= 0 && v2 >= 0 {
+                int code = (v1 << 4) | v2
+                // 转回字符（简化：仅处理 ASCII 码点）
+                result = result + _chr(code)
+                i = i + 3
+                continue
+            }
+        }
+        result = result + ch
+        i = i + 1
+    }
+    return result
+}
+
+// ---------- 内部辅助 ----------
+
+string _hexDigit(int val) {
+    if val < 10 {
+        return _chr(48 + val)  // '0'-'9'
+    }
+    return _chr(55 + val)      // 'A'-'F'
+}
+
+int _hexValue(string ch) {
+    if ch == "0" { return 0 }
+    if ch == "1" { return 1 }
+    if ch == "2" { return 2 }
+    if ch == "3" { return 3 }
+    if ch == "4" { return 4 }
+    if ch == "5" { return 5 }
+    if ch == "6" { return 6 }
+    if ch == "7" { return 7 }
+    if ch == "8" { return 8 }
+    if ch == "9" { return 9 }
+    if ch == "A" || ch == "a" { return 10 }
+    if ch == "B" || ch == "b" { return 11 }
+    if ch == "C" || ch == "c" { return 12 }
+    if ch == "D" || ch == "d" { return 13 }
+    if ch == "E" || ch == "e" { return 14 }
+    if ch == "F" || ch == "f" { return 15 }
+    return -1
+}
+
+// 将码点转为单字符字符串（辅助函数，避免直接调用 fromCodepoint 返回 result<string>）
+string _chr(int cp) {
+    try {
+        return string.fromCodepoint(cp)
+    } catch error e {
+        return ""
+    }
+}
