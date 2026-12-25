@@ -4208,9 +4208,8 @@ int ax_future_is_done(ax_future* f) {
 }
 
 void ax_future_complete(ax_future* f, const void* result, int64_t result_size) {
-    if (atomic_load(&f->done)) return;  /* 已完成，重复 complete 退化为空操作 */
+    if (atomic_load(&f->done)) return;
     if (result && result_size > 0 && result_size <= f->data_size) {
-        /* 将结果拷贝到用户数据区的头部（约定：结果紧跟在 ax_future 头之后） */
         memcpy(f->data, result, (size_t)result_size);
         f->result_size = result_size;
     }
@@ -4259,7 +4258,12 @@ void ax_sched_yield(ax_future* f) {
 
 void ax_sched_run(void) {
     while (ax_sched_ready_count > 0) {
-        ax_future* fut = ax_sched_ready[--ax_sched_ready_count];
+        /* FIFO：从队头取出，后续元素前移，避免父协程连续复调饿死子协程 */
+        ax_future* fut = ax_sched_ready[0];
+        for (int i = 1; i < ax_sched_ready_count; i++) {
+            ax_sched_ready[i - 1] = ax_sched_ready[i];
+        }
+        ax_sched_ready_count--;
         if (!fut) continue;
         if (fut->resume) {
             fut->resume(fut);
@@ -4269,9 +4273,11 @@ void ax_sched_run(void) {
 
 void ax_await(ax_future** f) {
     if (!f || !*f) return;
-    /* 非 async 上下文的阻塞等待：自旋 + 线程让渡。
-     * P4 阶段：若需与协程调度器协作，可在外层调用 ax_sched_run() 驱动就绪队列。 */
+    /* 非 async 上下文的阻塞等待：自旋 + 调度器驱动 + 线程让渡。
+     * ax_sched_run() 将就绪队列中的协程恢复执行，把嵌套 await 的 C 栈递归
+     * 转为调度器的 while 迭代，避免深度递归导致栈溢出。 */
     while (!ax_future_is_done(*f)) {
+        ax_sched_run();
         ax_yield_cpu();
     }
 }

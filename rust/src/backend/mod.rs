@@ -2255,7 +2255,7 @@ void Reset_Handler(void) {
                 self.pv(name)
             ));
         }
-        entry_body_lines.push(format!("{}__resume(fut);", cname));
+        entry_body_lines.push(format!("ax_sched_yield(fut);"));
         entry_body_lines.push("return fut;".to_string());
 
         let entry_fn = format!(
@@ -2300,7 +2300,6 @@ void Reset_Handler(void) {
             fg.ind = 2;
             fg.set_async_mode(true);
             fg.set_frame_ptr("f".to_string());
-            fg.await_resume_stage = stage_idx + 1;
             for sp in stage_stmts {
                 let saved_lines = std::mem::take(&mut fg.lines);
                 fg.stmt(sp);
@@ -2491,13 +2490,33 @@ void Reset_Handler(void) {
                         }
                     }
                 }
+                // for / unsafe 块内的局部变量也要能查出类型，与 collect_locals_from_stmts
+                // 的扫描范围保持一致；否则 async 帧字段会回退成 int64_t，导致
+                // `var f = async_fn()` 在 for 循环体内被误按整型处理。
+                crate::frontend::ast::Stmt::For { body, .. } => {
+                    if let Some(t) =
+                        self.find_local_ty_in_stmts(s, &body.stmts, name)
+                    {
+                        return Some(t);
+                    }
+                }
+                crate::frontend::ast::Stmt::Unsafe { body } => {
+                    if let Some(t) =
+                        self.find_local_ty_in_stmts(s, &body.stmts, name)
+                    {
+                        return Some(t);
+                    }
+                }
                 _ => {}
             }
         }
         None
     }
 
-    /// 按 await 表达式拆分函数体语句为多个 stage。每个 await 后的语句进入下一个 stage。
+    /// 按 await 表达式拆分函数体语句为多个 stage。
+    /// 每个包含 await 的语句独占一个 stage，避免 await 检查与 ax_future_result
+    /// 被困在同一 stage：若 await 挂起，stage 不前移，恢复后重新进入该 stage
+    /// 重新检查并读取结果，防止结果丢失。
     fn split_async_body_by_await(
         &self,
         body: &'a crate::frontend::ast::Block,
@@ -2508,9 +2527,13 @@ void Reset_Handler(void) {
 
         for sp in &body.stmts {
             let has_await = self.stmt_contains_await(sp);
-            current.push(sp);
             if has_await {
-                stages.push(std::mem::take(&mut current));
+                if !current.is_empty() {
+                    stages.push(std::mem::take(&mut current));
+                }
+                stages.push(vec![sp]);
+            } else {
+                current.push(sp);
             }
         }
         if !current.is_empty() {
@@ -4157,8 +4180,9 @@ void Reset_Handler(void) {
             "    ax_arr_push(&args, &s, (int64_t)sizeof(ax_str));".to_string(),
             "  }".to_string(),
             "  ax_os_set_args(&args);".to_string(),
-            format!("  int64_t rc = {};", call),
-            "  if (rc < 0) rc = 1;".to_string(),
+        format!("  int64_t rc = {};", call),
+        "  ax_sched_run();".to_string(),
+        "  if (rc < 0) rc = 1;".to_string(),
             "  if (rc > 255) rc = 255;".to_string(),
         ];
         if !cleanup.is_empty() {

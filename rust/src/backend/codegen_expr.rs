@@ -643,35 +643,54 @@ impl<'s, 'a, 'c> FnGen<'s, 'a, 'c> {
             ///   完成后通过 ax_future_result 拷贝结果到栈临时量并作为表达式值返回。
             Expr::Await { operand } => {
                 let f = self.gen(operand, None, false, false);
-                if self.async_mode {
-                    let inner_ty = self.ty_or_int(e.id);
-                    let is_void = matches!(&*inner_ty, TyS::Void);
-                    if !is_void {
-                        let result_temp = self.tmpn();
-                        let result_ct = self.cg.ct(&inner_ty);
+                let inner_ty = self.ty_or_int(e.id);
+                let is_void = matches!(&*inner_ty, TyS::Void);
+                if !is_void {
+                    let result_temp = self.tmpn();
+                    let result_ct = self.cg.ct(&inner_ty);
+                    self.emit(format!(
+                        "{} {} = {{0}};",
+                        result_ct, result_temp
+                    ));
+                    if self.async_mode {
                         self.emit(format!(
-                            "{} {} = {{0}};",
-                            result_ct, result_temp
-                        ));
-                        self.emit(format!(
-                            "if (!ax_future_is_done({})) {{ f->stage = {}; ax_sched_yield(fut); return; }}",
-                            f, self.await_resume_stage
+                            "if (!ax_future_is_done({})) {{ ax_sched_yield(fut); return; }}",
+                            f
                         ));
                         self.emit(format!(
                             "ax_future_result({}, &{});",
                             f, result_temp
                         ));
-                        result_temp
                     } else {
-                        // Future<Void>：无结果值，仅挂起等待完成
-                        self.emit(format!(
-                            "if (!ax_future_is_done({})) {{ f->stage = {}; ax_sched_yield(fut); return; }}",
-                            f, self.await_resume_stage
-                        ));
-                        "0".to_string()
+                        // 非 async 上下文：先阻塞等待 future 完成，再获取结果
+                        self.emit(format!("ax_await(&{});", f));
+                        match &*inner_ty {
+                            TyS::Int(..) => {
+                                self.emit(format!(
+                                    "ax_future_result_int({}, &{});",
+                                    f, result_temp
+                                ));
+                            }
+                            _ => {
+                                self.emit(format!(
+                                    "ax_future_result({}, &{});",
+                                    f, result_temp
+                                ));
+                            }
+                        }
                     }
+                    result_temp
                 } else {
-                    format!("ax_await(&{})", f)
+                    // Future<Void>：无结果值，仅等待完成
+                    if self.async_mode {
+                        self.emit(format!(
+                            "if (!ax_future_is_done({})) {{ ax_sched_yield(fut); return; }}",
+                            f
+                        ));
+                    } else {
+                        self.emit(format!("ax_await(&{});", f));
+                    }
+                    "0".to_string()
                 }
             }
             /// B2 `static_assert(cond, "msg")` 作为表达式：编译期断言已在 sema 中检查，

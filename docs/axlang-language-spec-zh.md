@@ -555,6 +555,71 @@ interface Drawable : Resizable {
 - 接口不能有构造函数（`E3032`）。
 - 接口支持默认方法体（`MethodSig.default_body`）。
 
+#### 接口长链示例（接口多级继承）
+
+接口可以多级 `extends`，形成 `A ← B ← C` 链。类只需声明实现最末端接口，sema 会递归展开整条 `extends` 链，要求类实现链上所有非默认方法；胖指针可沿链向上转（包括跨级直接上转）。
+
+```ax
+interface IA {
+    string tag();
+}
+
+interface IB : IA {        // B 继承 A
+    void stepB();
+}
+
+interface IC : IB {        // C 继承 B（间接继承 A）
+    void stepC();
+}
+
+// 类只声明实现 IC，但必须实现 IA、IB、IC 的所有非默认方法
+class Worker : IC {
+    string n;
+    Worker(string name) { this.n = name; }
+    string tag()  { return this.n; }
+    void stepB() { println(this.n + " stepB"); }
+    void stepC() { println(this.n + " stepC"); }
+}
+
+int main() {
+    IC w = Worker("w1");
+    w.stepC();          // 调用 C 自身方法
+    w.stepB();          // 继承链上 B 的方法
+    println(w.tag());   // 继承链上 A 的方法
+
+    IB b = w;           // IC -> IB 胖指针上转
+    b.stepB();
+    println(b.tag());
+
+    IA a = w;           // IC -> IA 跨级上转（通过 extends 链）
+    println(a.tag());
+
+    return 0;
+}
+```
+
+预期输出：
+
+```
+w1 stepC
+w1 stepB
+w1
+w1 stepB
+w1
+w1
+```
+
+关键语义：
+
+| 场景 | 行为 |
+|------|------|
+| `interface IC : IB` + `interface IB : IA` | 接口 `extends` 链，可多级 |
+| `class Worker : IC` 只写了 IC | 编译器通过 `all_iface_methods` 递归展开 `IC → IB → IA`，要求 `Worker` 实现 `tag()`、`stepB()`、`stepC()` 三者 |
+| `IC w = ...` → `IB b = w` | 胖指针上转，走 `iface_upcast`，`vt` 指向对应 shim 虚表 |
+| `IC w = ...` → `IA a = w` | 跨级上转（跨两层 extends），同样允许 |
+| 缺少某个链上方法 | 报 **E3019** “类 `{0}` 没有实现 interface 方法 `{1}`” |
+| `interface` 写构造函数 | 报 **E3032** “interface 不能有构造函数” |
+
 #### 3.2.8 外部函数（FFI）
 
 ```ax

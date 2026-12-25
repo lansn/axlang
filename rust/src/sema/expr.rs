@@ -657,18 +657,9 @@ impl<'a> Sema<'a> {
                 r
             }
             /// P6 异步编程：`await expr`，操作数必须是 `Future<T>`，结果为 `T`。
-            /// `await` 只能出现在 `async` 函数体内（由 check_async_fn 在函数体层校验）。
+            /// `await` 可在任何函数体内使用：在 async 函数内生成协程挂起，
+            /// 在非 async 上下文（如 int main()）生成阻塞等待 `ax_await(&future)`。
             Expr::Await { operand } => {
-                if !self.in_async {
-                    self.err(
-                        "E4001",
-                        &e.tok,
-                        "文稿 14.2",
-                        "`await` 只能在 `async` 函数体内使用",
-                        &[],
-                    );
-                    return t_int();
-                }
                 let ft = self.check_expr(operand, None);
                 match &*ft {
                     TyS::Future(inner) => inner.clone(),
