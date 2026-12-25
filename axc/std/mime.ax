@@ -1,0 +1,89 @@
+/** axc/std/mime.ax —— axlang 标准库 mime 模块（ax 语法源码）
+ *
+ * [EXT] 扩展标准库：基本可用，冻结，不追加新特性
+ * 对标 Go mime：MIME 类型与文件扩展名的互查。
+ * 纯 ax 实现，无需 extern "C"，无需修改编译器 Rust 源码。
+ *
+ * 导出函数命名采用 camelCase，如 TypeByExtension / ExtensionsByType。
+ * ax 代码中通过 std.mime.TypeByExtension(...) 调用模块级函数。
+ *
+ * 注意：扩展名参数应传小写形式（如 ".html"）。大写扩展名请先转小写再传入。
+ *
+ * 修订日期：2026-12-25 —— 新建：MIME 类型查表（顶级模块）
+ */
+
+// ---------- 模块级函数 ----------
+
+/** 函数名：TypeByExtension
+ * 功能：根据文件扩展名查找对应的 MIME 类型
+ * 输入参数：ext (string) - 文件扩展名（如 ".html" 或 "html"，建议小写）
+ * 输出参数：string - MIME 类型字符串，未找到返回 ""
+ * 修订日期：2026-12-25
+ */
+string TypeByExtension(string ext) {
+    string key = ext
+    // 统一加前导点
+    if key.len() > 0 {
+        string first = key[0]
+        if first != "." {
+            key = "." + key
+        }
+    }
+    return _mimeLookup(key)
+}
+
+/** 函数名：ExtensionsByType
+ * 功能：根据 MIME 类型查找对应的文件扩展名（返回首个匹配）
+ * 输入参数：typ (string) - MIME 类型字符串（如 "text/html"）
+ * 输出参数：string - 扩展名（含点，如 ".html"），未找到返回 ""
+ * 修订日期：2026-12-25
+ */
+string ExtensionsByType(string typ) {
+    return _extLookup(typ)
+}
+
+// ---------- 内部辅助 ----------
+
+string _mimeLookup(string key) {
+    if key == ".html" || key == ".htm" { return "text/html" }
+    if key == ".css" { return "text/css" }
+    if key == ".js" { return "application/javascript" }
+    if key == ".json" { return "application/json" }
+    if key == ".txt" { return "text/plain" }
+    if key == ".xml" { return "application/xml" }
+    if key == ".png" { return "image/png" }
+    if key == ".jpg" || key == ".jpeg" { return "image/jpeg" }
+    if key == ".gif" { return "image/gif" }
+    if key == ".svg" { return "image/svg+xml" }
+    if key == ".pdf" { return "application/pdf" }
+    if key == ".zip" { return "application/zip" }
+    if key == ".tar" { return "application/x-tar" }
+    if key == ".gz" { return "application/gzip" }
+    if key == ".mp3" { return "audio/mpeg" }
+    if key == ".wav" { return "audio/wav" }
+    if key == ".mp4" { return "video/mp4" }
+    if key == ".csv" { return "text/csv" }
+    return ""
+}
+
+string _extLookup(string typ) {
+    if typ == "text/html" { return ".html" }
+    if typ == "text/css" { return ".css" }
+    if typ == "application/javascript" { return ".js" }
+    if typ == "application/json" { return ".json" }
+    if typ == "text/plain" { return ".txt" }
+    if typ == "application/xml" { return ".xml" }
+    if typ == "image/png" { return ".png" }
+    if typ == "image/jpeg" { return ".jpg" }
+    if typ == "image/gif" { return ".gif" }
+    if typ == "image/svg+xml" { return ".svg" }
+    if typ == "application/pdf" { return ".pdf" }
+    if typ == "application/zip" { return ".zip" }
+    if typ == "application/x-tar" { return ".tar" }
+    if typ == "application/gzip" { return ".gz" }
+    if typ == "audio/mpeg" { return ".mp3" }
+    if typ == "audio/wav" { return ".wav" }
+    if typ == "video/mp4" { return ".mp4" }
+    if typ == "text/csv" { return ".csv" }
+    return ""
+}
