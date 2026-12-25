@@ -4244,25 +4244,28 @@ void ax_future_result_int(ax_future* f, int64_t* out) {
  * - ax_sched_run()：从就绪队列取出 future 并调用其 resume 函数继续执行。
  * 适用于 async/await 上下文：当 await 子 future 未完成时，挂起当前协程，
  * 调度器切换到其他就绪协程，避免阻塞 OS 线程。 */
-#define AX_SCHED_READY_MAX 128
+#define AX_SCHED_READY_MAX 4096
 static ax_future* ax_sched_ready[AX_SCHED_READY_MAX];
-static int ax_sched_ready_count = 0;
+static int ax_sched_ready_head = 0;   /* 环形队列头下标 */
+static int ax_sched_ready_count = 0;  /* 当前元素数 */
 
 void ax_sched_yield(ax_future* f) {
     if (!f) return;
     if (ax_sched_ready_count < AX_SCHED_READY_MAX) {
-        ax_sched_ready[ax_sched_ready_count++] = f;
+        int tail = (ax_sched_ready_head + ax_sched_ready_count) % AX_SCHED_READY_MAX;
+        ax_sched_ready[tail] = f;
+        ax_sched_ready_count++;
+    } else {
+        ax_sched_ready[ax_sched_ready_head] = f;
+        ax_sched_ready_head = (ax_sched_ready_head + 1) % AX_SCHED_READY_MAX;
     }
-    /* 队列已满时丢弃，调度器继续处理已入队的 future */
 }
 
 void ax_sched_run(void) {
     while (ax_sched_ready_count > 0) {
-        /* FIFO：从队头取出，后续元素前移，避免父协程连续复调饿死子协程 */
-        ax_future* fut = ax_sched_ready[0];
-        for (int i = 1; i < ax_sched_ready_count; i++) {
-            ax_sched_ready[i - 1] = ax_sched_ready[i];
-        }
+        /* 环形队列出队：O(1)，无需整体元素前移 */
+        ax_future* fut = ax_sched_ready[ax_sched_ready_head];
+        ax_sched_ready_head = (ax_sched_ready_head + 1) % AX_SCHED_READY_MAX;
         ax_sched_ready_count--;
         if (!fut) continue;
         if (fut->resume) {
