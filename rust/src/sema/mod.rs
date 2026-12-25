@@ -1111,14 +1111,18 @@ impl<'a> Sema<'a> {
     /// 最后一档是"`import catalog.product` 之后直接写 `Product`"，
     /// 与 `catalog.product.Product` / 末段短名 `product.Product` 三者等价。
     pub(crate) fn lookup_type_name(&mut self, name: &str, tok: &Tok) -> Option<u32> {
-        let hit = self.types.get(name);
-        if let Some(&d) = hit {
-            return Some(d);
-        }
+        // 先查当前模块的限定名（`cur_mod_prefix__name`），使同一工程中不同模块的
+        // 同名类型（如 crypto/cipher.Block 与 encoding/pem.Block）各自归属，
+        // 避免入口模块的裸名 `Block` 抢夺其他模块的解析。裸名作为后备，
+        // 供入口模块自身及不限定模块的裸名类型引用使用。
         if let Some(p) = self.cur_mod_prefix.clone() {
             if let Some(&d) = self.types.get(&format!("{}__{}", p, name)) {
                 return Some(d);
             }
+        }
+        let hit = self.types.get(name);
+        if let Some(&d) = hit {
+            return Some(d);
         }
         if let Some(c) = self.named_import_canon(name, tok) {
             if let Some(&d) = self.types.get(&format!("{}__{}", c, name)) {
