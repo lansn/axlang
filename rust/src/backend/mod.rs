@@ -863,7 +863,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                             _ => {}
                         }
                         if d.kind == "class" {
-                            format!("{}*", self.class_name(&d))
+                            format!("{}*", self.class_name(d.id, &d))
                         } else if d.kind == "interface" {
                             // interface 是胖指针 { obj, vt }（GAP #13）；泛型实例按类型实参单态化
                             //（如 `Iface_I_g_int`，与 `build_iface_vtables` 的结构体类名保持一致）
@@ -872,7 +872,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                             // enum 在 C 层为 uint32_t，无 typedef
                             "uint32_t".to_string()
                         } else {
-                            self.struct_name(&d)
+                            self.struct_name(d.id, &d)
                         }
                     }
                 }
@@ -883,7 +883,8 @@ impl<'s, 'a> CodeGen<'s, 'a> {
 
     /// 将类 typedef 映射为 C 类型名。若类是可擦除泛型实例（GTS），返回共享名（如 `Box_ref`）；
     /// 否则返回模板名（泛型模板追加 `_g` 后缀，如 `Box_g`），普通类返回原名。
-    pub fn class_name(&self, d: &TypeDef) -> String {
+    /// 会加上所属模块前缀（如 `std_encoding_pem__Block`），避免不同模块同名类在 C 层重定义。
+    pub fn class_name(&self, id: u32, d: &TypeDef) -> String {
         // 泛型类型擦除：可擦除的泛型实例共用同一套 C 代码，类名使用共享名
         if let Some(shared) = self.shared_class_name(d) {
             return shared;
@@ -892,11 +893,26 @@ impl<'s, 'a> CodeGen<'s, 'a> {
         if !d.generics.is_empty() {
             base += "_g";
         }
+        // 加模块前缀，避免不同模块同名类在 C 层重定义（如 pem.Block 与 cipher.Block）
+        if let Some(owner) = self.s.typedef_mod.get(id as usize).cloned().flatten() {
+            let mod_prefix = san(strip_std_prefix(&owner));
+            if !mod_prefix.is_empty() {
+                return format!("{}__{}", mod_prefix, base);
+            }
+        }
         base
     }
 
-    pub fn struct_name(&self, d: &TypeDef) -> String {
-        san(strip_std_prefix(&d.name))
+    pub fn struct_name(&self, id: u32, d: &TypeDef) -> String {
+        let base = san(strip_std_prefix(&d.name));
+        // 加模块前缀，避免不同模块同名类在 C 层重定义
+        if let Some(owner) = self.s.typedef_mod.get(id as usize).cloned().flatten() {
+            let mod_prefix = san(strip_std_prefix(&owner));
+            if !mod_prefix.is_empty() {
+                return format!("{}__{}", mod_prefix, base);
+            }
+        }
+        base
     }
 
     /// 将接口 typedef 及其类型实参映射为 C 层的“接口基名”（不含 `Iface_` 前缀和 `_VT` 后缀）。
@@ -1193,7 +1209,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             // 泛型类型擦除（GTS）：可擦除的泛型实例共用共享类的 C 代码。
             // 第一个遇到的实例作为蓝本，生成完整 struct；后续实例仅生成 typedef 别名。
             if let Some(shared) = self.shared_class_name(d) {
-                let inst_name = san(strip_std_prefix(&d.name));
+                let inst_name = self.struct_name(d.id, &d);
                 self.erased_map.insert(d.id, shared.clone());
                 if self.emitted_shared.insert(shared.clone()) {
                     // 第一个实例：以共享名为结构体名生成完整 struct
@@ -1227,7 +1243,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             for (_, ft) in &flats {
                 self.need(ft);
             }
-            let cname = san(strip_std_prefix(&d.name));
+            let cname = self.struct_name(d.id, &d);
             let mut fs = vec![
                 format!("  {}_VT* vt;", cname),
                 "  uint32_t __tag;".to_string(),
@@ -1282,7 +1298,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                 "typedef {} {{\n{}\n}} {};",
                 kw,
                 fs.join("\n"),
-                san(strip_std_prefix(&d.name))
+                self.struct_name(d.id, &d)
             );
             // P0-5：@packed → #pragma pack(push, 1)（标准 C 编译器通用 pragma，
             // 非 GNU 扩展；MSVC/GCC/Clang 均支持）
@@ -1588,7 +1604,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                     if self.s.funcs[*fid].body.is_some() {
                         let nm = format!(
                             "{}__{}",
-                            self.class_name(&d),
+                            self.class_name(d.id, &d),
                             san(&self.s.funcs[*fid].name)
                         );
                         let func_c = self.gen_func(*fid, nm, Some(d.id));
@@ -1800,7 +1816,7 @@ void Reset_Handler(void) {
                 let d = self.s.typedefs[o as usize].clone();
                 format!(
                     "{}__{}{}{}",
-                    self.class_name(&d),
+                    self.class_name(d.id, &d),
                     san(&f.name),
                     overload_suffix,
                     inst_suffix
@@ -3497,7 +3513,7 @@ void Reset_Handler(void) {
             }
             let nm = format!(
                 "{}__{}",
-                self.class_name(d),
+                self.class_name(d.id, d),
                 san(&self.s.funcs[*fid].name)
             );
             // @data 自动生成的 equals/hashCode/toString：直接生成 C 代码，
@@ -3544,7 +3560,7 @@ void Reset_Handler(void) {
             }
             let nm = format!(
                 "{}__{}",
-                self.class_name(d),
+                self.class_name(d.id, d),
                 san(&self.s.funcs[*fid].name)
             );
             let func_c = self.gen_func(*fid, nm, Some(d.id));
@@ -3571,7 +3587,7 @@ void Reset_Handler(void) {
                 if let Some(shared) = self.shared_class_name(d) {
                     format!("{}*", shared)
                 } else {
-                    format!("{}*", self.class_name(d))
+                    format!("{}*", self.class_name(d.id, d))
                 }
             } else {
                 self.ct(pty)
@@ -3597,7 +3613,7 @@ void Reset_Handler(void) {
                 if let Some(shared) = self.shared_class_name(d) {
                     format!("{}*", shared)
                 } else {
-                    format!("{}*", self.class_name(d))
+                    format!("{}*", self.class_name(d.id, d))
                 }
             } else {
                 self.ct(pty)
@@ -3632,7 +3648,7 @@ void Reset_Handler(void) {
                     cmp_body = "return self->obj == o.obj && self->vt == o.vt;".to_string();
                 } else if is_struct {
                     // struct：按值传递 other，通过 .f_x 访问字段
-                    let cn = self.class_name(d);
+                    let cn = self.class_name(d.id, d);
                     self_decl = format!("{}* self = ({}*)self_;", cn, cn);
                     other_decl = format!("{} o = p_other;", cn);
                     let mut comps: Vec<String> = Vec::new();
@@ -3651,7 +3667,7 @@ void Reset_Handler(void) {
                     };
                 } else {
                     // class：other 是指针，通过 o->f_x 访问字段
-                    let cn = self.class_name(d);
+                    let cn = self.class_name(d.id, d);
                     self_decl = format!("{}* self = ({}*)self_;", cn, cn);
                     other_decl = format!("{}* o = ({}*)p_other;", cn, cn);
                     let mut comps: Vec<String> = Vec::new();
@@ -3690,7 +3706,7 @@ void Reset_Handler(void) {
                         "return (int64_t)(uintptr_t)self->obj ^ (int64_t)(uintptr_t)self->vt;"
                     );
                 } else {
-                    let cn = self.class_name(d);
+                    let cn = self.class_name(d.id, d);
                     self_decl = format!("{}* self = ({}*)self_;", cn, cn);
                     let mut terms: Vec<String> = Vec::new();
                     for (fname, fty, _, _) in fields {
@@ -3736,7 +3752,7 @@ void Reset_Handler(void) {
                         "return ax_sb_finish(&sb);".to_string(),
                     ];
                 } else {
-                    let cn = self.class_name(d);
+                    let cn = self.class_name(d.id, d);
                     self_decl = format!("{}* self = ({}*)self_;", cn, cn);
                     let mut pushes: Vec<String> = Vec::new();
                     pushes.push(format!("ax_sb_push(&sb, AX_S(\"{}{{\"));", cn));
@@ -3771,7 +3787,7 @@ void Reset_Handler(void) {
     /// `ctor_fid` 为构造函数在 funcs 表中的索引。
     pub fn gen_ctor(&mut self, d: &TypeDef, ctor_name: &str, ctor_fid: usize) -> String {
         let mut out = Vec::new();
-        let nm = format!("{}__init_{}", self.class_name(d), ctor_name);
+        let nm = format!("{}__init_{}", self.class_name(d.id, d), ctor_name);
         // 槽键：实例类的 ctor 是实例函数，用它的实例号；普通类回 0
         self.cur_inst = self.s.inst_slot_of.get(&ctor_fid).copied().unwrap_or(0);
         let ctor_params: Vec<(String, Ty, Option<BorrowKind>)> = self.s.funcs[ctor_fid].params.clone();
@@ -3795,7 +3811,7 @@ void Reset_Handler(void) {
         if d.kind != "class" {
             return out.join("\n");
         }
-        let nm2 = format!("{}__new_{}", self.class_name(d), ctor_name);
+        let nm2 = format!("{}__new_{}", self.class_name(d.id, d), ctor_name);
         let mut ps2 = Vec::new();
         for (n, t, _b) in &ctor_params {
             ps2.push(format!("{} {}", self.ct_conv(t, erase), self.pv(n)));
@@ -3811,7 +3827,7 @@ void Reset_Handler(void) {
             ps2.join(", ")
         };
         self.fn_decls
-            .push(format!("static {}* {}({});", self.class_name(d), nm2, ps2));
+            .push(format!("static {}* {}({});", self.class_name(d.id, d), nm2, ps2));
         let mut call = vec!["(void*)t".to_string()];
         for (n, _, _) in &ctor_params {
             call.push(self.pv(n));
@@ -3822,7 +3838,7 @@ void Reset_Handler(void) {
             .map(|g| Rc::new(TyS::Param(g.0.clone())) as Ty)
             .collect();
         let tag = tag_of(&t_named(DefId::Id(d.id), gargs));
-        let cname_c = self.class_name(d);
+        let cname_c = self.class_name(d.id, d);
         out.push(format!(
             "static {0}* {1}({2}) {{\n  {0}* t = ({0}*)ax_calloc(1, (int64_t)sizeof({0}));\n  t->vt = &{3}__VT_;\n  t->__tag = {4}u;\n  {5}({6});\n  return t;\n}}",
             cname_c,
@@ -3903,7 +3919,7 @@ void Reset_Handler(void) {
                 let owner_d = self.s.typedefs[owner as usize].clone();
                 let impl_ = format!(
                     "{}__{}",
-                    self.class_name(&owner_d),
+                    self.class_name(owner_d.id, &owner_d),
                     san(name)
                 );
                 if let Some(fid) = owner_d.methods.get(name.as_str()).copied() {
@@ -4013,7 +4029,7 @@ void Reset_Handler(void) {
                 self.need_iface_inst(&id, &args);
                 let base = self.iface_base_name(&id, &args);
                 let iname = format!("Iface_{}", base);
-                let vt_name = format!("{}__{}__VT_", self.class_name(&d), base);
+                let vt_name = format!("{}__{}__VT_", self.class_name(d.id, &d), base);
                 let mut lines = vec![format!(
                     "static {}_VT {} = {{",
                     iname, vt_name
@@ -4058,7 +4074,7 @@ void Reset_Handler(void) {
                             };
                             let direct = format!(
                                 "{}__{}",
-                                self.class_name(&od),
+                                self.class_name(od.id, &od),
                                 san(mname)
                             );
                             // Self 适配（文稿 7.1）：签名参数声明为 interface
@@ -4077,7 +4093,7 @@ void Reset_Handler(void) {
                                 Some((ipts, spts, ret)) if ipts != spts => {
                                     let ad = format!(
                                         "{}__{}__ad",
-                                        self.class_name(&od),
+                                        self.class_name(od.id, &od),
                                         san(mname)
                                     );
                                     let erase = self.is_erased_class(od.id);
@@ -4142,7 +4158,7 @@ void Reset_Handler(void) {
                             // 类链上没有实现：用 interface 默认方法体
                             format!(
                                 "{}__{}",
-                                self.class_name(&id),
+                                self.class_name(id.id, &id),
                                 san(mname)
                             )
                         }
