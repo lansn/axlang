@@ -9,7 +9,7 @@
 
 ## 一、模块概览
 
-axlang 标准库共 **74 个模块**（`STDLIB_MODULES` 注册数），全部位于 `axc/std/` 目录及其子目录，通过 `import std.xxx` 导入。成员名统一使用 camelCase（如 `std.io.readLine`）。
+axlang 标准库共 **75 个模块**（`STDLIB_MODULES` 注册数），全部位于 `axc/std/` 目录及其子目录，通过 `import std.xxx` 导入。成员名统一使用 camelCase（如 `std.io.readLine`）。
 
 与编译器内建模块（`INTERNAL_BUILTINS`：db/fmt/log/maps/reflect/sort/unique）严格互斥，不得并存。
 
@@ -62,6 +62,7 @@ axlang 标准库共 **74 个模块**（`STDLIB_MODULES` 注册数），全部位
 | `std.encoding.binary` | `axc/std/encoding/binary.ax` | 20 | 二进制读写（size/putUint*/getUint*/putInt*/getInt*/putUvarint/getUvarint/uvarintSize/putVarint/getVarint/varintSize，纯 ax，对标 Go encoding/binary） |
 | `std.encoding.xml` | `axc/std/encoding/xml.ax` | 15 | XML 序列化与文本工具（marshal/unmarshal/escape/escapeText/unescape/valid/cdata/wrap/parseAttrs/stripTags + 内部辅助，纯 ax + 对象级 C 原语） |
 | `std.encoding.pem` | `axc/std/encoding/pem.ax` | 3 | PEM 数据块编解码（Block 类与 Encode/Decode，RFC 7468，纯 ax，对标 Go encoding/pem） |
+| `std.encoding.asn1` | `axc/std/encoding/asn1.ax` | 15 | ASN.1 DER 编解码（makeTag/encodeLength/wrapTLV/marshalSequence/marshalSet/unmarshalSequence/unmarshalSet 等，纯 ax，对标 Go encoding/asn1） |
 | `std.path` | `axc/std/path.ax` | 6 | 斜杠分隔路径操作（join/dir/base/ext/clean/isAbs，纯 ax） |
 | `std.locale` | `axc/std/locale.ax` | 2 | 本地化（setlocale/localeconv，C 原语包装） |
 | `std.unicode.utf8` | `axc/std/unicode/utf8.ax` | 14 | UTF-8 处理（valid/runeCount/decodeRune/runeStart/encodeRune/runeLen/isDigit/isAlpha/isSpace/isLower/isUpper/isAlnum/toUpper/toLower，纯 ax） |
@@ -95,7 +96,7 @@ axlang 标准库共 **74 个模块**（`STDLIB_MODULES` 注册数），全部位
 | `std.assert` | `axc/std/assert.ax` | 4 | 测试断言（assertTrue/assertFalse/assertEqInt/assertEqStr，纯 ax） |
 | `std.db.sqlite` | `axc/std/db/sqlite.ax` | 11 | SQLite 数据库（open/exec/prepare/bindText/bindInt/step/columnText/columnInt/columnCount/finalize/close，C 原语包装，需 libsqlite3） |
 
-**合计：73 个模块（STDLIB_MODULES 计数），约 640+ 个 public 函数（概览表求和基准）**
+**合计：75 个模块（STDLIB_MODULES 计数），约 650+ 个 public 函数（概览表求和基准）**
 
 ---
 
@@ -1061,6 +1062,50 @@ sigprocmask 操作方式：`SIG_BLOCK = 0`（阻塞信号），`SIG_UNBLOCK = 1`
 |--------|------|------|----------|----------|
 | `encode` | `encode(input: int[]) -> string` | 对字节数组进行 ASCII85 编码（RFC 1924），输出以 `~>` 结尾 | `input` (int[]) - 待编码的字节数组（每个元素 0-255） | `string` - ASCII85 编码后的字符串，以 `~>` 结尾；空输入返回 `""` |
 | `decode` | `decode(data: string) -> int[]` | 解码 ASCII85 格式字符串，返回原始字节数组 | `data` (string) - ASCII85 编码的字符串（可包含空白，以 `~>` 结尾） | `int[]` - 解码后的字节数组 |
+
+---
+
+### 2.36 std.encoding.asn1 —— ASN.1 DER 编解码
+
+源文件：`axc/std/encoding/asn1.ax`
+
+> 对标 Go encoding/asn1（X.680/X.690 DER）：ASN.1 类型-长度-值（TLV）编解码原语。纯 ax 实现：仅依赖 int/int[]/string 类型、位运算、数组操作、ref 出参。无需 C 原语包装，无需修改编译器 Rust 源码，无需反射。
+
+提供 DER 标识字节、长度字段、基础类型（INTEGER/OCTET STRING/BOOLEAN/NULL/OID/PrintableString/UTCTime/GeneralizedTime）的编码与解码，以及 SEQUENCE/SET 构造类型的打包/拆包。
+
+**标签类常量**：`TagClassUniversal`(0)、`TagClassApplication`(64)、`TagClassContext`(128)、`TagClassPrivate`(192)；**构造位**：`Primitive`(0)、`Constructed`(32)。
+
+| 函数名 | 签名 | 功能 | 输入参数 | 输出参数 |
+|--------|------|------|----------|----------|
+| `makeTag` | `makeTag(tagClass: int, tagNumber: int, constructed: int) -> int` | 构造 ASN.1 标识字节（tagClass + constructed + tagNumber，tagNumber < 31 时编码在低 5 位） | `tagClass` (int) - 标签类；`tagNumber` (int) - 标签号；`constructed` (int) - Primitive/Constructed | `int` - 标识字节（0..255） |
+| `encodeLength` | `encodeLength(length: int) -> int[]` | 将内容长度编码为 DER 长度字节数组（length < 128 短形式 1 字节；>= 128 长形式 0x80\|nbytes 后跟大端长度） | `length` (int) - 内容长度（>= 0） | `int[]` - 长度字节数组 |
+| `marshalInteger` | `marshalInteger(value: int) -> int[]` | 将整数编码为 DER INTEGER 内容字节（不含标识与长度，最少字节数，符号位正确） | `value` (int) - 待编码的整数 | `int[]` - DER INTEGER 内容字节 |
+| `marshalOctetString` | `marshalOctetString(bytes: int[]) -> int[]` | 将字节数组编码为 DER OCTET STRING 内容字节（原样返回） | `bytes` (int[]) - 待编码的字节 | `int[]` - 内容字节（原样） |
+| `marshalBool` | `marshalBool(b: int) -> int[]` | 将布尔值编码为 DER BOOLEAN 内容字节（0 为 false，0xFF 为 true） | `b` (int) - 0 表示 false，非 0 表示 true | `int[]` - 内容字节（1 字节） |
+| `marshalNull` | `marshalNull() -> int[]` | 返回 DER NULL 内容字节（空数组，长度为 0） | 无 | `int[]` - 空内容字节 |
+| `marshalOID` | `marshalOID(oid: int[]) -> int[]` | 将对象标识符编码为 DER OID 内容字节（首字节 40*first + second，后续组件 base-128 变长编码） | `oid` (int[]) - 组件数组，如 [1,2,840,113549] | `int[]` - DER OID 内容字节 |
+| `marshalPrintableString` | `marshalPrintableString(s: string) -> int[]` | 将字符串编码为 DER PrintableString 内容字节（ASCII 字节） | `s` (string) - 待编码字符串 | `int[]` - 内容字节 |
+| `marshalUTF8String` | `marshalUTF8String(s: string) -> int[]` | 将字符串编码为 DER UTF8String 内容字节（当前按 ASCII 字节处理） | `s` (string) - 待编码字符串 | `int[]` - 内容字节 |
+| `marshalUTCTime` | `marshalUTCTime(s: string) -> int[]` | 将 "YYMMDDhhmmssZ" 格式时间编码为 DER UTCTime 内容字节 | `s` (string) - UTCTime 字符串 | `int[]` - 内容字节 |
+| `marshalGeneralizedTime` | `marshalGeneralizedTime(s: string) -> int[]` | 将 "YYYYMMDDhhmmssZ" 格式时间编码为 DER GeneralizedTime 内容字节 | `s` (string) - GeneralizedTime 字符串 | `int[]` - 内容字节 |
+| `wrapTLV` | `wrapTLV(tagClass: int, tagNumber: int, constructed: int, contents: int[]) -> int[]` | 将内容字节打包为完整的 DER TLV（标识 + 长度 + 内容） | `tagClass` (int)；`tagNumber` (int)；`constructed` (int)；`contents` (int[]) - 已编码内容字节 | `int[]` - 完整 DER TLV 字节 |
+| `marshalSequence` | `marshalSequence(fields: int[][]) -> int[]` | 将多个已编码内容字节打包为 DER SEQUENCE TLV | `fields` (int[][]) - 各字段已编码的 TLV 内容字节数组 | `int[]` - DER SEQUENCE TLV 字节 |
+| `marshalSet` | `marshalSet(fields: int[][]) -> int[]` | 将多个已编码内容字节打包为 DER SET TLV | `fields` (int[][]) - 各字段已编码的 TLV 内容字节数组 | `int[]` - DER SET TLV 字节 |
+| `readTag` | `readTag(data: int[], pos: int, ref tagClass: int, ref tagNumber: int, ref constructed: int) -> int` | 从 data[pos] 处读取 ASN.1 标识字节，解析出标签类、标签号、构造位 | `data` (int[])；`pos` (int) - 当前位置；`tagClass`/`tagNumber`/`constructed` (ref int) - 输出 | 返回值：读取标识字节后的新位置（pos+1） |
+| `readLength` | `readLength(data: int[], pos: int, ref length: int) -> int` | 从 data[pos] 处读取 DER 长度字段 | `data` (int[])；`pos` (int) - 长度字段起始位置；`length` (ref int) - 输出内容长度 | 返回值：读取长度字段后的新位置（内容字节起始）；出错返回 -1 |
+| `unmarshalInteger` | `unmarshalInteger(data: int[], ref value: int) -> int` | 将 DER 整个 TLV 字节解码为整数（自动跳过标识与长度） | `data` (int[])；`value` (ref int) - 输出整数 | 返回值：0 表示成功，-1 表示失败 |
+| `unmarshalOctetString` | `unmarshalOctetString(data: int[], ref bytes: int[]) -> int` | 将 DER OCTET STRING TLV 字节解码为原始字节数组 | `data` (int[])；`bytes` (ref int[]) - 输出字节 | 返回值：0 表示成功，-1 表示失败 |
+| `unmarshalBool` | `unmarshalBool(data: int[], ref value: int) -> int` | 将 DER BOOLEAN TLV 字节解码为整数（0 为 false，非 0 为 true） | `data` (int[])；`value` (ref int) - 输出值 | 返回值：0 表示成功，-1 表示失败 |
+| `unmarshalNull` | `unmarshalNull(data: int[]) -> int` | 校验 DER NULL TLV 字节 | `data` (int[]) | 返回值：0 表示成功，-1 表示失败 |
+| `unmarshalOID` | `unmarshalOID(data: int[], ref oid: int[]) -> int` | 将 DER OID TLV 字节解码为组件数组 | `data` (int[])；`oid` (ref int[]) - 输出组件数组 | 返回值：0 表示成功，-1 表示失败 |
+| `unmarshalPrintableString` | `unmarshalPrintableString(data: int[], ref s: string) -> int` | 将 DER PrintableString TLV 字节解码为字符串 | `data` (int[])；`s` (ref string) - 输出字符串 | 返回值：0 表示成功，-1 表示失败 |
+| `unmarshalUTF8String` | `unmarshalUTF8String(data: int[], ref s: string) -> int` | 将 DER UTF8String TLV 字节解码为字符串（当前按 ASCII 字节处理） | `data` (int[])；`s` (ref string) - 输出字符串 | 返回值：0 表示成功，-1 表示失败 |
+| `unmarshalUTCTime` | `unmarshalUTCTime(data: int[], ref s: string) -> int` | 将 DER UTCTime TLV 字节解码为 "YYMMDDhhmmssZ" 字符串 | `data` (int[])；`s` (ref string) - 输出字符串 | 返回值：0 表示成功，-1 表示失败 |
+| `unmarshalGeneralizedTime` | `unmarshalGeneralizedTime(data: int[], ref s: string) -> int` | 将 DER GeneralizedTime TLV 字节解码为 "YYYYMMDDhhmmssZ" 字符串 | `data` (int[])；`s` (ref string) - 输出字符串 | 返回值：0 表示成功，-1 表示失败 |
+| `unmarshalSequence` | `unmarshalSequence(data: int[], ref contents: int[]) -> int` | 将 DER SEQUENCE TLV 字节解码为内容字节数组（调用者可再次用 readTag/readLength 逐个解析子字段） | `data` (int[])；`contents` (ref int[]) - SEQUENCE 内部字节 | 返回值：0 表示成功，-1 表示失败 |
+| `unmarshalSet` | `unmarshalSet(data: int[], ref contents: int[]) -> int` | 将 DER SET TLV 字节解码为内容字节数组 | `data` (int[])；`contents` (ref int[]) - SET 内部字节 | 返回值：0 表示成功，-1 表示失败 |
+| `encodeTLV` | `encodeTLV(tagClass: int, tagNumber: int, constructed: int, contents: int[]) -> int[]` | 便捷函数：将给定内容封装为指定标签的完整 DER TLV（等价 wrapTLV） | `tagClass` (int)；`tagNumber` (int)；`constructed` (int)；`contents` (int[]) | `int[]` - 完整 DER TLV 字节 |
+| `decodeTLVHeader` | `decodeTLVHeader(data: int[], pos: int, ref tagClass: int, ref tagNumber: int, ref constructed: int, ref length: int) -> int` | 便捷函数：读取 DER TLV 的标识与长度，返回内容起始位置与长度 | `data` (int[])；`pos` (int) - 起始位置；`tagClass`/`tagNumber`/`constructed`/`length` (ref int) - 输出 | 返回值：内容字节起始位置；出错返回 -1 |
 
 ---
 

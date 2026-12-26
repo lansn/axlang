@@ -117,7 +117,7 @@
 | Go 包 | axlang 对应模块 | 状态 | 优先级 | 备注 |
 |---|---|---|---|---|
 | encoding/ascii85 | std.encoding.ascii85 | ✅ | — | |
-| encoding/asn1 | （缺失） | ❌ | — | |
+| encoding/asn1 | std.encoding.asn1 | ✅ | — | ASN.1 DER 编解码（对标 Go encoding/asn1），纯 ax，marshal/unmarshal INTEGER/OCTET STRING/BOOLEAN/NULL/OID/PrintableString/SEQUENCE/SET |
 | encoding/base32 | std.encoding.base32 | ✅ | — | |
 | encoding/base64 | std.base64 | ✅ | — | |
 | encoding/binary | std.encoding.binary | ✅ | — | 已实现（二进制读写） |
@@ -258,10 +258,10 @@
 ## 进度统计（自动核对用）
 
 - Go 标准库包总数（以上列出）：约 140+
-- axlang 已实现 ✅：约 70 个模块
+- axlang 已实现 ✅：约 71 个模块
 - axlang stub ⚠️：2 个（tar、zip）
-- axlang 缺失 ❌：约 48+ 个
+- axlang 缺失 ❌：约 47+ 个
 - axlang 部分 △：约 6 个
 - axlang 内建 —：8 个（fmt/maps/reflect/sort/unique 等，无 axc/std 源码）
 
-> 注：以上统计需与 `rust/src/sema/mod.rs` 的 `STDLIB_MODULES` 计数及 `docs/STDLIB-ACTUAL.md` 概览表保持一致。当前 STDLIB_MODULES 计数为 73。
+> 注：以上统计需与 `rust/src/sema/mod.rs` 的 `STDLIB_MODULES` 计数及 `docs/STDLIB-ACTUAL.md` 概览表保持一致。当前 STDLIB_MODULES 计数为 75。

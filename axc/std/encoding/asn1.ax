@@ -1,0 +1,820 @@
+/** axc/std/encoding/asn1.ax —— axlang 标准库 encoding.asn1 子模块（纯 ax 实现，无 extern "C"）
+ *
+ * [EXT] 扩展标准库：基本可用，冻结，不追加新特性。
+ *
+ * 对标 Go encoding/asn1（X.680/X.690 DER）：ASN.1 类型-长度-值（TLV）编解码原语。
+ * 提供 DER 标识字节、长度字段、基础类型（整数、字符串、字节串、布尔、NULL、OID、
+ * SEQUENCE、SET）的编码与解码，以及结构化打包/拆包便捷函数。
+ * 纯 ax 实现：仅依赖 int/int[]/string 类型、位运算、数组操作、ref 出参。
+ * 无需 C 原语包装，无需修改编译器 Rust 源码，无需反射。
+ *
+ * 导出函数命名采用 camelCase 风格，如 marshalInteger / unmarshalInteger。
+ * ax 代码中通过 std.encoding.asn1.marshalInteger(...) 调用模块级函数。
+ *
+ * 修订日期：2026-12-26 —— 新建：ASN.1 DER 编解码（对标 Go encoding/asn1）
+ */
+
+import std.string
+
+// ==================== 标签类（Tag Class） ====================
+
+const TagClassUniversal  = 0   // 00
+const TagClassApplication = 64 // 01
+const TagClassContext     = 128// 10
+const TagClassPrivate     = 192// 11
+
+// 构造位（Constructed / Primitive）
+const Primitive = 0
+const Constructed = 32         // bit 6
+
+// ==================== 通用标签号（Universal Tag Number） ====================
+
+const TagBoolean        = 1
+const TagInteger        = 2
+const TagBitString      = 3
+const TagOctetString    = 4
+const TagNull           = 5
+const TagObjectIdentifier = 6
+const TagEnumerated     = 10
+const TagUTF8String     = 12
+const TagSequence       = 16
+const TagSet            = 17
+const TagNumericString  = 18
+const TagPrintableString = 19
+const TagT61String      = 20
+const TagVideotexString = 21
+const TagIA5String      = 22
+const TagUTCTime        = 23
+const TagGeneralizedTime = 24
+
+// ==================== 内部辅助：标识字节 ====================
+
+/**
+ * 函数名：makeTag
+ * 功能：构造 ASN.1 标识字节（tagClass + constructed + tagNumber）。
+ *       tagNumber < 31 时直接编码在低 5 位；>= 31 时高 5 位置 1，后续需多字节编码
+ *      （本函数仅返回首字节，tagNumber >= 31 时调用者需自行处理后续长标识字节）。
+ * 输入参数：tagClass (int) - 标签类；tagNumber (int) - 标签号；constructed (int) - Primitive/Constructed
+ * 输出参数：int - 标识字节（0..255）
+ */
+int makeTag(int tagClass, int tagNumber, int constructed) {
+    return tagClass | constructed | (tagNumber & 0x1F)
+}
+
+// ==================== 内部辅助：DER 长度编码 ====================
+
+/**
+ * 函数名：encodeLength
+ * 功能：将内容长度编码为 DER 长度字节数组。
+ *       length < 128：短形式，1 字节；>= 128：长形式，最高位置 1，低 7 位为后续字节数。
+ * 输入参数：length (int) - 内容长度（>= 0）
+ * 输出参数：int[] - 长度字节数组
+ */
+int[] encodeLength(int length) {
+    int[] result = [0]
+    result.resize(0)
+    if length < 128 {
+        result.push(length)
+        return result
+    }
+    // 长形式：先算出需要几个字节表示 length
+    int tmp = length
+    int nbytes = 0
+    for tmp > 0 {
+        nbytes = nbytes + 1
+        tmp = tmp >> 8
+    }
+    // 首字节：0x80 | nbytes
+    result.push(0x80 | nbytes)
+    // 后续 nbytes 字节：length 的大端表示，从高到低
+    int i = nbytes - 1
+    for i >= 0 {
+        result.push((length >> (i * 8)) & 0xFF)
+        i = i - 1
+    }
+    return result
+}
+
+// ==================== 编码：基础类型 ====================
+
+/**
+ * 函数名：marshalInteger
+ * 功能：将整数编码为 DER INTEGER 内容字节（不含标识与长度）。
+ *       DER 要求最少字节数，且高位位符位必须与数值符号不同：
+ *       正数高位必须为 0，负数高位必须为 1；不足时加前导 0x00 / 0xFF。
+ * 输入参数：value (int) - 待编码的整数
+ * 输出参数：int[] - DER INTEGER 内容字节
+ */
+int[] marshalInteger(int value) {
+    int[] bytes = [0]
+    bytes.resize(0)
+    if value == 0 {
+        bytes.push(0)
+        return bytes
+    }
+    int v = value
+    int neg = 0
+    if v < 0 {
+        neg = 1
+        v = -v
+    }
+    // 将 v 分解为大端字节（最少字节）
+    int[] tmp = [0]
+    tmp.resize(0)
+    for v > 0 {
+        tmp.push(v & 0xFF)
+        v = v >> 8
+    }
+    // 反转得到大端顺序
+    int[] be = [0]
+    be.resize(0)
+    int i = tmp.len() - 1
+    for i >= 0 {
+        be.push(tmp.at(i) ?? 0)
+        i = i - 1
+    }
+    // 检查符号位
+    int high = be.at(0) ?? 0
+    if neg == 1 {
+        // 负数：高位必须为 1；若高位 < 0x80，需前导 0xFF
+        if high < 0x80 {
+            int[] negBytes = [0]
+            negBytes.resize(0)
+            negBytes.push(0xFF)
+            int j = 0
+            for j < be.len() {
+                negBytes.push(be.at(j) ?? 0)
+                j = j + 1
+            }
+            return negBytes
+        }
+        return be
+    } else {
+        // 正数：高位必须为 0；若高位 >= 0x80，需前导 0x00
+        if high >= 0x80 {
+            int[] posBytes = [0]
+            posBytes.resize(0)
+            posBytes.push(0)
+            int j = 0
+            for j < be.len() {
+                posBytes.push(be.at(j) ?? 0)
+                j = j + 1
+            }
+            return posBytes
+        }
+        return be
+    }
+}
+
+/**
+ * 函数名：marshalOctetString
+ * 功能：将字节数组编码为 DER OCTET STRING 内容字节（即原样返回，不含标识与长度）。
+ * 输入参数：bytes (int[]) - 待编码的字节
+ * 输出参数：int[] - 内容字节（原样）
+ */
+int[] marshalOctetString(int[] bytes) {
+    int[] result = [0]
+    result.resize(0)
+    int n = bytes.len()
+    for i in 0..n {
+        result.push(bytes.at(i) ?? 0)
+    }
+    return result
+}
+
+/**
+ * 函数名：marshalBool
+ * 功能：将布尔值编码为 DER BOOLEAN 内容字节（0 为 false，0xFF 为 true）。
+ * 输入参数：b (int) - 0 表示 false，非 0 表示 true
+ * 输出参数：int[] - 内容字节（1 字节）
+ */
+int[] marshalBool(int b) {
+    int[] result = [0]
+    result.resize(0)
+    if b != 0 {
+        result.push(0xFF)
+    } else {
+        result.push(0)
+    }
+    return result
+}
+
+/**
+ * 函数名：marshalNull
+ * 功能：返回 DER NULL 内容字节（空数组，长度为 0）。
+ * 输出参数：int[] - 空内容字节
+ */
+int[] marshalNull() {
+    int[] result = [0]
+    result.resize(0)
+    return result
+}
+
+/**
+ * 函数名：marshalOID
+ * 功能：将对象标识符编码为 DER OID 内容字节。
+ *       前两个组件编码为首字节：40*first + second（若 first>2 则视为单组件大数处理）。
+ *       后续组件采用 base-128 变长编码（高位置 1 表示有后续字节）。
+ * 输入参数：oid (int[]) - 组件数组，如 [1,2,840,113549]
+ * 输出参数：int[] - DER OID 内容字节
+ */
+int[] marshalOID(int[] oid) {
+    int[] result = [0]
+    result.resize(0)
+    int n = oid.len()
+    if n == 0 {
+        return result
+    }
+    // 首字节：40*first + second
+    int first = oid.at(0) ?? 0
+    int second = 0
+    if n >= 2 {
+        second = oid.at(1) ?? 0
+    }
+    int b0 = first * 40 + second
+    result.push(b0)
+    // 后续组件：base-128 变长编码
+    int i = 2
+    for i < n {
+        int val = oid.at(i) ?? 0
+        int[] buf = [0]
+        buf.resize(0)
+        // 将 val 分解为 base-128 字节（低位在前）
+        if val == 0 {
+            buf.push(0)
+        } else {
+            int v = val
+            for v > 0 {
+                buf.push(v & 0x7F)
+                v = v >> 7
+            }
+        }
+        // 反转并标记高位（除最后一字节外）
+        int j = buf.len() - 1
+        for j >= 0 {
+            int b = buf.at(j) ?? 0
+            if j > 0 {
+                b = b | 0x80
+            }
+            result.push(b)
+            j = j - 1
+        }
+        i = i + 1
+    }
+    return result
+}
+
+/**
+ * 函数名：marshalPrintableString
+ * 功能：将字符串编码为 DER PrintableString 内容字节（ASCII 字节）。
+ * 输入参数：s (string) - 待编码字符串
+ * 输出参数：int[] - 内容字节
+ */
+int[] marshalPrintableString(string s) {
+    int[] result = [0]
+    result.resize(0)
+    int n = s.len()
+    for i in 0..n {
+        int code = std.string.codepointAt(s, i)
+        result.push(code & 0xFF)
+    }
+    return result
+}
+
+/**
+ * 函数名：marshalUTF8String
+ * 功能：将字符串编码为 DER UTF8String 内容字节（与 PrintableString 同，当前按 ASCII 字节处理）。
+ * 输入参数：s (string) - 待编码字符串
+ * 输出参数：int[] - 内容字节
+ */
+int[] marshalUTF8String(string s) {
+    return marshalPrintableString(s)
+}
+
+/**
+ * 函数名：marshalUTCTime
+ * 功能：将 "YYMMDDhhmmssZ" 格式时间字符串编码为 DER UTCTime 内容字节。
+ * 输入参数：s (string) - UTCTime 字符串
+ * 输出参数：int[] - 内容字节
+ */
+int[] marshalUTCTime(string s) {
+    return marshalPrintableString(s)
+}
+
+/**
+ * 函数名：marshalGeneralizedTime
+ * 功能：将 "YYYYMMDDhhmmssZ" 格式时间字符串编码为 DER GeneralizedTime 内容字节。
+ * 输入参数：s (string) - GeneralizedTime 字符串
+ * 输出参数：int[] - 内容字节
+ */
+int[] marshalGeneralizedTime(string s) {
+    return marshalPrintableString(s)
+}
+
+// ==================== 编码：构造类型（SEQUENCE / SET） ====================
+
+/**
+ * 函数名：wrapTLV
+ * 功能：将内容字节打包为完整的 DER TLV（标识 + 长度 + 内容）。
+ * 输入参数：tagClass (int) - 标签类；tagNumber (int) - 标签号；constructed (int) - Primitive/Constructed
+ *          contents (int[]) - 已编码的内容字节
+ * 输出参数：int[] - 完整 DER TLV 字节
+ */
+int[] wrapTLV(int tagClass, int tagNumber, int constructed, int[] contents) {
+    int[] result = [0]
+    result.resize(0)
+    int tagByte = makeTag(tagClass, tagNumber, constructed)
+    result.push(tagByte)
+    int[] lenBytes = encodeLength(contents.len())
+    int l = lenBytes.len()
+    for i in 0..l {
+        result.push(lenBytes.at(i) ?? 0)
+    }
+    int c = contents.len()
+    for i in 0..c {
+        result.push(contents.at(i) ?? 0)
+    }
+    return result
+}
+
+/**
+ * 函数名：marshalSequence
+ * 功能：将多个已编码内容字节打包为 DER SEQUENCE TLV。
+ * 输入参数：fields (int[][]) - 各字段已编码的 TLV 内容字节数组
+ * 输出参数：int[] - DER SEQUENCE TLV 字节
+ */
+int[] marshalSequence(int[][] fields) {
+    int[] contents = [0]
+    contents.resize(0)
+    int f = fields.len()
+    for i in 0..f {
+        int[] field = fields.at(i) ?? [0]
+        field.resize(0) // 确保可变
+        int fl = field.len()
+        for j in 0..fl {
+            contents.push(field.at(j) ?? 0)
+        }
+    }
+    return wrapTLV(TagClassUniversal, TagSequence, Constructed, contents)
+}
+
+/**
+ * 函数名：marshalSet
+ * 功能：将多个已编码内容字节打包为 DER SET TLV。
+ * 输入参数：fields (int[][]) - 各字段已编码的 TLV 内容字节数组
+ * 输出参数：int[] - DER SET TLV 字节
+ */
+int[] marshalSet(int[][] fields) {
+    int[] contents = [0]
+    contents.resize(0)
+    int f = fields.len()
+    for i in 0..f {
+        int[] field = fields.at(i) ?? [0]
+        field.resize(0)
+        int fl = field.len()
+        for j in 0..fl {
+            contents.push(field.at(j) ?? 0)
+        }
+    }
+    return wrapTLV(TagClassUniversal, TagSet, Constructed, contents)
+}
+
+// ==================== 解码：读取标识与长度 ====================
+
+/**
+ * 函数名：readTag
+ * 功能：从 data[pos] 处读取 ASN.1 标识字节，解析出标签类、标签号、构造位。
+ *       tagNumber >= 31 时，后续长标识字节当前未处理（仅返回首字节解析结果，tagNumber 置 31）。
+ * 输入参数：data (int[]) - DER 字节；pos (int) - 当前位置
+ * 输出参数：tagClass (ref int) - 标签类；tagNumber (ref int) - 标签号；constructed (ref int) - Primitive/Constructed
+ *          返回值：读取标识字节后的新位置（pos+1）
+ */
+int readTag(int[] data, int pos, ref int tagClass, ref int tagNumber, ref int constructed) {
+    int b = data.at(pos) ?? 0
+    tagClass = b & 0xC0
+    constructed = b & 0x20
+    tagNumber = b & 0x1F
+    return pos + 1
+}
+
+/**
+ * 函数名：readLength
+ * 功能：从 data[pos] 处读取 DER 长度字段。
+ * 输入参数：data (int[]) - DER 字节；pos (int) - 长度字段起始位置
+ * 输出参数：length (ref int) - 解析出的内容长度
+ *          返回值：读取长度字段后的新位置（内容字节起始）；出错返回 -1
+ */
+int readLength(int[] data, int pos, ref int length) {
+    int b = data.at(pos) ?? 0
+    if b < 128 {
+        length = b
+        return pos + 1
+    }
+    int nbytes = b & 0x7F
+    if nbytes == 0 || nbytes > 4 {
+        length = 0
+        return -1
+    }
+    int end = pos + 1 + nbytes
+    if end > data.len() {
+        length = 0
+        return -1
+    }
+    length = 0
+    int i = pos + 1
+    for i < end {
+        length = length * 256 + (data.at(i) ?? 0)
+        i = i + 1
+    }
+    return end
+}
+
+// ==================== 内部辅助：码点转字符 ====================
+
+/**
+ * 函数名：_chr
+ * 功能：将 Unicode 码点转为单字符字符串。
+ *       string.fromCodepoint 返回 result<string>，本函数通过 try/catch 展开，
+ *       码点非法时返回空字符串（作为兜底，ASCII 范围内的码点均合法）。
+ * 输入参数：cp (int) - Unicode 码点
+ * 输出参数：string - 单字符字符串，出错返回 ""
+ */
+string _chr(int cp) {
+    try {
+        return string.fromCodepoint(cp)
+    } catch error e {
+        return ""
+    }
+}
+
+// ==================== 解码：基础类型 ====================
+
+/**
+ * 函数名：unmarshalInteger
+ * 功能：将 DER 整个 TLV 字节解码为整数（自动跳过标识与长度）。
+ * 输入参数：data (int[]) - 完整 DER INTEGER TLV 字节
+ * 输出参数：value (ref int) - 解码出的整数
+ *          返回值：0 表示成功，-1 表示失败
+ */
+int unmarshalInteger(int[] data, ref int value) {
+    int tagClass = 0
+    int tagNumber = 0
+    int constructed = 0
+    int p = readTag(data, 0, ref tagClass, ref tagNumber, ref constructed)
+    if p < 0 {
+        value = 0
+        return -1
+    }
+    int length = 0
+    int contentStart = readLength(data, p, ref length)
+    if contentStart < 0 {
+        value = 0
+        return -1
+    }
+    if contentStart + length > data.len() {
+        value = 0
+        return -1
+    }
+    int v = 0
+    int neg = 0
+    int first = data.at(contentStart) ?? 0
+    if first & 0x80 != 0 {
+        neg = 1
+    }
+    int i = contentStart
+    int end = contentStart + length
+    for i < end {
+        v = v * 256 + (data.at(i) ?? 0)
+        i = i + 1
+    }
+    if neg == 1 {
+        v = v - (1 << (length * 8))
+    }
+    value = v
+    return 0
+}
+
+/**
+ * 函数名：unmarshalOctetString
+ * 功能：将 DER OCTET STRING TLV 字节解码为原始字节数组。
+ * 输入参数：data (int[]) - 完整 DER OCTET STRING TLV 字节
+ * 输出参数：bytes (ref int[]) - 解码出的字节
+ *          返回值：0 表示成功，-1 表示失败
+ */
+int unmarshalOctetString(int[] data, ref int[] bytes) {
+    int tagClass = 0
+    int tagNumber = 0
+    int constructed = 0
+    int p = readTag(data, 0, ref tagClass, ref tagNumber, ref constructed)
+    if p < 0 {
+        bytes = [0]
+        bytes.resize(0)
+        return -1
+    }
+    int length = 0
+    int contentStart = readLength(data, p, ref length)
+    if contentStart < 0 {
+        bytes = [0]
+        bytes.resize(0)
+        return -1
+    }
+    if contentStart + length > data.len() {
+        bytes = [0]
+        bytes.resize(0)
+        return -1
+    }
+    int[] result = [0]
+    result.resize(0)
+    int i = contentStart
+    int end = contentStart + length
+    for i < end {
+        result.push(data.at(i) ?? 0)
+        i = i + 1
+    }
+    bytes = result
+    return 0
+}
+
+/**
+ * 函数名：unmarshalBool
+ * 功能：将 DER BOOLEAN TLV 字节解码为整数（0 为 false，非 0 为 true）。
+ * 输入参数：data (int[]) - 完整 DER BOOLEAN TLV 字节
+ * 输出参数：value (ref int) - 解码出的值
+ *          返回值：0 表示成功，-1 表示失败
+ */
+int unmarshalBool(int[] data, ref int value) {
+    int tagClass = 0
+    int tagNumber = 0
+    int constructed = 0
+    int p = readTag(data, 0, ref tagClass, ref tagNumber, ref constructed)
+    if p < 0 {
+        value = 0
+        return -1
+    }
+    int length = 0
+    int contentStart = readLength(data, p, ref length)
+    if contentStart < 0 {
+        value = 0
+        return -1
+    }
+    if contentStart + length > data.len() {
+        value = 0
+        return -1
+    }
+    int v = 0
+    if length > 0 {
+        v = data.at(contentStart) ?? 0
+    }
+    if v != 0 {
+        value = 1
+    } else {
+        value = 0
+    }
+    return 0
+}
+
+/**
+ * 函数名：unmarshalNull
+ * 功能：校验 DER NULL TLV 字节。
+ * 输入参数：data (int[]) - 完整 DER NULL TLV 字节
+ * 输出参数：无
+ *          返回值：0 表示成功，-1 表示失败
+ */
+int unmarshalNull(int[] data) {
+    int tagClass = 0
+    int tagNumber = 0
+    int constructed = 0
+    int p = readTag(data, 0, ref tagClass, ref tagNumber, ref constructed)
+    if p < 0 {
+        return -1
+    }
+    int length = 0
+    int contentStart = readLength(data, p, ref length)
+    if contentStart < 0 {
+        return -1
+    }
+    if length != 0 {
+        return -1
+    }
+    return 0
+}
+
+/**
+ * 函数名：unmarshalOID
+ * 功能：将 DER OID TLV 字节解码为组件数组。
+ * 输入参数：data (int[]) - 完整 DER OID TLV 字节
+ * 输出参数：oid (ref int[]) - 解码出的组件数组
+ *          返回值：0 表示成功，-1 表示失败
+ */
+int unmarshalOID(int[] data, ref int[] oid) {
+    int tagClass = 0
+    int tagNumber = 0
+    int constructed = 0
+    int p = readTag(data, 0, ref tagClass, ref tagNumber, ref constructed)
+    if p < 0 {
+        oid = [0]
+        oid.resize(0)
+        return -1
+    }
+    int length = 0
+    int contentStart = readLength(data, p, ref length)
+    if contentStart < 0 {
+        oid = [0]
+        oid.resize(0)
+        return -1
+    }
+    if contentStart + length > data.len() {
+        oid = [0]
+        oid.resize(0)
+        return -1
+    }
+    int[] result = [0]
+    result.resize(0)
+    int i = contentStart
+    int end = contentStart + length
+    if i < end {
+        int b0 = data.at(i) ?? 0
+        i = i + 1
+        int first = b0 / 40
+        int second = b0 % 40
+        if first > 2 {
+            // first > 2 时，首字节 = 80 + second，second 为首个组件（大数）
+            result.push(second)
+            i = i - 0 // 无需回退，已消费 b0
+        } else {
+            result.push(first)
+            result.push(second)
+        }
+    }
+    // 后续组件：base-128 变长解码
+    int val = 0
+    for i < end {
+        int b = data.at(i) ?? 0
+        i = i + 1
+        val = val * 128 + (b & 0x7F)
+        if b & 0x80 == 0 {
+            result.push(val)
+            val = 0
+        }
+    }
+    oid = result
+    return 0
+}
+
+/**
+ * 函数名：unmarshalPrintableString
+ * 功能：将 DER PrintableString TLV 字节解码为字符串。
+ * 输入参数：data (int[]) - 完整 DER PrintableString TLV 字节
+ * 输出参数：s (ref string) - 解码出的字符串
+ *          返回值：0 表示成功，-1 表示失败
+ */
+int unmarshalPrintableString(int[] data, ref string s) {
+    int tagClass = 0
+    int tagNumber = 0
+    int constructed = 0
+    int p = readTag(data, 0, ref tagClass, ref tagNumber, ref constructed)
+    if p < 0 {
+        s = ""
+        return -1
+    }
+    int length = 0
+    int contentStart = readLength(data, p, ref length)
+    if contentStart < 0 {
+        s = ""
+        return -1
+    }
+    if contentStart + length > data.len() {
+        s = ""
+        return -1
+    }
+    string[] chars = [""]
+    chars.resize(0)
+    int i = contentStart
+    int end = contentStart + length
+    for i < end {
+        int code = data.at(i) ?? 0
+        string ch = _chr(code)
+        chars.push(ch)
+        i = i + 1
+    }
+    s = std.string.join(chars, "")
+    return 0
+}
+
+/**
+ * 函数名：unmarshalUTF8String
+ * 功能：将 DER UTF8String TLV 字节解码为字符串（当前按 ASCII 字节处理）。
+ * 输入参数：data (int[]) - 完整 DER UTF8String TLV 字节
+ * 输出参数：s (ref string) - 解码出的字符串
+ *          返回值：0 表示成功，-1 表示失败
+ */
+int unmarshalUTF8String(int[] data, ref string s) {
+    return unmarshalPrintableString(data, ref s)
+}
+
+/**
+ * 函数名：unmarshalUTCTime
+ * 功能：将 DER UTCTime TLV 字节解码为 "YYMMDDhhmmssZ" 字符串。
+ * 输入参数：data (int[]) - 完整 DER UTCTime TLV 字节
+ * 输出参数：s (ref string) - 解码出的字符串
+ *          返回值：0 表示成功，-1 表示失败
+ */
+int unmarshalUTCTime(int[] data, ref string s) {
+    return unmarshalPrintableString(data, ref s)
+}
+
+/**
+ * 函数名：unmarshalGeneralizedTime
+ * 功能：将 DER GeneralizedTime TLV 字节解码为 "YYYYMMDDhhmmssZ" 字符串。
+ * 输入参数：data (int[]) - 完整 DER GeneralizedTime TLV 字节
+ * 输出参数：s (ref string) - 解码出的字符串
+ *          返回值：0 表示成功，-1 表示失败
+ */
+int unmarshalGeneralizedTime(int[] data, ref string s) {
+    return unmarshalPrintableString(data, ref s)
+}
+
+// ==================== 解码：构造类型 ====================
+
+/**
+ * 函数名：unmarshalSequence
+ * 功能：将 DER SEQUENCE TLV 字节解码为内容字节数组（即 SEQUENCE 内部的字节串）。
+ *       调用者可再次用 readTag/readLength 在 contents 上逐个解析子字段。
+ * 输入参数：data (int[]) - 完整 DER SEQUENCE TLV 字节
+ * 输出参数：contents (ref int[]) - SEQUENCE 内部字节
+ *          返回值：0 表示成功，-1 表示失败
+ */
+int unmarshalSequence(int[] data, ref int[] contents) {
+    int tagClass = 0
+    int tagNumber = 0
+    int constructed = 0
+    int p = readTag(data, 0, ref tagClass, ref tagNumber, ref constructed)
+    if p < 0 {
+        contents = [0]
+        contents.resize(0)
+        return -1
+    }
+    int length = 0
+    int contentStart = readLength(data, p, ref length)
+    if contentStart < 0 {
+        contents = [0]
+        contents.resize(0)
+        return -1
+    }
+    if contentStart + length > data.len() {
+        contents = [0]
+        contents.resize(0)
+        return -1
+    }
+    int[] result = [0]
+    result.resize(0)
+    int i = contentStart
+    int end = contentStart + length
+    for i < end {
+        result.push(data.at(i) ?? 0)
+        i = i + 1
+    }
+    contents = result
+    return 0
+}
+
+/**
+ * 函数名：unmarshalSet
+ * 功能：将 DER SET TLV 字节解码为内容字节数组。
+ * 输入参数：data (int[]) - 完整 DER SET TLV 字节
+ * 输出参数：contents (ref int[]) - SET 内部字节
+ *          返回值：0 表示成功，-1 表示失败
+ */
+int unmarshalSet(int[] data, ref int[] contents) {
+    return unmarshalSequence(data, ref contents)
+}
+
+// ==================== 便捷：整个 TLV 的封装与拆解 ====================
+
+/**
+ * 函数名：encodeTLV
+ * 功能：便捷函数：将给定内容封装为指定标签的完整 DER TLV。
+ * 输入参数：tagClass (int) - 标签类；tagNumber (int) - 标签号；constructed (int) - Primitive/Constructed
+ *          contents (int[]) - 内容字节
+ * 输出参数：int[] - 完整 DER TLV 字节
+ */
+int[] encodeTLV(int tagClass, int tagNumber, int constructed, int[] contents) {
+    return wrapTLV(tagClass, tagNumber, constructed, contents)
+}
+
+/**
+ * 函数名：decodeTLVHeader
+ * 功能：便捷函数：读取 DER TLV 的标识与长度，返回内容起始位置与长度。
+ * 输入参数：data (int[]) - DER 字节；pos (int) - 起始位置
+ * 输出参数：tagClass (ref int) - 标签类；tagNumber (ref int) - 标签号；constructed (ref int) - Primitive/Constructed
+ *          length (ref int) - 内容长度
+ *          返回值：内容字节起始位置；出错返回 -1
+ */
+int decodeTLVHeader(int[] data, int pos, ref int tagClass, ref int tagNumber, ref int constructed, ref int length) {
+    int p = readTag(data, pos, ref tagClass, ref tagNumber, ref constructed)
+    if p < 0 {
+        return -1
+    }
+    int contentStart = readLength(data, p, ref length)
+    return contentStart
+}
