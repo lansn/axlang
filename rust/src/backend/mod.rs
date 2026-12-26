@@ -322,6 +322,11 @@ pub struct CodeGen<'s, 'a> {
     /// 入口文件中 data 字段指向静态数组（而非堆）的动态数组全局名。
     /// 此类全局在程序退出清理时不得 ax_free(data)，否则会非法释放静态内存。
     pub static_data_globals: HashSet<String>,
+    /// 入口文件全局变量的运行时初始化语句（如 `t = ax_now_ms();`）。
+    /// 由 gen_globals 收集（init_c 为 None 但 init_expr 为 Some 的情况），
+    /// 在 gen_main_wrapper 中在用户 main 调用之前执行，确保全局变量在
+    /// 用户代码运行前已被正确初始化（如 time.now() 返回当前时间戳而非 0）。
+    pub global_init_stmts: Vec<String>,
     pub tmp_n: u32,
     /// 泛型类型擦除映射：typedef id → 共享类名。仅对“所有字段均可擦除为引用类型”
     /// 的泛型实例化类生效（如 `Box<int>` → `Box_ref`），用于合并重复的 struct/方法/vtable。
@@ -384,6 +389,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
             drop_names: HashMap::new(),
             drop_fns: Vec::new(),
             static_data_globals: HashSet::new(),
+            global_init_stmts: Vec::new(),
             tmp_n: 0,
             erased_map: HashMap::new(),
             emitted_shared: HashSet::new(),
@@ -867,7 +873,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                         } else if d.kind == "interface" {
                             // interface 是胖指针 { obj, vt }（GAP #13）；泛型实例按类型实参单态化
                             //（如 `Iface_I_g_int`，与 `build_iface_vtables` 的结构体类名保持一致）
-                            format!("Iface_{}", self.iface_base_name(&d, args))
+                            format!("Iface_{}", self.iface_base_name(d.id, &d, args))
                         } else if d.kind == "enum" {
                             // enum 在 C 层为 uint32_t，无 typedef
                             "uint32_t".to_string()
@@ -918,8 +924,16 @@ impl<'s, 'a> CodeGen<'s, 'a> {
     /// 将接口 typedef 及其类型实参映射为 C 层的“接口基名”（不含 `Iface_` 前缀和 `_VT` 后缀）。
     /// 无实参时返回 `I`；有实参时返回 `I_g_int` / `I_g_Str` 等（与 `cn` 的具名类型规则一致），
     /// 确保 ct()、胖指针组装、vtable 结构体类型与实例名完全对齐（GAP #13 泛型接口单态化）。
-    fn iface_base_name(&self, d: &TypeDef, args: &[Ty]) -> String {
-        let base = san(strip_std_prefix(&d.name));
+    /// 接口名会加上所属模块前缀，避免跨模块同名接口在 C 层冲突。
+    fn iface_base_name(&self, id: u32, d: &TypeDef, args: &[Ty]) -> String {
+        let mut base = san(strip_std_prefix(&d.name));
+        // 加模块前缀，避免跨模块同名接口在 C 层冲突
+        if let Some(owner) = self.s.typedef_mod.get(id as usize).cloned().flatten() {
+            let mod_prefix = san(strip_std_prefix(&owner));
+            if !mod_prefix.is_empty() {
+                base = format!("{}__{}", mod_prefix, base);
+            }
+        }
         if args.is_empty() {
             base
         } else {
@@ -1124,7 +1138,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
     /// 字段类型按类型实参替换后的接口方法签名生成，避免把 `ax_str` 等非标量类型
     /// 擦除为 `int64_t`，从而与实现类的真实函数指针类型匹配（GAP #13）。
     fn need_iface_inst(&mut self, d: &TypeDef, args: &[Ty]) {
-        let base = self.iface_base_name(d, args);
+        let base = self.iface_base_name(d.id, d, args);
         let iname = format!("Iface_{}", base);
         // 按最终 C 类型名去重：与 need_typedef 的 interface 分支共用同一集合，
         // 避免同名 Iface_X / Iface_X_VT 被 typedef 两次（C 层 redefinition）。
@@ -1322,7 +1336,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                     self.need(p);
                 }
             }
-            let iname = format!("Iface_{}", san(strip_std_prefix(&d.name)));
+            let iname = format!("Iface_{}", self.iface_base_name(d.id, d, &[]));
             let mut lines: Vec<String> = Vec::new();
             for (name, ret, ptys, fid) in &entries {
                 let mut ps = vec!["void*".to_string()];
@@ -1442,7 +1456,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
         // 可擦除的泛型实例已由 need_typedef 生成 typedef 别名，此处跳过）
         for d in &s.typedefs {
             if d.kind == "class" && d.generics.is_empty() {
-                let n = san(strip_std_prefix(&d.name));
+                let n = self.struct_name(d.id, d);
                 if let Some(shared) = self.shared_class_name(d) {
                     // 可擦除实例：生成共享名的 vtable 前向声明
                     self.forward
@@ -1455,7 +1469,7 @@ impl<'s, 'a> CodeGen<'s, 'a> {
                 }
             }
             if d.kind == "interface" {
-                let n = format!("Iface_{}", san(strip_std_prefix(&d.name)));
+                let n = format!("Iface_{}", self.iface_base_name(d.id, d, &[]));
                 self.forward
                     .push(format!("typedef struct {0}_VT {0}_VT;", n));
                 self.forward
@@ -2097,7 +2111,31 @@ void Reset_Handler(void) {
                 (Some(init_str), _, _) => {
                     out.push(format!("static {}{}{} {} = {};", tl, vol, ctype, cname, init_str))
                 }
-                (None, _, _) => out.push(format!("static {}{}{} {};", tl, vol, ctype, cname)),
+                // init_c 为 None（非常量表达式，如 time.now()）但 init_expr 为 Some：
+                // 生成零初始化的 static 定义，并把运行时初始化语句收集到
+                // global_init_stmts 中，由 gen_main_wrapper 在用户 main 之前执行。
+                (None, Some(init), _) => {
+                    out.push(format!("static {}{}{} {};", tl, vol, ctype, cname));
+                    if !self.s.funcs.is_empty() {
+                        let dummy_fid = self
+                            .s
+                            .funcs
+                            .iter()
+                            .position(|f| f.name == "main")
+                            .unwrap_or(0);
+                        let dummy_f = &self.s.funcs[dummy_fid];
+                        let mut fg = crate::backend::codegen_fn::FnGen::new(
+                            self, dummy_f, String::new(), None, false,
+                        );
+                        let init_node: &ast::N<ast::Expr> = &**init;
+                        let expr_c =
+                            fg.gen_expr_ref(init_node.id, init_node, Some(&ty));
+                        self
+                            .global_init_stmts
+                            .push(format!("{} = {};", cname, expr_c));
+                    }
+                }
+                (None, None, _) => out.push(format!("static {}{}{} {};", tl, vol, ctype, cname)),
             }
         }
         out
@@ -3642,7 +3680,7 @@ void Reset_Handler(void) {
                     cmp_body = "return *self == o;".to_string();
                 } else if is_interface {
                     // interface：胖指针 { void* obj; Iface_Xxx_VT* vt; }，按值传递
-                    let iface_name = format!("Iface_{}", self.iface_base_name(d, &[]));
+                    let iface_name = format!("Iface_{}", self.iface_base_name(d.id, d, &[]));
                     self_decl = format!("{}* self = ({}*)self_;", iface_name, iface_name);
                     other_decl = format!("{} o = p_other;", iface_name);
                     cmp_body = "return self->obj == o.obj && self->vt == o.vt;".to_string();
@@ -3700,7 +3738,7 @@ void Reset_Handler(void) {
                     self_decl = "uint32_t* self = (uint32_t*)self_;".to_string();
                     body = "return (int64_t)*self;".to_string();
                 } else if is_interface {
-                    let iface_name = format!("Iface_{}", self.iface_base_name(d, &[]));
+                    let iface_name = format!("Iface_{}", self.iface_base_name(d.id, d, &[]));
                     self_decl = format!("{}* self = ({}*)self_;", iface_name, iface_name);
                     body = format!(
                         "return (int64_t)(uintptr_t)self->obj ^ (int64_t)(uintptr_t)self->vt;"
@@ -3740,7 +3778,7 @@ void Reset_Handler(void) {
                         "return ax_sb_finish(&sb);".to_string(),
                     ];
                 } else if is_interface {
-                    let iface_name = format!("Iface_{}", self.iface_base_name(d, &[]));
+                    let iface_name = format!("Iface_{}", self.iface_base_name(d.id, d, &[]));
                     self_decl = format!("{}* self = ({}*)self_;", iface_name, iface_name);
                     body_lines = vec![
                         format!("ax_sb_push(&sb, AX_S(\"{}{{\"));", iface_name),
@@ -4027,7 +4065,7 @@ void Reset_Handler(void) {
                 // 确保 per-instantiation 接口胖指针类型与 vtable 结构体类型已生成
                 //（如 `Iface_I_g_int` / `Iface_I_g_int_VT`），字段按实参替换后的签名定型。
                 self.need_iface_inst(&id, &args);
-                let base = self.iface_base_name(&id, &args);
+                let base = self.iface_base_name(id.id, &id, &args);
                 let iname = format!("Iface_{}", base);
                 let vt_name = format!("{}__{}__VT_", self.class_name(d.id, &d), base);
                 let mut lines = vec![format!(
@@ -4351,12 +4389,18 @@ void Reset_Handler(void) {
             "    ax_str s = ax_str_from_cstr(argv[i]);".to_string(),
             "    ax_arr_push(&args, &s, (int64_t)sizeof(ax_str));".to_string(),
             "  }".to_string(),
-            "  ax_os_set_args(&args);".to_string(),
-        format!("  int64_t rc = {};", call),
-        "  ax_sched_run();".to_string(),
-        "  if (rc < 0) rc = 1;".to_string(),
-            "  if (rc > 255) rc = 255;".to_string(),
+        "  ax_os_set_args(&args);".to_string(),
         ];
+        // 入口文件全局变量的运行时初始化（如 time.now() → ax_now_ms()）：
+        // 在用户 main 调用之前执行，确保全局变量已被正确初始化。
+        // 这些语句由 gen_globals 收集（init_c 为 None 但 init_expr 为 Some）。
+        for stmt in &self.global_init_stmts {
+            lines.push(format!("  {}", stmt));
+        }
+        lines.push(format!("  int64_t rc = {};", call));
+        lines.push("  ax_sched_run();".to_string());
+        lines.push("  if (rc < 0) rc = 1;".to_string());
+        lines.push("  if (rc > 255) rc = 255;".to_string());
         if !cleanup.is_empty() {
             lines.push(
                 "  /* 程序终点回收引用型全局变量，泄漏报告只反映运行期真实遗漏 */".to_string(),
